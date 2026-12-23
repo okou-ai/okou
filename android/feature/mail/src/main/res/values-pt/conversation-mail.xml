@@ -43,7 +43,6 @@
         <item quantity="many">Mais %d endereços devolvidos</item>
         <item quantity="other">Mais %d endereços devolvidos</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Abra o Gmail para conferir ou baixar os anexos.</string>
     <string name="mail_review_gmail_read">Revisar acesso</string>
     <string name="mail_review_gmail_read_required">O Google precisa da sua aprovação para mostrar este e-mail.</string>
     <string name="mail_review_gmail_trash">Mover para a lixeira</string>

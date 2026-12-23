@@ -4,10 +4,19 @@ import ai.okou.android.artifacts.artifactPreviewTransition
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
@@ -22,6 +31,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.dp
@@ -96,6 +106,11 @@ internal class WorkspaceTwoPaneScene(
 
     override val content: @Composable () -> Unit = {
         val detailExpanded = detailEntry != null && isPaneActive(key) && expandHost.expanded
+        // A side bar or cutout widens the list pane, whose ground runs under it.
+        val sides = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+        val listEnd =
+            listWidth.dp +
+                sides.asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
         Box(Modifier.fillMaxSize()) {
             val listFocus = LocalFocusManager.current
             val listFocusPresence = remember { WideListFocusPresence() }
@@ -105,9 +120,10 @@ internal class WorkspaceTwoPaneScene(
                 }
             }
             val listModifier =
-                Modifier.width((listWidth - 1).dp)
+                Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
+                    .consumeWindowInsets(sides.only(WindowInsetsSides.End))
                     .then(
                         if (detailExpanded) {
                             Modifier.clearAndSetSemantics { hideFromAccessibility() }
@@ -129,15 +145,19 @@ internal class WorkspaceTwoPaneScene(
             }
             if (!detailExpanded) {
                 VerticalDivider(
-                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (listWidth - 1).dp),
+                    modifier = Modifier.align(Alignment.CenterStart).offset(x = listEnd - 1.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
                 )
             }
             if (detailEntry != null) {
                 val detailModifier =
                     Modifier.fillMaxSize()
-                        .padding(start = if (detailExpanded) 0.dp else listWidth.dp)
-                        .then(if (detailExpanded) WidePaneHitTarget else Modifier)
+                        .then(
+                            if (detailExpanded) WidePaneHitTarget
+                            else
+                                Modifier.padding(start = listEnd)
+                                    .consumeWindowInsets(sides.only(WindowInsetsSides.Start)),
+                        )
                 Box(detailModifier) { detailEntry.Content() }
             }
         }

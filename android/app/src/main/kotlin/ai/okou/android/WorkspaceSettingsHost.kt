@@ -26,16 +26,21 @@ import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
+import android.annotation.SuppressLint
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -98,9 +103,9 @@ internal fun WorkspaceSettingsTopBar(
             onBack()
         },
         noBackTitleStartInset = if (state.listWidth == 344) 40.dp else 32.dp,
-        actions = { settingsActions(destination) },
         showDivider = false,
         containerColor = LocalOkouColors.current.groupedBackground,
+        actions = { settingsActions(destination) },
     )
 }
 
@@ -227,17 +232,31 @@ internal fun WorkspaceTwoPaneHost(
     val listWidth = frame.listWidth
     val codeVisit = frame.codeVisit
     val showingWorkspaceChatList = showList && !hub.workspaceSearchOpen
-    Column(Modifier.fillMaxSize()) {
-        if (
+    val recoveryAbovePanes =
+        startupRecovery != null &&
             !showingWorkspaceChatList &&
-                !(hub.workspaceSearchOpen && (showList || hub.phoneHubDetailVisible)) &&
-                startupRecovery != null
-        ) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
+            !(hub.workspaceSearchOpen && (showList || hub.phoneHubDetailVisible))
+    Column(Modifier.fillMaxSize()) {
+        if (recoveryAbovePanes) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .windowInsetsPadding(PageBarInsets)
+                    .padding(horizontal = 16.dp),
+            ) {
+                startupRecovery()
+            }
         }
         WorkspaceTwoPaneLayout(
             listWidth = listWidth,
             showList = showList,
+            // The recovery banner already stands below the status bar.
+            modifier =
+                if (recoveryAbovePanes) {
+                    Modifier.consumeWindowInsets(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+                    )
+                } else Modifier,
             showDetail =
                 hub.hubShowingDirectoryDetail ||
                     session.wideWelcome ||
@@ -320,6 +339,8 @@ internal fun WorkspaceTwoPaneHost(
     }
 }
 
+// Every page fills the window with its own ground and insets only its content.
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 internal fun WorkspaceScaffoldHost(
     state: WorkspaceState,
@@ -350,7 +371,6 @@ internal fun WorkspaceScaffoldHost(
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),
-            containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = {
                 val screen = backNavigation.screen
@@ -372,10 +392,10 @@ internal fun WorkspaceScaffoldHost(
                     }
                 }
             },
-        ) { insets ->
+        ) {
             WorkspaceOuterHost(
                 backStack = backNavigation.outerBackStack,
-                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+                modifier = Modifier.fillMaxSize(),
                 animate = state.animateNavigation,
                 onBack = backNavigation.outerBackAction,
                 content = pageContent,

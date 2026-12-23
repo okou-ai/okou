@@ -5,7 +5,7 @@ import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationQueueModal
-import ai.okou.android.chat.CreateProjectSheet
+import ai.okou.android.chat.CreateProjectDialog
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.ProjectCreationEditor
@@ -482,19 +482,18 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectFormKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
+    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
         val editor = ProjectCreationEditor(restoreFocus = false)
         var submitted: String? = null
-        compose.setOkouContent {
-            CreateProjectSheet(editor, null, create = { submitted = it }, dismiss = {})
+        compose.setContent {
+            OkouTheme {
+                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
+            }
         }
 
-        val bar = tag("compact-panel-top-app-bar")
-        val before = bar.bounds()
-        text("New Project").assertIsDisplayed()
-        desc("Project name").performTextReplacement("Field notes")
-        text("Create").performScrollTo().assertIsDisplayed().performClick()
-        assertEquals(before, bar.bounds())
+        compose.onNodeWithText("New project").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Project name").performTextReplacement("Field notes")
+        compose.onNodeWithText("Create").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals("Field notes", submitted) }
     }
 

@@ -2,7 +2,6 @@
 <resources>
     <string name="conversation_share_snapshot_hint">Condivide uno snapshot dei messaggi selezionati, degli allegati e degli artefatti collegati. I nuovi messaggi non sono inclusi.</string>
     <string name="conversation_share_incomplete">Il link potrebbe includere contenuti assenti dall’anteprima.</string>
-    <string name="conversation_share_title">Condividi conversazione</string>
     <string name="conversation_share_all">Seleziona tutto</string>
     <string name="conversation_share_clear">Deseleziona tutto</string>
     <string name="conversation_share_preview">Anteprima</string>
@@ -21,4 +20,6 @@
     <string name="conversation_share_failed">Impossibile creare il link. La selezione viene mantenuta.</string>
     <string name="conversation_share_unconfirmed">Impossibile confermare la creazione del link. Seleziona «Crea link» per verificare la richiesta originale.</string>
     <string name="conversation_share_access_changed">L’accesso è cambiato. Controlla chi può aprire il link.</string>
+    <string name="conversation_share_action">Condividi</string>
+    <string name="conversation_share_only_selected">Sono inclusi solo i messaggi selezionati</string>
 </resources>

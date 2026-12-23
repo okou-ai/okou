@@ -1,0 +1,344 @@
+package ai.okou.android.chat
+
+import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberReducedMotion
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.util.lerp
+
+/**
+ * Android port of the iOS `OkouComposerSurface` geometry, shared by the chat composer and the
+ * design system catalog.
+ *
+ * At one line the surface is a capsule ([OkouControl.composerCompactHeight] tall, fully round),
+ * with `+` flush at the leading edge and the trailing actions flush at the trailing edge. Open
+ * (focused, or holding text) its corners become [OkouRadius.sheet] and the text takes the full
+ * width above a bottom toolbar. Every action target is centred on its corner's arc, so a control
+ * sits as far from the side as from the bottom and open `+` lines up with the text: the inset is
+ * the corner radius less half the target (0 dp at one line, 4 dp open, for Android's 48 dp target).
+ *
+ * The slots stay mounted in one layout while it opens or folds, so the editor never loses focus or
+ * its IME session, and one progress places all of them: height, text position, minimum text height,
+ * insets, corners and the gap below the surface. Android has no Liquid Glass, so the surface is the
+ * floating controls' opaque fill and edge, the same focused or not, with no elevation.
+ */
+internal object OkouComposerSurfaceDefaults {
+    /** iOS: 17 pt above the open text. */
+    val OpenTop = 17.dp
+    /** iOS: 62 pt below the open text (the toolbar row and its gap). */
+    val OpenBottom = 62.dp
+    /** iOS: the open surface is at least 116 pt tall. */
+    val OpenMinHeight = 116.dp
+    val OpenRadius = OkouRadius.sheet
+    val CompactRadius: Dp
+        get() = OkouControl.composerCompactHeight / 2
+
+    val EdgeWidth: Dp
+        get() = OkouFloatingControlDefaults.EdgeWidth
+
+    /** The open corner radius less half a target: where the open toolbar's targets sit. */
+    val openToolbarInset: Dp
+        get() = OpenRadius - OkouControl.minimumTarget / 2
+
+    /** Open text starts where the `+` glyph does, inside its centred target. */
+    val openTextInset: Dp
+        get() = openToolbarInset + (OkouControl.minimumTarget - OkouIconSize.toolbar) / 2
+
+    fun radius(expansion: Float): Dp = lerp(CompactRadius, OpenRadius, expansion.coerceIn(0f, 1f))
+
+    fun shape(expansion: Float) = RoundedCornerShape(radius(expansion))
+
+    @Composable
+    fun expansion(expanded: Boolean, spec: AnimationSpec<Float>? = null): State<Float> =
+        animateFloatAsState(
+            if (expanded) 1f else 0f,
+            animationSpec = if (rememberReducedMotion()) snap() else spec ?: OkouMotion.composer(),
+            label = "Composer surface",
+        )
+}
+
+/**
+ * The composer surface's fill, edge and clip, read in the draw phase so opening and folding never
+ * recompose the editor inside it.
+ */
+internal fun Modifier.okouComposerSurface(
+    expansion: () -> Float,
+    edge: Color,
+    fill: Color,
+): Modifier = graphicsLayer {
+    shape = OkouComposerSurfaceDefaults.shape(expansion())
+    clip = true
+}
+    .drawWithContent {
+        val radius = OkouComposerSurfaceDefaults.radius(expansion()).toPx()
+        drawRoundRect(fill, cornerRadius = CornerRadius(radius))
+        drawContent()
+        val stroke = OkouComposerSurfaceDefaults.EdgeWidth.toPx()
+        val half = stroke / 2f
+        drawRoundRect(
+            edge,
+            topLeft = Offset(half, half),
+            size = Size(size.width - stroke, size.height - stroke),
+            cornerRadius = CornerRadius((radius - half).coerceAtLeast(0f)),
+            style = Stroke(stroke),
+        )
+    }
+
+/**
+ * The gap under the surface, from [compact] to [open] with the surface itself. The content is
+ * always measured against the larger gap, so opening never changes its constraints.
+ */
+internal fun Modifier.composerBottomGap(
+    expansion: () -> Float,
+    compact: Dp,
+    open: Dp,
+): Modifier = layout { measurable, constraints ->
+    val reserve = maxOf(compact, open).roundToPx()
+    val maxHeight =
+        if (constraints.hasBoundedHeight) (constraints.maxHeight - reserve).coerceAtLeast(0)
+        else Constraints.Infinity
+    val placeable =
+        measurable.measure(
+            constraints.copy(
+                minHeight = (constraints.minHeight - reserve).coerceAtLeast(0),
+                maxHeight = maxHeight,
+            ),
+        )
+    val gap = lerp(compact, open, expansion().coerceIn(0f, 1f)).roundToPx()
+    layout(placeable.width, placeable.height + gap) { placeable.placeRelative(0, 0) }
+}
+
+/** Centres the text in the one-line capsule and starts it at the top once the surface is open. */
+internal fun composerTextAlignment(expansion: () -> Float) = Alignment { size, space, _ ->
+    val centred = (space.height - size.height) / 2
+    IntOffset(0, lerp(centred, 0, expansion().coerceIn(0f, 1f)))
+}
+
+private enum class SurfaceSlot {
+    Leading,
+    Content,
+    TrailingOpen,
+    Trailing,
+    BottomBar,
+}
+
+/**
+ * Places the composer's `+`, its editor and its trailing actions as the iOS surface does, between
+ * the one-line capsule (expansion 0) and the open card (expansion 1).
+ *
+ * [openTop] and [openBottom] are measured from the content's own edge; an editor that pads its text
+ * passes the iOS 17 / 62 less that padding, so the text itself keeps the iOS distances.
+ * [compactContentHeight] and [openContentHeight] are the content's minimum heights at both ends.
+ * [contentInset] is the open content's distance from both sides. [trailingOpen] sits before
+ * [trailing] and is there only while the surface is open.
+ *
+ * [open] is where [expansion] is heading. While it opens, the surface grows from the height it
+ * rested at, so text that arrives in one piece, such as a transcript, does not make it jump.
+ *
+ * [bottomBar] takes the toolbar's place, or the whole capsule when [hidesContent], as
+ * [bottomBarProgress] goes to 1. It fades in over the same slots, so the surface keeps its height.
+ */
+@Composable
+internal fun OkouComposerSurfaceLayout(
+    expansion: () -> Float,
+    open: Boolean,
+    modifier: Modifier = Modifier,
+    openTop: Dp = OkouComposerSurfaceDefaults.OpenTop,
+    openBottom: Dp = OkouComposerSurfaceDefaults.OpenBottom,
+    compactContentHeight: Dp = 0.dp,
+    openContentHeight: Dp = 0.dp,
+    contentInset: Dp = OkouComposerSurfaceDefaults.openTextInset,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    trailingOpen: (@Composable () -> Unit)? = null,
+    bottomBar: (@Composable () -> Unit)? = null,
+    bottomBarProgress: () -> Float = { 0f },
+    hidesContent: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    // Read and written only while measuring, so it needs no snapshot state.
+    val restingHeight = remember { IntArray(1) }
+    Layout(
+        content = {
+            Box(Modifier.layoutId(SurfaceSlot.Leading)) { leading() }
+            Box(Modifier.layoutId(SurfaceSlot.Content), propagateMinConstraints = true) {
+                content()
+            }
+            if (trailingOpen != null)
+                Box(Modifier.layoutId(SurfaceSlot.TrailingOpen)) { trailingOpen() }
+            Box(Modifier.layoutId(SurfaceSlot.Trailing)) { trailing() }
+            if (bottomBar != null)
+                Box(
+                    Modifier.layoutId(SurfaceSlot.BottomBar).pointerInput(Unit) {
+                        // The controls under the bar are still mounted while it fades.
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    },
+                    propagateMinConstraints = true,
+                ) {
+                    bottomBar()
+                }
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        fun slot(slot: SurfaceSlot) = measurables.firstOrNull { it.layoutId == slot }
+        fun required(slot: SurfaceSlot) = measurables.first { it.layoutId == slot }
+        val fraction = expansion().coerceIn(0f, 1f)
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val trailing = required(SurfaceSlot.Trailing).measure(loose)
+        val openOnly = slot(SurfaceSlot.TrailingOpen)?.measure(loose)
+        val width = constraints.maxWidth
+        val toolbarInset = OkouComposerSurfaceDefaults.openToolbarInset.roundToPx()
+        val textInset = contentInset.roundToPx()
+        val leading =
+            required(SurfaceSlot.Leading)
+                .measure(
+                    loose.copy(
+                        maxWidth =
+                            (width - toolbarInset * 2 - trailing.width - (openOnly?.width ?: 0))
+                                .coerceAtLeast(0),
+                    ),
+                )
+        val start = lerp(leading.width + OkouSpace.sm.roundToPx(), textInset, fraction)
+        val end = lerp(trailing.width + OkouSpace.xs.roundToPx(), textInset, fraction)
+        val openTopPx = openTop.roundToPx()
+        val openBottomPx = openBottom.roundToPx()
+        val top = lerp(0, openTopPx, fraction)
+        val bottom = lerp(0, openBottomPx, fraction)
+        val contentWidth = (width - start - end).coerceAtLeast(0)
+        val contentMaxHeight =
+            if (constraints.hasBoundedHeight) {
+                (constraints.maxHeight - top - bottom).coerceAtLeast(0)
+            } else Constraints.Infinity
+        val contentMinHeight =
+            lerp(compactContentHeight.roundToPx(), openContentHeight.roundToPx(), fraction)
+                .coerceAtMost(contentMaxHeight)
+        val content =
+            required(SurfaceSlot.Content)
+                .measure(
+                    Constraints(contentWidth, contentWidth, contentMinHeight, contentMaxHeight),
+                )
+        val compactHeight =
+            maxOf(
+                OkouControl.composerCompactHeight.roundToPx(),
+                if (open) restingHeight[0] else content.height,
+                leading.height,
+                trailing.height,
+            )
+        if (!open) restingHeight[0] = content.height
+        val openHeight =
+            maxOf(
+                OkouComposerSurfaceDefaults.OpenMinHeight.roundToPx(),
+                openTopPx + content.height + openBottomPx,
+            )
+        val height =
+            lerp(compactHeight, openHeight, fraction)
+                .coerceIn(
+                    constraints.minHeight,
+                    constraints.maxHeight,
+                )
+        // At one line a taller (larger text) editor keeps its actions on the bottom edge.
+        val inset = lerp(0, toolbarInset, fraction)
+        val bar =
+            slot(SurfaceSlot.BottomBar)?.let {
+                val barWidth = (width - inset * 2).coerceAtLeast(0)
+                it.measure(Constraints(barWidth, barWidth, 0, constraints.maxHeight))
+            }
+        layout(width, height) {
+            val covered = if (bar == null) 0f else bottomBarProgress().coerceIn(0f, 1f)
+            val shown = 1f - covered
+            val contentY =
+                lerp(
+                    ((compactHeight - content.height) / 2).coerceAtLeast(0),
+                    openTopPx,
+                    fraction,
+                )
+            content.placeRelativeWithLayer(start, contentY) {
+                alpha = if (hidesContent) shown else 1f
+            }
+            // Fully covered controls are not placed, so neither touch nor TalkBack finds them.
+            if (shown > 0f) {
+                val trailingX = width - inset - trailing.width
+                leading.placeRelativeWithLayer(inset, height - inset - leading.height) {
+                    alpha = shown
+                }
+                trailing.placeRelativeWithLayer(trailingX, height - inset - trailing.height) {
+                    alpha = shown
+                }
+                if (openOnly != null && fraction > 0f)
+                    openOnly.placeRelativeWithLayer(
+                        trailingX - OkouSpace.xs.roundToPx() - openOnly.width,
+                        height - inset - openOnly.height,
+                    ) {
+                        alpha = fraction * shown
+                    }
+            }
+            bar?.placeRelativeWithLayer(inset, height - inset - bar.height, zIndex = 1f) {
+                alpha = covered
+            }
+        }
+    }
+}
+
+/** The complete surface with its own fill and edge, as the catalog and simple hosts use it. */
+@Composable
+internal fun OkouComposerSurface(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit,
+    trailing: @Composable () -> Unit,
+    trailingOpen: (@Composable () -> Unit)? = null,
+    bottomBar: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val expansion = OkouComposerSurfaceDefaults.expansion(expanded)
+    val okou = LocalOkouColors.current
+    OkouComposerSurfaceLayout(
+        expansion = { expansion.value },
+        open = expanded,
+        modifier =
+            modifier.okouComposerSurface(
+                expansion = { expansion.value },
+                edge = okou.floatingControlEdge,
+                fill = okou.floatingControl,
+            ),
+        leading = leading,
+        trailing = trailing,
+        trailingOpen = trailingOpen,
+        bottomBar = bottomBar,
+        bottomBarProgress = { 1f },
+        hidesContent = bottomBar != null && !expanded,
+        content = content,
+    )
+}

@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">Couldn’t open this workspace.</string>
     <string name="auth_sign_out_failed">Couldn’t sign out.</string>
     <string name="controls_stop">Stop task</string>
-    <string name="controls_stop_failed">Couldn’t stop the task.</string>
     <string name="settings">Settings</string>
     <string name="auth_preparing_workspace">Preparing workspace…</string>
     <string name="auth_choose_workspace">Choose a workspace</string>
@@ -30,7 +29,6 @@
     <string name="auth_create_workspace">Create workspace</string>
     <string name="auth_create_workspace_pending">Creating workspace…</string>
     <string name="auth_create_workspace_failed">Couldn’t create a workspace.</string>
-    <string name="composer_new_project">New chat in this Project</string>
     <string name="composer_message">Message</string>
     <string name="composer_empty_prompt">What can I help with?</string>
     <string name="composer_send_to">Send to</string>
@@ -38,7 +36,6 @@
     <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>
-    <string name="composer_retry">Retry this same message</string>
     <string name="updates_open_settings">Open Settings</string>
     <string name="settings_sign_out_title">Sign out of Okou?</string>
     <string name="settings_sign_out_body">Only the current account will be signed out on this device. Drafts stay with this account.</string>
@@ -118,5 +115,9 @@
     <string name="settings_open_web">Open Okou on web</string>
     <string name="settings_signed_in">Signed in</string>
     <string name="settings_workspace">Workspace</string>
+    <string name="composer_accept_followup">Accept suggestion</string>
+    <string name="composer_stopping">Stopping…</string>
+    <string name="composer_no_project">No project</string>
     <string name="composer_model_settings">Model settings</string>
+    <string name="composer_model_attention">Model settings need attention</string>
 </resources>

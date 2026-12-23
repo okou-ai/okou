@@ -101,7 +101,6 @@ fun <T : Any> WorkspaceFilterRow(
     optionModifier: (T) -> Modifier = { Modifier },
     enabled: Boolean = true,
     ground: Color = MaterialTheme.colorScheme.background,
-    labelSuffix: (@Composable (T) -> Unit)? = null,
     onSelect: (T) -> Unit,
 ) {
     val grouped = ground == LocalOkouColors.current.groupedBackground
@@ -177,17 +176,7 @@ fun <T : Any> WorkspaceFilterRow(
                             Modifier.widthIn(min = 16.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            if (labelSuffix == null) {
-                                Text(label(option), maxLines = 1)
-                            } else {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(label(option), maxLines = 1)
-                                    labelSuffix(option)
-                                }
-                            }
+                            Text(label(option), maxLines = 1)
                         }
                     },
                     modifier =

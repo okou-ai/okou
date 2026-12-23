@@ -115,7 +115,6 @@
     <string name="updates_title">Mises à jour de l’application</string>
     <string name="updates_installed">Version actuelle\u00A0: %1$s</string>
     <string name="updates_toolbar">Mettre à jour</string>
-    <string name="updates_required_short">Mise à jour requise</string>
     <string name="updates_required">Mettez Okou à jour pour continuer</string>
     <string name="updates_required_description">Cette version n’est plus prise en charge. Mettez à jour l’application pour reprendre votre travail.</string>
     <string name="settings_support">Support</string>

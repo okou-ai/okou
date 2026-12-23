@@ -18,7 +18,6 @@ import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -75,7 +74,7 @@ internal fun WorkspaceDirectWorkflowHost(
     }
     val id = checkNotNull(route.id)
     chrome.workflowPageState.Content("workflow:$id", retain = { actions.retainWorkflowPage(id) }) {
-        Box(Modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.fillMaxSize()) {
             WorkflowDetailHost(
                 model = models.workflows,
                 state = input,

@@ -39,6 +39,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToString
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -538,7 +539,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 assertTrue(click())
                 assertTrue(ready.chats.shareConversation(CHAT_PERSONAL))
             }
-            awaitText("Selected: 0")
+            awaitText("0 selected")
             compose.runOnIdle { assertNull(ready.composer.draftPreviewVisit) }
 
             back()
@@ -562,11 +563,14 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             awaitText(gallery.draftText)
             desc(str(UiR.string.composer_send)).assertIsEnabled().performClick()
             waitUntilMainIdle(10_000) { pendingApp.pending.count == 0L }
-            val tapped =
-                hasContentDescription(gallery.second) and
-                    hasAnyAncestor(hasTestTag("chat-message-attachments"))
+            // Neighbouring pictures of one message are one stack, which opens at its first.
+            val tapped = hasTestTag("chat-attachment-stack")
             waitExists(tapped)
             node(tapped).performClick()
+            val opened =
+                hasTestTag("artifact_image_transform") and hasContentDescription(gallery.first)
+            waitExists(opened)
+            node(opened).performTouchInput { swipeLeft() }
             val image =
                 hasTestTag("artifact_image_transform") and hasContentDescription(gallery.second)
             waitExists(image)

@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">यह कार्यक्षेत्र नहीं खोला जा सका।</string>
     <string name="auth_sign_out_failed">साइन आउट नहीं हो सका।</string>
     <string name="controls_stop">चल रहा काम रोकें</string>
-    <string name="controls_stop_failed">कार्य रोका नहीं जा सका।</string>
     <string name="settings">सेटिंग</string>
     <string name="auth_preparing_workspace">आपका कार्यक्षेत्र तैयार हो रहा है…</string>
     <string name="auth_choose_workspace">कार्यक्षेत्र चुनें</string>
@@ -30,7 +29,6 @@
     <string name="auth_create_workspace">कार्यक्षेत्र बनाएँ</string>
     <string name="auth_create_workspace_pending">कार्यक्षेत्र बनाया जा रहा है…</string>
     <string name="auth_create_workspace_failed">कार्यक्षेत्र नहीं बनाया जा सका।</string>
-    <string name="composer_new_project">इस प्रोजेक्ट में नई चैट</string>
     <string name="composer_message">संदेश</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
     <string name="composer_send_to">यहाँ भेजें</string>
@@ -38,7 +36,6 @@
     <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
     <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
-    <string name="composer_retry">यही संदेश फिर भेजें</string>
     <string name="updates_open_settings">सेटिंग खोलें</string>
     <string name="settings_sign_out_title">Okou से साइन आउट करें?</string>
     <string name="settings_sign_out_body">इस डिवाइस पर सिर्फ़ मौजूदा खाते से साइन आउट किया जाएगा। ड्राफ़्ट इसी खाते में रहेंगे।</string>
@@ -117,5 +114,9 @@
     <string name="settings_open_web">वेब पर Okou खोलें</string>
     <string name="settings_signed_in">साइन इन है</string>
     <string name="settings_workspace">वर्कस्पेस</string>
+    <string name="composer_accept_followup">सुझाव स्वीकार करें</string>
+    <string name="composer_stopping">रोका जा रहा है…</string>
+    <string name="composer_no_project">कोई प्रोजेक्ट नहीं</string>
     <string name="composer_model_settings">मॉडल सेटिंग्स</string>
+    <string name="composer_model_attention">मॉडल सेटिंग्स पर ध्यान देना ज़रूरी है</string>
 </resources>

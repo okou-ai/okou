@@ -2,25 +2,21 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="conversation_queue_count">Queue (%1$d)</string>
     <string name="conversation_queue_empty">No queued items</string>
-    <string name="conversation_run_queued">Waiting to start</string>
-    <string name="conversation_welcome">What would you like to work on?</string>
-    <string name="conversation_welcome_detail">Tell Okou what you’d like to do.</string>
+    <string name="conversation_run_queued">Waiting in queue…</string>
     <string name="conversation_jump_latest">Back to latest</string>
     <string name="conversation_new_reply">New reply</string>
     <string name="conversation_view_progress">View progress</string>
-    <string name="conversation_processing">Working…</string>
+    <string name="conversation_processing">Thinking…</string>
     <string name="conversation_reply_summary">Reply summary</string>
     <string name="conversation_turn_continued">Continued in the next turn</string>
     <string name="conversation_replying">Replying…</string>
     <string name="conversation_turn_done">Completed</string>
-    <string name="conversation_work_ongoing">Working</string>
     <string name="conversation_work_elapsed">Working for %1$s</string>
     <string name="conversation_work_total">Worked for %1$s</string>
     <!-- The compact English unit abbreviations use the same form for all quantities. -->
     <string name="conversation_work_seconds" tools:ignore="PluralsCandidate">%1$d sec</string>
     <string name="conversation_work_minutes">%1$d min</string>
     <string name="conversation_work_hours">%1$d hr</string>
-    <string name="conversation_work_minutes_seconds" tools:ignore="PluralsCandidate">%1$d min %2$d sec</string>
     <string name="conversation_work_hours_minutes">%1$d hr %2$d min</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d step</item>
@@ -90,4 +86,50 @@
     <string name="response_feedback_submit">Submit feedback</string>
     <string name="response_feedback_load_failed">Couldn’t load feedback.</string>
     <string name="response_feedback_save_failed">Couldn’t save feedback.</string>
+    <string-array name="conversation_taglines">
+        <item>Welcome back.</item>
+        <item>What’s the move?</item>
+        <item>Good to see you.</item>
+        <item>What’s on your mind?</item>
+        <item>Ready to roll?</item>
+        <item>Ready to build something?</item>
+        <item>What are we working on?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Welcome back, %1$s.</item>
+        <item>What’s the move, %1$s?</item>
+        <item>Good to see you, %1$s.</item>
+        <item>What’s on your mind, %1$s?</item>
+        <item>Another win today, %1$s?</item>
+        <item>Ready to build, %1$s?</item>
+        <item>%1$s has entered the chat.</item>
+        <item>Saved your seat, %1$s.</item>
+        <item>Let’s make today count, %1$s.</item>
+        <item>Coffee’s ready, %1$s.</item>
+        <item>Knew you’d come back, %1$s.</item>
+        <item>What’s cooking, %1$s?</item>
+        <item>New ideas today, %1$s?</item>
+        <item>Right on time, %1$s.</item>
+        <item>What are we working on, %1$s?</item>
+        <item>The usual, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Wrapped up at %1$s</item>
+        <item>All done — %1$s</item>
+        <item>Delivered at %1$s</item>
+        <item>Finished at %1$s, at your service</item>
+        <item>That was a wrap — %1$s</item>
+        <item>Mission complete, %1$s</item>
+        <item>Signed off at %1$s</item>
+        <item>Done and dusted — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Run paused — resume anytime.</string>
+    <string name="conversation_reply_more">More reply actions</string>
+    <string name="conversation_delivery_retry">Check and retry</string>
+    <string name="conversation_stop_unconfirmed">Stopping has not been confirmed.</string>
+    <string name="conversation_stop_check">Check status</string>
+    <string name="conversation_stop_again">Stop again</string>
+    <string name="conversation_load_failed">Unable to load chat</string>
+    <string name="conversation_load_failed_detail">Check your connection and try again. Your draft is still here.</string>
+    <string name="conversation_share_chat">Share chat</string>
 </resources>

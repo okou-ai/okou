@@ -279,7 +279,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             }
         }
         awaitSourceChat(fixture.sourceTitle)
-        text("New chat").performClick()
+        text("New Message").performClick()
         waitExists(hasContentDescription("draft.md"))
         desc("draft.md").performClick()
         fun assertUnavailableWithoutReturn() {

@@ -92,10 +92,16 @@ internal data class ConversationShareState(
 
     val canSelectAudience: Boolean
         get() =
-            (panel == ConversationSharePanel.Review && selected.isNotEmpty() ||
-                panel == ConversationSharePanel.Access && link != null) &&
-                progress == null &&
-                !outcomeUnconfirmed
+            when (panel) {
+                null -> true
+                // A single reply that is gone cannot be shared again from its panel.
+                ConversationSharePanel.Review -> selected.isNotEmpty()
+                ConversationSharePanel.Link -> false
+                ConversationSharePanel.Access -> link != null
+            } && progress == null && !outcomeUnconfirmed
+
+    val canChoose: Boolean
+        get() = panel == null && progress == null && !outcomeUnconfirmed
 
     val canSaveAccess: Boolean
         get() =
@@ -106,7 +112,7 @@ internal data class ConversationShareState(
 
     val canCreate: Boolean
         get() =
-            panel == ConversationSharePanel.Review &&
+            (panel == null || panel == ConversationSharePanel.Review) &&
                 progress == null &&
                 selected.isNotEmpty() &&
                 problem != ConversationShareProblem.TooLarge
@@ -269,24 +275,18 @@ internal class ConversationShareVisit(
 
     fun toggle(id: String) {
         val current = mutable.value
-        if (current.progress != null || current.panel != null) return
+        if (!current.canChoose) return
         val selected = if (id in current.selected) current.selected - id else current.selected + id
         mutable.value = current.copy(selected = selected, problem = null)
     }
 
     fun toggleAll() {
         val current = mutable.value
-        if (current.progress != null || current.panel != null) return
+        if (!current.canChoose) return
         val selected =
             if (current.rows.size == current.selected.size) emptySet()
             else current.rows.mapTo(linkedSetOf()) { it.message.id }
         mutable.value = current.copy(selected = selected, problem = null)
-    }
-
-    fun review() {
-        val current = mutable.value
-        if (current.selected.isEmpty() || current.progress != null || current.panel != null) return
-        mutable.value = current.copy(panel = ConversationSharePanel.Review, problem = null)
     }
 
     fun selectAudience(audience: ConversationShareVisibilityAudience) {

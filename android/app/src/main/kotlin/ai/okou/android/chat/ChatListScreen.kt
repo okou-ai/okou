@@ -1,9 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.AnimatedTitleText
-import ai.okou.android.ContentEmpty
-import ai.okou.android.ContentIllustrationLayout
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -14,26 +10,37 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.components.listsandrows.OkouChatRowLabel
+import ai.okou.android.designsystem.components.listsandrows.OkouChatStatusColumn
+import ai.okou.android.designsystem.components.listsandrows.OkouChatTrailing
+import ai.okou.android.designsystem.components.listsandrows.OkouListDivider
+import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
+import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.isAtLeastMediumWindowWidth
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -42,29 +49,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Badge
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -81,7 +89,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -108,7 +115,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
@@ -130,10 +136,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -145,16 +150,61 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.first
 
-private val ChatListContentInset = 16.dp
-private val ChatListRowMinHeight = 56.dp
-internal val ChatListLeadingIconSize = 18.dp
-internal val ChatListLeadingIconGap = 8.dp
 private val ChatListRowFocusInset = 3.dp
-private val projectPlacement =
-    tween<IntOffset>(OkouMotion.transitionMillis, easing = OkouMotion.standard)
-private val projectExpansionTween =
-    tween<Float>(OkouMotion.transitionMillis, easing = OkouMotion.standard)
+
+/**
+ * The iOS sidebar row on Material's interactive ListItem: at least 48 dp tall
+ * (`OkouControl.listRow`), its content 12 dp inside the selection pill so titles start on the page
+ * edge, the pill in the control radius. iOS `OkouChatRowLabel` sits in a list row with the same
+ * insets.
+ */
+private val SidebarRowShape = RoundedCornerShape(OkouRadius.control)
+internal val SidebarRowPadding = OkouSpace.md
+
+/** The inbox's one leading edge for the header, row content and bottom bar (iOS `pageInset`). */
+internal val SidebarPageEdge = OkouSpace.xxl
+
+internal val SidebarRowContentPadding =
+    PaddingValues(horizontal = SidebarRowPadding, vertical = OkouSpace.xs)
+
+/**
+ * A row's line keeps 12 dp above and below it (the item's 4 dp padding and 8 dp here), so a body
+ * line fits the 48 dp minimum and, as iOS rows do with Dynamic Type, the row grows as soon as
+ * larger text needs more. The padding sits on the content because Material's item measures a
+ * one-line minimum of its own inside its content padding.
+ */
+internal fun Modifier.sidebarRowLine(): Modifier = padding(vertical = OkouSpace.sm)
+
+private val SidebarRowVerticalPadding = OkouSpace.xs + OkouSpace.sm
+
+/**
+ * The list starts 12 dp below the header's controls, as on iOS: the toolbar keeps 8 dp under them
+ * and the first row 4 dp more.
+ */
+private val ListTopSpacing = OkouSpace.xs
+
+/** A project folds on iOS `disclosure`: its rows, their fade and its folder share the spring. */
+private val projectPlacement = OkouMotion.disclosure<IntOffset>()
+private val projectDisclosure = OkouMotion.disclosure<Float>()
 private val immediatePlacement = snap<IntOffset>()
+
+/**
+ * As iOS animates every change to its chat rows (archive, pin, delete, a new chat, a reorder, a
+ * filter): rows move, appear and leave on `transition`, 250 ms ease-in-out.
+ */
+private val rowPlacement = OkouMotion.transition<IntOffset>()
+private val rowFade = OkouMotion.transition<Float>()
+
+/**
+ * The projects' hairline closes or reopens in the second half of a row's slot motion, while the
+ * rows slow down, so the list end never moves faster than the rows themselves.
+ */
+private val ProjectsDividerMotion =
+    tween<Float>(
+        OkouMotion.transitionMillis / 2,
+        delayMillis = OkouMotion.transitionMillis / 2,
+        easing = OkouMotion.transitionEasing,
+    )
 internal const val ForYouRowKey = "for-you"
 
 internal data class ForYouEntry(val unread: Long, val selected: Boolean, val open: () -> Unit)
@@ -162,10 +212,32 @@ internal data class ForYouEntry(val unread: Long, val selected: Boolean, val ope
 @Composable
 internal fun chatRowShapes(): ListItemShapes =
     ListItemDefaults.shapes(
-        selectedShape = CircleShape,
-        pressedShape = CircleShape,
-        focusedShape = CircleShape,
+        shape = SidebarRowShape,
+        selectedShape = SidebarRowShape,
+        pressedShape = SidebarRowShape,
+        focusedShape = SidebarRowShape,
+        hoveredShape = SidebarRowShape,
+        draggedShape = SidebarRowShape,
     )
+
+/**
+ * The sidebar's row colors: no fill at rest, the Web's translucent state-selected layer under the
+ * selected chat (iOS keeps the title's own color on it), and the sidebar's ink for titles.
+ */
+@Composable
+internal fun sidebarRowColors(): ListItemColors {
+    val tokens = LocalOkouColors.current.tokens
+    return ListItemDefaults.colors(
+        containerColor = Color.Transparent,
+        contentColor = tokens.sidebarForeground,
+        disabledContainerColor = Color.Transparent,
+        selectedContainerColor = tokens.stateSelected,
+        selectedContentColor = tokens.sidebarForeground,
+    )
+}
+
+/** A sidebar row's Material frame: 48 dp tall rather than Material's 56 dp one-line item. */
+internal fun Modifier.sidebarRow(): Modifier = fillMaxWidth().heightIn(min = OkouControl.listRow)
 
 @Composable
 internal fun ChatListScreen(
@@ -189,18 +261,20 @@ internal fun ChatListScreen(
     listState: LazyListState,
     undoReturnFocus: DirectoryReturnFocus,
     newChat: (String?) -> Unit,
-    showInbox: () -> Unit,
+    selectFilter: (ChatListFilter) -> Unit,
     selectedChatId: String?,
     wide: Boolean,
     newChatEnabled: Boolean,
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
-    startupSyncStale: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
     openProjectCreation: (() -> Unit)? = null,
+    retryLoad: () -> Unit = {},
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
+    barLeading: (@Composable () -> Unit)? = null,
+    barTrailing: (@Composable () -> Unit)? = null,
     feedback: @Composable () -> Unit,
 ) {
     val unreadAt = state.displayUnreadAt
@@ -441,28 +515,49 @@ internal fun ChatListScreen(
     val newlyExpanded =
         if (expansionChanged) expandedProjectIds - precedingIds.orEmpty() else emptySet()
     // Give Compose stable lazy item positions without animating the initial disk restore.
+    // As on iOS, the first list shown stands still; later changes animate. A swipe moves its own
+    // slot frame by frame, so the rows around it follow in the same frame: a snap placement would
+    // land a frame late, so lists without projects place rows directly.
+    var rowsShown by remember(listState) { mutableStateOf(false) }
+    if (!rowsShown && hasConfirmedChatList) {
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            rowsShown = true
+        }
+    }
+    // The frame a swipe ends hands its slot to the row or line that takes its place; that
+    // handoff stays still, so row motion resumes from the next change.
+    val swipeLastFrame = remember { BooleanArray(1) }
+    val swipeJustEnded = swipeLastFrame[0] && swipes.isEmpty()
+    SideEffect { swipeLastFrame[0] = swipes.isNotEmpty() }
+    val rowMotion = rowsShown && !reducedMotion && swipes.isEmpty() && !swipeJustEnded
+    val rowFadeSpec = rowFade.takeIf { rowMotion }
     val placement =
         when {
-            knownProjects.isEmpty() -> null
             expansionChanged -> projectPlacement
+            rowMotion -> rowPlacement
+            knownProjects.isEmpty() -> null
             else -> immediatePlacement
         }
     val iconMotion =
         when {
             reducedMotion -> null
-            expansionChanged -> projectExpansionTween
+            expansionChanged -> projectDisclosure
             else -> snap<Float>()
         }
     SideEffect { previousExpansion.ids = savedExpansion }
     val sections =
-        remember(groups, expandedProjectIds, pendingByProject, hasConfirmedChatList) {
+        remember(groups, expandedProjectIds, pendingByProject, hasConfirmedChatList, state.filter) {
             chatListSections(
                 groups,
                 expandedProjectIds,
                 pendingByProject,
                 hasConfirmedChatList = hasConfirmedChatList,
+                inbox = state.filter == ChatListFilter.Inbox,
             )
         }
+    val projectsDividerLeaves = sections.projectsDividerLeaves(state.filter, exiting)
+    val projectsDividerMotion = if (reducedMotion) snap<Float>() else ProjectsDividerMotion
     val collapsedActivity =
         remember(sections, indicators, projectUnreadChatIds) {
             buildMap {
@@ -499,36 +594,24 @@ internal fun ChatListScreen(
             is WorkspaceRenameTarget.Project -> projectRowKey(renameFocus.id)
             null -> null
         }
-    val runningKeys =
-        remember(indicators, sections, collapsedActivity) {
-            buildSet {
-                for (section in sections) {
-                    if (section.collapsed) {
-                        val projectId = checkNotNull(section.group.project).id
-                        if (collapsedActivity[projectId]?.status == ChatRowStatus.Running) {
-                            add(projectRowKey(projectId))
-                        }
-                    } else {
-                        for (thread in section.group.threads) {
-                            if (
-                                thread.muted != true &&
-                                    indicators[thread.id] == IndicatorsThreadsValue.ACTIVE
-                            ) {
-                                add(thread.id)
-                            }
-                        }
-                    }
-                }
-            }
+    var filterFocusPending by remember { mutableStateOf<ChatListFilter?>(null) }
+    // The filter rows leave with the list they end, so focus moves to the list they open.
+    val showFilter: (ChatListFilter) -> Unit = { filter ->
+        filterFocusPending = filter
+        selectFilter(filter)
+    }
+    // The groups that leave archived chats out of the inbox; null stands for the ungrouped chats.
+    val archivedChatGroups =
+        remember(state.threads) {
+            state.threads
+                .filter { it.archived && it.hidden != true }
+                .mapTo(hashSetOf()) { it.projectId }
         }
-    val runningFrame = rememberRunningWaveFrame(listState, runningKeys)
-    var inboxFocusPending by remember { mutableStateOf(false) }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
-    val widthDp = currentWindowSizeDp().width
-    val largeCompact = isAtLeastMediumWindowWidth(widthDp)
-    val listInset = if (wide) 12.dp else if (largeCompact) 24.dp else 16.dp
-    val outline = MaterialTheme.colorScheme.outlineVariant
+    // As on iOS, the header, every row's content and the bottom bar share one leading edge, the
+    // 24 dp page inset. The rows' own padding holds the selection pill 12 dp from the sides.
+    val listInset = SidebarPageEdge - SidebarRowPadding
     val missingUnread = state.confirmedAt != null && state.waitingForUnreadIndicators
     val needsInboxProjects =
         state.hasUsableList && state.needsProjectsToConfirmEmptyInbox(provisionalChats)
@@ -540,7 +623,6 @@ internal fun ChatListScreen(
             else -> state.listReadFailure == ChatListReadFailure.NeedsRetry
         }
     val hasUsableList = state.hasUsableList && !needsInboxProjects
-    val inboxForYou = forYou.takeIf { hasUsableList && state.filter == ChatListFilter.Inbox }
     val skeletonVisible =
         if (hasUsableList || pendingByProject.isNotEmpty() || firstLoadFailed) false
         else {
@@ -556,12 +638,6 @@ internal fun ChatListScreen(
                     rememberContentPresentationSkeleton(startedAt, startupPending, readScope = Unit)
                 }
         }
-    val unreadFilter = state.filter == ChatListFilter.Unread
-    val syncVisible =
-        hasUsableList &&
-            (state.listRefreshProgressVisible ||
-                unreadFilter && state.indicatorsRefreshProgressVisible ||
-                startupSyncStale)
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
         remember(groups, pendingByProject) {
@@ -575,15 +651,15 @@ internal fun ChatListScreen(
     ChatListViewport(
         Modifier.fillMaxSize(),
         listState,
-        contentInset = listInset,
+        contentInset = SidebarPageEdge,
         contentChangeKey = lastContentKey to knownProjects,
-        syncing = syncVisible,
-        filter = state.filter,
         newChatEnabled = newChatEnabled,
         newChat = { newChat(null) },
         openProjectCreation = openProjectCreation,
         feedback = feedback,
-    ) { viewportHeight, bottomSpace, inlineControls ->
+        barLeading = barLeading,
+        barTrailing = barTrailing,
+    ) { _, bottomSpace, inlineControls ->
         val resumed = rememberDestinationResumed()
         KeepChatListProjectAnchor(listState, knownProjects) { key, offset ->
             sections.findScrollAnchor(key, offset)
@@ -636,7 +712,6 @@ internal fun ChatListScreen(
         val noRows =
             pendingByProject.isEmpty() &&
                 groups.none { it.project != null || it.threads.isNotEmpty() }
-        val fillFailureViewport = firstLoadFailed && noRows
         val showEmpty =
             hasConfirmedChatList &&
                 noRows &&
@@ -646,11 +721,11 @@ internal fun ChatListScreen(
         val listFocus = remember { FocusRequester() }
         var listFocused by remember { mutableStateOf(false) }
         val inputMode = LocalInputModeManager.current
-        val restoreInboxFocus = inboxFocusPending && state.filter == ChatListFilter.Inbox
-        if (restoreInboxFocus) {
+        val restoreFilterFocus = filterFocusPending == state.filter
+        if (restoreFilterFocus) {
             LaunchedWhenInteractive(listState) {
                 listFocus.restoreFocusIfKeyboard(inputMode)
-                inboxFocusPending = false
+                filterFocusPending = null
             }
         }
         val undoFocus = undoReturnFocus.pending.takeIf { resumed }
@@ -660,7 +735,7 @@ internal fun ChatListScreen(
                     inputMode.inputMode == InputMode.Keyboard
             ) {
                 val enabled =
-                    if (request.rowKey == ForYouRowKey) inboxForYou != null else chatActionsEnabled
+                    if (request.rowKey == ForYouRowKey) forYou != null else chatActionsEnabled
                 val visible =
                     enabled &&
                         listState.layoutInfo.visibleItemsInfo.any { it.key == request.rowKey }
@@ -696,7 +771,7 @@ internal fun ChatListScreen(
             Modifier.fillMaxSize()
                 .nestedScroll(swipeUserScroll)
                 .focusProperties {
-                    canFocus = restoreInboxFocus || undoReturnFocus.pending != null || listFocused
+                    canFocus = restoreFilterFocus || undoReturnFocus.pending != null || listFocused
                 }
                 .focusRequester(listFocus)
                 .onFocusChanged { listFocused = it.isFocused }
@@ -716,17 +791,15 @@ internal fun ChatListScreen(
                 ),
             state = listState,
         ) {
-            // Keep the cold-start header at the top as its loading content gives way to For You.
+            // Keep the cold-start header at the top as its loading content gives way to the chats.
             item(key = ForYouRowKey) {
                 ChatListHeader(
-                    resultViewportHeight =
-                        if (fillFailureViewport || showEmpty) viewportHeight - bottomSpace
-                        else 0.dp,
                     controls = {
-                        if (inboxForYou != null) {
+                        // iOS leads every list with the way into For you, loaded or not.
+                        if (forYou != null) {
                             ForYouRow(
-                                inboxForYou,
-                                Modifier.padding(top = 4.dp)
+                                forYou,
+                                Modifier.padding(top = ListTopSpacing)
                                     .then(
                                         if (undoFocus?.rowKey == ForYouRowKey)
                                             Modifier.focusRequester(undoRowFocus)
@@ -735,32 +808,35 @@ internal fun ChatListScreen(
                             )
                         }
                         if (inlineControls != null) inlineControls()
-                        else if (state.filter == ChatListFilter.Inbox && inboxForYou == null)
-                            Spacer(Modifier.height(4.dp))
+                        else if (forYou == null) Spacer(Modifier.height(ListTopSpacing))
                         startupRecovery?.invoke()
-                        if (state.filter != ChatListFilter.Inbox) {
-                            ChatListFilterHeading(state.filter) {
-                                inboxFocusPending = true
-                                showInbox()
-                            }
+                        if (!hasUsableList && skeletonVisible) {
+                            OkouLoadingRow(
+                                stringResource(R.string.chat_loading),
+                                Modifier.heightIn(min = OkouControl.listRow)
+                                    .padding(horizontal = SidebarRowPadding)
+                                    .testTag("chat_list_loading"),
+                                statusColumnWidth = okouLeadingSize(OkouControl.statusColumn),
+                            )
                         }
-                        if (!hasUsableList && skeletonVisible) ChatListSkeleton()
                     },
                 ) {
                     when {
                         firstLoadFailed ->
-                            ContentReadFailure(
-                                UiR.string.chat_list_first_load_failed,
-                                Modifier.testTag("chat_list_first_read_status"),
-                                failureLayout =
-                                    if (fillFailureViewport) ContentIllustrationLayout.Viewport
-                                    else ContentIllustrationLayout.Section,
+                            OkouLoadErrorRow(
+                                stringResource(R.string.chat_first_load_failed),
+                                Modifier.padding(horizontal = SidebarRowPadding)
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                                    .testTag("chat_list_first_read_status"),
+                                actionLabel = stringResource(R.string.recovery_retry),
+                                onRetry = retryLoad,
                             )
+                        showEmpty && state.filter == ChatListFilter.Inbox ->
+                            EmptyInbox(null in archivedChatGroups, showFilter)
                         showEmpty ->
-                            ContentEmpty(
+                            SidebarQuietLine(
                                 state.filter.emptyMessage(),
-                                viewportHeight = Dp.Unspecified,
-                                horizontalInset = ChatListContentInset,
+                                MaterialTheme.typography.bodyMedium,
                             )
                     }
                 }
@@ -771,6 +847,29 @@ internal fun ChatListScreen(
                     state.projects.isNotEmpty()
             ) {
                 sections.forEach { section ->
+                    if (section.closesProjects) {
+                        item(key = ProjectsDividerKey) {
+                            val height =
+                                animateFloatAsState(
+                                    if (projectsDividerLeaves) 0f else 1f,
+                                    projectsDividerMotion,
+                                    label = "projectsDivider",
+                                )
+                            val divider = Modifier.animateItem(rowFadeSpec, placement, rowFadeSpec)
+                            ProjectsDivider(
+                                if (!projectsDividerLeaves && height.value == 1f) divider
+                                else
+                                    divider.archiveSlot(
+                                        swipeAnchor,
+                                        ProjectsDividerKey,
+                                        height::value,
+                                    ),
+                            ) {
+                                if (section.showsInboxEmptyLine)
+                                    EmptyInbox(null in archivedChatGroups, showFilter)
+                            }
+                        }
+                    }
                     val group = section.group
                     val actionGroup =
                         if (groups === currentGroups) group
@@ -791,28 +890,32 @@ internal fun ChatListScreen(
                         val archived = project.archived == true
                         val canStartChat = newChatEnabled && !archived
                         item(key = key) {
-                            val header = Modifier.animateItem(null, placement, null)
+                            val header = Modifier.animateItem(rowFadeSpec, placement, rowFadeSpec)
                             val activity = collapsedActivity[project.id]
                             if (closingChildren != null) {
-                                ListItem(
-                                    modifier =
-                                        header
-                                            .closingGroupSlot(
-                                                swipeAnchor,
-                                                key,
-                                                closingChildren,
-                                                overlap,
-                                            )
-                                            .clearAndSetSemantics {}
-                                            .fillMaxWidth(),
+                                // The header leaving with its last chats, drawn as the row it
+                                // was, without its actions.
+                                Box(
+                                    header
+                                        .closingGroupSlot(
+                                            swipeAnchor,
+                                            key,
+                                            closingChildren,
+                                            overlap,
+                                        )
+                                        .clearAndSetSemantics {}
+                                        .sidebarRow()
+                                        .padding(SidebarRowContentPadding),
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
-                                    ProjectRowContent(
-                                        project.name,
-                                        archived,
-                                        activity,
-                                        runningFrame,
-                                        section.firstRow,
-                                    )
+                                    CompositionLocalProvider(
+                                        LocalContentColor provides
+                                            LocalOkouColors.current.tokens.sidebarForeground,
+                                    ) {
+                                        ProvideTextStyle(MaterialTheme.typography.bodyLarge) {
+                                            ProjectRowContent(project.name, archived, activity)
+                                        }
+                                    }
                                 }
                                 return@item
                             }
@@ -893,8 +996,6 @@ internal fun ChatListScreen(
                                     undoRowFocus.takeIf { undoFocus?.rowKey == key },
                                 activity = activity,
                                 iconMotion = iconMotion,
-                                runningFrame = runningFrame,
-                                row = section.firstRow,
                                 toggle = { projectExpansion?.toggle(project.id) },
                                 newChat = if (canStartChat) ({ newChat(project.id) }) else null,
                                 rename = { restore -> renameProject(project.id, restore) },
@@ -922,16 +1023,18 @@ internal fun ChatListScreen(
                                 Column(
                                     Modifier.animateItem(
                                             fadeInSpec =
-                                                projectExpansionTween.takeIf {
-                                                    project.id in newlyExpanded
-                                                },
+                                                if (project.id in newlyExpanded) projectDisclosure
+                                                else rowFadeSpec,
                                             placementSpec = placement,
-                                            fadeOutSpec = projectExpansionTween,
+                                            fadeOutSpec = projectDisclosure,
                                         )
-                                        .projectChildIndent(outline),
+                                        .projectChildIndent(),
                                 ) {
-                                    if (archived) ChatNotice(R.string.chat_project_empty)
-                                    else NewProjectChatRow(canStartChat) { newChat(project.id) }
+                                    EmptyProject(
+                                        showsArchivedChats =
+                                            !archived && project.id in archivedChatGroups,
+                                        showFilter,
+                                    )
                                 }
                             }
                         }
@@ -940,21 +1043,23 @@ internal fun ChatListScreen(
                         val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size
+                        @Composable
                         fun LazyItemScope.childModifier(swiping: Boolean): Modifier {
                             val item =
                                 Modifier.animateItem(
                                     fadeInSpec =
-                                        projectExpansionTween.takeIf {
-                                            project != null && project.id in newlyExpanded
-                                        },
+                                        if (project != null && project.id in newlyExpanded)
+                                            projectDisclosure
+                                        else rowFadeSpec,
                                     placementSpec = placement,
                                     fadeOutSpec =
-                                        projectExpansionTween.takeIf {
-                                            project != null && !swiping
+                                        when {
+                                            swiping -> null
+                                            project != null && expansionChanged -> projectDisclosure
+                                            else -> rowFadeSpec
                                         },
                                 )
-                            return if (group.projectId == null) item
-                            else item.projectChildIndent(outline)
+                            return if (group.projectId == null) item else item.projectChildIndent()
                         }
                         chatItems(
                             section,
@@ -963,7 +1068,10 @@ internal fun ChatListScreen(
                                     ?: group.threads[confirmedIndex(index)].id
                             },
                             divider = {
-                                HorizontalDivider(
+                                // iOS draws no line between the pins and the rest: the pin on
+                                // each row marks them. The boundary keeps its lazy key, so the
+                                // list still anchors scrolling and swipes on it.
+                                Spacer(
                                     childModifier(swiping = false)
                                         .pinnedDividerSlot(
                                             swipeAnchor,
@@ -971,11 +1079,7 @@ internal fun ChatListScreen(
                                             rowSwipes,
                                             overlap,
                                         )
-                                        .padding(
-                                            horizontal = ChatListContentInset,
-                                            vertical = 6.dp,
-                                        ),
-                                    thickness = 1.dp,
+                                        .fillMaxWidth(),
                                 )
                             },
                         ) { index ->
@@ -1001,6 +1105,9 @@ internal fun ChatListScreen(
                                 ChatRow(
                                     id,
                                     thread?.title,
+                                    working =
+                                        thread != null &&
+                                            indicators[id] == IndicatorsThreadsValue.ACTIVE,
                                     pinned = thread?.pinnedAt != null,
                                     status =
                                         if (thread == null) ChatRowStatus.None
@@ -1012,8 +1119,6 @@ internal fun ChatListScreen(
                                             ),
                                     hasDraft = thread != null && id in draftIds.value,
                                     isSelected = id == selectedChatId,
-                                    runningFrame = runningFrame,
-                                    row = section.firstChatRow + index,
                                     actions =
                                         thread
                                             ?.takeIf { chatActionsEnabled && activeSwipe == null }
@@ -1100,11 +1205,26 @@ internal fun ChatListScreen(
                                     Column(
                                         Modifier.replacingChat(activeSwipe).clearAndSetSemantics {},
                                     ) {
-                                        NewProjectChatRow(newChatEnabled)
+                                        EmptyProject(
+                                            // The chat that is leaving is one of them.
+                                            showsArchivedChats = true,
+                                            showFilter,
+                                        )
                                     }
                                 }
                             }
                         }
+                    }
+                }
+            }
+            if (state.filter != ChatListFilter.Inbox && hasUsableList) {
+                // iOS ends every other list with the way back to all chats.
+                item(key = ShowAllChatsKey) {
+                    SidebarFilterRow(
+                        R.string.chat_show_all,
+                        Modifier.animateItem(rowFadeSpec, placement, rowFadeSpec),
+                    ) {
+                        showFilter(ChatListFilter.Inbox)
                     }
                 }
             }
@@ -1334,6 +1454,26 @@ private class ClosingChats(private val swipes: List<ChatSwipeTransition>) {
     fun alpha() = combined { it.alpha() }
 }
 
+/**
+ * Outside the inbox, the projects' hairline goes once every project above it, or every chat below
+ * it, is leaving the list, as a project header goes with its last chats.
+ */
+private fun List<ChatListSection>.projectsDividerLeaves(
+    filter: ChatListFilter,
+    exiting: Map<String, ChatSwipeTransition>,
+): Boolean {
+    if (exiting.isEmpty()) return false
+    if (filter != ChatListFilter.Archived && filter != ChatListFilter.Unread) return false
+    val closing = indexOfFirst { it.closesProjects }
+    if (closing < 0) return false
+    fun ChatListSection.leaves() =
+        provisionalChats.isEmpty() &&
+            group.threads.isNotEmpty() &&
+            group.threads.all { it.id in exiting }
+    return this[closing].leaves() ||
+        subList(0, closing).filter { it.group.project != null }.all { it.leaves() }
+}
+
 @Composable
 private fun Modifier.closingGroupSlot(
     anchor: SwipeAnchor,
@@ -1394,119 +1534,87 @@ private fun Modifier.replacingChat(swipe: ChatSwipeTransition): Modifier =
         }
         .graphicsLayer { alpha = 1f - swipe.alpha() }
 
+/**
+ * An open project without chats, as iOS words it: a quiet footnote under its name, and the way to
+ * the archived chats it still holds. Its menu and swipe start a chat in it.
+ */
 @Composable
-private fun NewProjectChatRow(enabled: Boolean, onClick: (() -> Unit)? = null) {
-    if (!enabled) ChatNotice(R.string.chat_project_empty)
-    val colors = ListItemDefaults.colors(contentColor = MaterialTheme.colorScheme.primary)
-    val label: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painterResource(R.drawable.ic_edit_square),
-                contentDescription = null,
-                modifier = Modifier.size(ChatListLeadingIconSize),
-            )
-            Spacer(Modifier.width(ChatListLeadingIconGap))
-            Text(
-                stringResource(R.string.composer_new_project),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-    if (onClick == null) {
-        ListItem(modifier = Modifier.fillMaxWidth(), enabled = enabled, colors = colors) { label() }
-    } else {
-        WithButtonFocusOutline(MaterialTheme.colorScheme.onSurface, inset = ChatListRowFocusInset) {
-            ListItem(
-                onClick = onClick,
-                enabled = enabled,
-                shapes = chatRowShapes(),
-                colors = colors,
-                modifier =
-                    Modifier.fillMaxWidth().cancelClickOnRowSwipe().semantics {
-                        role = Role.Button
-                    },
-            ) {
-                label()
-            }
-        }
-    }
+private fun EmptyProject(showsArchivedChats: Boolean, showFilter: (ChatListFilter) -> Unit) {
+    SidebarQuietLine(R.string.chat_project_empty, MaterialTheme.typography.bodySmall)
+    if (showsArchivedChats)
+        SidebarFilterRow(R.string.chat_show_archived) { showFilter(ChatListFilter.Archived) }
 }
 
+/**
+ * An inbox without chats of its own. It is only empty when archived chats are one filter away;
+ * otherwise it waits for the first chat.
+ */
 @Composable
-private fun ChatListHeader(
-    resultViewportHeight: Dp,
-    controls: @Composable () -> Unit,
-    result: @Composable () -> Unit,
+private fun EmptyInbox(hasArchivedChats: Boolean, showFilter: (ChatListFilter) -> Unit) {
+    SidebarQuietLine(
+        if (hasArchivedChats) R.string.chat_empty_inbox else R.string.chat_empty,
+        MaterialTheme.typography.bodyMedium,
+    )
+    if (hasArchivedChats)
+        SidebarFilterRow(R.string.chat_show_archived) { showFilter(ChatListFilter.Archived) }
+}
+
+private const val ShowAllChatsKey = "show_all_chats"
+
+/** iOS `filterRow`: a quiet row on the titles' edge that switches the list's filter. */
+@Composable
+private fun SidebarFilterRow(
+    @StringRes label: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    // Keep the controls in the same lazy item and composition as results change.
-    Layout(
-        content = {
-            Column { controls() }
-            result()
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { measurables, constraints ->
-        val leading = measurables.first().measure(constraints)
-        val remaining = (resultViewportHeight.roundToPx() - leading.height).coerceAtLeast(0)
-        // The shared renderer uses minHeight for its viewport. The list can scroll any overflow.
-        val status = measurables.getOrNull(1)?.measure(constraints.copy(minHeight = remaining))
-        layout(leading.width, leading.height + (status?.height ?: 0)) {
-            leading.placeRelative(0, 0)
-            status?.placeRelative(0, leading.height)
+    val muted = LocalOkouColors.current.tokens.mutedForeground
+    WithButtonFocusOutline(muted, inset = ChatListRowFocusInset) {
+        ListItem(
+            onClick = onClick,
+            shapes = chatRowShapes(),
+            colors = sidebarRowColors(),
+            contentPadding = SidebarRowContentPadding,
+            modifier =
+                modifier.sidebarRow().cancelClickOnRowSwipe().semantics { role = Role.Button },
+        ) {
+            Text(
+                stringResource(label),
+                Modifier.sidebarRowLine(),
+                color = muted,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
 
 @Composable
-private fun ChatListFilterHeading(filter: ChatListFilter, showInbox: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val rowPadding = ListItemDefaults.ContentPadding
-    val topPadding = rowPadding.calculateTopPadding()
-    val bottomPadding = rowPadding.calculateBottomPadding()
-    // List items inset their content by 16 dp. TextButton already contributes 12 dp at the end.
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().padding(start = ChatListContentInset, top = 4.dp, end = 4.dp),
-    ) {
-        val actionMaxWidth = maxOf(48.dp, maxWidth * 0.55f)
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = ChatListRowMinHeight)
-                .testTag("chat_filter_heading_row"),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                Modifier.weight(1f).padding(top = topPadding, bottom = bottomPadding),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painterResource(filter.icon()),
-                    contentDescription = null,
-                    modifier =
-                        Modifier.size(ChatListLeadingIconSize).testTag("chat_filter_heading_icon"),
-                    tint = colors.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(ChatListLeadingIconGap))
-                Text(
-                    stringResource(filter.label()),
-                    Modifier.semantics { heading() }.testTag("chat_filter_heading"),
-                    color = colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-            TextButton(
-                onClick = showInbox,
-                modifier = Modifier.widthIn(max = actionMaxWidth).heightIn(min = 48.dp),
-            ) {
-                Text(
-                    stringResource(R.string.chat_back_to_inbox),
-                    textAlign = TextAlign.End,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
+private fun ChatListHeader(controls: @Composable () -> Unit, result: @Composable () -> Unit) {
+    // Keep the controls in the same lazy item and composition as results change.
+    Column(Modifier.fillMaxWidth()) {
+        controls()
+        result()
     }
+}
+
+/** iOS sidebar's quiet status line: muted text on the titles' edge, announced when it appears. */
+@Composable
+private fun SidebarQuietLine(
+    @StringRes message: Int,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        stringResource(message),
+        modifier
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .fillMaxWidth()
+            .heightIn(min = OkouControl.minimumTarget)
+            .padding(horizontal = SidebarRowPadding)
+            .wrapContentHeight(Alignment.CenterVertically),
+        color = LocalOkouColors.current.tokens.mutedForeground,
+        style = style,
+    )
 }
 
 private fun ChatListFilter.emptyMessage(): Int =
@@ -1603,6 +1711,10 @@ private fun List<ChatListSection>.findScrollAnchor(
 ): ChatListScrollAnchor? {
     var row = 1 // The stable list header occupies the first lazy item.
     for (section in this) {
+        if (section.closesProjects) {
+            if (key == ProjectsDividerKey) return ChatListScrollAnchor(row, offset)
+            row++
+        }
         val project = section.group.project
         val header = row
         if (project != null) {
@@ -1636,8 +1748,7 @@ private fun List<ChatListSection>.findScrollAnchor(
 
 @Composable
 private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val itemColors = ListItemDefaults.colors()
+    val itemColors = sidebarRowColors()
     val foreground =
         if (entry.selected) itemColors.selectedContentColor else itemColors.contentColor
     val locale = LocalConfiguration.current.locales[0]
@@ -1651,61 +1762,47 @@ private fun ForYouRow(entry: ForYouEntry, modifier: Modifier) {
                 count,
             )
         else null
+    // As iOS draws the way into For you: a chat row with the hand-heart glyph in the status column
+    // in the quiet grey, the title on the chats' edge, and an unread chat's medium title and dot.
     WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
         ListItem(
             selected = entry.selected,
             onClick = entry.open,
             shapes = chatRowShapes(),
             colors = itemColors,
+            contentPadding = SidebarRowContentPadding,
             modifier =
-                modifier.fillMaxWidth().testTag("for_you_entry").semantics {
+                modifier.sidebarRow().testTag("for_you_entry").semantics {
                     role = Role.Button
                     if (unread != null) stateDescription = unread
                 },
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painterResource(R.drawable.ic_volunteer_activism),
-                    contentDescription = null,
-                    tint =
-                        if (entry.selected) itemColors.selectedContentColor
-                        else colors.onSurfaceVariant,
-                    modifier = Modifier.size(ChatListLeadingIconSize),
-                )
-                Spacer(Modifier.width(ChatListLeadingIconGap))
-                Text(
-                    stringResource(R.string.for_you),
-                    Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (entry.unread > 0) {
-                    Badge(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                        modifier = Modifier.clearAndSetSemantics {}.testTag("for_you_unread"),
-                    ) {
-                        Text(
-                            count,
-                            maxLines = 1,
-                            style =
-                                MaterialTheme.typography.labelSmall.copy(
-                                    fontFeatureSettings = "tnum",
-                                ),
-                        )
-                    }
+            OkouChatRowLabel(
+                stringResource(R.string.for_you),
+                Modifier.sidebarRowLine(),
+                trailing = if (entry.unread > 0) OkouChatTrailing.Unread else OkouChatTrailing.None,
+                unread = entry.unread > 0,
+                minHeight = 0.dp,
+                trailingModifier = Modifier.testTag("for_you_unread"),
+            ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        painterResource(R.drawable.ic_volunteer_activism),
+                        contentDescription = null,
+                        tint = okouQuiet(),
+                        modifier = Modifier.size(okouLeadingSize(OkouIconSize.standard)),
+                    )
                 }
             }
         }
     }
 }
 
-private fun Modifier.projectChildIndent(color: Color): Modifier = drawBehind {
-    val inset = 20.5.dp.toPx()
-    val x = if (layoutDirection == LayoutDirection.Ltr) inset else size.width - inset
-    drawLine(color, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
-}
-    .padding(start = 24.dp)
+// As on iOS, a project's chats sit under its name, past the folder's column, their selection pill
+// indented with them; no guide line marks the group.
+@Composable
+private fun Modifier.projectChildIndent(): Modifier =
+    padding(start = okouLeadingSize(OkouControl.statusColumn) + OkouSpace.ten)
 
 @Composable
 internal fun DeleteChatDialog(
@@ -1716,24 +1813,18 @@ internal fun DeleteChatDialog(
 ) {
     OkouConfirmationDialog(
         title = stringResource(R.string.chat_delete_title),
-        confirm = stringResource(R.string.chat_delete),
+        confirm = stringResource(UiR.string.okou_action_delete),
         onDismiss = dismiss,
         onConfirm = confirm,
         confirmEnabled = enabled,
         destructive = true,
     ) {
-        Text(
-            stringResource(
-                R.string.chat_delete_description,
-                chatName?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
-            ),
-        )
+        Text(stringResource(R.string.chat_delete_description))
     }
 }
 
 @Composable
 internal fun DeleteProjectDialog(
-    projectName: String,
     enabled: Boolean,
     dismiss: () -> Unit,
     confirm: () -> Unit,
@@ -1746,11 +1837,28 @@ internal fun DeleteProjectDialog(
         confirmEnabled = enabled,
         destructive = true,
     ) {
-        Text(stringResource(R.string.chat_project_delete_description, projectName))
+        Text(stringResource(R.string.chat_project_delete_description))
     }
 }
 
 private fun projectRowKey(id: String) = "group_$id"
+
+private const val ProjectsDividerKey = "projects_divider"
+
+/**
+ * iOS `OkouListDivider` closing the projects: a hairline in the border color on the page edge, 8 dp
+ * above and below. An inbox with projects but no chats of its own says so under it ([empty]).
+ */
+@Composable
+private fun ProjectsDivider(modifier: Modifier, empty: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth()) {
+        OkouListDivider(
+            Modifier.testTag("projects_divider")
+                .padding(horizontal = SidebarRowPadding, vertical = OkouSpace.sm),
+        )
+        empty()
+    }
+}
 
 private fun projectActionKey(id: String) = "project_actions_$id"
 
@@ -1763,8 +1871,6 @@ private fun ProjectRow(
     organizationFocus: FocusRequester?,
     activity: ProjectActivity?,
     iconMotion: FiniteAnimationSpec<Float>?,
-    runningFrame: LongState,
-    row: Int,
     toggle: () -> Unit,
     newChat: (() -> Unit)?,
     rename: (Boolean) -> Unit,
@@ -1779,7 +1885,6 @@ private fun ProjectRow(
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
 ) {
     val collapsed = activity != null
-    val colors = MaterialTheme.colorScheme
     val locale = LocalConfiguration.current.locales[0]
     val number = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val unread = stringResource(R.string.chat_unread)
@@ -1820,6 +1925,7 @@ private fun ProjectRow(
         }
     }
     val shapes = chatRowShapes()
+    val itemColors = sidebarRowColors()
     ListRowSwipe(
         startAction = Unit.takeIf { newChat != null && !menuOpen && !deleteDialogOpen },
         endAction = null,
@@ -1828,15 +1934,17 @@ private fun ProjectRow(
         icon = { R.drawable.ic_edit_square },
         modifier = modifier,
     ) { swipeModifier ->
-        WithButtonFocusOutline(colors.onSurface, inset = ChatListRowFocusInset) {
+        WithButtonFocusOutline(itemColors.contentColor, inset = ChatListRowFocusInset) {
             ListItem(
                 onClick = toggle,
                 onLongClick = openMenu,
                 onLongClickLabel = stringResource(UiR.string.chat_more_actions),
                 shapes = shapes,
+                colors = itemColors,
+                contentPadding = SidebarRowContentPadding,
                 modifier =
                     swipeModifier
-                        .fillMaxWidth()
+                        .sidebarRow()
                         .contextMenuInput(openMenu)
                         .then(
                             if (organizationFocus == null) Modifier
@@ -1861,7 +1969,7 @@ private fun ProjectRow(
                             }
                         },
             ) {
-                ProjectRowContent(name, archived, activity, runningFrame, row, iconMotion)
+                ProjectRowContent(name, archived, activity, iconMotion)
             }
         }
         val showMenu = menuOpen && canOpenMenu
@@ -1872,7 +1980,7 @@ private fun ProjectRow(
                     if (newChat != null)
                         add(
                             WorkspaceMenuItem(
-                                stringResource(R.string.composer_new_project),
+                                stringResource(UiR.string.composer_new),
                                 R.drawable.ic_edit_square,
                             ) {
                                 restoreMenuFocus = false
@@ -1880,17 +1988,6 @@ private fun ProjectRow(
                                 newChat()
                             },
                         )
-                    add(
-                        WorkspaceMenuItem(
-                            stringResource(R.string.chat_rename_confirm),
-                            R.drawable.ic_edit,
-                            enabled = canRename,
-                        ) {
-                            menuOpen = false
-                            rename(restoreMenuFocus)
-                            restoreMenuFocus = false
-                        },
-                    )
                     for (action in organizationActions) {
                         add(
                             action.copy(
@@ -1904,6 +2001,17 @@ private fun ProjectRow(
                     }
                     add(
                         WorkspaceMenuItem(
+                            stringResource(R.string.chat_rename_confirm),
+                            R.drawable.ic_edit,
+                            enabled = canRename,
+                        ) {
+                            menuOpen = false
+                            rename(restoreMenuFocus)
+                            restoreMenuFocus = false
+                        },
+                    )
+                    add(
+                        WorkspaceMenuItem(
                             stringResource(R.string.chat_project_delete),
                             UiR.drawable.okou_ic_delete,
                             enabled = canDelete,
@@ -1914,7 +2022,12 @@ private fun ProjectRow(
                         },
                     )
                 }
-        WorkspaceMenu(expanded = showMenu, items = items, close = { menuOpen = false })
+        WorkspaceMenu(
+            expanded = showMenu,
+            items = items,
+            separatorsBefore = setOf(items.lastIndex),
+            close = { menuOpen = false },
+        )
     }
 }
 
@@ -1923,8 +2036,6 @@ private fun ProjectRowContent(
     name: String,
     archived: Boolean,
     activity: ProjectActivity?,
-    runningFrame: LongState,
-    row: Int,
     iconMotion: FiniteAnimationSpec<Float>? = null,
 ) {
     val collapsed = activity != null
@@ -1940,13 +2051,33 @@ private fun ProjectRowContent(
         }
     val turn = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -90f else 90f
     val status = activity?.status ?: ChatRowStatus.None
-    val colors = MaterialTheme.colorScheme
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        ProjectFolderIcon(collapsed, expansion)
-        Spacer(Modifier.width(ChatListLeadingIconGap))
+    val okou = LocalOkouColors.current
+    // As iOS `ChatSidebarProjectRow`: the folder sits in the status column so the name starts on
+    // the chat titles' edge, a folded project badges its folder (unread wins over working), and
+    // the row ends with a chevron that points down when open and turns toward the reading
+    // direction as it folds. The name stays regular: the badge carries unread.
+    Row(
+        Modifier.sidebarRowLine(),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.ten),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.width(okouLeadingSize(OkouControl.statusColumn)),
+            contentAlignment = Alignment.Center,
+        ) {
+            when (status) {
+                ChatRowStatus.Unread ->
+                    OkouUnreadBadge(true, Modifier.testTag("project_unread_badge")) {
+                        ProjectFolderIcon(collapsed, expansion)
+                    }
+                ChatRowStatus.Running ->
+                    OkouRunningBadge(true) { ProjectFolderIcon(collapsed, expansion) }
+                else -> ProjectFolderIcon(collapsed, expansion)
+            }
+        }
         Row(
             Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.ten),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1954,32 +2085,33 @@ private fun ProjectRowContent(
                 Modifier.weight(1f, fill = false),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                fontWeight =
-                    if (status == ChatRowStatus.Unread) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = FontWeight.Normal,
             )
             if (archived) {
                 Text(
                     stringResource(R.string.chat_archived),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
+                    color = okou.tokens.mutedForeground,
                 )
             }
-            Icon(
-                painterResource(UiR.drawable.okou_ic_chevron_right),
-                contentDescription = null,
-                tint = colors.onSurfaceVariant,
-                modifier =
-                    Modifier.size(16.dp).graphicsLayer { rotationZ = expansion.value * turn },
-            )
         }
-        ChatStatusGlyph(status, runningFrame, row)
+        Icon(
+            painterResource(UiR.drawable.okou_ic_expand_more),
+            contentDescription = null,
+            tint = okou.quietMark,
+            modifier =
+                Modifier.size(OkouIconSize.standard).graphicsLayer {
+                    rotationZ = (1f - expansion.value) * -turn
+                },
+        )
     }
 }
 
 @Composable
 private fun ProjectFolderIcon(collapsed: Boolean, expansion: State<Float>) {
     val context = LocalContext.current
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    // iOS draws the folder in the supporting text color, a step above the quiet chat marks.
+    val tint = LocalOkouColors.current.tokens.mutedForeground
     // Keep the stock symbols at rest. Only a header that moves needs its own seekable vector.
     val folder by
         remember(context, tint) {
@@ -1998,7 +2130,7 @@ private fun ProjectFolderIcon(collapsed: Boolean, expansion: State<Float>) {
         contentDescription = null,
         tint = tint,
         modifier =
-            Modifier.size(ChatListLeadingIconSize).drawWithContent {
+            Modifier.size(okouLeadingSize(OkouIconSize.standard)).drawWithContent {
                 val progress = expansion.value
                 if (progress == (if (collapsed) 0f else 1f)) {
                     drawContent()
@@ -2042,12 +2174,11 @@ private fun Modifier.contextMenuInput(openMenu: (() -> Unit)?): Modifier {
 private fun ChatRow(
     threadId: String,
     title: String?,
+    working: Boolean,
     pinned: Boolean,
     status: ChatRowStatus,
     hasDraft: Boolean,
     isSelected: Boolean,
-    runningFrame: LongState,
-    row: Int,
     actions: List<ChatRowAction>,
     pendingAction: ChatRowAction?,
     enabled: Boolean,
@@ -2084,9 +2215,16 @@ private fun ChatRow(
                 menuOpen = true
             }
         } else null
+    val parts = remember(title) { title?.takeIf { it.isNotBlank() }?.let(::chatStatusTitle) }
+    // As iOS VoiceOver reads a chat: its status emoji, then every state in the trailing column's
+    // order (working, muted, unread, draft, pinned), so a state hidden behind the drawn mark is
+    // still announced.
     val labels =
         listOfNotNull(
-            status.label(),
+            parts?.emoji?.takeIf { parts.text.isNotBlank() },
+            if (working) stringResource(R.string.chat_active) else null,
+            if (status == ChatRowStatus.Muted) stringResource(R.string.chat_muted) else null,
+            if (status == ChatRowStatus.Unread) stringResource(R.string.chat_unread) else null,
             if (hasDraft) stringResource(R.string.chat_has_draft) else null,
             if (pinned) stringResource(R.string.chat_pinned) else null,
             pendingAction?.let {
@@ -2096,7 +2234,6 @@ private fun ChatRow(
                 )
             },
         )
-    val colors = MaterialTheme.colorScheme
     val readAction = actions.firstOrNull {
         it == ChatRowAction.MarkRead || it == ChatRowAction.MarkUnread
     }
@@ -2104,7 +2241,7 @@ private fun ChatRow(
         it == ChatRowAction.Archive || it == ChatRowAction.Unarchive
     }
     val shapes = chatRowShapes()
-    val itemColors = ListItemDefaults.colors()
+    val itemColors = sidebarRowColors()
     val foreground = if (isSelected) itemColors.selectedContentColor else itemColors.contentColor
     ChatRowSwipe(
         readAction = readAction.takeIf { openMenu != null },
@@ -2113,6 +2250,11 @@ private fun ChatRow(
         modifier = modifier,
         activeSwipe = activeSwipe,
         commitSwipe = commitSwipe,
+        // As on iOS, Delete opens beside Archive and only asks; it never commits on a swipe.
+        deleteAction =
+            ChatRowAction.Delete.takeIf {
+                archiveAction != null && openMenu != null && it in actions
+            },
     ) { swipeModifier ->
         WithButtonFocusOutline(foreground, inset = ChatListRowFocusInset) {
             ListItem(
@@ -2123,9 +2265,10 @@ private fun ChatRow(
                 onLongClickLabel = stringResource(R.string.chat_actions),
                 shapes = shapes,
                 colors = itemColors,
+                contentPadding = SidebarRowContentPadding,
                 modifier =
                     swipeModifier
-                        .fillMaxWidth()
+                        .sidebarRow()
                         .contextMenuInput(openMenu)
                         .focusRequester(rowFocus)
                         .onFocusChanged { rowFocused = it.isFocused }
@@ -2136,35 +2279,32 @@ private fun ChatRow(
                             if (labels.isNotEmpty()) stateDescription = labels.joinToString()
                         },
             ) {
-                val secondaryIconTint =
-                    when {
-                        !enabled -> itemColors.disabledContentColor
-                        isSelected -> itemColors.selectedContentColor
-                        else -> colors.onSurfaceVariant
-                    }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (hasDraft) {
-                        Icon(
-                            painterResource(R.drawable.ic_edit_note),
-                            contentDescription = null,
-                            tint = secondaryIconTint,
-                            modifier =
-                                Modifier.size(ChatListLeadingIconSize).testTag("chat_draft_icon"),
-                        )
-                        Spacer(Modifier.width(ChatListLeadingIconGap))
-                    }
-                    AnimatedTitleText(
-                        text =
-                            title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(UiR.string.composer_new),
-                        transitionKey = threadId,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight =
-                            if (status == ChatRowStatus.Unread) FontWeight.SemiBold else null,
+                // A disabled row dims its marks with its title; otherwise they stay quiet, as on
+                // iOS, selected or not.
+                val markTint = if (enabled) okouQuiet() else itemColors.disabledContentColor
+                val trailing =
+                    OkouChatTrailing.of(
+                        working = working,
+                        muted = status == ChatRowStatus.Muted,
+                        unread = status == ChatRowStatus.Unread,
+                        draft = hasDraft,
+                        pinned = pinned,
                     )
-                    ChatStatusGlyph(status, runningFrame, row, mutedTint = secondaryIconTint)
+                OkouChatRowLabel(
+                    parts?.text?.takeIf { it.isNotBlank() }
+                        ?: parts?.emoji
+                        ?: stringResource(UiR.string.composer_new),
+                    Modifier.sidebarRowLine(),
+                    trailing = trailing,
+                    unread = status == ChatRowStatus.Unread,
+                    minHeight = 0.dp,
+                    titleKey = threadId,
+                    trailingModifier =
+                        if (trailing == OkouChatTrailing.Draft) Modifier.testTag("chat_draft_icon")
+                        else Modifier,
+                    trailingTint = markTint,
+                ) {
+                    OkouChatStatusColumn(parts?.emoji, tint = markTint)
                 }
             }
         }
@@ -2189,6 +2329,7 @@ private fun ChatRow(
         ChatActionMenu(
             expanded = menuOpen && canOpenMenu,
             items = items,
+            heading = title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
             canManage = menuOpen && actions.any { !it.isDirectChatAction() },
             close = { menuOpen = false },
             manage = {
@@ -2207,6 +2348,11 @@ internal fun ChatRowAction.isDirectChatAction(): Boolean =
         this != ChatRowAction.MoveProject &&
         this != ChatRowAction.Delete
 
+/**
+ * iOS `ChatThreadMenu` in its groups: the chat's own [items], then the page's [tools], with the
+ * [heading] naming the chat where the menu opens away from it. Archiving stands apart. Renaming,
+ * its status, moving and deleting are one step further, in the panel that [manage] opens.
+ */
 @Composable
 internal fun ChatActionMenu(
     expanded: Boolean,
@@ -2214,26 +2360,39 @@ internal fun ChatActionMenu(
     canManage: Boolean,
     close: () -> Unit,
     enabled: Boolean = true,
+    tools: List<WorkspaceMenuItem> = emptyList(),
+    heading: String? = null,
     manage: () -> Unit,
 ) {
-    val showManage = expanded && canManage
-    val entries =
-        if (showManage) {
-            items +
+    val archiveKeys =
+        setOf(ChatRowAction.Archive.menuItemKey(), ChatRowAction.Unarchive.menuItemKey())
+    val (archive, main) = items.partition { it.key in archiveKeys }
+    val management =
+        if (expanded && canManage)
+            listOf(
                 WorkspaceMenuItem(
                     stringResource(R.string.chat_manage),
-                    R.drawable.ic_tune,
+                    UiR.drawable.okou_ic_sliders_horizontal,
                     enabled = enabled,
                 ) {
                     close()
                     manage()
-                }
-        } else items
+                },
+            )
+        else emptyList()
+    val entries = mutableListOf<WorkspaceMenuItem>()
+    val separators = mutableSetOf<Int>()
+    for (group in listOf(main + management, tools, archive)) {
+        if (group.isEmpty()) continue
+        if (entries.isNotEmpty()) separators += entries.size
+        entries += group
+    }
     WorkspaceMenu(
         expanded = expanded,
         items = entries,
         close = close,
-        separatorBefore = items.size.takeIf { showManage && it > 0 },
+        separatorsBefore = separators,
+        heading = heading,
     )
 }
 
@@ -2261,7 +2420,7 @@ internal fun ChatRowAction.label(short: Boolean = false): Int =
         ChatRowAction.Unarchive ->
             if (short) R.string.chat_swipe_restore else R.string.chat_unarchive
         ChatRowAction.Delete -> R.string.chat_delete
-        ChatRowAction.Rename -> R.string.chat_rename
+        ChatRowAction.Rename -> R.string.chat_rename_confirm
         ChatRowAction.MoveProject -> R.string.chat_move_project
         ChatRowAction.Pin -> R.string.chat_pin
         ChatRowAction.Unpin -> R.string.chat_unpin
@@ -2280,7 +2439,7 @@ internal fun ChatRowAction.icon(): Int =
         ChatRowAction.Unarchive -> R.drawable.ic_unarchive
         ChatRowAction.Delete -> UiR.drawable.okou_ic_delete
         ChatRowAction.Rename -> R.drawable.ic_edit
-        ChatRowAction.MoveProject -> R.drawable.ic_folder_open
+        ChatRowAction.MoveProject -> R.drawable.ic_folder_input
         ChatRowAction.Pin -> R.drawable.ic_keep
         ChatRowAction.Unpin -> R.drawable.ic_keep_off
         ChatRowAction.MovePinUp -> UiR.drawable.okou_ic_arrow_upward
@@ -2296,38 +2455,7 @@ private fun ChatRowStatus.label(): String? =
         ChatRowStatus.None -> null
     }
 
-@Composable
-private fun ChatStatusGlyph(
-    status: ChatRowStatus,
-    runningFrame: LongState,
-    row: Int,
-    mutedTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    val color = MaterialTheme.colorScheme.primary
-    Box(Modifier.padding(start = 8.dp).size(16.dp), contentAlignment = Alignment.Center) {
-        when (status) {
-            ChatRowStatus.Unread -> Canvas(Modifier.size(8.dp)) { drawCircle(color) }
-            ChatRowStatus.Running -> ChatRunningWave(runningFrame, row)
-            ChatRowStatus.Muted ->
-                Icon(
-                    painterResource(R.drawable.ic_notifications_off),
-                    contentDescription = null,
-                    tint = mutedTint,
-                    modifier = Modifier.size(16.dp),
-                )
-            ChatRowStatus.None -> Unit
-        }
-    }
-}
-
-@Composable
-private fun ChatNotice(message: Int, modifier: Modifier = Modifier) {
-    Text(
-        stringResource(message),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
+@Composable private fun okouQuiet() = LocalOkouColors.current.quietMark
 
 internal fun ChatListFilter.label() =
     when (this) {
@@ -2340,7 +2468,8 @@ internal fun ChatListFilter.label() =
 @DrawableRes
 internal fun ChatListFilter.icon() =
     when (this) {
-        ChatListFilter.Inbox -> R.drawable.ic_inbox
+        // iOS draws every chat outside the archive with message-circle.
+        ChatListFilter.Inbox -> UiR.drawable.okou_ic_chat
         ChatListFilter.Unread -> UiR.drawable.okou_ic_mail
         ChatListFilter.Archived -> R.drawable.ic_archive
         ChatListFilter.Muted -> R.drawable.ic_notifications_off

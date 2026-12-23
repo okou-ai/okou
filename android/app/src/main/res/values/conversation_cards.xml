@@ -1,5 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_slides">Slides</string>
+    <string name="result_document">Document</string>
+    <string name="result_spreadsheet">Spreadsheet</string>
+    <string name="result_preview">Preview %1$s</string>
+    <string name="result_loading_preview">Loading preview</string>
+    <string name="result_load_preview">Tap to load preview</string>
+    <string name="result_download_preview">Tap to download preview</string>
+    <string name="result_retry_preview">Retry preview</string>
+    <string name="result_unavailable">No longer available</string>
+    <string name="result_deliverables">Deliverables</string>
+    <string name="result_deliverables_count">Deliverables (%1$d)</string>
+    <string name="result_view_all">View all</string>
+    <plurals name="result_images">
+        <item quantity="one">%1$d image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <string name="result_denied">No access</string>
     <string name="approval_permissions_requested">Permissions requested</string>
     <string name="approval_connector_permissions">%1$s permissions</string>
     <string name="approval_permission_request">Permission request</string>

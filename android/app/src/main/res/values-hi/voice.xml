@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">आवाज़ रिकॉर्ड करें</string>
     <string name="voice_message">वॉइस मैसेज</string>
-    <string name="voice_short">वॉइस</string>
-    <string name="voice_loading">लोड हो रहा है</string>
-    <string name="voice_clip_position">%1$d / %2$d</string>
+    <string name="voice_loading">वॉइस रिकॉर्डिंग लोड हो रही है</string>
     <string name="voice_recording">रिकॉर्ड हो रहा है</string>
     <string name="voice_time">%1$02d / %2$d से॰</string>
-    <string name="voice_seconds">%1$02d से॰</string>
     <string name="voice_text">टेक्स्ट</string>
     <string name="voice_release_draft">ड्राफ़्ट सहेजने के लिए छोड़ें</string>
     <string name="voice_release_text">टेक्स्ट में बदलने के लिए छोड़ें</string>
     <string name="voice_release_send">भेजने के लिए छोड़ें</string>
-    <string name="voice_stop">रोकें और ड्राफ़्ट सहेजें</string>
-    <string name="voice_play">वॉइस मैसेज चलाएँ</string>
-    <string name="voice_pause">वॉइस मैसेज रोकें</string>
+    <string name="voice_play">वॉइस रिकॉर्डिंग चलाएँ</string>
+    <string name="voice_pause">वॉइस रिकॉर्डिंग रोकें</string>
     <string name="voice_delete">वॉइस ड्राफ़्ट हटाएँ</string>
     <string name="voice_clip">क्लिप %1$d / %2$d</string>
-    <string name="voice_converting">टेक्स्ट में बदला जा रहा है…</string>
-    <string name="voice_dismiss">बंद करें</string>
+    <string name="voice_converting">टेक्स्ट तैयार हो रहा है…</string>
     <string name="voice_permission">रिकॉर्ड करने के लिए माइक्रोफ़ोन की अनुमति दें।</string>
     <string name="voice_hold_again">माइक्रोफ़ोन फिर से दबाकर रखें।</string>
     <string name="voice_record_failed">रिकॉर्ड नहीं हो सका। फिर से कोशिश करें।</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">आवाज़ नहीं मिली।</string>
     <string name="dictation_failed">टेक्स्ट में नहीं बदल सका।</string>
     <string name="dictation_changed">टेक्स्ट बदल गया।</string>
+    <string name="voice_discard">रिकॉर्डिंग हटाएँ</string>
+    <string name="voice_send_recording">रिकॉर्डिंग भेजें</string>
+    <string name="voice_transcribe">रिकॉर्डिंग को टेक्स्ट में बदलें</string>
+    <string name="voice_uploading">रिकॉर्डिंग अपलोड हो रही है…</string>
+    <string name="voice_retry">वॉइस रिकॉर्डिंग फिर से आज़माएँ</string>
 </resources>

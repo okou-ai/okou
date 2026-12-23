@@ -93,6 +93,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         IntRect(0, 120, 200, 160),
                         100,
                         tag = "suggestion_popup",
+                        title = "Suggestions",
+                        onDismiss = {},
                     ) {
                         Box(Modifier.size(40.dp))
                     }
@@ -153,32 +155,21 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun inactiveDirectoryCardReturnPreservesKeyboardFocusUntilInteractive() {
-        var returnType by mutableStateOf<WorkspaceSearchType?>(WorkspaceSearchType.Workflows)
+    fun inactiveCategoryReturnPreservesKeyboardFocusUntilInteractive() {
+        val search = ChatSearchState().apply { requestTypeFocus() }
         renderNav(LocalInputModeManager provides keyboardMode) {
-            WorkspaceSearchDirectoryEntries(
-                listOf(WorkspaceSearchDirectory.Workflows),
-                workflowCount = 2,
-                connectedServiceCount = null,
-                enabled = true,
-                returnType = returnType,
-                onReturnHandled = { returnType = null },
-                onSelect = {},
-            )
+            WorkspaceSearchScreen(ChatListUiState(confirmedAt = 1L), search, onOpen = {})
         }
         drag()
-        compose.runOnIdle { assertEquals(WorkspaceSearchType.Workflows, returnType) }
+        compose.runOnIdle { assertTrue(search.typeFocusRequested) }
         commitBack()
-        compose.runOnIdle { assertNull(returnType) }
-        compose.onNodeWithTag("search_directory_Workflows").assertIsFocused()
+        compose.runOnIdle { assertFalse(search.typeFocusRequested) }
+        compose.onNodeWithTag("search_type_All").assertIsFocused()
     }
 
     @Test
     fun inactiveArtifactReturnFocusDefersUntilLayerBecomesInteractive() {
         var toolbarRestored = 0
-        val source = ArtifactSourceChat(id = "source-chat", title = "Source chat")
-        val preview =
-            ArtifactPreviewState("art-1", ArtifactItem("art-1", "Summary", ArtifactKind.File, null))
         renderNav {
             Column(Modifier.fillMaxSize()) {
                 ImageViewerToolbar(
@@ -198,13 +189,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         drag()
-        compose.runOnIdle {
-            assertEquals(0, toolbarRestored)
-        }
+        compose.runOnIdle { assertEquals(0, toolbarRestored) }
         commitBack()
-        compose.runOnIdle {
-            assertEquals(1, toolbarRestored)
-        }
+        compose.runOnIdle { assertEquals(1, toolbarRestored) }
     }
 
     @Test
@@ -536,6 +523,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             appBarHeight = 0.dp,
                             openUploadedAttachment = null,
                             attachmentImages = null,
+                            scene = rememberForYouScene(state),
                         )
                     }
                 }

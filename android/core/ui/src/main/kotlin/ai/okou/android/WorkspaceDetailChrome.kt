@@ -170,7 +170,6 @@ fun WorkspaceDetailTopBar(
     title: String,
     modifier: Modifier = Modifier,
     titleTransitionKey: Any? = null,
-    titleActionModifier: Modifier? = null,
     subtitle: (@Composable () -> Unit)? = null,
     titleStyle: TextStyle = OkouTopAppBarDefaults.titleStyle,
     wrapTitle: Boolean = false,
@@ -213,8 +212,7 @@ fun WorkspaceDetailTopBar(
                     )
                 }
                 Column(
-                    Modifier.layoutId(DETAIL_TOP_BAR_TITLE)
-                        .then(titleActionModifier?.padding(DetailTitleGap) ?: Modifier),
+                    Modifier.layoutId(DETAIL_TOP_BAR_TITLE),
                     verticalArrangement = Arrangement.Center,
                 ) {
                     AnimatedTitleText(
@@ -259,9 +257,7 @@ fun WorkspaceDetailTopBar(
             val titleStart =
                 if (backPlaceable != null) startInset + backPlaceable.width + titleGap.roundToPx()
                 else noBackTitleStartInset.roundToPx()
-            // Grow the action into the gaps while keeping the original text bounds.
-            val outset = if (titleActionModifier != null) gap else 0
-            val titleWidth = (contentEnd - titleStart + 2 * outset).coerceAtLeast(0)
+            val titleWidth = (contentEnd - titleStart).coerceAtLeast(0)
             val inlineWidth =
                 if (visibleActions != null)
                     (titleWidth - visibleActions.width - gap).coerceAtLeast(0)
@@ -276,7 +272,7 @@ fun WorkspaceDetailTopBar(
                 )
             layout(width, constraints.constrainHeight(height)) {
                 backPlaceable?.placeRelative(startInset, (height - backPlaceable.height) / 2)
-                heading.placeRelative(titleStart - outset, (height - heading.height) / 2)
+                heading.placeRelative(titleStart, (height - heading.height) / 2)
                 if (visibleActions != null) {
                     visibleActions.placeRelative(
                         contentEnd - visibleActions.width,

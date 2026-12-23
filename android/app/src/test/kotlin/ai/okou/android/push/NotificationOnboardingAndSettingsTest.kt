@@ -171,8 +171,8 @@ class NotificationOnboardingAndSettingsTest {
 
     private fun typeMessageUntilSendReady(text: String, openNewChat: Boolean = false) {
         if (openNewChat) {
-            waitNode(hasText("New chat"))
-            compose.onNodeWithText("New chat").performClick()
+            waitNode(hasText("New Message"))
+            compose.onNodeWithText("New Message").performClick()
         } else {
             waitNode(hasSetTextAction())
         }
@@ -227,7 +227,7 @@ class NotificationOnboardingAndSettingsTest {
     fun firstAcceptedSendPromptsPostNotificationsAtMostOnceAndNeverOnColdLaunch() {
         val registrar = installPushRegistrar(denyPostNotifications = true)
         withMainActivity { scenario ->
-            waitNode(hasText("New chat"))
+            waitNode(hasText("New Message"))
             // Cold launch must never prompt for POST_NOTIFICATIONS.
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()

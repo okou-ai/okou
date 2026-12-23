@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">このワークスペースを開けませんでした。</string>
     <string name="auth_sign_out_failed">ログアウトできませんでした。</string>
     <string name="controls_stop">実行中の作業を停止</string>
-    <string name="controls_stop_failed">タスクを停止できませんでした。</string>
     <string name="settings">設定</string>
     <string name="auth_preparing_workspace">ワークスペースを準備しています…</string>
     <string name="auth_choose_workspace">ワークスペースを選択</string>
@@ -30,7 +29,6 @@
     <string name="auth_create_workspace">ワークスペースを作成</string>
     <string name="auth_create_workspace_pending">ワークスペースを作成中…</string>
     <string name="auth_create_workspace_failed">ワークスペースを作成できませんでした。</string>
-    <string name="composer_new_project">このプロジェクトで新しいチャット</string>
     <string name="composer_message">メッセージ</string>
     <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
     <string name="composer_send_to">送信先</string>
@@ -38,7 +36,6 @@
     <string name="composer_project_target_unavailable">このプロジェクトは利用できません。別の送信先を選択してください。</string>
     <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
     <string name="composer_project_destination">%1$s。送信先：%2$s</string>
-    <string name="composer_retry">同じメッセージを再送</string>
     <string name="updates_open_settings">設定を開く</string>
     <string name="settings_sign_out_title">Okou からサインアウトしますか？</string>
     <string name="settings_sign_out_body">この端末で現在のアカウントからのみログアウトします。下書きはこのアカウントに保持されます。</string>
@@ -116,5 +113,9 @@
     <string name="settings_open_web">ウェブで Okou を開く</string>
     <string name="settings_signed_in">サインイン済み</string>
     <string name="settings_workspace">ワークスペース</string>
+    <string name="composer_accept_followup">提案を使う</string>
+    <string name="composer_stopping">停止中…</string>
+    <string name="composer_no_project">プロジェクトなし</string>
     <string name="composer_model_settings">モデル設定</string>
+    <string name="composer_model_attention">モデル設定を確認してください</string>
 </resources>

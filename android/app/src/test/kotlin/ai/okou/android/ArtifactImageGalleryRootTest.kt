@@ -495,7 +495,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun searchKeepsTheQueryAndResultScopeAfterPaging() {
         val fixture = installGallery()
-        desc("Search workspace").performClick()
+        desc("Search").performClick()
         val scope = tag("search_type_Artifacts")
         val query = tag("chat_search_query")
         scope.performClick()

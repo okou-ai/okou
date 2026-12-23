@@ -43,7 +43,6 @@
         <item quantity="many">%d autres adresses non remises</item>
         <item quantity="other">%d autres adresses non remises</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Ouvrez Gmail pour consulter ou télécharger les pièces jointes.</string>
     <string name="mail_review_gmail_read">Vérifier l’accès</string>
     <string name="mail_review_gmail_read_required">Google a besoin de votre accord pour afficher cet e-mail.</string>
     <string name="mail_review_gmail_trash">Mettre à la corbeille</string>

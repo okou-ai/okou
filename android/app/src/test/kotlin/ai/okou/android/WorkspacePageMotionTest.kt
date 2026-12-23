@@ -1,11 +1,13 @@
 package ai.okou.android
 
+import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ConversationShareChrome
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberWorkspacePageState
 import androidx.activity.ComponentActivity
@@ -23,11 +25,13 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +50,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -64,6 +69,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val TITLE_TEST_DATE = "2026-12-14T00:00:00.000Z"
+
 private const val TITLE_CHAT_A = "11111111-1111-4111-8111-111111111111"
 
 @RunWith(RobolectricTestRunner::class)
@@ -74,7 +80,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     @get:Rule
     override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
     private val page = mutableStateOf(false)
+
     private val hostEnabled = mutableStateOf(true)
     @Volatile private var activeDetail = false
 
@@ -219,6 +227,52 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     }
 
     @Test
+    fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
+        val preview = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme(false) {
+                OkouNavDisplay(
+                    backStack = if (preview.value) listOf(false, true) else listOf(false),
+                    modifier = Modifier.size(240.dp).testTag("viewport"),
+                    transition = { _, opening, _ ->
+                        artifactPreviewTransition(
+                            if (opening) WorkspacePageDirection.Push
+                            else WorkspacePageDirection.Pop,
+                        )
+                    },
+                ) { opened ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(if (opened) Color.Blue else Color.Red)
+                            .testTag(if (opened) "viewer" else "source")
+                            .clickable {},
+                    )
+                }
+            }
+        }
+        compose.runWithManualClock {
+            assertEquals(Color.Red, pixels("viewport").center())
+            compose.runOnIdle { preview.value = true }
+            // The page covers the middle on its way up, while its source still shows above it.
+            val opening = transitionFrame("viewport") { it.blue > 0.95f }
+            assertEquals(0f, opening[opening.width / 2, 0].blue)
+            assertEquals(Color.Blue, opening[0, opening.height - 1])
+            assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
+            compose.onNodeWithTag("source").assertDoesNotExist()
+
+            compose.runOnIdle { preview.value = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("viewer").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(48)
+            val leaving = pixels("viewport")
+            assertEquals(0f, leaving[leaving.width / 2, 0].blue)
+            assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
+            compose.mainClock.advanceTimeBy(OkouMotion.transitionMillis.toLong())
+            assertEquals(Color.Red, pixels("viewport").center())
+        }
+    }
+
+    @Test
     fun shareChromeCrossfadesOnlyItsPixelsAndSettlesAtZeroScale() {
         val sharing = mutableStateOf(false)
         compose.setOkouContent {
@@ -301,6 +355,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 search.selectType(WorkspaceSearchType.Artifacts)
+                // The held clock does not deliver a write made outside of composition by itself.
+                Snapshot.sendApplyNotifications()
             }
             advance(32)
             artifacts.assertIsSelected()
@@ -686,4 +742,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
         return "Expected identical pixels, found $diffs differences.$first"
     }
+
+    private val scale = mutableFloatStateOf(1f)
 }

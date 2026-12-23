@@ -37,7 +37,6 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">외 %d개 주소 반송됨</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Gmail에서 첨부파일을 확인하거나 다운로드하세요.</string>
     <string name="mail_review_gmail_read">액세스 검토</string>
     <string name="mail_review_gmail_read_required">이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.</string>
     <string name="mail_review_gmail_trash">휴지통으로 이동</string>

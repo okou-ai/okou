@@ -6,4 +6,6 @@
     <string name="composer_mention_no_match">没有匹配的对话或项目</string>
     <string name="composer_mention_chat_item">%1$s，对话</string>
     <string name="composer_mention_project_item">%1$s，项目</string>
+    <string name="composer_mention_computer_item">%1$s，电脑</string>
+    <string name="composer_suggestions_dismiss">关闭建议</string>
 </resources>

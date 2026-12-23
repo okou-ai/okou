@@ -432,19 +432,13 @@ internal class WorkspaceBackStackTransitionsTest {
         val external = linkReturn(artifact = RetainedExternalImagePreview)
         assertNull(linkReturnPage(external))
         val resolvedExt =
-            linkReturnPage(
-                external,
-                externalId = { "https://img.example/1.png" },
-            )
+            linkReturnPage(external, externalId = { "https://img.example/1.png" })
                 as WorkspaceDetailPage.InlineArtifact
         assertEquals("https://img.example/1.png", resolvedExt.link)
 
         val mermaid = linkReturn(artifact = MermaidChatImageSource)
         assertNull(
-            linkReturnPage(
-                mermaid,
-                activeLink = { MermaidChatImageSource },
-            ),
+            linkReturnPage(mermaid, activeLink = { MermaidChatImageSource }),
         )
         val visit =
             ArtifactPreviewVisit(
@@ -553,6 +547,15 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertFalse(searchPredictiveBack(wide = false, find = true))
+        // Search's own exit follows the gesture only from its first page.
+        assertFalse(
+            searchPredictiveBack(
+                wide = true,
+                find = true,
+                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false),
+                all = false,
+            ),
+        )
         assertFalse(
             searchPredictiveBack(
                 wide = true,
@@ -571,7 +574,8 @@ internal class WorkspaceBackStackTransitionsTest {
             search: Boolean,
             hub: HubDetailKind?,
             owns: Boolean,
-        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns))
+            all: Boolean = true,
+        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns, all))
         checkStep(
             WorkspaceFallbackBackStep.CloseCodeReader,
             code = true,
@@ -599,6 +603,22 @@ internal class WorkspaceBackStackTransitionsTest {
             search = true,
             hub = null,
             owns = true,
+        )
+        checkStep(
+            WorkspaceFallbackBackStep.ShowAllSearch,
+            code = false,
+            search = true,
+            hub = null,
+            owns = true,
+            all = false,
+        )
+        checkStep(
+            WorkspaceFallbackBackStep.CloseHubConnectorDetail,
+            code = false,
+            search = true,
+            hub = HubDetailKind.Connector,
+            owns = true,
+            all = false,
         )
         checkStep(
             WorkspaceFallbackBackStep.Back,
@@ -648,6 +668,7 @@ internal class WorkspaceBackStackTransitionsTest {
                 searchActive = true,
                 selectedHubDetail = HubDetailKind.Computer,
                 searchOwnsFallbackBack = true,
+                searchShowsAll = false,
             ),
         )
     }
@@ -891,9 +912,11 @@ internal class WorkspaceBackStackTransitionsTest {
         wide: Boolean,
         find: Boolean,
         guards: WorkspaceWorkflowGuards? = null,
+        all: Boolean = true,
     ) =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = true,
+            searchShowsAll = all,
             selectedHubDetail = null,
             showList = true,
             hasActiveShare = false,

@@ -325,12 +325,12 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(
                 1,
                 compose
-                    .onAllNodesWithTag("conversation_share_preview", useUnmergedTree = true)
+                    .onAllNodesWithTag("conversation_share_create", useUnmergedTree = true)
                     .fetchSemanticsNodes()
                     .size,
             )
         }
-        tag("conversation_share_preview").assertIsDisplayed()
+        tag("conversation_share_create").assertIsDisplayed()
     }
 
     @Test

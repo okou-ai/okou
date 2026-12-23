@@ -297,10 +297,10 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
                     .getUnclippedBoundsInRoot()
                     .bottom
 
-        assertEquals(8.dp, gap())
+        assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
         compose.onNodeWithText("Saved").assertIsDisplayed()
-        assertEquals(4.dp, gap())
+        assertEquals(8.dp, gap())
     }
 
     @Test

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_workflow_references">참조</string>
     <string name="composer_workflow_title">워크플로</string>
     <string name="composer_workflow_search">워크플로 검색</string>
     <string name="composer_workflow_recent">최근 사용</string>

@@ -21,6 +21,7 @@ import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.rememberConversationReadVisit
@@ -1143,9 +1144,11 @@ internal fun rememberWorkspaceBackNavigation(
         !directTool && settings != null && settings != SettingsDestination.Instructions
     val searchOwnsFallbackBack =
         hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
+    val searchShowsAll = state.activeHubSearch.type == WorkspaceSearchType.All
     val searchPredictiveBackEnabled =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = searchOwnsFallbackBack,
+            searchShowsAll = searchShowsAll,
             selectedHubDetail = hub.selectedHubDetail,
             showList = state.showList,
             hasActiveShare = activeShare != null,
@@ -1398,6 +1401,7 @@ internal fun rememberWorkspaceBackNavigation(
             searchActive = hub.searchActive,
             selectedHubDetail = hub.selectedHubDetail,
             searchOwnsFallbackBack = searchOwnsFallbackBack,
+            searchShowsAll = searchShowsAll,
         )
     return WorkspaceBackNavigation(
         screen = screen,
@@ -1433,6 +1437,7 @@ internal fun WorkspaceBackHandlers(
                     state.actions.closeHubConnectorDetail()
                 WorkspaceFallbackBackStep.CloseHubComputerDetail ->
                     state.actions.closeHubComputerDetail()
+                WorkspaceFallbackBackStep.ShowAllSearch -> state.actions.searchBack()
                 WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }

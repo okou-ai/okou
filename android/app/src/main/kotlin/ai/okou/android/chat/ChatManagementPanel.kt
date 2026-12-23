@@ -179,8 +179,9 @@ internal fun ChatManagementPanel(
                     return
                 }
                 projectMovePage(
-                    list.projectMoveDestinations(thread),
-                    canMoveOutside = thread.projectId != null,
+                    list.projects.filter { it.archived != true },
+                    currentProjectId = thread.projectId,
+                    dismiss = ::close,
                     move = move,
                     nameProject = nameProject,
                 )

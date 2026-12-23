@@ -158,7 +158,7 @@ class ConnectorSheetLayoutTest {
             val skeletons = compose.onAllNodesWithTag(skeletonTag)
             val searchBounds = searchBar.getUnclippedBoundsInRoot()
             val filterBounds = filter.getUnclippedBoundsInRoot()
-            assertTrue(filterBounds.right >= compose.onNode(row).getUnclippedBoundsInRoot().right)
+            assertEquals(filterBounds.right, compose.onNode(row).getUnclippedBoundsInRoot().right)
             filter
                 .assertWidthIsEqualTo(48.dp)
                 .assertHeightIsEqualTo(48.dp)

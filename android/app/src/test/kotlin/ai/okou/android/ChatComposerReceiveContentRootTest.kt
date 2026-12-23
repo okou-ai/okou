@@ -58,6 +58,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -287,10 +288,10 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 
     private fun openFocusedInput(draft: String? = null): SemanticsNodeInteraction {
         (compose.activity.application as ComposerRootApplication).contextGate.countDown()
-        node(hasText("New chat") and hasClickAction()).performClick()
+        compose.onNode(hasText("New Message") and hasClickAction()).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
-        return input().assertIsDisplayed().apply {
+        return compose.onNodeWithTag("message_input").assertIsDisplayed().apply {
             performClick()
             if (draft != null) performTextInput(draft)
         }

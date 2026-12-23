@@ -490,7 +490,7 @@ class NativeUpdateTest {
                 if (detailsOpen) awaitFocusedWindowShowing(updateTitle, without = back)
             }
             device.awaitChatList(app)
-            val searchLabel = app.getString(R.string.chat_search_workspace)
+            val searchLabel = app.getString(R.string.chat_search_short)
             val search = app.pkgDesc(searchLabel)
             val searchBounds = button(search).visibleBounds
             val density = app.resources.displayMetrics.density

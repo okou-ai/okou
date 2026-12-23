@@ -1,10 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.okouBrandColorScheme
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
@@ -12,7 +14,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -38,9 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +47,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -63,14 +61,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -85,7 +79,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -104,7 +97,6 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -181,68 +173,7 @@ internal class VoiceHold(
 }
 
 @Composable
-internal fun ComposerActionButton(
-    capture: () -> VoiceCapture?,
-    request: ((Boolean) -> Unit)?,
-    enabled: Boolean,
-    onSend: () -> Unit,
-    modifier: Modifier = Modifier,
-    composerSize: IntSize = IntSize.Zero,
-) {
-    val showMic = request != null
-    val target = if (showMic) 1f else 0f
-    val progress =
-        if (rememberReducedMotion()) null
-        else
-            animateFloatAsState(
-                target,
-                tween(OkouMotion.chromeMillis, easing = OkouMotion.standard),
-                label = "Composer microphone",
-            )
-    var hold by remember { mutableStateOf<VoiceHold?>(null) }
-    VoiceOverlay(hold?.takeIf { showMic && it.capture === capture() }, composerSize)
-    val label = stringResource(if (showMic) R.string.voice_record else UiR.string.composer_send)
-    // Keep tracking the button across the role switch. A draft can arrive before the
-    // keyboard moves Send during the popup's exit fade.
-    val actionModifier =
-        modifier
-            .semantics { contentDescription = label }
-            .voiceGesture(capture, request, enabled) { hold = it }
-    // Retire the old press and semantics immediately. Only the glyphs share the transition.
-    val colors = MaterialTheme.colorScheme
-    key(showMic) {
-        WithButtonFocusOutline(if (enabled) colors.onPrimary else colors.onSurface) {
-            FilledIconButton(
-                onClick = { if (request == null) onSend() else request(false) },
-                enabled = enabled,
-                shape = CircleShape,
-                modifier = actionModifier,
-            ) {
-                // A graphics layer on each icon would expose child semantics and separate the
-                // Android accessibility label from the clickable button.
-                val mic = painterResource(R.drawable.ic_mic)
-                val send = painterResource(UiR.drawable.okou_ic_arrow_upward)
-                val tint = ColorFilter.tint(LocalContentColor.current)
-                Canvas(Modifier.size(24.dp)) {
-                    val fraction = progress?.value ?: target
-                    fun glyph(painter: Painter, diameter: Float, alpha: Float) {
-                        if (alpha == 0f) return
-                        val side = diameter * (.75f + .25f * alpha)
-                        val inset = (size.width - side) / 2f
-                        translate(inset, inset) {
-                            with(painter) { draw(Size(side, side), alpha, tint) }
-                        }
-                    }
-                    glyph(mic, size.width, fraction)
-                    glyph(send, 20.dp.toPx(), 1f - fraction)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Modifier.voiceGesture(
+internal fun Modifier.voiceGesture(
     capture: () -> VoiceCapture?,
     request: ((Boolean) -> Unit)?,
     enabled: Boolean,
@@ -382,7 +313,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 clippingEnabled = false,
             ),
     ) {
-        val colors = MaterialTheme.colorScheme
+        val colors = okouBrandColorScheme()
         // The platform can inset the popup below system bars independently of the activity.
         var popup by remember { mutableStateOf(Offset.Unspecified) }
         // Starting the hold can finish a pending layout change. Freeze the latest mic center
@@ -411,10 +342,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
             val mic = with(density) { MicDiameter.toPx() / 2 }
             LaunchedEffect(activeHeld, reduced) {
                 if (activeHeld == null) {
-                    opacity.animateTo(
-                        0f,
-                        tween(OkouMotion.pressMillis, easing = OkouMotion.accelerate),
-                    )
+                    opacity.animateTo(0f, OkouMotion.press())
                     return@LaunchedEffect
                 }
                 try {
@@ -423,7 +351,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         launch {
                             reveal.animateTo(
                                 1f,
-                                tween(400, easing = FastOutSlowInEasing),
+                                tween(OkouMotion.holdRevealMillis, easing = FastOutSlowInEasing),
                             )
                         }
                         // The card diagonal covers every possible mic position, including RTL.
@@ -502,8 +430,10 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     )
                 VoiceTimer(capture.seconds, large = !compact)
                 if (available > 148.dp * density.fontScale) {
-                    VoiceWaveform(
+                    OkouLiveWaveform(
                         capture.levels,
+                        capture.lastSampleNanos,
+                        VoiceLevelMillis,
                         Modifier.fillMaxWidth(.84f)
                             .weight(1f, fill = false)
                             .height(if (compact) 40.dp else 88.dp),
@@ -559,9 +489,11 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
     }
 }
 
+/** A hold's target: the floating controls' surface at rest, the brand fill while it is chosen. */
 @Composable
 private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, selected: Boolean) {
-    val colors = MaterialTheme.colorScheme
+    val colors = okouBrandColorScheme()
+    val okou = LocalOkouColors.current
     val diameter = with(LocalDensity.current) { (radius * 2).toDp() }
     val target = if (selected) 1f else 0f
     val highlight =
@@ -569,18 +501,18 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
         else
             animateFloatAsState(
                     target,
-                    tween(OkouMotion.pressMillis, easing = OkouMotion.standard),
+                    OkouMotion.press(),
                     label = "Voice target",
                 )
                 .value
-    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, highlight)
+    val foreground = lerp(colors.onSurface, colors.onPrimary, highlight)
     Column(
         Modifier.absoluteOffset { (center - Offset(radius, radius)).round() }
             .size(diameter)
-            .background(lerp(colors.secondaryContainer, colors.primary, highlight), CircleShape)
+            .background(lerp(okou.floatingControl, colors.primary, highlight), CircleShape)
             .border(
                 (1f + highlight).dp,
-                lerp(colors.outlineVariant, colors.onPrimary, highlight),
+                lerp(okou.floatingControlEdge, colors.onPrimary, highlight),
                 CircleShape,
             )
             .padding(6.dp),
@@ -607,10 +539,12 @@ private fun VoiceBubble(center: Offset, radius: Float, icon: Int, label: Int, se
 
 @Composable
 internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
+    val colors = okouBrandColorScheme()
     val typography = MaterialTheme.typography
+    // The time is the page's one heading during a hold (iOS Title), and supporting text in a short
+    // window (subheadline).
     val style =
-        (if (large) typography.displaySmall else typography.titleMedium).copy(
+        (if (large) typography.headlineMedium else typography.bodyMedium).copy(
             fontFeatureSettings = "tnum",
         )
     val sample = stringResource(R.string.voice_time, 0, VoiceCaptureSeconds)
@@ -623,34 +557,15 @@ internal fun VoiceTimer(seconds: Int, large: Boolean = false) {
     Text(
         stringResource(R.string.voice_time, seconds, VoiceCaptureSeconds),
         modifier = Modifier.width(width),
-        color = if (seconds >= VoiceCaptureSeconds - 10) colors.error else colors.onSurface,
+        color =
+            when {
+                seconds >= VoiceCaptureSeconds - 10 -> colors.error
+                large -> colors.onSurface
+                else -> colors.onSurfaceVariant
+            },
         style = style,
         textAlign = TextAlign.Center,
         softWrap = false,
         maxLines = 1,
     )
-}
-
-@Composable
-internal fun VoiceWaveform(levels: List<Float>, modifier: Modifier) {
-    val color = MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        val count = (size.width / 6.dp.toPx()).roundToInt().coerceIn(1, 48)
-        val stride = size.width / count
-        val middle = size.height / 2
-        for (i in 0 until count) {
-            val sample =
-                if (levels.size > count) i * levels.size / count else levels.size - count + i
-            val peak = levels.getOrNull(sample) ?: 0f
-            val half = maxOf(1.dp.toPx(), peak * middle * .94f)
-            val x = stride * (i + .5f)
-            drawLine(
-                color,
-                Offset(x, middle - half),
-                Offset(x, middle + half),
-                strokeWidth = minOf(stride * .6f, 4.dp.toPx()),
-                cap = StrokeCap.Round,
-            )
-        }
-    }
 }

@@ -47,9 +47,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -57,6 +59,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -573,6 +576,25 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
             "Thread\tColor\tNotes\nRelease (/chats/$CHAT_IN_PROJECT)\t#336699\t$note",
             clipboard(),
         )
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun pictureKeepsItsFrameAndOpensBesideALongValue() {
+        val image = "https://a.okou.io/aaaaaaaaaa.png"
+        var opened: String? = null
+        showTable(
+            "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
+            ChatArtifactActions({ link, _ -> opened = link }, null, {}),
+        )
+        compose
+            .onNodeWithContentDescription("Preview Map", substring = true)
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(200.dp)
+            .assertHeightIsEqualTo(180.dp)
+            .performClick()
+        assertEquals(image, opened)
     }
 
     private fun assertSingleLine(label: String, withIcon: Boolean = false) {

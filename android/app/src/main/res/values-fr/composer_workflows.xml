@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_workflow_references">Références</string>
     <string name="composer_workflow_title">Workflows</string>
     <string name="composer_workflow_search">Rechercher des workflows</string>
     <string name="composer_workflow_recent">Utilisés récemment</string>

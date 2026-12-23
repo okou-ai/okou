@@ -55,11 +55,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -175,11 +173,11 @@ class SavedUiStateTest {
                 workspacePreparation = preparation,
             )
         }
-        val noMatches = compose.onNodeWithText("No matching messages")
+        val noMatches = compose.onNodeWithText("No results")
         val unavailable = compose.onNodeWithText("Couldn’t load")
         noMatches.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(280)
-        compose.onNodeWithContentDescription("Searching…").assertIsDisplayed()
+        compose.onNodeWithText("Searching messages…").assertIsDisplayed()
         idle { preparation = SearchRead.Failed }
         unavailable.assertIsDisplayed()
         noMatches.assertDoesNotExist()
@@ -351,7 +349,7 @@ class SavedUiStateTest {
 
         val query = compose.onNodeWithTag("chat_search_query")
         val messages = compose.onNodeWithTag("search_type_Messages")
-        val feedback = compose.onNodeWithContentDescription("Searching…")
+        val feedback = compose.onNodeWithText("Searching messages…")
         query.performTextInput("Release")
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(320)
@@ -558,7 +556,7 @@ class SavedUiStateTest {
         get() = compose.onNodeWithText("Some search results are temporarily unavailable.")
 
     private val searchProgress =
-        hasContentDescription("Searching…") and
+        hasText("Searching messages…") and
             SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test

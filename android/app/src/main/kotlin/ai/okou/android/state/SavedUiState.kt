@@ -99,6 +99,26 @@ internal fun rememberForYouFocusReturn(): MutableState<ForYouFocusReturn?> = rem
     mutableStateOf(null)
 }
 
+/** The greeting drawn for a new chat, kept while the page is. */
+@Composable internal fun rememberTaglineDraw(draw: () -> Int): Int = rememberSaveable { draw() }
+
+/** Whether a message has been sending long enough to say so. */
+@Composable
+internal fun rememberSlowSendShown(messageId: String): MutableState<Boolean> =
+    rememberSaveable(messageId) { mutableStateOf(false) }
+
+/** The id of the shared link that was last copied. */
+@Composable
+internal fun rememberCopiedShareLink(): MutableState<String?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+/** Whether a reply lists every result it made. */
+@Composable
+internal fun rememberAllReplyArtifacts(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
 @Composable
 internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
@@ -357,7 +377,6 @@ internal enum class ComposerOptionsPage {
     Options,
     Model,
     ModelList,
-    Workflow,
 }
 
 internal data class ComposerOptionsPresentation(
@@ -493,15 +512,16 @@ internal class ChatSearchState(
 
     val returnFocus = DirectoryReturnFocus()
 
-    var directoryCardReturnType by mutableStateOf<WorkspaceSearchType?>(null)
+    /** Keyboard focus goes to the selected category's chip, whose page it just returned to. */
+    var typeFocusRequested by mutableStateOf(false)
         private set
 
-    fun rememberDirectoryCard(type: WorkspaceSearchType) {
-        directoryCardReturnType = type
+    fun requestTypeFocus() {
+        typeFocusRequested = true
     }
 
-    fun clearDirectoryCardReturn() {
-        directoryCardReturnType = null
+    fun typeFocusHandled() {
+        typeFocusRequested = false
     }
 
     val readAnnouncements = PaneReadAnnouncements()
@@ -520,7 +540,6 @@ internal class ChatSearchState(
         val nextKeyword = value.trim()
         if (keyword != nextKeyword) {
             scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
-            clearDirectoryCardReturn()
             resetPosition()
         }
     }
@@ -528,7 +547,6 @@ internal class ChatSearchState(
     fun selectType(value: WorkspaceSearchType) {
         if (type == value) return
         scope = scope.copy(type = value, startedAt = markScopeStart())
-        if (value != WorkspaceSearchType.All) clearDirectoryCardReturn()
         resetPosition()
     }
 

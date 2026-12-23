@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
@@ -69,9 +70,12 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
@@ -115,6 +119,21 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private val search = mutableStateOf(false)
 
     @Test
+    fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
+        motion.scaleFactor = 0f
+        setScaledContent { ContentReadProgress(R.string.chat_loading, visible = true) }
+        val indicator = compose.onNodeWithContentDescription("Loading chats…")
+        assertEquals(
+            ProgressBarRangeInfo.Indeterminate,
+            indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
+        )
+        val pixels = indicator.captureToImage().toPixelMap()
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
+        assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
+    }
+
+    @Test
     fun interruptedFadesKeepTheSpecifiedTimingAndTheNativeIndicatorPhase() {
         val visible = mutableStateOf(false)
         val startReference = mutableStateOf(false)
@@ -131,7 +150,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                             .testTag("subject"),
                     ) {
                         ContentReadProgress(
-                            R.string.chat_syncing,
+                            R.string.chat_loading,
                             visible = visible.value,
                             modifier = Modifier.testTag("bar"),
                         )
@@ -152,11 +171,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 }
             }
         }
-        val subject = tag("subject")
-        val bar = tag("bar")
-        val description = desc("Syncing chats…")
+        val subject = compose.onNodeWithTag("subject")
+        val bar = compose.onNodeWithTag("bar")
+        val description = compose.onNodeWithContentDescription("Loading chats…")
         val range =
-            node(
+            compose.onNode(
                 hasAnyAncestor(hasTestTag("subject")) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
                 useUnmergedTree = true,
@@ -164,7 +183,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
 
         fun opacityAtCurrentPhase(): Float {
             val actual = subject.captureToImage().toPixelMap()
-            val reference = tag("reference").captureToImage().toPixelMap()
+            val reference = compose.onNodeWithTag("reference").captureToImage().toPixelMap()
             val y = actual.height / 4
             val opacity = 1f - (0 until actual.width).minOf { actual[it, y].blue }
             for (x in 0 until actual.width) {
@@ -174,8 +193,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             return opacity
         }
 
-        fun advanceAndIdle(millis: Long) {
-            advance(millis)
+        fun advance(millis: Long) {
+            compose.mainClock.advanceTimeBy(millis)
             compose.waitForIdle()
         }
 
@@ -188,7 +207,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             // Composition and drawing can take a frame to observe a new target. Anchor the
             // elapsed time to the first rendered step in the new direction.
             repeat(5) {
-                advanceAndIdle(16)
+                advance(16)
                 val current = opacityAtCurrentPhase()
                 if (if (show) current > previous else current < previous) return previous
                 previous = current
@@ -200,21 +219,22 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertEquals(0f, startFade(true), 0.01f)
             description.assertExists()
             range.assertExists()
-            advanceAndIdle(32)
+            advance(32)
             val entering = opacityAtCurrentPhase()
             assertEquals("Entry at 48 ms of the press ease-out", 0.47f, entering, 0.035f)
 
             // The read settles before entry completes. Its semantics end with that read.
             val exitStart = startFade(false)
-            assertMissing(description, range)
+            description.assertDoesNotExist()
+            range.assertDoesNotExist()
             assertTrue(exitStart >= entering && exitStart < 1f)
-            advanceAndIdle(48)
+            advance(48)
             val exiting = opacityAtCurrentPhase()
             assertEquals("Exit at 64 ms of the press ease-out", 0.397f, exiting / exitStart, 0.035f)
 
             val reversal = startFade(true)
             assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
-            advanceAndIdle(32)
+            advance(32)
             val returning = opacityAtCurrentPhase()
             assertEquals(
                 "Reversed entry at 48 ms",
@@ -222,15 +242,15 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                 (returning - reversal) / (1f - reversal),
                 0.05f,
             )
-            advanceAndIdle(112)
+            advance(112)
             assertEquals(1f, opacityAtCurrentPhase(), 0.01f)
             range.assertExists()
 
             assertEquals(1f, startFade(false), 0.01f)
             // The end of an ease-out is too faint to see in a pixel, so look a little earlier.
-            advanceAndIdle(96)
+            advance(96)
             assertTrue(opacityAtCurrentPhase() > 0f)
-            advanceAndIdle(64)
+            advance(64)
             bar.assertDoesNotExist()
             assertEquals(0f, opacityAtCurrentPhase(), 0.01f)
         }
@@ -309,20 +329,21 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Test
     fun rtlKeepsTheRightEdgeFixedAndExpandsTowardTheLeft() {
         renderSearchPane(direction = LayoutDirection.Rtl)
-        val closed = tag("entry").bounds()
-        val startMarker = centerOf("entry marker")
+        // Home draws no field: the field grows from its empty slot as the home row fades out.
+        val closed = compose.onNodeWithTag("workspace_search_field").getUnclippedBoundsInRoot()
+        val startMarker = centerOf("leading")
         assertEquals(Color.Blue, pixel(frame(), startMarker))
         compose.runWithManualClock {
             moveTo(searching = true)
-            advance(32)
+            compose.mainClock.advanceTimeBy(32)
             val leavingMarker = pixel(frame(), startMarker)
             assertFading(leavingMarker)
             assertEquals(1f, leavingMarker.blue, 0.02f)
-            advance(64)
-            val field = tag("input")
-            val midway = field.bounds()
-            advance(256)
-            val open = field.bounds()
+            compose.mainClock.advanceTimeBy(64)
+            val field = compose.onNodeWithTag("input")
+            val midway = field.getUnclippedBoundsInRoot()
+            compose.mainClock.advanceTimeBy(256)
+            val open = field.getUnclippedBoundsInRoot()
             assertEquals(closed.right, midway.right)
             assertEquals(closed.right, open.right)
             assertEquals(closed.top, open.top)
@@ -332,7 +353,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val openMarker = centerOf("input marker")
             assertEquals(Color.Red, pixel(frame(), openMarker))
             moveTo(searching = false)
-            advance(32)
+            compose.mainClock.advanceTimeBy(32)
             val closingMarker = pixel(frame(), openMarker)
             assertFading(closingMarker)
             assertEquals(1f, closingMarker.red, 0.02f)
@@ -373,17 +394,25 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val initialCard = card.bounds()
         val initialTranscript = transcript.bounds()
         val hostBounds = host.fetchSemanticsNode().boundsInRoot
-        val x = (initialHint.center.x - hostBounds.left).toInt()
+        // The selected chip is the flat OkouChip capsule (a `gray-50` fill on a white page), so the
+        // probe follows its darkest ink, the label and glyph, across the chip and its 8 dp tuck.
+        val columns =
+            (initialHint.left - hostBounds.left).toInt()..(initialHint.right - hostBounds.left)
+                    .toInt()
         val rows =
             with(compose.density) {
-                val top = initialHint.top - hostBounds.top
-                (top + 8.dp.toPx()).toInt()..(top + 26.dp.toPx()).toInt()
+                (initialHint.top - hostBounds.top).toInt()..(initialHint.bottom - hostBounds.top +
+                            8.dp.toPx())
+                        .toInt()
             }
-        fun opacity(): Float {
+        fun ink(): Float {
             val pixels = host.captureToImage().toPixelMap()
-            // Sample the black container even when the text crosses the probe during scaling.
-            return 1f - rows.minOf { pixels[x, it].red }
+            var darkest = 1f
+            for (x in columns) for (y in rows) darkest = minOf(darkest, pixels[x, y].red)
+            return 1f - darkest
         }
+        val restingInk = ink()
+        fun opacity(): Float = ink() / restingInk
 
         fun awaitMotionFrame(changed: (Float) -> Boolean) {
             // Start elapsed time at the first drawn animation step after recomposition.
@@ -491,8 +520,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                                 0.dp,
                                 onSelect = {},
                             ),
-                        ) { cardAnchor ->
-                            Box(Modifier.fillMaxWidth().height(56.dp).then(cardAnchor))
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(56.dp))
                         }
                     }
                 }
@@ -794,35 +823,26 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     ) {
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                MaterialTheme(colorScheme = lightColorScheme(surfaceContainerHigh = Color.White)) {
+                MaterialTheme(colorScheme = lightColorScheme()) {
                     val transition = updateTransition(search.value)
                     WorkspaceSearchPane(
                         transition,
                         Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
                         toolbar = {
-                            InboxSearchToolbar(
+                            WorkspaceListSearchToolbar(
                                 widthDp = 400,
                                 listWidth = null,
                                 transition = it,
                                 avatar = { Swatch(Color.Blue, "leading") },
                                 searchBack = { Swatch(Color.Red, "back") },
-                                field = { modifier, searching ->
-                                    Box(
-                                        modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag(if (searching) "input" else "entry"),
-                                    ) {
+                                // The toolbar composes the field only for the search state.
+                                field = { modifier, _ ->
+                                    Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
                                         Box(
                                             Modifier.align(Alignment.CenterStart)
                                                 .size(16.dp)
-                                                .background(
-                                                    if (searching) Color.Red else Color.Blue,
-                                                )
-                                                .testTag(
-                                                    if (searching) "input marker"
-                                                    else "entry marker",
-                                                ),
+                                                .background(Color.Red)
+                                                .testTag("input marker"),
                                         )
                                     }
                                 },
@@ -846,7 +866,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private fun moveTo(searching: Boolean) {
-        val tag = if (searching) "input" else "entry"
+        // Search composes the field; Home brings back its row, led by the avatar.
+        val tag = if (searching) "input" else "leading"
         compose.runOnIdle { search.value = searching }
         repeat(5) {
             advanceFrame()
@@ -891,12 +912,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         Modifier.fillMaxSize().background(Color.White).testTag("composer_host"),
                     ) {
                         Box(Modifier.weight(1f).fillMaxWidth().testTag("transcript"))
-                        ComposerDestinationOverlay(destination) { cardAnchor ->
+                        ComposerDestinationOverlay(destination) {
                             Box(
-                                Modifier.fillMaxWidth()
-                                    .height(56.dp)
-                                    .then(cardAnchor)
-                                    .testTag("card"),
+                                Modifier.fillMaxWidth().height(56.dp).testTag("card"),
                             )
                         }
                     }
@@ -944,6 +962,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             anchor = IntRect(16, 420, 360, 500),
             heightLimit = 200,
             tag = TestSuggestion::tag,
+            title = { "Suggestions" },
+            onDismiss = {},
         ) { suggestion, interactive ->
             onRender?.let { record -> SideEffect { record(suggestion, interactive) } }
             Text(
@@ -961,7 +981,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     }
 
     private fun settlePopupMotion() {
-        advance(OkouMotion.pressMillis.toLong() + 32)
+        compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong() + 32)
         compose.waitForIdle()
     }
 

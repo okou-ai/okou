@@ -531,7 +531,8 @@ internal class AdaptivePanelAndIconBaselineTest : ComposeRuleFixture {
                 Triple("directory-row", unmergedText(directoryHeading), 44f),
                 Triple("directory-skeleton", tag("directory-skeleton-line", true), 44f),
                 Triple("outlined-selection", unmergedText("GitHub"), 44f),
-                Triple("artifact-card-host", unmergedText(wrappingArtifactTitle), 44f),
+                // A result opens like a link: no chevron, only the card's own padding.
+                Triple("artifact-card-host", unmergedText(wrappingArtifactTitle), 16f),
             )) {
             assertRowGeometry(tag(rowTag).bounds(), content.bounds(), end = endInset)
         }

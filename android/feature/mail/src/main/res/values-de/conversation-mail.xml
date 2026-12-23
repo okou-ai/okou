@@ -40,7 +40,6 @@
         <item quantity="one">%d weitere unzustellbare Adresse</item>
         <item quantity="other">%d weitere unzustellbare Adressen</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Öffne Gmail, um Anhänge zu prüfen oder herunterzuladen.</string>
     <string name="mail_review_gmail_read">Zugriff prüfen</string>
     <string name="mail_review_gmail_read_required">Google benötigt deine Zustimmung, um diese E-Mail anzuzeigen.</string>
     <string name="mail_review_gmail_trash">In den Papierkorb</string>

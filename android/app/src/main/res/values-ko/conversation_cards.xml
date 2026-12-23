@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="result_slides">슬라이드</string>
+    <string name="result_document">문서</string>
+    <string name="result_spreadsheet">스프레드시트</string>
+    <string name="result_preview">%1$s 미리보기</string>
+    <string name="result_loading_preview">미리보기 로드 중</string>
+    <string name="result_load_preview">탭하여 미리보기 불러오기</string>
+    <string name="result_download_preview">탭하여 미리보기 다운로드</string>
+    <string name="result_retry_preview">미리보기 다시 시도</string>
+    <string name="result_unavailable">더 이상 사용할 수 없음</string>
+    <string name="result_deliverables">결과물</string>
+    <string name="result_deliverables_count">결과물(%1$d)</string>
+    <string name="result_view_all">모두 보기</string>
+    <plurals name="result_images">
+        <item quantity="other">이미지 %1$d장</item>
+    </plurals>
+    <string name="result_denied">접근 권한 없음</string>
     <string name="approval_permissions_requested">요청된 권한</string>
     <string name="approval_connector_permissions">%1$s 권한</string>
     <string name="approval_permission_request">권한 요청</string>

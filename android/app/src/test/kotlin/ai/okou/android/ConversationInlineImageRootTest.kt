@@ -270,7 +270,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         back()
         awaitOne(first and isFocused())
 
-        val card = hasText("List chart") and hasClickAction()
+        val card = hasContentDescription("Preview List chart") and hasClickAction()
         compose.onNode(card).performScrollTo().performClick()
         awaitImage("List chart")
         val actions =

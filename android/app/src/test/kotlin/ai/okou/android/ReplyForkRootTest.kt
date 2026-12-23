@@ -38,6 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
+
     val readDrafts = CountDownLatch(1)
 
     override fun onCreate() {
@@ -76,9 +77,13 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun settingsBackPreviewsTheForkActionWithoutExposingItToInput() {
-        val fork = openPersonalChatWithFork()
-        val model = hasTestTag("chat-model-selector")
-        waitExists(model and isEnabled())
+        app.readDrafts.countDown()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
+        val fork = hasContentDescription("More reply actions")
+        waitExists(fork)
+        val actions = hasContentDescription("Chat actions")
+        waitExists(actions)
         compose.openChatListSettings()
         val settings = text("Settings").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
@@ -86,21 +91,47 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
         desc("Copy reply", useUnmergedTree = true).assertExists()
         node(fork, useUnmergedTree = true).assertExists()
         node(fork).assertDoesNotExist()
-        node(model, useUnmergedTree = true).assertExists()
-        node(model).assertDoesNotExist()
+        node(actions, useUnmergedTree = true).assertExists()
+        node(actions).assertDoesNotExist()
         back.cancel()
         settings.assertIsDisplayed()
         back.assertSlides(settings)
         back.commit()
-        node(model).assertIsDisplayed()
+        node(actions).assertIsDisplayed()
         node(fork).assertIsDisplayed().performClick()
+        text("Fork from here").performClick()
         text("Forked from Personal chat").assertIsDisplayed()
+    }
+
+    /** A clip that failed to upload offers to try again instead of playing. */
+    private fun acceptUploads() {
+        val chats = app.fixture.chats
+        val upload = chats.server.url("/put/voice")
+        val meta =
+            """"id":"$CHAT_EVENT","filename":"voice.wav","contentType":"audio/wav","size":6444,"url":"/artifacts/66666666666646668666666666666666.wav""""
+        val respond = chats.commandResponse
+        chats.commandResponse = { request ->
+            when (request.path) {
+                "/api/uploads/prepare" ->
+                    jsonResponse("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
+                "/put/voice" -> jsonResponse("")
+                "/api/uploads/complete" -> jsonResponse("{$meta}")
+                else -> respond(request)
+            }
+        }
     }
 
     @Test
     fun forkVoiceDraftCanBePlayedInTheSheet() {
-        openPersonalChatWithFork(openFork = true)
+        app.readDrafts.countDown()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
+        val fork = hasContentDescription("More reply actions")
+        waitExists(fork)
+        node(fork).performClick()
+        text("Fork from here").performClick()
         text("Fork chat").assertIsDisplayed()
+        acceptUploads()
         compose.runOnIdle {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
             val composer = checkNotNull(session.uiState.value.ready).composer
@@ -119,7 +150,7 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
     fun forkUsesSelectedReplyAndStaysWithOriginalDraftUntilOpen() {
         waitExists(hasText("Personal chat"))
         text("Personal chat").performClick()
-        val fork = hasContentDescription("Fork from here")
+        val fork = hasContentDescription("More reply actions")
         waitDesc("Copy reply")
         node(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
@@ -129,6 +160,7 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
         val card = hasTestTag("chat_input_card")
         val sourceBounds = node(card).bounds()
         node(fork).performClick()
+        text("Fork from here").performClick()
         val sheet = hasAnyAncestor(isDialog())
         text("Fork chat").assertIsDisplayed()
         node(hasText("Forked from Personal chat") and sheet).assertIsDisplayed()
@@ -139,16 +171,13 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
         node(hasContentDescription(str(R.string.voice_record)) and sheet and isEnabled())
             .assertIsDisplayed()
         node(editor and sheet).performTextInput("Try another approach")
-        node(hasTestTag("chat-options-button") and sheet).performClick()
-        val row = hasTestTag("chat-options-model") and isEnabled()
-        waitExists(row)
-        node(hasTestTag("chat-options-voice") and isEnabled()).assertIsDisplayed()
-        node(row).performClick()
+        val model = hasTestTag("composer-model") and sheet and isEnabled()
+        waitExists(model)
+        node(model).performClick()
         val picker = hasTestTag("model-picker")
-        waitExists(picker)
-        val modelList = hasTestTag("chat-model-list") and isEnabled()
-        waitExists(modelList)
-        node(modelList).performClick()
+        val row = hasTestTag("chat-model-list") and isEnabled()
+        waitExists(row)
+        node(row).performClick()
         val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
         waitExists(choice)
         node(choice).performClick()
@@ -187,12 +216,12 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
 
     @Test
     fun phoneChatExitRetainsTopBarChromeAndReplyForkIcon() {
-        val fork = openPersonalChatWithFork()
-        val model = hasTestTag("chat-model-selector")
-        val modelSubtitle = hasContentDescription("Model, Okou")
+        app.readDrafts.countDown()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
+        val fork = hasContentDescription("More reply actions")
         val actions = hasContentDescription("Chat actions")
-        waitExists(model and isEnabled())
-        node(modelSubtitle, useUnmergedTree = true).assertExists()
+        waitExists(fork)
         node(actions).assertIsDisplayed()
 
         compose.runWithManualClock {
@@ -201,11 +230,10 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
             compose.waitForIdle()
             // Keep top-bar chrome and reply fork action visually intact during exit,
             // while removing them from merged semantics so the exiting page stays inert.
-            node(model, useUnmergedTree = true).assertExists()
-            node(modelSubtitle, useUnmergedTree = true).assertExists()
             node(actions, useUnmergedTree = true).assertExists()
             node(fork, useUnmergedTree = true).assertExists()
-            assertMissing(node(model), node(actions), node(fork))
+            node(actions).assertDoesNotExist()
+            node(fork).assertDoesNotExist()
             advance(300)
             compose.waitForIdle()
         }
@@ -215,7 +243,13 @@ internal class ReplyForkRootTest : MainActivityComposeFixture {
 
     @Test
     fun outsideTapInForkSheetDismissesMentionSuggestionPopup() {
-        openPersonalChatWithFork(openFork = true)
+        app.readDrafts.countDown()
+        waitExists(hasText("Personal chat"))
+        text("Personal chat").performClick()
+        val fork = hasContentDescription("More reply actions")
+        waitExists(fork)
+        node(fork).performClick()
+        text("Fork from here").performClick()
 
         val sheet = hasAnyAncestor(isDialog())
         val editor = hasTestTag("message_input") and hasSetTextAction() and sheet

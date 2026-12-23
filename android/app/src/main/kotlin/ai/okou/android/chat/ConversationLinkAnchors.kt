@@ -29,13 +29,15 @@ internal fun ChatResourceOrigin.External.displayName(): String? =
         "telegram" -> "Telegram"
         "github" -> "GitHub"
         "agentphone" ->
-            if (href?.matches(whatsappMessage) == true) "WhatsApp"
-            else stringResource(R.string.chat_resources_messages)
+            if (isWhatsApp()) "WhatsApp" else stringResource(R.string.chat_resources_messages)
         else -> null
     }
 
 internal fun ChatResourceOrigin.Forwarded.link() =
     ConversationLink.Chat(threadId, MessageLinkAnchor(eventId ?: runId, isRun = eventId == null))
+
+internal fun ChatResourceOrigin.External.isWhatsApp(): Boolean =
+    href?.matches(whatsappMessage) == true
 
 internal fun ChatResourceOrigin.External.sourceLink(): ConversationLink.Web? {
     val target = href ?: return null

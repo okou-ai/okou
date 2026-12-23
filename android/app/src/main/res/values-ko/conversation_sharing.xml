@@ -2,7 +2,6 @@
 <resources>
     <string name="conversation_share_snapshot_hint">선택한 메시지와 첨부 파일, 링크된 아티팩트의 스냅샷을 공유합니다. 새 메시지는 포함되지 않습니다.</string>
     <string name="conversation_share_incomplete">링크에 미리 볼 수 없는 내용이 포함될 수 있습니다.</string>
-    <string name="conversation_share_title">대화 공유</string>
     <string name="conversation_share_all">모두 선택</string>
     <string name="conversation_share_clear">모두 선택 해제</string>
     <string name="conversation_share_preview">미리보기</string>
@@ -21,4 +20,6 @@
     <string name="conversation_share_failed">링크를 만들지 못했습니다. 선택 항목은 유지됩니다.</string>
     <string name="conversation_share_unconfirmed">링크 생성을 확인하지 못했습니다. ‘링크 만들기’를 선택해 원래 요청을 확인하세요.</string>
     <string name="conversation_share_access_changed">액세스 범위가 변경되었습니다. 링크를 열 수 있는 사용자를 확인하세요.</string>
+    <string name="conversation_share_action">공유</string>
+    <string name="conversation_share_only_selected">선택한 메시지만 포함됩니다</string>
 </resources>

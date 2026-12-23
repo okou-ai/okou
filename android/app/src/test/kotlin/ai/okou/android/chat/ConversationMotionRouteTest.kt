@@ -143,7 +143,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         holdControls(false)
         waitTag("message_${eventId(2)}", 5_000)
         working.assertDoesNotExist()
-        assertAvatarStopped(bounds, animation)
+        // The newest avatar keeps moving after its run ends, without a restart.
+        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+        assertSame(animation, playingAvatar())
     }
 
     @Test
@@ -167,7 +169,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
         open(1, running = true)
         val (before, animation) = activeAvatar()
-        val footer = label(R.string.conversation_replying)
+        val footer = label(R.string.conversation_processing)
         val opening = "Opening paragraph"
         compose.runWithManualClock {
             streamChunk(0, opening)
@@ -226,7 +228,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
         open(10, running = true)
-        val footer = label(R.string.conversation_replying)
+        val footer = label(R.string.conversation_processing)
         compose.runWithManualClock {
             streamChunk(0, "Opening paragraph")
             advance(224)

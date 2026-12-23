@@ -7,7 +7,7 @@ import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.ConversationMessage
 import ai.okou.android.chat.ConversationMessageRow
 import ai.okou.android.chat.ConversationTextAction
-import ai.okou.android.chat.CreateProjectSheet
+import ai.okou.android.chat.CreateProjectDialog
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.EditorPanel
 import ai.okou.android.chat.FirstInputDestinationSheet
@@ -30,8 +30,10 @@ import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorRenameEditor
 import ai.okou.android.connectors.ConnectorRenameSheet
 import ai.okou.android.connectors.ConnectorServiceDetail
+import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.settings.ModelAccountFramework
@@ -39,6 +41,7 @@ import ai.okou.android.settings.ModelAccountProvider
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.ModelAccounts
+import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.settings.SettingsRead
 import ai.okou.android.settings.WorkspaceSettingsState
 import androidx.activity.ComponentActivity
@@ -141,10 +144,10 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     @Test
     fun okouActionButtonsUseMaterialDefaultsGeometryInsideTouchTargets() {
         val createEditor = ProjectCreationEditor(restoreFocus = false, initialName = "Roadmap")
-        val showSheet = mutableStateOf(false)
+        val showDialog = mutableStateOf(false)
         compose.setOkouContent {
-            if (showSheet.value) {
-                CreateProjectSheet(
+            if (showDialog.value) {
+                CreateProjectDialog(
                     createEditor,
                     null,
                     create = {},
@@ -187,8 +190,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         text("Cancel").assertMaterialActionButton()
         text("Save").assertMaterialActionButton()
 
-        compose.runOnIdle { showSheet.value = true }
-        text("Use this name").assertMaterialActionButton()
+        compose.runOnIdle { showDialog.value = true }
+        text("Use this name").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -324,7 +327,6 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     fun connectorAuthorizationMultipleMethodsUseSharedRadioRows() {
         ConnectorApiFixture().use { fixture ->
             val model = ConnectorModel(fixture.service, authorized = { true }, sessionFailure = {})
-            val colors = defaultLightPalette()
             val detail =
                 ConnectorServiceDetail(
                     ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
@@ -361,12 +363,13 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             val apiKey = text("API key")
             oauth.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = true)
             apiKey.assertHeightIsAtLeast(56.dp).assertRadioButton(selected = false)
-            oauth.pixels().assertHasColor(colors.secondaryContainer)
+            // As on iOS the chosen row has no fill: the radio alone carries the choice.
+            assertSameRowGround(oauth, apiKey)
 
             apiKey.performClick()
             apiKey.assertIsSelected()
             oauth.assertIsNotSelected()
-            apiKey.pixels().assertHasColor(colors.secondaryContainer)
+            assertSameRowGround(apiKey, oauth)
         }
     }
 
@@ -395,13 +398,11 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 .assertRadioButton(selected = true)
                 .assertIsNotFocused()
             // As on iOS the chosen row has no fill: its checkmark alone carries the choice.
-            val chosen = row.pixels()
-            val plain = dialogText("New Project").pixels()
-            chosen.assertPixel(8, chosen.height / 2, plain[8, plain.height / 2])
+            assertSameRowGround(row, dialogText("New project"))
             val labelLayout = text(longProjectName, useUnmergedTree = true).textLayoutResult()
             assertTrue(labelLayout.lineCount > 1)
             assertFalse(labelLayout.hasVisualOverflow)
-            dialogText("New Project").performClick()
+            dialogText("New project").performClick()
             compose.runOnIdle { assertTrue(naming) }
         } finally {
             instrumentation.resetInTouchMode()
@@ -409,37 +410,75 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     }
 
     @Test
-    fun projectMovePickerUsesSharedChoiceRowsInsetsAndFocusesFirstDestinationInKeyboardMode() =
-        compose.withKeyboardInput {
-            var movedTo: String? = "unset"
-            compose.setOkouContent {
-                val page =
-                    projectMovePage(
-                        projects = listOf(confirmedProject("p-1", "Operations")),
-                        canMoveOutside = true,
-                        move = { movedTo = it },
-                        nameProject = {},
-                    )
-                EditorPanel(page, dismiss = {}, back = {})
-            }
-
-            val moveRow =
-                dialogText("Operations")
-                    .assertIsDisplayed()
-                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-            val moveBounds = moveRow.bounds()
-            val moveLabel = text("Operations", useUnmergedTree = true).bounds()
-            assertEquals(56f, (moveLabel.left - moveBounds.left).value, 1f)
-            assertEquals(16f, (moveBounds.right - moveLabel.right).value, 1f)
-
-            dialogText("Outside Projects")
-                .assertHeightIsAtLeast(56.dp)
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
-                .assertIsFocused()
-                .performClick()
-            compose.runOnIdle { assertEquals(null, movedTo) }
+    fun projectMovePickerChecksTheChatsProjectAndOffersTheWayOut() = compose.withKeyboardInput {
+        val moves = mutableListOf<String?>()
+        var dismissed = false
+        compose.setOkouContent {
+            EditorPanel(
+                projectMovePage(
+                    projects =
+                        listOf(
+                            confirmedProject("p-1", "Operations"),
+                            confirmedProject("p-2", "Research"),
+                        ),
+                    currentProjectId = "p-1",
+                    dismiss = { dismissed = true },
+                    move = { moves += it },
+                    nameProject = {},
+                ),
+                dismiss = { dismissed = true },
+            )
         }
+
+        val current = dialogText("Operations").assertIsDisplayed()
+        current.assertRadioButton(selected = true).assertIsFocused()
+        val rowBounds = current.bounds()
+        val label = text("Operations", useUnmergedTree = true).bounds()
+        // iOS row: 16 dp edge, the 28 dp leading slot and a 12 dp gap before the title.
+        assertEquals(56f, (label.left - rowBounds.left).value, 1f)
+        // Every row sits on one card: the check alone marks the project it is in.
+        val other = dialogText("Research").assertRadioButton(selected = false)
+        assertSameRowGround(current, other)
+        tag("project_move_search").assertDoesNotExist()
+
+        dialogText("New project")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        other.performClick()
+        dialogText("Remove from project")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performClick()
+        compose.runOnIdle { assertEquals(listOf("p-2", null), moves) }
+        current.performClick()
+        compose.runOnIdle {
+            assertTrue(dismissed)
+            assertEquals(2, moves.size)
+        }
+    }
+
+    @Test
+    fun projectMovePickerSearchesALongListAndHidesRemoveOutsideAProject() {
+        compose.setOkouContent {
+            EditorPanel(
+                projectMovePage(
+                    projects = (1..9).map { confirmedProject("p-$it", "Launch $it") },
+                    currentProjectId = null,
+                    dismiss = {},
+                    move = {},
+                    nameProject = {},
+                ),
+                dismiss = {},
+            )
+        }
+        dialogText("Remove from project").assertDoesNotExist()
+        val search = tag("project_move_search")
+        search.performTextReplacement("launch 7")
+        dialogText("Launch 7").assertIsDisplayed()
+        dialogText("Launch 1").assertDoesNotExist()
+        search.performTextReplacement("nothing like it")
+        dialogText("No projects found").assertIsDisplayed()
+        dialogText("New project").assertIsDisplayed()
+    }
 
     @Test
     fun modelAccountHeadersUseRadioSelectionAndReconnectStatusOnProviderCardSurface() =
@@ -618,19 +657,18 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                         ConversationTextAction({}, Modifier.testTag("inline_action")) { color ->
                             Text("Open source", color = color)
                         }
-                        SettingsRadioRow(
+                        OkouCheckRow(
                             "Selected radio",
                             selected = true,
-                            enabled = true,
-                            supportingText = "Selected supporting",
                             onClick = {},
+                            detail = "Selected supporting",
                         )
-                        SettingsRadioRow(
+                        OkouCheckRow(
                             "Disabled radio",
                             selected = false,
-                            enabled = false,
-                            supportingText = "Disabled supporting",
                             onClick = {},
+                            detail = "Disabled supporting",
+                            enabled = false,
                         )
                         SettingsChoiceRow(
                             "Disabled choice",
@@ -671,7 +709,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                 }
             }
 
-            assertEquals(colors.onSecondaryContainer, textColor("Selected supporting"))
+            // iOS supporting text stays muted on a chosen row, which has no fill.
+            assertEquals(colors.onSurfaceVariant, textColor("Selected supporting"))
             assertEquals(disabledContent, textColor("Disabled supporting"))
             assertEquals(disabledContent, textColor("Disabled choice"))
             assertEquals(colors.error, textColor("Delete chat"))
@@ -737,7 +776,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         }
 
     @Test
-    fun userBubblesMarkdownTablesAndImagesPaintSurfaceContainerHigh() {
+    fun userBubblesTablesImagesAndSkeletonsPaintTheirIosFills() {
         val containerHigh = Color(0xFF225588)
         val userMessage =
             ConversationMessage(
@@ -786,16 +825,29 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                                     find = null,
                                 )
                             }
+                            Box(Modifier.testTag("settings_skeleton")) {
+                                SettingsPlaceholder(visible = true)
+                            }
+                            Box(Modifier.testTag("connector_skeleton")) {
+                                ConnectorSkeleton(label = "Loading", rows = 1, visible = true)
+                            }
                         }
                     }
                 }
 
-                for (tagName in
-                    listOf(
-                        "message_body_user-1",
-                        "inline_image_wrap",
-                    )) {
-                    tag(tagName).pixels().assertHasColor(containerHigh, tagName)
+                // iOS UserMessageView: a gray-200 bubble.
+                tag("message_body_user-1")
+                    .pixels()
+                    .assertHasColor(OkouLightColors.tokens.gray200, "message_body_user-1")
+                // iOS markdown tables: the header row on the selected fill.
+                tag("markdown_table")
+                    .pixels()
+                    .assertHasColor(OkouLightColors.fillSelected, "markdown_table")
+                // The image placeholder still takes Material's surfaceContainerHigh.
+                tag("inline_image_wrap").pixels().assertHasColor(containerHigh, "inline_image_wrap")
+                // Skeletons paint the Web's skeleton grey under the shared shimmer, as on iOS.
+                for (tagName in listOf("settings_skeleton", "connector_skeleton")) {
+                    tag(tagName).pixels().assertHasColor(OkouLightColors.tokens.skeleton, tagName)
                 }
             }
         } finally {
@@ -882,6 +934,7 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         val enabledAppearance = confirm.bitmap()
         // A pointer press starts the platform press ripple, whose fade runs on wall-clock time in
         // Robolectric, outside the test clock, so it would leak into the bitmaps compared below.
+        // The semantics click activates without one; the pointer click is covered at the end.
         confirm.performSemanticsAction(SemanticsActions.OnClick)
         val progress = text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
         assertEquals(original, progress.bounds())
@@ -912,6 +965,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
         assertTrue(enabledAppearance.sameAs(confirm.bitmap()))
         confirm.performMouseInput { moveTo(center) }
         assertFalse(enabledAppearance.sameAs(confirm.bitmap()))
+        confirm.performClick()
+        compose.runOnIdle { assertEquals(2, calls) }
+        text("Disconnecting…").assertIsFocused().assertIsNotEnabled()
     }
 
     @Test
@@ -984,6 +1040,20 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
     private fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
     private fun SemanticsNodeInteraction.bitmap() = captureToImage().asAndroidBitmap()
+
+    /**
+     * Two rows of one list paint the same ground at their leading edge: no selected fill. Halfway
+     * down, since a card's own round corners cut into its first and last rows.
+     */
+    private fun assertSameRowGround(
+        selected: SemanticsNodeInteraction,
+        other: SemanticsNodeInteraction,
+    ) {
+        val chosen = selected.pixels()
+        val plain = other.pixels()
+        val expected = plain[8, plain.height / 2]
+        chosen.assertPixel(8, chosen.height / 2, expected, "selected row ground")
+    }
 
     private fun SemanticsNodeInteraction.assertMaterialActionButton() =
         assertHeightIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)

@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">录音</string>
     <string name="voice_message">语音消息</string>
-    <string name="voice_short">语音</string>
-    <string name="voice_loading">加载中</string>
-    <string name="voice_clip_position">%1$d / %2$d 段</string>
+    <string name="voice_loading">正在加载录音</string>
     <string name="voice_recording">正在录音</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
-    <string name="voice_seconds">%1$02d 秒</string>
     <string name="voice_text">转文字</string>
     <string name="voice_release_draft">松手存为语音草稿</string>
     <string name="voice_release_text">松手转文字</string>
     <string name="voice_release_send">松手发送语音</string>
-    <string name="voice_stop">停止并保存语音草稿</string>
-    <string name="voice_play">播放语音消息</string>
-    <string name="voice_pause">暂停语音消息</string>
-    <string name="voice_delete">删除语音草稿</string>
+    <string name="voice_play">播放录音</string>
+    <string name="voice_pause">暂停录音</string>
+    <string name="voice_delete">移除语音草稿</string>
     <string name="voice_clip">第 %1$d 段，共 %2$d 段</string>
-    <string name="voice_converting">正在转文字…</string>
-    <string name="voice_dismiss">关闭</string>
+    <string name="voice_converting">正在准备文字…</string>
     <string name="voice_permission">请允许访问麦克风以录音。</string>
     <string name="voice_hold_again">请再次按住麦克风录音。</string>
     <string name="voice_record_failed">录音失败，请重试。</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">未识别到语音。</string>
     <string name="dictation_failed">转文字失败。</string>
     <string name="dictation_changed">输入内容已变化。</string>
+    <string name="voice_discard">放弃录音</string>
+    <string name="voice_send_recording">发送录音</string>
+    <string name="voice_transcribe">将录音转为文字</string>
+    <string name="voice_uploading">正在上传录音…</string>
+    <string name="voice_retry">重试录音</string>
 </resources>

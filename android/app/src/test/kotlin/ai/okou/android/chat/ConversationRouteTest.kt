@@ -5,7 +5,6 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -18,13 +17,13 @@ import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.hasAny
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.node
 import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.tag
 import ai.okou.android.text
@@ -52,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -67,6 +67,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -103,7 +104,6 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 internal class ConversationRouteTest : ConversationRouteTestFixture() {
-
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -123,7 +123,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         waitExists(hasTestTag("conversation_failure_card"), 5_000)
         val card = tag("conversation_failure_card")
         val body = tag("message_${scrollEventId(2)}")
-        val activity = text(str(R.string.conversation_replying)).assertIsDisplayed()
+        val activity = text(str(R.string.conversation_processing)).assertIsDisplayed()
         val legacyBounds = card.bounds()
         assertEquals(8.dp, legacyBounds.top - body.bounds().bottom)
         assertTrue(activity.bounds().top >= legacyBounds.bottom)
@@ -243,10 +243,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val avatar = tag("conversation_reply_avatar").bounds()
         val copy = node(hasDesc(R.string.conversation_copy_reply) and hasClickAction())
         copy.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        assertEquals(48.dp, row.bottom - row.top)
-        assertEquals(32.dp, avatar.right - avatar.left)
-        assertEquals(32.dp, avatar.bottom - avatar.top)
-        assertEquals(8.dp, text(str(UiR.string.app_name)).bounds().left - avatar.right)
+        // iOS: the 28dp avatar alone on its line; it names the speaker for TalkBack.
+        assertEquals(28.dp, row.bottom - row.top)
+        assertEquals(28.dp, avatar.right - avatar.left)
+        assertEquals(28.dp, avatar.bottom - avatar.top)
+        tag("conversation_reply_avatar").assertContentDescriptionEquals(str(UiR.string.app_name))
+        compose.onNodeWithText(str(UiR.string.app_name)).assertDoesNotExist()
         val rendered = "First chunk and the release notes (https://example.org/releases)."
         onIdle {
             displayed.value =
@@ -402,7 +404,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun staleHistoryUsesRecoveryFeedbackUntilTheBarIsVisible() {
+    fun staleHistoryRefreshesBehindItsMessagesWithoutAnyNotice() {
         var now = System.currentTimeMillis()
         val model = createListModel(wallMillis = { now })
         val recovering = mutableStateOf(true)
@@ -435,47 +437,33 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         val reply = tag("message_output").assertIsDisplayed()
         val bounds = reply.bounds()
-        val progress = hasDesc(R.string.history_syncing)
         withGatedHistoryRows({
             now += 600_001
             model.history.refresh()
         }) {
-            node(progress).assertDoesNotExist()
             onIdle { recovering.value = false }
-            node(progress).assertIsDisplayed()
-            val bar = tag("history_sync_progress").bounds()
-            val viewport = tag("conversation").bounds()
-            assertEquals(viewport.top, bar.top)
-            assertEquals(viewport.left, bar.left)
-            assertEquals(viewport.right, bar.right)
-            assertEquals(4.dp, bar.bottom - bar.top)
+            text(str(R.string.chat_sync_failed)).assertDoesNotExist()
             assertEquals(bounds, reply.bounds())
-            onIdle { recovering.value = true }
-            node(progress).assertIsDisplayed()
         }
-        waitGone(progress, 5_000)
         assertEquals(bounds, reply.bounds())
     }
 
     @Test
-    fun staleHistoryShowsProgressWhenThereAreNoVisibleMessages() {
+    fun staleHistoryKeepsTheEmptyStateWhileItRefreshes() {
         val usage = seqEvent(1, CHAT_IN_PROJECT, "usage.recorded", "null")
         fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) == 1L) "" else usage, 1) }
         var now = System.currentTimeMillis()
         val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
         val emptyHistory = str(R.string.history_empty)
-        waitExists(hasText(emptyHistory))
+        waitOne(hasText(emptyHistory))
         val art = tag("content-empty-illustration").assertIsDisplayed()
-        val progress = hasDesc(R.string.history_syncing)
         withGatedHistoryRows({
             now += 600_001
             model.history.refresh()
         }) {
-            node(progress).assertIsDisplayed()
             text(emptyHistory).assertIsDisplayed()
             art.assertIsDisplayed()
         }
-        waitGone(progress, 5_000)
     }
 
     @Test
@@ -484,7 +472,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         var now = System.currentTimeMillis()
         val model = openScrollHistory(wallMillis = { now })
         val (status, statusBounds) =
-            verifyStaleSyncHiddenByStatus(
+            verifyStaleSyncKeepsTheStatus(
                 model,
                 R.string.conversation_processing,
                 { now += 600_001 },
@@ -509,7 +497,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) < 40) queued else "", 40) }
         var now = System.currentTimeMillis()
         val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
-        verifyStaleSyncHiddenByStatus(
+        verifyStaleSyncKeepsTheStatus(
             model,
             R.string.conversation_run_queued,
             { now += 600_001 },
@@ -662,10 +650,16 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         text("Could not stop the task").assertIsDisplayed()
         assertEquals(bounds, anchor.bounds())
         receiveFirstReply(model, received)
-        val surface = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surfaceContainerLow
+        // The jump control is the flat floating surface shared with the chat's floating controls.
+        val okou = okouColors(dark = false)
         fun assertJumpSurface() {
             val pixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
-            assertEquals(surface, pixels[pixels.width / 2, pixels.height / 6])
+            assertEquals(okou.floatingControl, pixels[pixels.width / 2, pixels.height / 6])
+            // The circle's topmost row is antialiased by a step or two of its 1 dp edge.
+            val edge = pixels[pixels.width / 2, 0]
+            assertEquals(okou.floatingControlEdge.red, edge.red, 3f / 255f)
+            assertEquals(okou.floatingControlEdge.green, edge.green, 3f / 255f)
+            assertEquals(okou.floatingControlEdge.blue, edge.blue, 3f / 255f)
         }
         assertJumpSurface()
         assertEquals(bounds, anchor.bounds())
@@ -813,8 +807,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 assertEquals(1, animatedAvatarCount())
                 receiveFirstReply(model, received)
                 assertEquals(reading, anchor.bounds())
-                // The retained activity header belongs to the run before the incoming reply.
-                assertEquals(0, animatedAvatarCount())
+                // The newest answer's avatar keeps moving after its run ends.
+                assertEquals(1, animatedAvatarCount())
                 conversation.performTouchInput { moveBy(Offset(x = 0f, y = 4.dp.toPx())) }
                 val moved = anchor.bounds()
                 assertEquals(4f, (moved.bottom - reading.bottom).value, 1f)
@@ -950,7 +944,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         }
     }
 
-    private fun verifyStaleSyncHiddenByStatus(
+    private fun verifyStaleSyncKeepsTheStatus(
         model: ChatListModel,
         statusRes: Int,
         advanceClock: () -> Unit,
@@ -966,7 +960,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 interceptBeforeResponse = interceptBeforeResponse,
             ) {
                 assertTrue(model.history.uiState.value.refreshStartedStale)
-                node(hasDesc(R.string.history_syncing)).assertDoesNotExist()
                 assertEquals(bounds, status.assertIsDisplayed().bounds())
             }
             status to bounds
@@ -1263,4 +1256,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             override suspend fun markRead(threadId: String, throughEventId: String?) =
                 onMarkRead(threadId, throughEventId)
         }
+
+    private fun waitOne(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
+        compose.waitUntilExactlyOneExists(matcher, timeoutMs)
 }

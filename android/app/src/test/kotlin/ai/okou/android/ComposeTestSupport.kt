@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceEntryModels
+import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatManagement
@@ -516,6 +517,7 @@ internal class TestMotionDurationScale(private val state: MutableFloatState) : M
     constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
 
     override var scaleFactor by state
+
     val scaleState: FloatState
         get() = state
 }
@@ -693,13 +695,12 @@ internal fun TestChatListScreen(
     listState: LazyListState = rememberLazyListState(),
     undoReturnFocus: DirectoryReturnFocus = remember { DirectoryReturnFocus() },
     newChat: (String?) -> Unit = {},
-    showInbox: () -> Unit = {},
+    selectFilter: (ChatListFilter) -> Unit = {},
     selectedChatId: String? = null,
     wide: Boolean = false,
     newChatEnabled: Boolean = true,
     chatActionsEnabled: Boolean = true,
     cachedRowsOpen: Boolean = false,
-    startupSyncStale: Boolean = false,
     startupPending: Boolean = false,
     startupRecovery: @Composable (() -> Unit)? = null,
     forYou: ForYouEntry? = null,
@@ -741,13 +742,12 @@ internal fun TestChatListScreen(
         listState = listState,
         undoReturnFocus = undoReturnFocus,
         newChat = newChat,
-        showInbox = showInbox,
+        selectFilter = selectFilter,
         selectedChatId = selectedChatId,
         wide = wide,
         newChatEnabled = newChatEnabled,
         chatActionsEnabled = chatActionsEnabled,
         cachedRowsOpen = cachedRowsOpen,
-        startupSyncStale = startupSyncStale,
         startupPending = startupPending,
         startupRecovery = startupRecovery,
         forYou = forYou,

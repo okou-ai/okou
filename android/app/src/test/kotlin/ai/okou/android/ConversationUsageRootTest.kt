@@ -121,7 +121,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun aStoppedTailWithUsageKeepsStoppedRowCompactAboveReplyActions() {
+    fun aStoppedTailWithUsageKeepsThePausedCardAboveReplyActions() {
         ConversationUsageApiFixture(app.fixture)
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
@@ -133,8 +133,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         openPersonalChat()
         val stopped = tag("conversation_stopped").bounds()
         val actions = tag("conversation_reply_actions").bounds()
-        assertEquals(24.dp, stopped.bottom - stopped.top)
-        assertEquals(4.dp, actions.top - stopped.bottom)
+        assertEquals(8.dp, actions.top - stopped.bottom)
     }
 
     @Test
@@ -160,7 +159,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     fun extraSmallReplyActionsUseCompactPitchCenterGlyphsAndTrimFinishSpacing() {
         ConversationUsageApiFixture(app.fixture)
         openPersonalChat()
-        waitDesc("Fork from here")
+        waitDesc("More reply actions")
 
         val reply = text(USAGE_REPLY).bounds()
         val actions = tag("conversation_reply_actions").bounds()
@@ -171,18 +170,18 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 useUnmergedTree = true,
             )
         val shareButton = actionButton("Share reply")
-        val forkButton = actionButton("Fork from here")
+        val moreButton = actionButton("More reply actions")
         val up = actionButton("Good response")
         val down = actionButton("Bad response")
         val usageButton = desc("Credit usage")
         val usageText = text("148", useUnmergedTree = true)
         val finishMark = tag("conversation_finish_mark").bounds()
 
-        assertEquals(4f, (actions.top - reply.bottom).value, 1f)
+        assertEquals(8f, (actions.top - reply.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
         copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        forkButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
+        moreButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         up.assertTouchHeightIsEqualTo(48.dp)
         down.assertTouchHeightIsEqualTo(48.dp)
         usageButton.assertTouchHeightIsEqualTo(48.dp)
@@ -190,14 +189,15 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val copyButtonBounds = copyButton.bounds()
         val copyGlyphBounds = copyGlyph.bounds()
         val shareButtonBounds = shareButton.bounds()
-        val forkButtonBounds = forkButton.bounds()
+        val moreButtonBounds = moreButton.bounds()
         val usageButtonBounds = usageButton.bounds()
         val usageTextBounds = usageText.bounds()
 
         assertEquals(32.dp, copyButtonBounds.right - copyButtonBounds.left)
         assertEquals(32.dp, copyButtonBounds.bottom - copyButtonBounds.top)
-        assertEquals(20.dp, copyGlyphBounds.right - copyGlyphBounds.left)
-        assertEquals(20.dp, copyGlyphBounds.bottom - copyGlyphBounds.top)
+        // iOS `MessageActionBar`: 16dp glyphs in the 32dp pitch.
+        assertEquals(16.dp, copyGlyphBounds.right - copyGlyphBounds.left)
+        assertEquals(16.dp, copyGlyphBounds.bottom - copyGlyphBounds.top)
         assertEquals(reply.left.value, copyGlyphBounds.left.value, 1f)
         assertEquals(
             (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
@@ -210,21 +210,21 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             1f,
         )
         assertEquals(32f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
-        assertEquals(32f, (forkButtonBounds.left - shareButtonBounds.left).value, 1f)
         val upBounds = up.bounds()
         val downBounds = down.bounds()
-        assertEquals(32f, (upBounds.left - forkButtonBounds.left).value, 1f)
+        assertEquals(32f, (upBounds.left - shareButtonBounds.left).value, 1f)
         assertEquals(32f, (downBounds.left - upBounds.left).value, 1f)
-        assertEquals(0f, (usageButtonBounds.left - downBounds.right).value, 1f)
+        assertEquals(32f, (moreButtonBounds.left - downBounds.left).value, 1f)
+        assertEquals(0f, (usageButtonBounds.left - moreButtonBounds.right).value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
             (usageTextBounds.top + usageTextBounds.bottom).value / 2f,
             1f,
         )
-        // 12dp layout gap + 4dp top inset inside the 24dp finish row = 16dp below the 32dp visual
-        // containers (22dp below the 20dp glyphs).
-        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        // 12dp row gap + 2dp inset = 14dp below the 32dp containers, 22dp below the 16dp glyphs, as
+        // on iOS.
+        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
     }
 
     @Test
@@ -246,10 +246,11 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val usageButton = desc("Credit usage")
         usageButton.assertTouchHeightIsEqualTo(48.dp)
         val usageBounds = usageButton.bounds()
-        // Extra Small TextButton uses 6dp start padding so its 20dp icon aligns with the card edge.
-        assertEquals(card.left.value, (usageBounds.left + 6.dp).value, 1f)
+        // The usage TextButton uses 8dp start padding so its 16dp icon meets the reply text.
+        assertEquals((card.left + 6.dp).value, (usageBounds.left + 8.dp).value, 1f)
         assertEquals(32f, (usageBounds.bottom - usageBounds.top).value, 1f)
-        assertEquals(8f, (actions.top - card.bottom).value, 1f)
+        // A card's edge needs 4dp more than a line of text above the 8dp gap.
+        assertEquals(12f, (actions.top - card.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
         // 12dp end spacer + 4dp composer top inset + 8dp lower glyph inset = 24dp visible
         // clearance, matching the 24dp finish-row and footer clearance.
@@ -295,9 +296,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val header = tag("conversation_reply_header").bounds()
         val actions = tag("conversation_reply_actions").bounds()
         val finishMark = tag("conversation_finish_mark").bounds()
-        assertEquals(20f, (header.top - prompt.bottom).value, 1f)
-        assertEquals(4f, (actions.top - header.bottom).value, 1f)
-        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        assertEquals(24f, (header.top - prompt.bottom).value, 1f)
+        assertEquals(8f, (actions.top - header.bottom).value, 1f)
+        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
         desc("Copy reply").assertDoesNotExist()
         desc("Credit usage").performClick()
         awaitText("Total credits")
@@ -342,7 +343,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val finalHeader = compose.onAllNodes(hasTestTag("conversation_reply_header"))[0].bounds()
         val usageBounds = desc("Credit usage").bounds()
         val copyBounds = actionButton("Copy reply").bounds()
-        assertEquals(20f, (finalHeader.top - finalPrompt.bottom).value, 1f)
+        assertEquals(24f, (finalHeader.top - finalPrompt.bottom).value, 1f)
         assertTrue(
             "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)",
             usageBounds.top >= finalHeader.bottom,
@@ -362,8 +363,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val header = tag("conversation_reply_header").bounds()
         val actions = tag("conversation_reply_actions").bounds()
         val finishMark = tag("conversation_finish_mark").bounds()
-        assertEquals(4f, (actions.top - header.bottom).value, 1f)
-        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        assertEquals(8f, (actions.top - header.bottom).value, 1f)
+        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
         desc("Credit usage").performClick()
         awaitText("Total credits")
     }

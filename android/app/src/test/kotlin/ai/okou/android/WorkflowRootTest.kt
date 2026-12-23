@@ -253,7 +253,12 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
         compose.activity.onBackPressedDispatcher.onBackPressed()
     }
 
-    protected fun leaveSearchCategory() = back()
+    /** From a category: Back shows the search page, and the next one leaves search. */
+    protected fun leaveSearchCategory() {
+        back()
+        tag("search_type_All").assertIsSelected()
+        back()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -758,9 +763,9 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     fun wideWorkflowKeepsTheActivatedDirectoryRowFocused() = withHardwareKeyboard {
         app.gate.countDown()
         tag("workspace_search_entry").performClick()
-        val entry = tag("search_directory_Workflows")
-        entry.assertIsDisplayed().pressEnter()
-        tag("search_type_Workflows").assertIsSelected().assertIsFocused()
+        val workflows = tag("search_type_Workflows").performScrollTo()
+        workflows.pressEnter()
+        workflows.assertIsSelected().assertIsFocused()
         val row = awaitTag("workflow_row_$WORKFLOW_RELEASE")
         row.pressEnter()
         waitForTag("workflow_detail_title")
@@ -769,8 +774,29 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         tag("workflow_detail_title").assertDoesNotExist()
         tag("search_type_Workflows").assertIsSelected()
         row.assertIsDisplayed().assertIsFocused()
-        tag("search_type_All").performScrollTo().pressEnter()
-        entry.assertIsDisplayed().assertIsFocused()
+        // Back leaves the category for the search page first, then search itself.
+        back()
+        tag("search_type_All").assertIsDisplayed().assertIsSelected().assertIsFocused()
+        row.assertDoesNotExist()
+        back()
+        tag("workspace_search_entry").assertIsDisplayed().assertIsFocused()
+    }
+
+    @Test
+    fun compactCategoryBackReturnsToTheSearchPageBeforeTheInbox() {
+        openHubWithCatalog()
+        tag("search_type_Workflows").assertIsSelected()
+        back()
+        tag("search_type_All").assertIsDisplayed().assertIsSelected()
+        tag("chat_search_query").assertIsDisplayed()
+        tag("workflow_row_$WORKFLOW_RELEASE").assertDoesNotExist()
+
+        selectTab("Workflows")
+        waitForTag("workflow_row_$WORKFLOW_RELEASE")
+        desc("Back").performClick()
+        tag("search_type_All").assertIsDisplayed().assertIsSelected()
+        desc("Back").performClick()
+        tag("workspace_search_entry").assertIsDisplayed()
     }
 
     @Test
@@ -2146,7 +2172,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         desc("Chat actions").performClick()
         text("Manage chat").performClick()
         text("Delete chat").performClick()
-        text("Delete chat").performClick()
+        text("Delete").performClick()
     }
 
     @Test
@@ -2817,14 +2843,26 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             waitFor(title)
             return tag("content-empty-illustration").assertIsDisplayed().bounds()
         }
-        val chats = emptyTabArt("Chats", "No matching chats")
+        // Copy and action are centred with the art, so longer copy moves the art up a little.
+        fun center(art: DpRect, action: String) =
+            (art.top + node(hasText(action) and hasClickAction()).bounds().bottom).value / 2
+        val chats = emptyTabArt("Chats", "Try another search.")
+        val chatsCenter = center(chats, "Search all types")
         val tabBounds =
             listOf("Messages", "Artifacts", "Workflows", "Connectors").associateWith { tab ->
-                val bounds = emptyTabArt(tab, "No matching ${tab.lowercase()}")
+                val title =
+                    if (tab == "Messages") "Recent messages may take time to appear in search."
+                    else "No matching ${tab.lowercase()}"
+                val bounds = emptyTabArt(tab, title)
                 if (tab == "Workflows") tag("workflow_create").assertDoesNotExist()
                 if (tab == "Connectors") tag("connector-new-custom").assertDoesNotExist()
-                assertEquals("$tab top", chats.top.value, bounds.top.value, 1f)
-                assertEquals("$tab bottom", chats.bottom.value, bounds.bottom.value, 1f)
+                val action =
+                    when (tab) {
+                        "Messages" -> "Search all types"
+                        "Artifacts" -> "Clear search"
+                        else -> "Clear search"
+                    }
+                assertEquals("$tab center", chatsCenter, center(bounds, action), 1f)
                 assertEquals("$tab left", chats.left.value, bounds.left.value, 1f)
                 assertEquals("$tab right", chats.right.value, bounds.right.value, 1f)
                 bounds

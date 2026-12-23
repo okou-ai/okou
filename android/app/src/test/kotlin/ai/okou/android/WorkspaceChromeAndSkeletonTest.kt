@@ -16,11 +16,11 @@ import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationProjectSubtitle
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryCheckpoint
@@ -103,6 +103,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -111,6 +112,9 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -152,33 +156,37 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
         var showDivider by mutableStateOf(true)
-        compose.setOkouContent {
-            WorkspaceDetailTopBar(
-                title = "Release notes",
-                subtitle = { ChatModelSubtitle(model = null, project = "Project Alpha") },
-                modifier = Modifier.testTag("detail_top_bar"),
-                onBack = {},
-                horizontalInset = if (wideInset) 28.dp else 12.dp,
-                showDivider = showDivider,
-                actions = {
-                    IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
-                        Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
-                    }
-                    IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                        Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
-                    }
-                },
-            )
+        compose.setContent {
+            OkouTheme(false) {
+                WorkspaceDetailTopBar(
+                    title = "Release notes",
+                    subtitle = { ConversationProjectSubtitle(project = "Project Alpha") },
+                    modifier = Modifier.testTag("detail_top_bar"),
+                    onBack = {},
+                    horizontalInset = if (wideInset) 28.dp else 12.dp,
+                    showDivider = showDivider,
+                    actions = {
+                        IconButton(onClick = {}, modifier = Modifier.testTag("action_one")) {
+                            Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
+                        }
+                        IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
+                            Icon(painterResource(UiR.drawable.okou_ic_more_vert), "Action two")
+                        }
+                    },
+                )
+            }
         }
 
-        val bar = tag("detail_top_bar")
-        val back = desc("Back")
-        val title = text("Release notes")
-        val actionOne = tag("action_one")
-        val actionTwo = tag("action_two")
+        val bar = compose.onNodeWithTag("detail_top_bar")
+        val back = compose.onNodeWithContentDescription("Back")
+        val title = compose.onNodeWithText("Release notes")
+        val subtitle = compose.onNodeWithText("Project Alpha")
+        val actionOne = compose.onNodeWithTag("action_one")
+        val actionTwo = compose.onNodeWithTag("action_two")
 
         title.assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        text("Project Alpha").assertIsDisplayed()
+        subtitle.assertIsDisplayed()
+        // The iOS inline navigation title: Headline, 17 sp.
         assertEquals(17.sp, title.textLayoutResult().layoutInput.style.fontSize)
 
         val backTouch = back.fetchSemanticsNode().touchBoundsInRoot
@@ -241,22 +249,25 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
-        compose.setOkouContent {
-            Column(Modifier.fillMaxSize()) {
-                WorkspaceDetailTopBar(
-                    title = "Settings",
-                    modifier = Modifier.testTag("settings_top_bar"),
-                    onBack = {},
-                    showDivider = true,
-                )
-                SettingsPage(rememberScrollState()) {
-                    Text("Account", Modifier.testTag("settings_body"))
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.fillMaxSize()) {
+                    // The bar draws no divider by default; a page that asks for one gets one.
+                    WorkspaceDetailTopBar(
+                        title = "Settings",
+                        modifier = Modifier.testTag("settings_top_bar"),
+                        onBack = {},
+                        showDivider = true,
+                    )
+                    SettingsPage(rememberScrollState()) {
+                        Text("Account", Modifier.testTag("settings_body"))
+                    }
                 }
             }
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val barBounds = tag("settings_top_bar").bounds()
+        val barBounds = compose.onNodeWithTag("settings_top_bar").getUnclippedBoundsInRoot()
         val pixels = compose.onRoot().captureToImage().toPixelMap()
         val sampleX = pixels.width / 2
         val barBottomY = with(compose.density) { barBounds.bottom.roundToPx() }
@@ -730,7 +741,8 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                 hasText("Origin chat") and hasClickAction(),
                 8_000,
             )
-            val backTouch = desc("Back").fetchSemanticsNode().touchBoundsInRoot
+            val backTouch =
+                compose.onNodeWithContentDescription("Back").fetchSemanticsNode().touchBoundsInRoot
             assertEquals(28.dp, with(compose.density) { backTouch.left.toDp() })
 
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -745,7 +757,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                     0 until rowPixels.height,
                     colors.surfaceVariant.toArgb(),
                 )
-            val placeholder = tag("artifact_row_skeleton")
+            val placeholder = compose.onNodeWithTag("artifact_row_skeleton")
             val placeholderPixels = placeholder.captureToImage().toPixelMap()
             // The skeleton block shimmers (never to the full page colour), so find it as the run
             // of pixels unlike the card's fill across its middle row and down its middle column,
@@ -774,18 +786,19 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
 
     @Test
     fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
-        compose.setOkouContent {
-            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    Box(Modifier.testTag("workflow_skeleton_host")) { WorkflowDirectorySkeleton() }
+                }
             }
         }
 
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val workflowPixels = tag("workflow_skeleton_host").captureToImage().toPixelMap()
-        assertEquals(
-            colors.surfaceContainerLow.toArgb(),
-            workflowPixels[workflowPixels.width / 2, 1].toArgb(),
-        )
+        val workflowPixels =
+            compose.onNodeWithTag("workflow_skeleton_host").captureToImage().toPixelMap()
+        val cardCenterX = workflowPixels.width / 2
+        // The card's own white fill, right under its hairline edge.
+        assertEquals(Color.White.toArgb(), workflowPixels[cardCenterX, 1].toArgb())
     }
 
     @Test
@@ -961,29 +974,33 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
     }
 
     @Test
-    fun fullScreenMediaStartupFallbackUsesSurfaceAndNonMediaStaysTransparent() {
-        compose.setOkouContent {
-            Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                StartupFallbackArtifactDetailHost(
-                    "image_startup_host",
-                    "img-1",
-                    ArtifactPreviewMode.Image,
-                )
-                StartupFallbackArtifactDetailHost(
-                    "video_startup_host",
-                    "vid-1",
-                    ArtifactPreviewMode.Video,
-                )
-                StartupFallbackArtifactDetailHost(
-                    "doc_startup_host",
-                    "doc-1",
-                    ArtifactPreviewMode.Standard,
-                )
+    fun everyStartupFallbackPaintsItsOwnGround() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.background(StartupFallbackBackdrop)) {
+                    StartupFallbackArtifactDetailHost(
+                        "image_startup_host",
+                        "img-1",
+                        ArtifactPreviewMode.Image,
+                    )
+                    StartupFallbackArtifactDetailHost(
+                        "video_startup_host",
+                        "vid-1",
+                        ArtifactPreviewMode.Video,
+                    )
+                    StartupFallbackArtifactDetailHost(
+                        "doc_startup_host",
+                        "doc-1",
+                        ArtifactPreviewMode.Standard,
+                    )
+                }
             }
         }
 
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val imagePixels = tag("image_startup_host").captureToImage().toPixelMap()
+        assertNotEquals(colors.surface.toArgb(), StartupFallbackBackdrop.toArgb())
+
+        val imagePixels = compose.onNodeWithTag("image_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             imagePixels[imagePixels.width - 4, 4].toArgb(),
@@ -993,18 +1010,21 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
             imagePixels[imagePixels.width / 2, imagePixels.height - 4].toArgb(),
         )
 
-        val videoPixels = tag("video_startup_host").captureToImage().toPixelMap()
+        val videoPixels = compose.onNodeWithTag("video_startup_host").captureToImage().toPixelMap()
         assertEquals(
             colors.surface.toArgb(),
             videoPixels[videoPixels.width / 2, videoPixels.height - 4].toArgb(),
         )
 
-        val docPixels = tag("doc_startup_host").captureToImage().toPixelMap()
+        val docPixels = compose.onNodeWithTag("doc_startup_host").captureToImage().toPixelMap()
         assertEquals(
-            colors.surfaceContainerLow.toArgb(),
+            colors.surface.toArgb(),
             docPixels[docPixels.width / 2, docPixels.height - 4].toArgb(),
         )
     }
+
+    // A backdrop no palette role uses, so it shows wherever a page leaves its ground unpainted.
+    private val StartupFallbackBackdrop = Color.Magenta
 
     @Composable
     private fun StartupFallbackArtifactDetailHost(

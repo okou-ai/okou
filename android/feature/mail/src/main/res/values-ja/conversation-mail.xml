@@ -37,7 +37,6 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">ほか %d 件のアドレスが配信失敗</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">添付ファイルの確認やダウンロードは Gmail で行ってください。</string>
     <string name="mail_review_gmail_read">アクセスを確認</string>
     <string name="mail_review_gmail_read_required">このメールを表示するには Google への承認が必要です。</string>
     <string name="mail_review_gmail_trash">ゴミ箱に移動</string>

@@ -22,7 +22,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.openChatCache
-import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.MemberPreferences
@@ -41,6 +41,7 @@ import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
 import ai.okou.android.updates.updateToolbarAction
 import android.content.res.Configuration
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -75,6 +76,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -83,6 +85,9 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -94,7 +99,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -103,6 +107,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.text.NumberFormat
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -122,6 +127,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -130,11 +136,17 @@ import org.robolectric.annotation.GraphicsMode
 internal class OkouAppTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     private val owners = ViewModelStore()
+
     private var background: Color? = null
+
     private val deviceConfiguration = mutableStateOf<Configuration?>(null)
+
     private val windowSize = mutableStateOf<IntSize?>(null)
+
     private val contentHeight = mutableStateOf(Dp.Infinity)
+
     private val release = updateRelease("99.0.0")
+
     private val availableUpdate =
         UpdateUiState(
             installedVersion = "0.31.0",
@@ -522,6 +534,8 @@ internal class OkouAppTest : ComposeRuleFixture {
                     ),
                 )
             }
+            shadowOf(Looper.getMainLooper())
+                .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
         }
         emit(0, "A live")
         waitExists(hasText("A live"), 5_000)
@@ -575,36 +589,51 @@ internal class OkouAppTest : ComposeRuleFixture {
     fun updateToolbarKeepsItsBoundsAcrossLocalizedActionsWithLargeText() {
         val update = mutableStateOf(availableUpdate.copy(transfer = UpdateTransfer.Failed))
         render(fontScale = 2f, updateState = { update.value })
-        val actionBounds =
-            desc(str(UpdatesR.string.updates_download_failed)).assertIsDisplayed().bounds()
-        val searchBounds = tag("workspace_search_entry").bounds()
-        val logoBounds = tag("workspace_search_leading").bounds()
-        assertEquals(8f, (searchBounds.left - logoBounds.right).value, 0.5f)
-        assertEquals(8f, (actionBounds.left - searchBounds.right).value, 0.5f)
-        assertEquals(searchBounds.top, actionBounds.top)
-        assertEquals(searchBounds.bottom, actionBounds.bottom)
-        val listBounds = tag("chat_list").bounds()
+        val retry =
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(UpdatesR.string.updates_download_failed),
+                )
+                .assertIsDisplayed()
+        val actionBounds = retry.getUnclippedBoundsInRoot()
+        // The update action keeps its place beside the header's round list menu.
+        val filterBounds = compose.onNodeWithTag("chat_list_filter").getUnclippedBoundsInRoot()
+        assertEquals(8f, (filterBounds.left - actionBounds.right).value, 0.5f)
+        assertEquals(
+            ((filterBounds.top + filterBounds.bottom) / 2).value,
+            ((actionBounds.top + actionBounds.bottom) / 2).value,
+            0.5f,
+        )
+        val listBounds = compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot()
         val percentFormat = NumberFormat.getPercentInstance(Locale.GERMANY)
         val largeRelease = release.copy(size = 2_000_000_000L)
         fun progressCase(bytes: Long?, expectedFraction: Double) =
             UpdateTransfer.Downloading(largeRelease, bytes) to
-                str(UpdatesR.string.updates_downloading, percentFormat.format(expectedFraction))
+                compose.activity.getString(
+                    UpdatesR.string.updates_downloading,
+                    percentFormat.format(expectedFraction),
+                )
 
         listOf(
-                UpdateTransfer.Idle to str(UpdatesR.string.updates_download),
-                UpdateTransfer.Interrupted to str(UpdatesR.string.updates_error_interrupted),
+                UpdateTransfer.Idle to compose.activity.getString(UpdatesR.string.updates_download),
+                UpdateTransfer.Interrupted to
+                    compose.activity.getString(UpdatesR.string.updates_error_interrupted),
                 progressCase(null, 0.0),
                 progressCase(1_060_000_000L, 0.53),
                 progressCase(1_180_000_000L, 0.59),
                 progressCase(largeRelease.size - 1, 0.99),
                 progressCase(largeRelease.size, 1.0),
-                UpdateTransfer.Ready(release) to str(UpdatesR.string.updates_ready),
+                UpdateTransfer.Ready(release) to
+                    compose.activity.getString(UpdatesR.string.updates_ready),
             )
             .forEach { (transfer, label) ->
                 compose.runOnIdle { update.value = availableUpdate.copy(transfer = transfer) }
-                val action = desc(label).assertIsDisplayed()
-                assertEquals(actionBounds, action.bounds())
-                assertEquals(listBounds, tag("chat_list").bounds())
+                val action = compose.onNodeWithContentDescription(label).assertIsDisplayed()
+                assertEquals(actionBounds, action.getUnclippedBoundsInRoot())
+                assertEquals(
+                    listBounds,
+                    compose.onNodeWithTag("chat_list").getUnclippedBoundsInRoot(),
+                )
             }
     }
 
@@ -613,118 +642,120 @@ internal class OkouAppTest : ComposeRuleFixture {
     fun compactSettingsShowTheValueBelowTheTitle() {
         render()
         compose.openChatListSettings()
-        text("Appearance").performScrollTo().assertIsDisplayed()
-        val title = text("Appearance", useUnmergedTree = true)
-        val value = text("System", useUnmergedTree = true)
-        assertTrue(value.assertIsDisplayed().bounds().top >= title.bounds().bottom)
+        compose.onNodeWithText("Appearance").performScrollTo().assertIsDisplayed()
+        val title = compose.onNodeWithText("Appearance", useUnmergedTree = true)
+        val value = compose.onNodeWithText("System", useUnmergedTree = true)
+        assertTrue(
+            value.assertIsDisplayed().getUnclippedBoundsInRoot().top >=
+                title.getUnclippedBoundsInRoot().bottom,
+        )
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatFilterSurvivesSettingsAndBack() {
         render()
-        desc("Chats").assertExists()
-        desc("More actions").assertDoesNotExist()
-        desc("Settings").assertIsDisplayed()
-        desc("Filter").performClick()
-        text("Inbox").assertIsSelected().assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithContentDescription("Chats").assertExists()
+        compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNodeWithText("Chats").assertIsSelected().assertHeightIsEqualTo(48.dp)
         assertProjectFilterMenu()
-        text("Archived").performClick()
+        compose.onNodeWithText("Archived").performClick()
         compose.openChatListSettings()
-        text("Appearance").assertExists()
-        desc("Back").performClick()
-        tag("chat_filter_heading_row").assertIsDisplayed().assertHeightIsEqualTo(56.dp)
-        tag("chat_filter_heading_icon")
-            .assertIsDisplayed()
-            .assertWidthIsEqualTo(18.dp)
-            .assertHeightIsEqualTo(18.dp)
-        val heading =
-            tag("chat_filter_heading")
-                .assertIsDisplayed()
-                .assert(hasText("Archived"))
-                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        val headingStyle = heading.textLayoutResult().layoutInput.style
-        assertEquals(17.sp, headingStyle.fontSize)
-        assertEquals((17 * OkouLineHeightRatio).sp, headingStyle.lineHeight)
-        assertEquals(FontWeight.Normal, headingStyle.fontWeight)
-        val backToInbox = text("Back to Inbox")
-        backToInbox.assertIsDisplayed().assertHasClickAction()
-        val backToInboxBounds = backToInbox.bounds()
-        assertTrue(backToInboxBounds.bottom - backToInboxBounds.top >= 48.dp)
-        val backToInboxStyle =
-            text("Back to Inbox", useUnmergedTree = true).textLayoutResult().layoutInput.style
-        assertEquals(17.sp, backToInboxStyle.fontSize)
-        assertEquals((17 * OkouLineHeightRatio).sp, backToInboxStyle.lineHeight)
-        assertEquals(FontWeight.Normal, backToInboxStyle.fontWeight)
-        text("New chat").assertIsDisplayed()
-        desc("Filter")
+        compose.onNodeWithText("Appearance").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        // The list ends with the way back to every chat: a quiet row the height of the others.
+        val showAll = compose.onNodeWithText("Show all chats")
+        showAll.assertIsDisplayed().assertHasClickAction().assertHeightIsEqualTo(48.dp)
+        val showAllStyle =
+            compose
+                .onNodeWithText("Show all chats", useUnmergedTree = true)
+                .textLayoutResult()
+                .layoutInput
+                .style
+        assertEquals(OkouTypography.bodyMedium.fontSize, showAllStyle.fontSize)
+        assertEquals(FontWeight.Normal, showAllStyle.fontWeight)
+        compose.onNodeWithText("New Message").assertIsDisplayed()
+        compose
+            .onNodeWithContentDescription("Filter")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Archived"))
-        desc("Filter").performClick()
-        node(hasText("Archived").and(isSelected())).assertIsDisplayed()
-        text("Inbox").performClick()
-        assertMissing(
-            tag("chat_filter_heading_row"),
-            tag("chat_filter_heading_icon"),
-            tag("chat_filter_heading"),
-            text("Back to Inbox"),
-        )
+        compose.onNodeWithContentDescription("Filter").performClick()
+        compose.onNode(hasText("Archived").and(isSelected())).assertIsDisplayed()
+        compose.onNodeWithText("Chats").performClick()
+        compose.onNodeWithText("Show all chats").assertDoesNotExist()
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun updateOverflowOpensTheSameFilterMenu() = compose.withKeyboardInput {
+    fun updateSitsBesideTheSameFilterMenu() = compose.withKeyboardInput {
         render(
             updateState = { availableUpdate },
             namePresentation = WorkspaceNamePresentation(),
         )
-        assertUpdateOverflowFilterMenu()
+        assertUpdateBesideFilterMenu()
     }
 
-    private fun assertUpdateOverflowFilterMenu() {
-        val more = desc("More actions")
-        more.focus(assertSuccess = false).assertIsFocused()
-        more.performClick()
-        tag("workspace_popup").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(112.dp)
-        assertTrue(text("Filter").bounds().top < text("Settings").bounds().top)
-        text("New Project").assertDoesNotExist()
-        text("Filter").performClick()
+    private fun assertUpdateBesideFilterMenu() {
+        // No overflow: the update keeps its own button beside the one round list menu.
+        compose.onNodeWithContentDescription("More actions").assertDoesNotExist()
+        val update =
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(UpdatesR.string.updates_download),
+                )
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val filter = compose.onNodeWithContentDescription("Filter")
+        assertEquals(8f, (filter.getUnclippedBoundsInRoot().left - update.right).value, 0.5f)
+        filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        filter.performClick()
         assertProjectFilterMenu()
-        text("New Project").performClick()
-        desc("Project name").assertIsDisplayed()
-        text("Cancel").performClick()
-        more.assertIsFocused()
-        more.performClick()
-        text("Filter").performClick()
-        text("Inbox").assertIsSelected()
-        text("Mark all as read").assertIsNotEnabled()
-        text("Muted").performClick()
-        tag("chat_filter_heading").assertIsDisplayed().assert(hasText("Muted"))
-        more.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Muted"))
-        more.performClick()
-        text("Filter").performClick()
-        node(hasText("Muted").and(isSelected())).assertIsDisplayed()
-        text("Inbox").performClick()
-        tag("chat_filter_heading").assertDoesNotExist()
+        compose.onNodeWithText("New project").performClick()
+        compose.onNodeWithContentDescription("Project name").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        filter.assertIsFocused()
+        filter.performClick()
+        compose.onNodeWithText("Chats").assertIsSelected()
+        compose.onNodeWithText("Mark all as read").assertIsNotEnabled()
+        compose.onNodeWithText("Muted").performClick()
+        compose.onNodeWithText("Show all chats").assertIsDisplayed()
+        filter.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Muted"))
+        filter.performClick()
+        compose.onNode(hasText("Muted").and(isSelected())).assertIsDisplayed()
+        compose.onNodeWithText("Chats").performClick()
+        compose.onNodeWithText("Show all chats").assertDoesNotExist()
     }
 
     private fun assertProjectFilterMenu() {
-        tag("workspace_popup").assertWidthIsEqualTo(244.dp).assertHeightIsEqualTo(326.dp)
-        val project = text("New Project").bounds()
-        val bulk = text("Mark all as read").assertIsNotEnabled().bounds()
-        val inbox = text("Inbox").bounds()
-        assertEquals(11.dp, inbox.top - bulk.bottom)
-        val muted = text("Muted").bounds()
-        assertEquals(11.dp, project.top - muted.bottom)
+        compose
+            .onNodeWithTag("workspace_popup")
+            .assertWidthIsEqualTo(244.dp)
+            .assertHeightIsEqualTo(326.dp)
+        val project = compose.onNodeWithText("New project").getUnclippedBoundsInRoot()
+        val bulk =
+            compose
+                .onNodeWithText("Mark all as read")
+                .assertIsNotEnabled()
+                .getUnclippedBoundsInRoot()
+        // As iOS orders the list menu: the filters, Mark all as read, then New Project.
+        val inbox = compose.onNodeWithText("Chats").getUnclippedBoundsInRoot()
+        val muted = compose.onNodeWithText("Muted").getUnclippedBoundsInRoot()
+        assertTrue(inbox.top < muted.top)
+        assertEquals(11.dp, bulk.top - muted.bottom)
+        assertEquals(11.dp, project.top - bulk.bottom)
         val projectIcon =
             compose
                 .onAllNodesWithTag("workspace_menu_leading_icon", useUnmergedTree = true)[5]
                 .assertWidthIsEqualTo(24.dp)
                 .assertHeightIsEqualTo(24.dp)
-        val labelStart = text("New Project", useUnmergedTree = true).bounds().left
-        for (label in listOf("Mark all as read", "Inbox", "Unread", "Archived", "Muted")) {
-            assertEquals(labelStart, text(label, useUnmergedTree = true).bounds().left)
+        val projectText = compose.onNodeWithText("New project", useUnmergedTree = true)
+        val labelStart = projectText.getUnclippedBoundsInRoot().left
+        for (label in listOf("Mark all as read", "Chats", "Unread", "Archived", "Muted")) {
+            val option = compose.onNodeWithText(label, useUnmergedTree = true)
+            assertEquals(labelStart, option.getUnclippedBoundsInRoot().left)
         }
-        assertEquals(12.dp, labelStart - projectIcon.bounds().right)
+        assertEquals(12.dp, labelStart - projectIcon.getUnclippedBoundsInRoot().right)
     }
 
     @Test
@@ -733,13 +764,19 @@ internal class OkouAppTest : ComposeRuleFixture {
         render(failPreferenceSave = { fail })
         compose.openChatListSettings()
         selectAppearance("Dark")
-        val notice = text(str(SettingsR.string.settings_appearance_sync_failed))
-        assertDisplayed(notice, text("Dark"))
+        val notice =
+            compose.onNodeWithText(
+                compose.activity.getString(SettingsR.string.settings_appearance_sync_failed),
+            )
+        notice.assertIsDisplayed()
+        compose.onNodeWithText("Dark").assertIsDisplayed()
         compose.runOnIdle { fail = false }
-        text("Appearance").performClick()
-        node(isSelectable() and hasText("Dark")).assertIsSelected()
-        node(isSelectable() and hasText("Light")).performSemanticsAction(SemanticsActions.OnClick)
-        text("Light").assertIsDisplayed()
+        compose.onNodeWithText("Appearance").performClick()
+        compose.onNode(isSelectable() and hasText("Dark")).assertIsSelected()
+        compose
+            .onNode(isSelectable() and hasText("Light"))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Light").assertIsDisplayed()
         notice.assertDoesNotExist()
     }
 
@@ -789,24 +826,25 @@ internal class OkouAppTest : ComposeRuleFixture {
                 compose.runOnIdle { model.foreground(true) }
                 compose.openChatListSettings()
                 val entry = hasText("Default model") and hasClickAction()
-                waitExists(entry)
+                compose.waitUntilExactlyOneExists(entry, 10_000)
                 compose.runOnIdle {
                     model.foreground(false)
                     failCatalog.set(true)
                     model.foreground(true)
                 }
-                val message = str(SettingsR.string.settings_model_catalog_refresh_failed)
-                waitExists(hasText(message))
-                val notice = text(message).assertIsDisplayed()
+                val message = app.getString(SettingsR.string.settings_model_catalog_refresh_failed)
+                compose.waitUntilExactlyOneExists(hasText(message), 10_000)
+                val notice = compose.onNodeWithText(message).assertIsDisplayed()
                 compose.runWithManualClock {
-                    advance(3_000)
-                    node(entry).performClick()
-                    advanceFrame()
+                    compose.mainClock.advanceTimeBy(3_000)
+                    compose.onNode(entry).performClick()
+                    compose.mainClock.advanceTimeByFrame()
                     compose.waitForIdle()
-                    advance(450)
-                    assertDisplayed(tag("chat-model-list"), notice)
+                    compose.mainClock.advanceTimeBy(450)
+                    compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+                    notice.assertIsDisplayed()
 
-                    advance(2_100)
+                    compose.mainClock.advanceTimeBy(2_100)
                     notice.assertDoesNotExist()
                 }
             }
@@ -822,8 +860,8 @@ internal class OkouAppTest : ComposeRuleFixture {
         val light = compose.runOnIdle { background }
         compose.openChatListSettings()
         selectAppearance("Dark")
-        text("Dark").assertIsDisplayed()
-        compose.runOnIdle { assertNotEquals(light, background) }
+        compose.onNodeWithText("Dark").assertIsDisplayed()
+        compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
         selectAppearance("System")
         compose.runOnIdle { assertEquals(light, background) }
         compose.runOnIdle {
@@ -834,17 +872,18 @@ internal class OkouAppTest : ComposeRuleFixture {
                             Configuration.UI_MODE_NIGHT_YES
                 }
         }
-        text("System").assertIsDisplayed()
-        compose.runOnIdle { assertNotEquals(light, background) }
+        compose.onNodeWithText("System").assertIsDisplayed()
+        compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
         selectAppearance("Light")
         compose.runOnIdle { assertEquals(light, background) }
         selectAppearance("System")
-        compose.runOnIdle { assertNotEquals(light, background) }
+        compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
     }
 
     private fun selectAppearance(mode: String, row: String = "Appearance") {
-        text(row).performScrollTo().performClick()
-        node(isSelectable() and hasText(mode))
+        compose.onNodeWithText(row).performScrollTo().performClick()
+        compose
+            .onNode(isSelectable() and hasText(mode))
             .performScrollTo()
             .assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.OnClick)
@@ -854,25 +893,25 @@ internal class OkouAppTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w900dp-h900dp")
     fun expandedWindowShowsOneListAndAnUnselectedPaneUntilTheWindowShrinks() {
         render()
-        tag("chat_list").assertExists()
-        tag("workspace_new_chat").assertExists()
-        tag("conversation").assertDoesNotExist()
+        compose.onNodeWithTag("chat_list").assertExists()
+        compose.onNodeWithTag("workspace_new_chat").assertExists()
+        compose.onNodeWithTag("conversation").assertDoesNotExist()
         compose.openChatListSettings()
-        text("System").assertExists()
-        desc("Back").performClick()
-        tag("workspace_new_chat").assertExists()
+        compose.onNodeWithText("System").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithTag("workspace_new_chat").assertExists()
         compose.runOnIdle {
             deviceConfiguration.value =
                 Configuration(compose.activity.resources.configuration).apply {
                     screenHeightDp = 479
                 }
         }
-        tag("workspace_new_chat").assertExists()
+        compose.onNodeWithTag("workspace_new_chat").assertExists()
         setWindowSize(900, 479)
-        tag("chat_list").assertExists()
-        tag("workspace_new_chat").assertDoesNotExist()
+        compose.onNodeWithTag("chat_list").assertExists()
+        compose.onNodeWithTag("workspace_new_chat").assertDoesNotExist()
         compose.runOnIdle { windowSize.value = null }
-        tag("workspace_new_chat").assertExists()
+        compose.onNodeWithTag("workspace_new_chat").assertExists()
     }
 
     private fun waitForSendBeforeResize() {
@@ -884,24 +923,22 @@ internal class OkouAppTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortNewChatEditorKeepsTheDraftAndSelectionWhenResized() {
         render()
-        text("New chat").performClick()
-        val input = tag("message_input").assertIsDisplayed().assertIsEnabled()
-        val send = desc("Send")
+        compose.onNodeWithText("New Message").performClick()
+        val input = compose.onNodeWithTag("message_input").assertIsDisplayed().assertIsEnabled()
+        val send = compose.onNodeWithContentDescription("Send")
         send.assertIsDisplayed().assertIsNotEnabled()
         val draft = (1..20).joinToString("\n") { "Draft line $it" }
         val selection = TextRange(12, 24)
         fun assertDraftAndSelection() {
-            assertEquals(
-                draft,
-                input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text,
-            )
-            assertEquals(selection, input.selectionRange())
+            val semantics = input.fetchSemanticsNode().config
+            assertEquals(draft, semantics[SemanticsProperties.EditableText].text)
+            assertEquals(selection, semantics[SemanticsProperties.TextSelectionRange])
         }
 
         input.performTextReplacement(draft)
-        input.focus(assertSuccess = false).assertIsFocused()
+        input.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         input.performTextInputSelection(selection)
-        // Six complete body lines plus the vertical padding fit under the 160dp cap.
+        // The composer's Body lines (22.1 sp) and its padding fit under the 160 dp cap.
         input.assertHeightIsEqualTo(149.dp)
         waitForSendBeforeResize()
 
@@ -917,11 +954,12 @@ internal class OkouAppTest : ComposeRuleFixture {
             .assertWidthIsEqualTo(40.dp)
             .assertHeightIsEqualTo(40.dp)
         send.assertMinTouchTarget()
-        assertEquals(draft, input.fetchSemanticsNode().config[SemanticsProperties.InputText].text)
-        assertEquals(selection, input.selectionRange())
+        val compactSemantics = input.fetchSemanticsNode().config
+        assertEquals(draft, compactSemantics[SemanticsProperties.InputText].text)
+        assertEquals(selection, compactSemantics[SemanticsProperties.TextSelectionRange])
 
         setWindowSize(400, 480)
-        // At the 144dp cap only five complete lines fit with the same padding.
+        // At the 144dp cap fewer complete lines fit with the same padding.
         input.assertHeightIsEqualTo(126.dp).assertIsFocused()
         assertDraftAndSelection()
 
@@ -936,17 +974,17 @@ internal class OkouAppTest : ComposeRuleFixture {
         val density = compose.activity.resources.displayMetrics.density
         setWindowSize(540, 320, beforeContent = true)
         render(fontScale = 2f)
-        text("New chat").performClick()
-        val input = tag("message_input").assertIsDisplayed()
+        compose.onNodeWithText("New Message").performClick()
+        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
         input.performTextReplacement("First line\nSecond line")
 
         val scaledLineHeight =
-            with(Density(density, fontScale = 2f)) { (17 * OkouLineHeightRatio).sp.toDp() }
+            with(Density(density, fontScale = 2f)) { OkouTypography.bodyLarge.lineHeight.toDp() }
         input.assertHeightIsEqualTo(scaledLineHeight + 16.dp)
         val layout = input.textLayoutResult()
         assertEquals(1, layout.lineCount)
         assertEquals("First line Second line".length, layout.getLineEnd(0))
-        desc("Send").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Send").assertIsDisplayed()
     }
 
     @Test
@@ -956,8 +994,8 @@ internal class OkouAppTest : ComposeRuleFixture {
         val density = compose.activity.resources.displayMetrics.density
         setWindowSize(400, 520, beforeContent = true)
         render(inputModeManager = WorkspaceKeyboardInputModeManager)
-        text("New chat").performClick()
-        val input = tag("message_input").assertIsEnabled()
+        compose.onNodeWithText("New Message").performClick()
+        val input = compose.onNodeWithTag("message_input").assertIsEnabled()
         val draft = (1..20).joinToString("\n") { "Draft line $it" }
         input.performTextReplacement(draft)
         input.performClick().assertIsFocused()
@@ -969,10 +1007,11 @@ internal class OkouAppTest : ComposeRuleFixture {
             compose.runOnIdle { contentHeight.value = height }
         }
 
-        val bounds = input.bounds()
+        val bounds = input.getUnclippedBoundsInRoot()
         val editorHeight = bounds.bottom - bounds.top
         assertTrue(editorHeight > 48.dp && editorHeight < 156.dp)
-        val send = desc("Send").assertIsDisplayed().assertIsEnabled()
+        val send =
+            compose.onNodeWithContentDescription("Send").assertIsDisplayed().assertIsEnabled()
         send.assertHeightIsEqualTo(40.dp)
         val visible = send.fetchSemanticsNode().boundsInRoot
         assertEquals(40 * density, visible.height, 0.5f)
@@ -1021,27 +1060,34 @@ internal class OkouAppTest : ComposeRuleFixture {
         render(fontScale = 2f, chatService = chatService)
         compose.openChatListSettings(settings = "Einstellungen")
         selectAppearance("Dunkel", row = "Aussehen")
-        text("Dunkel").assertIsDisplayed()
-        text("Zeitzone").performScrollTo().assertIsDisplayed().assertIsEnabled()
-        desc("Zurück").assertIsDisplayed().performClick()
-        desc("Chats").assertIsDisplayed()
-        advance(304)
-        desc("Chats werden geladen…").assertIsDisplayed()
+        compose.onNodeWithText("Dunkel").assertIsDisplayed()
+        compose.onNodeWithText("Sprache").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Zeitzone").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithContentDescription("Zurück").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Chats").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(304)
+        compose.onNodeWithText("Chats werden geladen…").assertIsDisplayed()
         initialListResponse.complete(Unit)
 
-        waitGone(hasContentDescription("Chats werden geladen…"))
-        desc("Filter").assertIsDisplayed().performClick()
-        text("Archiviert").assertIsDisplayed().performClick()
-        tag("chat_filter_heading").assertIsDisplayed().assert(hasText("Archiviert"))
-        val backToInbox = "Zurück zum Posteingang"
-        val labelLayout = text(backToInbox, useUnmergedTree = true).textLayoutResult()
-        assertTrue(labelLayout.lineCount > 1)
-        assertFalse(labelLayout.hasVisualOverflow)
-        val action = text(backToInbox).assertIsDisplayed()
-        val bounds = action.bounds()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Chats werden geladen…")).fetchSemanticsNodes().isEmpty()
+        }
+        val filter = compose.onNodeWithContentDescription("Filter")
+        filter.assertIsDisplayed().performClick()
+        compose.onNodeWithText("Archiviert").assertIsDisplayed().performClick()
+        filter.assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Archiviert"),
+        )
+        val showAll = "Alle Chats anzeigen"
+        val labelLayout = compose.onNodeWithText(showAll, useUnmergedTree = true).textLayoutResult()
+        val lastLine = labelLayout.lineCount - 1
+        assertEquals(showAll.length, labelLayout.getLineEnd(lastLine, visibleEnd = true))
+        assertTrue(labelLayout.getLineBottom(lastLine) <= labelLayout.size.height)
+        val action = compose.onNodeWithText(showAll).assertIsDisplayed()
+        val bounds = action.getUnclippedBoundsInRoot()
         assertTrue(bounds.bottom - bounds.top >= 48.dp)
         action.performClick()
-        tag("chat_filter_heading").assertDoesNotExist()
+        compose.onNodeWithText(showAll).assertDoesNotExist()
     }
 
     @Test

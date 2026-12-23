@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">錄音</string>
     <string name="voice_message">語音訊息</string>
-    <string name="voice_short">語音</string>
-    <string name="voice_loading">載入中</string>
-    <string name="voice_clip_position">%1$d / %2$d 段</string>
+    <string name="voice_loading">正在載入錄音</string>
     <string name="voice_recording">正在錄音</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
-    <string name="voice_seconds">%1$02d 秒</string>
     <string name="voice_text">轉文字</string>
     <string name="voice_release_draft">放開儲存為語音草稿</string>
     <string name="voice_release_text">放開轉文字</string>
     <string name="voice_release_send">放開傳送語音</string>
-    <string name="voice_stop">停止並儲存語音草稿</string>
-    <string name="voice_play">播放語音訊息</string>
-    <string name="voice_pause">暫停語音訊息</string>
-    <string name="voice_delete">刪除語音草稿</string>
+    <string name="voice_play">播放錄音</string>
+    <string name="voice_pause">暫停錄音</string>
+    <string name="voice_delete">移除語音草稿</string>
     <string name="voice_clip">第 %1$d 段，共 %2$d 段</string>
-    <string name="voice_converting">正在轉文字…</string>
-    <string name="voice_dismiss">關閉</string>
+    <string name="voice_converting">正在準備文字…</string>
     <string name="voice_permission">請允許存取麥克風以錄音。</string>
     <string name="voice_hold_again">請再次按住麥克風錄音。</string>
     <string name="voice_record_failed">無法錄音，請再試一次。</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">未偵測到語音。</string>
     <string name="dictation_failed">無法轉文字。</string>
     <string name="dictation_changed">輸入內容已變更。</string>
+    <string name="voice_discard">捨棄錄音</string>
+    <string name="voice_send_recording">傳送錄音</string>
+    <string name="voice_transcribe">將錄音轉為文字</string>
+    <string name="voice_uploading">正在上傳錄音…</string>
+    <string name="voice_retry">重試錄音</string>
 </resources>

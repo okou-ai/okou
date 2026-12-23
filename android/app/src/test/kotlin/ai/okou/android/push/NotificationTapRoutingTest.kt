@@ -469,12 +469,12 @@ class NotificationTapRoutingTest {
 
             // Back from notification-opened chat returns to workspace list.
             compose.onNodeWithContentDescription("Back").performClick()
-            waitForText("New chat")
+            waitForText("New Message")
 
             // Configuration change (recreate) must not replay the consumed launch tap and must
             // pass Debug SavedStatePolicy verification.
             scenario.recreate()
-            waitForText("New chat")
+            waitForText("New Message")
             compose.onNodeWithText("Completed answer A", substring = true).assertDoesNotExist()
         }
     }
@@ -536,7 +536,7 @@ class NotificationTapRoutingTest {
             )
             .use {
                 waitForText(missingMessage, substring = true)
-                compose.onNodeWithText("New chat").assertIsDisplayed()
+                compose.onNodeWithText("New Message").assertIsDisplayed()
                 assertNull(app.notificationTaps.pending.value)
             }
     }
@@ -810,7 +810,7 @@ class NotificationTapRoutingTest {
         )
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitForText("Open reply A", substring = true)
-            val renameLabel = app.getString(R.string.chat_rename)
+            val renameLabel = app.getString(R.string.chat_rename_confirm)
             compose.onNodeWithContentDescription("Chat actions").performClick()
             val manageLabel = app.getString(R.string.chat_manage)
             waitForText(manageLabel)

@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">暫時無法進入這個工作區。</string>
     <string name="auth_sign_out_failed">暫時無法登出。</string>
     <string name="controls_stop">停止任務</string>
-    <string name="controls_stop_failed">無法停止任務。</string>
     <string name="settings">設定</string>
     <string name="auth_preparing_workspace">正在準備工作區…</string>
     <string name="auth_choose_workspace">選擇工作區</string>
@@ -30,7 +29,6 @@
     <string name="auth_create_workspace">建立工作區</string>
     <string name="auth_create_workspace_pending">正在建立工作區…</string>
     <string name="auth_create_workspace_failed">暫時無法建立工作區。</string>
-    <string name="composer_new_project">在此專案中新建對話</string>
     <string name="composer_message">訊息</string>
     <string name="composer_empty_prompt">想讓我幫你做什麼？</string>
     <string name="composer_send_to">傳送到</string>
@@ -38,7 +36,6 @@
     <string name="composer_project_target_unavailable">這個專案已無法使用，請重新選擇。</string>
     <string name="composer_first_send_rejected">無法傳送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。傳送到 %2$s</string>
-    <string name="composer_retry">重試傳送同一則訊息</string>
     <string name="updates_open_settings">前往設定</string>
     <string name="settings_sign_out_title">要登出 Okou 嗎？</string>
     <string name="settings_sign_out_body">只會登出這部裝置上的目前帳號。草稿會保留在此帳號下。</string>
@@ -116,5 +113,9 @@
     <string name="settings_open_web">在網頁版開啟 Okou</string>
     <string name="settings_signed_in">已登入</string>
     <string name="settings_workspace">工作區</string>
+    <string name="composer_accept_followup">採用建議</string>
+    <string name="composer_stopping">正在停止…</string>
+    <string name="composer_no_project">無專案</string>
     <string name="composer_model_settings">模型設定</string>
+    <string name="composer_model_attention">模型設定需要處理</string>
 </resources>

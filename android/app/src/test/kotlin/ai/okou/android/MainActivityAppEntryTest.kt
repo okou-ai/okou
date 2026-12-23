@@ -295,8 +295,8 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
     fun warmNewChatEntryPreservesExistingUnsentDraft() {
         seedSingleWorkspace()
         withMainController { _, sendNewIntent ->
-            waitMainText("New chat")
-            text("New chat").performClick()
+            waitMainText("New Message")
+            text("New Message").performClick()
             waitMainTag("message_input")
             tag("message_input").performTextInput("Keep my draft")
             text("Keep my draft").assertIsDisplayed()
@@ -366,7 +366,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         val missingMessage = app.getString(UiR.string.history_missing)
         ActivityScenario.launch<MainActivity>(openChatIntent(THREAD_MISSING)).use {
             waitMainText(missingMessage, substring = true)
-            text("New chat").assertIsDisplayed()
+            text("New Message").assertIsDisplayed()
             assertNull(app.appEntries.pending.value)
         }
     }
@@ -523,7 +523,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
             val inputMatcher = hasTestTag("message_input") and isEnabled()
             fun draftText(key: String) = composer.uiState.value.journal?.drafts?.get(key)?.text
 
-            text("New chat").performClick()
+            text("New Message").performClick()
             waitMainNode(inputMatcher)
             compose.onNode(inputMatcher).performClick().performTextInput("Hello")
             compose.onNode(inputMatcher).performTextInput(" ")
@@ -825,8 +825,8 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                 text("Thread A").performSemanticsAction(SemanticsActions.OnLongClick)
                 waitMainText("Manage chat")
                 text("Manage chat").performClick()
-                waitMainText("Rename chat")
-                text("Rename chat").performClick()
+                waitMainText("Rename")
+                text("Rename").performClick()
                 waitMainText("Save")
                 assertNotNull(activity.sessionModel().uiState.value.ready?.namePresentation?.editor)
 

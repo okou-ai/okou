@@ -26,8 +26,12 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import java.util.Locale
@@ -47,9 +51,13 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
+
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
+
     private var restoreKey by mutableStateOf<String?>(null)
+
     private var clock by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "h:mm a"))
+
     private var linkRestoreKey by mutableStateOf<String?>(null)
 
     @Test
@@ -70,20 +78,21 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
             """
                 .trimIndent()
         val expected = clips + chart + archive
-        withReply(earlier, latest) {
-            text("Frames").performClick()
+        ChatListApiFixture().use { api ->
+            showReply(api, earlier, latest)
+            card("Frames").performClick()
             val (images, imageKey) = awaitVisit(expected, 6)
             assertTrue(images.entries.take(6).all { it.isVideo })
             assertTrue(images.entries[6].isImage)
             assertEquals("latest", imageFocusReply(imageKey))
 
-            text("F").performFirstLinkClick()
+            compose.onNodeWithText("F").performFirstLinkClick()
             val (table, linkKey) = awaitVisit(expected, 5)
             assertEquals("F", table.entries[5].description)
             assertFalse(table.consumeInitialAutoPlay(5))
             assertTrue(linkKey.startsWith("link/latest/"))
 
-            text("Fast").performClick()
+            card("Fast").performClick()
             val (footer, footerKey) = awaitVisit(expected, 5)
             assertEquals("Fast", footer.entries[5].description)
             assertEquals("earlier", artifactCardFocusTurn(footerKey))
@@ -159,16 +168,17 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
     fun newReplyRefocusesMovedCardWithoutExpandingEarlierMessages() = compose.withKeyboardInput {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
-        withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
-            text("Clip").performClick()
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
+            card("Clip").performClick()
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
             }
-            text("Ready").assertExists()
-            text("Clip").assertIsFocused()
-            tag("message_latest").assertDoesNotExist()
+            compose.onNodeWithText("Ready").assertExists()
+            card("Clip").assertIsFocused()
+            compose.onNodeWithTag("message_latest").assertDoesNotExist()
         }
     }
 
@@ -176,17 +186,18 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
     fun movedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() = compose.withKeyboardInput {
         val clip = "/artifacts/recording1.mp4"
         val excerpt = "$clip#t=30"
-        withReply("[Full recording]($clip)", "[Excerpt]($excerpt)") {
-            text("Excerpt").performClick()
+        ChatListApiFixture().use { api ->
+            showReply(api, "[Full recording]($clip)", "[Excerpt]($excerpt)")
+            card("Excerpt").performClick()
             val (_, key) = awaitVisit(listOf(excerpt), 0)
 
             compose.runOnIdle {
                 replies += reply("final", "Ready")
                 restoreKey = key
             }
-            text("Full recording").assertIsFocused()
-            tag("message_latest").assertDoesNotExist()
-            text("Full recording").performClick()
+            card("Full recording").assertIsFocused()
+            compose.onNodeWithTag("message_latest").assertDoesNotExist()
+            card("Full recording").performClick()
             awaitVisit(listOf(clip), 0)
         }
     }
@@ -195,24 +206,31 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
     fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() = compose.withKeyboardInput {
         val first = "/artifacts/recordinan.mp4"
         val second = "/artifacts/recordinc0.mp4"
-        withReply("Preparing", "[First]($first) [Second]($second)") {
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[First]($first) [Second]($second)")
             val clips = listOf(first, second)
-            text("First").performClick()
+            card("First").performClick()
             val (_, firstKey) = awaitVisit(clips, 0)
-            text("Second").performClick()
+            card("Second").performClick()
             val (_, secondKey) = awaitVisit(clips, 1)
 
             assertTrue(firstKey != secondKey)
             compose.runOnIdle { restoreKey = firstKey }
-            text("First").assertIsFocused()
+            card("First").assertIsFocused()
             compose.runOnIdle { restoreKey = secondKey }
-            text("Second").assertIsFocused()
+            card("Second").assertIsFocused()
         }
     }
 
+    /** The result card named [name]; a picture or video tile carries its name unseen. */
+    private fun card(name: String) =
+        compose.onNode(
+            (hasText(name) or hasContentDescription("Preview $name")) and hasClickAction(),
+        )
+
     private fun tapClipAndAppend(next: HistoryMessage) {
-        val card = text("Clip").fetchSemanticsNode()
-        val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+        val opener = card("Clip").fetchSemanticsNode()
+        val tap = checkNotNull(opener.config[SemanticsActions.OnClick].action)
         compose.runOnIdle {
             assertTrue(tap())
             replies += next
@@ -224,13 +242,14 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
         val chart = "/artifacts/frames0001.png"
         val clip = "/artifacts/recording1.mp4"
         val archive = "/artifacts/bundle0001.zip"
-        withReply("Preparing", "[Frames]($chart) [Clip]($clip)") {
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
             tapClipAndAppend(reply("final", "[Download]($archive)"))
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
             assertEquals("latest", imageFocusReply(key))
 
-            text("Download").assertIsDisplayed()
-            text("Clip").performClick()
+            compose.onNodeWithText("Download").assertIsDisplayed()
+            card("Clip").performClick()
             awaitVisit(listOf(archive, chart, clip), 2)
         }
     }
@@ -273,9 +292,10 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
         val row = "| [Clip]($clip) |"
-        withReply("Preparing", row, streaming = true) {
-            val card = text("Clip").fetchSemanticsNode()
-            val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", row, streaming = true)
+            val opener = card("Clip").fetchSemanticsNode()
+            val tap = checkNotNull(opener.config[SemanticsActions.OnClick].action)
             // The next chunk and the tap arrive before the next composition.
             compose.runOnIdle {
                 replies =
@@ -283,8 +303,11 @@ internal class ReplyPreviewTest : ComposeRuleFixture {
                 assertTrue(tap())
             }
             awaitVisit(listOf(clip), 0)
-            waitExists(hasText("Frames"), 5_000)
-            text("Clip").performFirstLinkClick()
+            compose.waitUntilExactlyOneExists(
+                hasText("Frames") or hasContentDescription("Preview Frames"),
+                5_000,
+            )
+            compose.onNodeWithText("Clip").performFirstLinkClick()
             awaitVisit(listOf(clip, chart), 0)
         }
     }

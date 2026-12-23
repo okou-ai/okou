@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -117,7 +118,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             val down = compose.onNode(bad and isOff()).captureToImage().toPixelMap()
             assertTrue(up.containsColor(colors.secondaryContainer))
             assertTrue(up.containsColor(colors.onSecondaryContainer))
-            assertTrue(down.containsColor(colors.onSurfaceVariant))
+            assertTrue(down.containsColor(okouColors(dark = false).placeholder))
         }
         assertRatingColors()
         back()
@@ -156,9 +157,7 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText(USAGE_REPLY).assertIsDisplayed()
             val up = compose.onNode(good).assertIsNotEnabled().captureToImage().toPixelMap()
             assertTrue(
-                up.containsColor(
-                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
-                ),
+                up.containsColor(okouColors(dark = false).placeholder),
             )
         }
         compose.waitUntilExactlyOneExists(good and isOn(), 10_000)

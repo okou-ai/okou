@@ -91,12 +91,19 @@ private val ChatListUiState.failedRowAction
     get() = rowActionFailures.lastOrNull()
 
 private const val AltEventId = "77777777-7777-4777-8777-777777777777"
+
 private const val SortEventId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
 private val bothChats = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
+
 private val TestJson = Json { ignoreUnknownKeys = true }
+
 private val EmptyIndicators = Indicators(emptyMap(), emptyMap())
+
 private val EmptyChatEvents = ChatEvents(emptyList(), false)
+
 private val EmptyProjectEvents = ProjectEvents(emptyList(), false)
+
 private val EmptyChatSnapshot =
     TestJson.decodeFromString<ChatSnapshot>(
         """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""",
@@ -212,6 +219,7 @@ private fun <T> deferred() = CompletableDeferred<T>()
 
 private class RequestQueue<T> {
     private val started = ArrayDeque<CompletableDeferred<Unit>>()
+
     private val responses = ArrayDeque<CompletableDeferred<T>>()
 
     fun enqueue(): Pair<CompletableDeferred<Unit>, CompletableDeferred<T>> =
@@ -377,6 +385,7 @@ private fun ChatListModelTestFixture.interceptedCache(
 internal abstract class ChatListModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     private val caches = mutableListOf<ChatCacheStore>()
+
     protected lateinit var workspaceCache: ChatCacheStore.Lease
         private set
 
@@ -395,6 +404,7 @@ internal abstract class ChatListModelTestFixture {
 
     protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
+
     protected val json = TestJson
 
     protected fun historyCheckpoint(id: String) =
@@ -517,7 +527,9 @@ internal abstract class ChatListModelTestFixture {
     }
 
     protected val readIndicators = EmptyIndicators
+
     protected val newerReadAt = "2026-11-13T00:00:01.000Z"
+
     protected val nextTerminalId = "88888888-8888-4888-8888-888888888889"
 
     protected fun TestScope.advance(ms: Long) {
@@ -4409,9 +4421,13 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListPinModelTest : ChatListModelTestFixture() {
     private val outsideFirst = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+
     private val outsideSecond = "33333333-3333-4333-8333-333333333333"
+
     private val outsideThird = CHAT_PERSONAL
+
     private val projectPinned = CHAT_IN_PROJECT
+
     private val projectUnpinned = "44444444-4444-4444-8444-444444444444"
 
     private fun pinEvent(
@@ -5443,12 +5459,11 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
             refreshIndicators(model)
             advanceTimeBy(4_000)
             assertEquals(listOf(0L, 3_000L), attempts)
-            assertFalse(model.state.indicatorsRefreshProgressVisible)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
             runRowAction(model, Action.MarkRead)
 
             assertEquals(listOf(0L, 3_000L, 4_000L), attempts)
-            assertTrue(model.state.indicatorsRefreshProgressVisible)
-            assertFalse(model.state.listRefreshProgressVisible)
+            assertFalse(model.state.listRetryProgressVisible)
             assertFalse(model.isUnread())
             assertFalse(CHAT_PERSONAL in model.state.pendingRowActions)
             model.selectFilter(Filter.Archived)
@@ -5458,11 +5473,10 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
 
             advance(5_999)
             assertEquals(4, attempts.size)
-            assertTrue(model.state.indicatorsRefreshProgressVisible)
             advance(1)
             assertEquals(listOf(0L, 3_000L, 4_000L, 9_000L, 15_000L), attempts)
             assertEquals(emptyMap<String, String>(), model.state.displayUnreadAt)
-            assertFalse(model.state.indicatorsRefreshProgressVisible)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
         }
     }
 }
@@ -5471,8 +5485,11 @@ internal class ChatListUnreadReconciliationModelTest : ChatListModelTestFixture(
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() {
     private val thirdChat = "88888888-8888-4888-8888-888888888888"
+
     private val threadIds = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT, thirdChat)
+
     private val unread = Indicators(emptyMap(), threadIds.associateWith { CHAT_DATE })
+
     private val singleUnread = Indicators(emptyMap(), mapOf(CHAT_PERSONAL to CHAT_DATE))
 
     private inner class HeldIndicatorsService : Service() {
@@ -6051,14 +6068,16 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             now += 600_000L
             refreshList(model)
             assertEquals(listOf(0L), attempts)
-            assertFalse(model.state.listRefreshProgressVisible)
             now++
-            assertFalse(model.state.listRefreshProgressVisible)
             reject(firstAttempt, unavailable)
+            var notice: Long? = null
             for ((index, time) in retryTimes.withIndex()) {
                 val state = model.state
                 assertEquals(ChatListReadFailure.Retrying, state.listReadFailure)
-                assertEquals(index >= 2, state.listRefreshProgressVisible)
+                assertEquals(index >= 2, state.listRetryProgressVisible)
+                // The list says so on the third failure, and once for the whole streak.
+                if (index == 2) notice = checkNotNull(state.listRefreshFailureOrder)
+                assertEquals(notice, state.listRefreshFailureOrder)
                 assertEquals(cachedRows, state.threads)
 
                 val wait = startedAt + time - testScheduler.currentTime
@@ -6071,6 +6090,7 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             complete(recovery, page())
             assertEquals(Phase.Ready, model.state.listPhase)
             assertNull(model.state.listReadFailure)
+            assertNull(model.state.listRefreshFailureOrder)
             assertFalse(model.state.listRetryProgressVisible)
 
             var subsequentAttempts = 0
@@ -6123,27 +6143,25 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertAtBoundary(1_000, 1, 3) { listAttempts.size }
             assertEquals(listOf(0L, 1_000L, 1_000L), listAttempts)
             assertEquals(listOf(0L), indicatorAttempts)
-            assertTrue(model.state.listRefreshProgressVisible)
-            assertFalse(model.state.indicatorsRefreshProgressVisible)
+            assertNotNull(model.state.listRefreshFailureOrder)
 
             advance(1_000)
             assertEquals(listOf(0L, 2_000L, 2_000L), indicatorAttempts)
-            assertTrue(model.state.indicatorsRefreshProgressVisible)
+            // Only Unread depends on this read, so the inbox does not report it.
+            assertNull(model.state.indicatorsRefreshFailureOrder)
             advance(1_999)
             assertEquals(3, listAttempts.size)
             assertEquals(3, indicatorAttempts.size)
             advance(1)
             assertEquals(listOf(0L, 1_000L, 1_000L, 4_000L), listAttempts)
-            assertFalse(model.state.listRefreshProgressVisible)
-            assertTrue(model.state.indicatorsRefreshProgressVisible)
+            assertNull(model.state.listRefreshFailureOrder)
             advance(1_000)
             assertEquals(listOf(0L, 2_000L, 2_000L, 5_000L), indicatorAttempts)
-            assertFalse(model.state.indicatorsRefreshProgressVisible)
         }
     }
 
     @Test
-    fun coldAndStaleEmptyListsKeepRetryingWithExpectedProgressVisibility() {
+    fun coldAndStaleEmptyListsKeepRetryingWithoutReportingTheFirstFailure() {
         var now = 1_000L
         val firstAttempt = deferred<ChatEvents>()
         val recovery = deferred<ChatEvents>()
@@ -6157,19 +6175,18 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             service.listRead = { firstAttempt.await() }
             refreshList(model)
             assertEquals(Phase.Loading, model.state.listPhase)
-            assertTrue(model.state.listRefreshProgressVisible)
             service.listRead = { recovery.await() }
             reject(firstAttempt, httpError(503))
             assertEquals(Phase.Failed, model.state.listPhase)
-            assertTrue(model.state.listRetryProgressVisible)
+            assertNull(model.state.listRefreshFailureOrder)
             assertTrue(model.state.threads.isEmpty())
             advance(3_000)
             assertEquals(Phase.Loading, model.state.listPhase)
-            assertTrue(model.state.listRetryProgressVisible)
+            assertFalse(model.state.listRetryProgressVisible)
             complete(recovery, EmptyChatEvents)
             assertEquals(Phase.Ready, model.state.listPhase)
             assertEquals(now, model.state.confirmedAt)
-            assertFalse(model.state.listRefreshProgressVisible)
+            assertNull(model.state.listRefreshFailureOrder)
         }
         var attempts = 0
         refreshedModelTest(
@@ -6258,14 +6275,12 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(5, indicatorAttempts)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
             assertTrue(model.state.listRetryProgressVisible)
-            assertTrue(model.state.indicatorsRetryProgressVisible)
             model.listVisibilityChanged(false)
             advance(60_000)
             assertEquals(5, attempts)
             assertEquals(5, indicatorAttempts)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
             assertFalse(model.state.listRetryProgressVisible)
-            assertFalse(model.state.indicatorsRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
 
             model.listVisibilityChanged(true)
@@ -6273,7 +6288,6 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             assertEquals(6, attempts)
             assertEquals(6, indicatorAttempts)
             assertFalse(model.state.listRetryProgressVisible)
-            assertFalse(model.state.indicatorsRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
             failing = false
             advance(3_000)
@@ -6330,13 +6344,63 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             model.assertPhases(indicators = Phase.Loading, projects = Phase.Ready)
             advance(1_000)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
-            assertTrue(model.state.indicatorsRetryProgressVisible)
             assertEquals(unread, model.state.displayUnreadAt)
             advance(9_000)
             assertEquals(listOf(0L, 3_000L, 6_000L, 12_000L), indicatorAttempts.map { it - start })
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
             assertEquals(emptyMap<String, String>(), model.state.displayUnreadAt)
             assertEquals(listOf(start, start + 5_000), projectAttempts)
+        }
+    }
+
+    @Test
+    fun retryFromTheNoticeReadsAtOnceAndReportsTheNextFailure() {
+        val unread = mapOf(CHAT_PERSONAL to CHAT_DATE)
+        var listAttempts = 0
+        var indicatorAttempts = 0
+        var failing = false
+        refreshedModelTest(
+            setup = {
+                listRead = {
+                    if (failing) {
+                        listAttempts++
+                        throw httpError(503)
+                    }
+                    page()
+                }
+                statusRead = {
+                    if (failing) {
+                        indicatorAttempts++
+                        throw httpError(503)
+                    }
+                    Indicators(emptyMap(), unread)
+                }
+            },
+        ) { _, model ->
+            model.selectFilter(Filter.Unread)
+            failing = true
+            refreshAll(model)
+            advance(6_000)
+            assertEquals(3, listAttempts)
+            assertEquals(3, indicatorAttempts)
+            val list = checkNotNull(model.state.listRefreshFailureOrder)
+            val indicators = checkNotNull(model.state.indicatorsRefreshFailureOrder)
+            model.dismissListRefreshFailure(list)
+            model.dismissListRefreshFailure(indicators)
+
+            model.retryListReads()
+            runCurrent()
+            assertEquals(4, listAttempts)
+            assertEquals(4, indicatorAttempts)
+            assertTrue(checkNotNull(model.state.listRefreshFailureOrder) > list)
+            assertTrue(checkNotNull(model.state.indicatorsRefreshFailureOrder) > indicators)
+
+            failing = false
+            model.retryListReads()
+            runCurrent()
+            model.assertPhases(list = Phase.Ready, indicators = Phase.Ready)
+            assertNull(model.state.listRefreshFailureOrder)
+            assertNull(model.state.indicatorsRefreshFailureOrder)
         }
     }
 
@@ -6364,17 +6428,13 @@ internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
             refreshIndicators(model)
             assertEquals(2, attempts)
             assertEquals(Phase.Loading, model.state.indicatorsPhase)
-            assertTrue(model.state.indicatorsRefreshProgressVisible)
-            assertFalse(model.state.listRefreshProgressVisible)
 
             runRowAction(model, Action.MarkRead)
             assertEquals(3, attempts)
-            assertTrue(model.state.indicatorsRefreshProgressVisible)
             complete(verification, EmptyIndicators)
             assertFalse(model.isUnread())
             assertNull(model.state.failedRowAction)
             assertEquals(Phase.Ready, model.state.indicatorsPhase)
-            assertFalse(model.state.indicatorsRefreshProgressVisible)
             advance(6_000)
             assertEquals(3, attempts)
         }

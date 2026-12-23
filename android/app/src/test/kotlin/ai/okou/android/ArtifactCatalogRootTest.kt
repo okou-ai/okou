@@ -868,29 +868,24 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w1180dp-h820dp", application = ChatListApplication::class)
 internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() {
-    private val artifactsTab
-        get() = tag("search_type_Artifacts")
+    /** The heading of the artifacts among all results, which carries their count. */
+    private val artifactsHeading =
+        hasText("Artifacts") and hasAnyAncestor(hasTestTag("chat_search_results"))
 
     private fun findSummary(): ArtifactApiFixture {
         val fixture = installAndOpen()
         openWorkspaceSearch("summary")
         awaitText(fixture.summary.title)
-        artifactsTab.assert(
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
+        waitExists(
+            artifactsHeading and
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 1"),
         )
         return fixture
     }
 
     private fun denyCatalog() = failPath("/api/artifacts/catalog", 403)
 
-    private fun assertNoArtifactCount() {
-        assertNull(
-            artifactsTab
-                .fetchSemanticsNode()
-                .config
-                .getOrNull(SemanticsProperties.StateDescription),
-        )
-    }
+    private fun assertNoArtifactCount() = node(artifactsHeading).assertDoesNotExist()
 
     @Test
     fun returningToAllAfterDirectoryRemovalRechecksTheSameKeyword() {
@@ -900,10 +895,8 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         awaitText("No matching artifacts")
         assertNoArtifactCount()
         selectTab("All")
-        waitExists(
-            hasTestTag("search_type_Artifacts") and
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Results: 0"),
-        )
+        waitExists(hasText("No results"))
+        assertNoArtifactCount()
         text(fixture.summary.title).assertDoesNotExist()
     }
 
@@ -948,8 +941,10 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         val category = selectTab("Artifacts").assertIsSelected()
         recreate()
         category.assertIsDisplayed().assertIsSelected()
-        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")))
-            .performClick()
+        val back = node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("chat_search")))
+        back.performClick()
+        tag("search_type_All").assertIsSelected().assertIsFocused()
+        back.performClick()
         entry.assertIsDisplayed().assertIsFocused()
     }
 
@@ -1078,6 +1073,8 @@ internal class ArtifactSearchCatalogRootTest : ArtifactCatalogRootTestFixture() 
         node(row(fixture.summary.title)).assertIsDisplayed()
         tag("artifact_list").performScrollToNode(deepRow)
         node(deepRow).assertIsDisplayed()
+        desc("Back").performClick()
+        tag("search_type_All").assertIsSelected()
         desc("Back").performClick()
         tag("chat_search").assertDoesNotExist()
         openArtifactsHub()
@@ -1374,7 +1371,7 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
             }
         }
         compose.waitForRetryError(failureText)
-        desc("Search artifacts").assertIsDisplayed()
+        desc("Search").assertIsDisplayed()
         assertFalse(hasSkeletons())
         assertEquals(3, attempts.size)
         assertTrue(attempts[1] - attempts[0] >= 4_000)
@@ -2460,7 +2457,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             assertTrue(fixture.catalogQueries.isEmpty())
             openArtifactsHub()
             tag("artifact_catalog").assertIsDisplayed()
-            desc("Search artifacts").assertIsDisplayed()
+            desc("Search").assertIsDisplayed()
             text(fixture.summary.title).assertDoesNotExist()
         }
         awaitText(fixture.summary.title)
@@ -2570,10 +2567,9 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val query = tag("conversation_find_query")
         query.assertIsFocused().performTextReplacement("Native history")
         waitExists(hasFindMatchCount(1))
-        val backToWorkspace = desc("Back")
         openArtifactsHub()
         assertToolbarButtonSize("Back")
-        backToWorkspace.performClick()
+        leaveArtifactsHub()
         query.assertTextContains("Native history").assertIsNotFocused()
         waitExists(hasFindMatchCount(1))
         val result = text("Native history reply")
@@ -2583,7 +2579,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         waitExists(hasFindMatchCount(1))
         result.assertIsFocused()
         openArtifactsHub()
-        backToWorkspace.performClick()
+        leaveArtifactsHub()
         query.assertTextContains("Native history").assertIsNotFocused()
         waitExists(hasFindMatchCount(1))
         result.assertIsNotFocused()
@@ -2749,11 +2745,11 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
                 app.fixture.historyReply +=
                     "\n\n[${checklist.title}](/artifacts/checklist1.md) [${image.title}](/artifacts/thumbnail1.png)"
             }
-        startChat(fixture, fixture.image.title)
+        startChat(fixture, fixture.checklist.title)
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val summary = node(hasText(fixture.summary.title) and button)
         val checklist = node(hasText(fixture.checklist.title) and button)
-        val picture = hasText(fixture.image.title) and button
+        val picture = hasContentDescription("Preview ${fixture.image.title}") and button
         val image = node(picture)
         val intro = text("The release summary is ready.")
         val summaryBounds = summary.assertHeightIsAtLeast(60.dp).bounds()
@@ -2805,17 +2801,25 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             ),
         )
         startChat(fixture, fixture.slides.title)
-        val items =
-            with(fixture) {
-                listOf(summary.title, checklist.title, image.title) +
-                    listOf(note, handoff, site.title, slides.title)
-            }
+        val latestItems =
+            listOf(
+                text(fixture.summary.title),
+                text(fixture.checklist.title),
+                desc("Preview ${fixture.image.title}"),
+                text(note),
+                text(handoff),
+                tag("remaining-artifacts-rail"),
+            )
         assertEquals(
-            listOf(8.dp, 8.dp, 12.dp, 12.dp, 8.dp, 8.dp),
-            items
-                .map { text(it).bounds() }
+            listOf(8.dp, 8.dp, 12.dp, 12.dp, 8.dp),
+            latestItems
+                .map { it.bounds() }
                 .zipWithNext { above, below -> below.top - above.bottom },
         )
+        val site = text(fixture.site.title).bounds()
+        val slides = text(fixture.slides.title).bounds()
+        assertEquals(site.top, slides.top)
+        assertEquals(8.dp, slides.left - site.right)
     }
 
     @Test

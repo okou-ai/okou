@@ -358,7 +358,6 @@ class ConversationRunUsageTest {
                     replying = false,
                     completion = turns.completion,
                     summarizeRun = null,
-                    nextModelNotice = null,
                 )
             return runUsageAnchors(timeline, transcript.terminatedRunIds)
         }
@@ -414,7 +413,6 @@ class ConversationRunUsageTest {
                 label = R.string.conversation_processing,
                 showHeader = true,
                 runId = "live-run",
-                modelNotice = null,
             )
         val completionRow =
             ConversationCompletion(
@@ -427,7 +425,6 @@ class ConversationRunUsageTest {
                 label = R.string.conversation_processing,
                 showHeader = true,
                 runId = "done-run",
-                modelNotice = null,
             )
         assertEquals(
             mapOf(ConversationCompletionKey to "done-run"),

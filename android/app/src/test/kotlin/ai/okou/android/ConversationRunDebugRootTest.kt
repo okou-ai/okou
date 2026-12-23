@@ -54,9 +54,13 @@ import org.robolectric.shadows.ShadowDialog
 
 class ConversationRunDebugApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
+
     internal val settings = SettingsApiFixture(transport)
+
     internal val fixtureReady = CountDownLatch(1)
+
     internal var inAppAuthWebSupported = true
+
     internal val capabilityChecks = AtomicInteger(0)
 
     override val authenticatedWebSupported: Boolean
@@ -88,7 +92,8 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     private val app
         get() = compose.activity.application as ConversationRunDebugApplication
 
-    private val debugButtonMatcher = hasContentDescription("View run logs") and hasClickAction()
+    private val moreButtonMatcher = hasContentDescription("More reply actions") and hasClickAction()
+
     private val copyButtonMatcher = hasContentDescription("Copy reply") and hasClickAction()
 
     @After
@@ -128,6 +133,11 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         }
     }
 
+    private fun openRunLogs(more: SemanticsNodeInteraction) {
+        more.performClick()
+        compose.onNodeWithText("View run logs").performClick()
+    }
+
     private fun awaitAndClickText(label: String, scroll: Boolean = false) {
         waitExists(hasText(label))
         val target = text(label)
@@ -135,7 +145,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     }
 
     @Test
-    fun debugSwitchEnabledShowsLeftmostLinkOnCompletedSteeredTurnsAndOmitsWithoutRunId() {
+    fun debugSwitchEnabledOffersTheRunLogsAfterEachSteeredReplyAndOmitsThemWithoutRunId() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val steeredRunId = "4c4f797d-fe54-46b2-bf18-3e997647f7d0"
         app.transport.setHistoryEvents(
@@ -183,18 +193,18 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         openPersonalChat(hasText("Second steered reply"))
         waitForDebugState(expected = true)
 
-        val debugButtons = compose.onAllNodes(debugButtonMatcher)
+        val debugButtons = compose.onAllNodes(moreButtonMatcher)
         val copyButtons = compose.onAllNodes(copyButtonMatcher)
         debugButtons.assertCountEquals(2)
         copyButtons.assertCountEquals(3)
         // Reverse LazyColumn places the newest (legacy, runId = null) row at index 0, so index 1
-        // is the second steered turn carrying both View run logs and Copy reply on the same row.
-        val steeredDebug = debugButtons[0].bounds()
-        val steeredCopy = copyButtons[1].bounds()
+        // is the second steered turn carrying both More and Copy reply on the same row.
+        val steeredDebug = debugButtons[0].getUnclippedBoundsInRoot()
+        val steeredCopy = copyButtons[1].getUnclippedBoundsInRoot()
         assertEquals(steeredDebug.top.value, steeredCopy.top.value, 1f)
-        assertEquals(32f, (steeredCopy.left - steeredDebug.left).value, 1f)
+        assertTrue(steeredDebug.left > steeredCopy.right)
 
-        debugButtons[0].performClick()
+        openRunLogs(debugButtons[0])
         val intent = assertDebugIntent(steeredRunId)
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
@@ -231,22 +241,23 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
             ),
         )
 
-        openPersonalChat(hasText(str(R.string.history_cancelled)))
+        openPersonalChat(hasText(app.getString(R.string.conversation_run_paused)))
         waitForDebugState(expected = true)
 
-        val debugButtons = compose.onAllNodes(debugButtonMatcher)
+        val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(2)
-        val stopped = tag("conversation_stopped").bounds()
+        val stopped = boundsByTag("conversation_stopped")
         // Reverse LazyColumn places the latest (stopped) turn's reply actions at index 0 and the
         // earlier failed turn's reply actions at index 1.
         val stoppedActions =
-            compose.onAllNodes(hasTestTag("conversation_reply_actions"))[0].bounds()
-        assertEquals(24.dp, stopped.bottom - stopped.top)
-        assertEquals(4.dp, stoppedActions.top - stopped.bottom)
+            compose
+                .onAllNodes(hasTestTag("conversation_reply_actions"))[0]
+                .getUnclippedBoundsInRoot()
+        assertEquals(8.dp, stoppedActions.top - stopped.bottom)
 
-        debugButtons[0].performClick()
+        openRunLogs(debugButtons[0])
         assertDebugIntent(stoppedRunId)
-        debugButtons[1].performClick()
+        openRunLogs(debugButtons[1])
         assertDebugIntent(failedRunId)
     }
 
@@ -272,18 +283,17 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         }
         openPersonalChat(hasContentDescription("Credit usage"))
         waitForDebugState(expected = true)
-        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
+        compose.waitUntilExactlyOneExists(moreButtonMatcher, 10_000)
         val unrated = hasContentDescription("Good response") and isEnabled() and isOff()
         compose.waitUntilExactlyOneExists(unrated, 10_000)
-        val logs = compose.onNode(debugButtonMatcher)
         val copy = compose.onNode(copyButtonMatcher)
         val share = compose.onNodeWithContentDescription("Share reply")
-        val fork = compose.onNodeWithContentDescription("Fork from here")
+        val more = compose.onNode(moreButtonMatcher)
         val good = compose.onNodeWithContentDescription("Good response")
         val bad = compose.onNodeWithContentDescription("Bad response")
         val usage = compose.onNodeWithContentDescription("Credit usage")
         fun bounds() =
-            listOf(logs, copy, share, fork, good, bad, usage).map { it.getUnclippedBoundsInRoot() }
+            listOf(copy, share, good, bad, more, usage).map { it.getUnclippedBoundsInRoot() }
         val original = bounds()
         val clipboard = compose.runOnIdle {
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
@@ -291,7 +301,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
             }
         }
 
-        clickBeforeNextFrame(share, fork, usage, copy, logs, good, bad)
+        clickBeforeNextFrame(share, more, usage, copy, good, bad)
         val panel = hasTestTag("conversation_share_panel")
         compose.waitUntilExactlyOneExists(panel, 10_000)
         assertEquals(original, bounds())
@@ -305,7 +315,8 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         compose.onNode(unrated).assertIsDisplayed()
         compose.onNodeWithTag("response_feedback_sheet").assertDoesNotExist()
         assertEquals(original, bounds())
-        fork.performClick()
+        more.performClick()
+        compose.onNodeWithText("Fork from here").performClick()
         compose.onNodeWithText("Fork chat").assertIsDisplayed()
     }
 
@@ -313,16 +324,16 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     fun usageFeedbackAndForkEachBlockOtherReplyPanelsUntilDismissed() {
         ConversationUsageApiFixture(app.transport)
         openPersonalChat(hasContentDescription("Credit usage"))
-        compose.waitUntilExactlyOneExists(hasContentDescription("Fork from here"), 10_000)
+        compose.waitUntilExactlyOneExists(moreButtonMatcher, 10_000)
         val downvote = hasContentDescription("Bad response") and isEnabled() and isOff()
         compose.waitUntilExactlyOneExists(downvote, 10_000)
         val bad = compose.onNode(downvote)
         val form = hasTestTag("response_feedback_sheet")
         val share = compose.onNodeWithContentDescription("Share reply")
-        val fork = compose.onNodeWithContentDescription("Fork from here")
+        val more = compose.onNode(moreButtonMatcher)
         val usage = compose.onNodeWithContentDescription("Credit usage")
 
-        clickBeforeNextFrame(usage, fork, share, bad)
+        clickBeforeNextFrame(usage, more, share, bad)
         compose.onNodeWithText("Total credits").assertIsDisplayed()
         compose.onNode(form).assertDoesNotExist()
         compose.onNodeWithText("Fork chat").assertDoesNotExist()
@@ -331,7 +342,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
 
-        clickBeforeNextFrame(bad, fork, share, usage)
+        clickBeforeNextFrame(bad, more, share, usage)
         compose.onNode(form).assertIsDisplayed()
         compose.onNodeWithText("Fork chat").assertDoesNotExist()
         compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
@@ -339,7 +350,8 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         compose.onNodeWithText("Cancel").performClick()
         compose.onNode(form).assertDoesNotExist()
 
-        clickBeforeNextFrame(fork, share, usage, bad)
+        more.performClick()
+        clickBeforeNextFrame(compose.onNodeWithText("Fork from here"), share, usage, bad)
         compose.onNodeWithText("Fork chat").assertIsDisplayed()
         compose.onNode(form).assertDoesNotExist()
         compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
@@ -351,20 +363,20 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         openPersonalChat(hasText("Native history reply"))
         waitForDebugState(expected = true)
-        desc("View run logs").assertIsDisplayed()
+        val _ = compose.onNode(moreButtonMatcher).assertIsDisplayed()
 
         // Share conversation selection hides the reply action bar including View run logs.
-        desc("Chat actions").performClick()
-        text("Share conversation").performClick()
-        waitExists(hasText("Select all"))
-        tag("conversation_reply_actions").assertDoesNotExist()
-        desc("View run logs").assertDoesNotExist()
-        desc("Close").performClick()
-        waitDesc("View run logs")
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.onNodeWithText("Share chat").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Select all"), 10_000)
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        compose.onNode(moreButtonMatcher).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitUntilExactlyOneExists(moreButtonMatcher, 10_000)
 
         // Turning off _debug in Developer options -> Feature switches updates the conversation.
-        desc("Back").performClick()
-        waitDesc("Settings")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
         awaitAndClickText("Developer options", scroll = true)
         awaitAndClickText("Feature switches", scroll = true)
@@ -372,12 +384,14 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         awaitAndClickText("Turn off")
         compose.waitUntil("Disabling _debug settles", 10_000) {
             shadowOf(Looper.getMainLooper()).idle()
-            ready().settings.uiState.value.conversationOptions.value?.debug == false
+            settingsModel().uiState.value.conversationOptions.value?.debug == false
         }
-        waitExists(hasText("Default model"))
-        desc("Back").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
+        compose.onNodeWithContentDescription("Back").performClick()
         openPersonalChat(hasText("Native history reply"))
-        desc("View run logs").assertDoesNotExist()
+        compose.waitUntilExactlyOneExists(moreButtonMatcher, 10_000)
+        compose.onNode(moreButtonMatcher).performClick()
+        compose.onNodeWithText("View run logs").assertDoesNotExist()
     }
 
     @Test
@@ -388,21 +402,24 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         val prompt = promptEvent("51385000-0000-4000-8000-000000000051", 1, longPrompt, liveRunId)
         app.transport.setHistoryEvents(CHAT_PERSONAL, listOf(prompt))
 
-        openPersonalChat(hasText(str(R.string.conversation_processing)))
+        openPersonalChat(hasText(app.getString(R.string.conversation_processing)))
         waitForDebugState(expected = true)
 
-        val debugButtons = compose.onAllNodes(debugButtonMatcher)
+        val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(1)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
-        val viewport = tag("conversation").bounds()
-        val header = tag("conversation_reply_header").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
-        assertEquals(4f, (actions.top - header.bottom).value, 1f)
+        val viewport = boundsByTag("conversation")
+        val header = boundsByTag("conversation_reply_header")
+        val actions = boundsByTag("conversation_reply_actions")
+        val processing =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_processing))
+                .getUnclippedBoundsInRoot()
+        assertEquals(8f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (processing.top - actions.bottom).value, 1f)
         assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
 
-        assertBrowserUnavailableSnackbar { debugButtons[0].performClick() }
+        assertBrowserUnavailableSnackbar { openRunLogs(debugButtons[0]) }
 
         // First streamed reply arrives: action ownership moves from activity row to reply with zero
         // duplicate action bars and keeps actions above the live activity row.
@@ -418,21 +435,24 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
                 ),
             ),
         )
-        compose.runOnIdle { ready().chats.history.invalidate(CHAT_PERSONAL) }
-        waitExists(hasText("First streamed reply"))
+        compose.runOnIdle { historyModel().invalidate(CHAT_PERSONAL) }
+        compose.waitUntilExactlyOneExists(hasText("First streamed reply"), 10_000)
 
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         debugButtons.assertCountEquals(1)
         debugButtons[0].assertIsDisplayed()
-        val copyButton = node(copyButtonMatcher).assertIsDisplayed()
-        desc("Share reply").assertDoesNotExist()
-        val replyActions = tag("conversation_reply_actions").bounds()
-        val replying = text(str(R.string.conversation_replying)).bounds()
+        val copyButton = compose.onNode(copyButtonMatcher)
+        copyButton.assertIsDisplayed()
+        compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
+        val replyActions = boundsByTag("conversation_reply_actions")
+        val replying =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_processing))
+                .getUnclippedBoundsInRoot()
         assertEquals(16f, (replying.top - replyActions.bottom).value, 1f)
         assertEquals(19f, (viewport.bottom - replying.bottom).value, 1f)
-        assertEquals(32f, (copyButton.bounds().left - debugButtons[0].bounds().left).value, 1f)
 
-        debugButtons[0].performClick()
+        openRunLogs(debugButtons[0])
         assertDebugIntent(liveRunId)
     }
 
@@ -446,14 +466,24 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
             listOf(promptEvent("51385000-0000-4000-8000-000000000061", 1, longPrompt, liveRunId)),
         )
 
-        openPersonalChat(hasText(str(R.string.conversation_processing)))
+        openPersonalChat(hasText(app.getString(R.string.conversation_processing)))
         waitForDebugState(expected = false)
 
-        assertMissing(tag("conversation_reply_actions"), desc("View run logs"))
-        val viewport = tag("conversation").bounds()
-        val header = tag("conversation_reply_header").bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
-        assertEquals(20f, (processing.top - header.bottom).value, 1f)
+        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
+        val viewport = boundsByTag("conversation")
+        val header = boundsByTag("conversation_reply_header")
+        val processing =
+            compose
+                .onNodeWithText(app.getString(R.string.conversation_processing))
+                .getUnclippedBoundsInRoot()
+        // iOS `ChatDetail`: the working avatar leads the activity line instead of sitting above it;
+        // the 16dp thinking mark sits between them with 8dp gaps.
+        assertEquals(
+            (header.top + header.bottom).value / 2f,
+            (processing.top + processing.bottom).value / 2f,
+            1f,
+        )
+        assertEquals(32f, (processing.left - header.right).value, 1f)
         assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
     }
 
@@ -483,7 +513,7 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         openPersonalChat(hasText(str(R.string.conversation_processing)))
         waitForDebugState(expected = true)
 
-        val debugButtons = compose.onAllNodes(debugButtonMatcher)
+        val debugButtons = compose.onAllNodes(moreButtonMatcher)
         val headers = compose.onAllNodes(hasTestTag("conversation_reply_header"))
         val actionBars = compose.onAllNodes(hasTestTag("conversation_reply_actions"))
         debugButtons.assertCountEquals(2)
@@ -501,16 +531,16 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         val earlierActions = actionBars[1].bounds()
         val processing = text(str(R.string.conversation_processing)).bounds()
 
-        assertEquals(20f, (earlierHeader.top - silentPrompt.bottom).value, 1f)
-        assertEquals(4f, (earlierActions.top - earlierHeader.bottom).value, 1f)
+        assertEquals(24f, (earlierHeader.top - silentPrompt.bottom).value, 1f)
+        assertEquals(8f, (earlierActions.top - earlierHeader.bottom).value, 1f)
         assertTrue(earlierActions.bottom <= firstSteer.top)
         assertTrue(liveHeader.top >= secondSteer.bottom)
-        assertEquals(4f, (liveActions.top - liveHeader.bottom).value, 1f)
+        assertEquals(8f, (liveActions.top - liveHeader.bottom).value, 1f)
         assertEquals(16f, (processing.top - liveActions.bottom).value, 1f)
 
-        debugButtons[0].performClick()
+        openRunLogs(debugButtons[0])
         assertDebugIntent(liveRunId)
-        debugButtons[1].performClick()
+        openRunLogs(debugButtons[1])
         assertDebugIntent(earlierRunId)
     }
 
@@ -526,14 +556,15 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         openPersonalChat(hasTestTag("conversation_finish_mark"))
         waitForDebugState(expected = true)
 
-        val header = tag("conversation_reply_header").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        val finishMark = tag("conversation_finish_mark").bounds()
-        val debugButton = node(debugButtonMatcher).assertIsDisplayed()
-        assertEquals(4f, (actions.top - header.bottom).value, 1f)
-        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+        val header = boundsByTag("conversation_reply_header")
+        val actions = boundsByTag("conversation_reply_actions")
+        val finishMark = boundsByTag("conversation_finish_mark")
+        val debugButton = compose.onNode(moreButtonMatcher)
+        debugButton.assertIsDisplayed()
+        assertEquals(8f, (actions.top - header.bottom).value, 1f)
+        assertEquals(14f, (finishMark.top - actions.bottom).value, 1f)
 
-        debugButton.performClick()
+        openRunLogs(debugButton)
         assertDebugIntent(promptlessRunId)
     }
 
@@ -543,26 +574,23 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
         openPersonalChat(hasText("Native history reply"))
         assertEquals(0, app.capabilityChecks.get())
 
-        desc("Chat actions").performClick()
-        waitExists(hasText("Open browser"))
+        compose.onNodeWithContentDescription("Chat actions").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Open browser"), 10_000)
         assertEquals(0, app.capabilityChecks.get())
 
-        val findBounds = text("Find messages").bounds()
-        val resourcesBounds = text("Chat resources").bounds()
-        val openBrowser = text("Open browser")
-        val openBrowserBounds = openBrowser.bounds()
-        val shareBounds = text("Share conversation").bounds()
-        val manageBounds = text("Manage chat").bounds()
-        text("Rename chat").assertDoesNotExist()
-        text("Delete chat").assertDoesNotExist()
+        val findBounds = compose.onNodeWithText("Find messages").getUnclippedBoundsInRoot()
+        val resourcesBounds = compose.onNodeWithText("Chat resources").getUnclippedBoundsInRoot()
+        val openBrowser = compose.onNodeWithText("Open browser")
+        val openBrowserBounds = openBrowser.getUnclippedBoundsInRoot()
+        val shareBounds = compose.onNodeWithText("Share chat").getUnclippedBoundsInRoot()
+        // iOS keeps sharing first, then the open chat's own tools.
+        assertTrue(shareBounds.top < findBounds.top)
         assertTrue(findBounds.top < resourcesBounds.top)
         assertTrue(resourcesBounds.top < openBrowserBounds.top)
-        assertTrue(openBrowserBounds.top < shareBounds.top)
-        assertTrue(shareBounds.top < manageBounds.top)
 
         openBrowser.performClick()
         assertEquals(1, app.capabilityChecks.get())
-        text("Open browser").assertDoesNotExist()
+        compose.onNodeWithText("Open browser").assertDoesNotExist()
 
         val launched = shadowOf(compose.activity).nextStartedActivity
         assertNotNull(launched)
@@ -650,5 +678,25 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
                 model.uiState.value.conversationOptions.value?.debug == expected
         }
         compose.waitForIdle()
+    }
+
+    private fun boundsByTag(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    private fun historyModel() = compose.runOnIdle {
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java]
+                    .uiState
+                    .value
+                    .ready
+                    ?.chats,
+            )
+            .history
+    }
+
+    private fun settingsModel() = compose.runOnIdle {
+        checkNotNull(
+                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
+            )
+            .settings
     }
 }

@@ -37,7 +37,6 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">%d alamat lain dikembalikan</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Buka Gmail untuk memeriksa atau mengunduh lampiran.</string>
     <string name="mail_review_gmail_read">Tinjau akses</string>
     <string name="mail_review_gmail_read_required">Google memerlukan persetujuan Anda untuk menampilkan email ini.</string>
     <string name="mail_review_gmail_trash">Pindahkan ke Sampah</string>

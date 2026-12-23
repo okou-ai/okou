@@ -3,46 +3,44 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouActionTile
+import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSheetDefaults
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
 import ai.okou.android.settings.ModelPickerPage
-import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberSettingsChoiceFocus
-import ai.okou.android.workflows.ComposerWorkflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
@@ -52,9 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -64,7 +60,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -72,8 +67,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 
 private sealed interface ChatOptionsSheetPage {
     data object Options : ChatOptionsSheetPage
-
-    data object Workflow : ChatOptionsSheetPage
 
     data object Model : ChatOptionsSheetPage
 
@@ -95,8 +88,9 @@ internal fun ChatConnectorOptionsButton(
     attachmentPickerActive: Boolean = false,
     pickAttachment: ((photos: Boolean) -> Unit)? = null,
     takePhoto: (() -> Unit)? = null,
-    recordVoice: (() -> Unit)? = null,
-    selectWorkflow: ((ComposerWorkflow) -> Unit)? = null,
+    clearDraft: (() -> Unit)? = null,
+    /** The composer has no room for its own model control. */
+    showModelRow: Boolean = false,
     buttonFocus: FocusRequester = remember { FocusRequester() },
     workspacePreparing: Boolean = false,
     editAvailable: Boolean = true,
@@ -111,7 +105,6 @@ internal fun ChatConnectorOptionsButton(
     var presentation by rememberComposerOptions(target.key)
     val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
-    val workflowFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
@@ -170,11 +163,10 @@ internal fun ChatConnectorOptionsButton(
 
     val modelState = modelPicker?.defaults
     val catalogUnavailable = modelState?.catalogUnavailable == true && modelState.options == null
-    val showModel = workspacePreparing || modelPicker?.visible == true
+    val showModel = showModelRow && (workspacePreparing || modelPicker?.visible == true)
     val modelEnabled = modelPicker?.enabled == true
 
     val canPickAttachments = pickAttachment != null && hasDraft
-    val canBrowseWorkflows = selectWorkflow != null && hasDraft
 
     fun openOptions(directModel: Boolean) {
         onOpen()
@@ -198,30 +190,30 @@ internal fun ChatConnectorOptionsButton(
 
     IconButton(
         onClick = { openOptions(directModel = false) },
-        enabled = editAvailable && (canPickAttachments || canBrowseWorkflows || modelEnabled),
+        enabled =
+            editAvailable &&
+                (canPickAttachments ||
+                    clearDraft != null && !workspacePreparing ||
+                    showModel && modelEnabled),
         colors =
             IconButtonDefaults.iconButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ),
         modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
     ) {
+        // iOS OkouToolbarIcon("plus"): the 20 dp toolbar glyph in the label colour.
         Icon(
             painterResource(UiR.drawable.okou_ic_add),
-            stringResource(R.string.chat_options_title),
-            modifier = Modifier.size(24.dp),
+            stringResource(R.string.chat_options_open),
+            modifier = Modifier.size(OkouIconSize.toolbar),
         )
     }
     if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
 
     val optionsScroll = rememberScrollState()
-    val workflowCatalog = composer.workflowCatalog.takeIf { selectWorkflow != null }
-    if (page == ComposerOptionsPage.Workflow && workflowCatalog == null) return
-
-    val showingWorkflow = page == ComposerOptionsPage.Workflow
     val focusedModel = rememberSettingsChoiceFocus()
     val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
     val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
-    val showingSubpage = showingWorkflow || showingModel
 
     fun close() {
         restoreEntry = null
@@ -244,7 +236,6 @@ internal fun ChatConnectorOptionsButton(
         when (page) {
             ComposerOptionsPage.ModelList ->
                 presentation = current.copy(page = ComposerOptionsPage.Model)
-            ComposerOptionsPage.Workflow,
             ComposerOptionsPage.Model -> {
                 restoreEntry = page
                 presentation = current.copy(page = ComposerOptionsPage.Options)
@@ -263,33 +254,18 @@ internal fun ChatConnectorOptionsButton(
 
     val title =
         when {
-            showingWorkflow -> stringResource(R.string.composer_workflow_title)
             showingModels -> stringResource(SettingsR.string.settings_model_list)
             showingModel -> stringResource(R.string.composer_model_settings)
             else -> stringResource(R.string.chat_options_title)
         }
     val currentSheetPage =
         when {
-            showingWorkflow -> ChatOptionsSheetPage.Workflow
             showingModels -> ChatOptionsSheetPage.ModelList
             showingModel -> ChatOptionsSheetPage.Model
             else -> ChatOptionsSheetPage.Options
         }
     val pageContent: @Composable ColumnScope.(ChatOptionsSheetPage) -> Unit = { entryPage ->
         when (entryPage) {
-            ChatOptionsSheetPage.Workflow ->
-                ChatOptionsWorkflowPage(
-                    catalog = workflowCatalog,
-                    selectWorkflow = selectWorkflow,
-                    onDismissToEditor = {
-                        restoreEntry = null
-                        presentation =
-                            presentation.copy(
-                                page = ComposerOptionsPage.Closed,
-                                restoreEditor = true,
-                            )
-                    },
-                )
             ChatOptionsSheetPage.Model,
             ChatOptionsSheetPage.ModelList ->
                 ChatOptionsModelPage(
@@ -311,38 +287,65 @@ internal fun ChatConnectorOptionsButton(
                     backFocus = modelBackFocus,
                 )
             ChatOptionsSheetPage.Options ->
-                ChatOptionsRootPage(
-                    restoreEntry = restoreEntry,
-                    onClearRestoreEntry = { restoreEntry = null },
-                    pickAttachment = pickAttachment,
-                    takePhoto = takePhoto,
-                    recordVoice = recordVoice,
-                    canPickAttachments = canPickAttachments,
-                    selectWorkflow = selectWorkflow,
-                    canBrowseWorkflows = canBrowseWorkflows,
-                    workflowFocus = workflowFocus,
-                    showModel = showModel,
-                    modelPicker = modelPicker,
-                    modelEnabled = modelEnabled,
-                    catalogUnavailable = catalogUnavailable,
-                    modelFocus = modelFocus,
-                    onOpenWorkflow = {
-                        presentation = presentation.copy(page = ComposerOptionsPage.Workflow)
-                    },
-                    onOpenModel = {
-                        presentation = presentation.copy(page = ComposerOptionsPage.Model)
-                    },
-                    onClose = { close() },
+                ComposerAddPage(
+                    takePhoto =
+                        takePhoto?.let {
+                            {
+                                it()
+                                close()
+                            }
+                        },
+                    pickPhotos =
+                        pickAttachment?.let {
+                            {
+                                it(true)
+                                close()
+                            }
+                        },
+                    pickFiles =
+                        pickAttachment?.let {
+                            {
+                                it(false)
+                                close()
+                            }
+                        },
+                    canAttach = canPickAttachments,
+                    clearDraft =
+                        clearDraft?.let {
+                            {
+                                it()
+                                close()
+                            }
+                        },
+                    model =
+                        if (!showModel) null
+                        else
+                            { ->
+                                ComposerModelRow(
+                                    modelPicker,
+                                    enabled = modelEnabled,
+                                    unavailable = catalogUnavailable,
+                                    restoreFocus = restoreEntry == ComposerOptionsPage.Model,
+                                    onFocusRestored = { restoreEntry = null },
+                                    onOpen = {
+                                        presentation =
+                                            presentation.copy(page = ComposerOptionsPage.Model)
+                                    },
+                                )
+                            },
                 )
         }
     }
 
+    // iOS `ComposerAddSheet` stands on the page's white; the model pages are grouped cards on gray.
+    val sheetGround =
+        if (currentSheetPage == ChatOptionsSheetPage.Options) MaterialTheme.colorScheme.background
+        else OkouSheetDefaults.containerColor
     SettingsSheet(
         page = currentSheetPage,
         pageKey = { entryPage ->
             when (entryPage) {
                 ChatOptionsSheetPage.Options -> ComposerOptionsPage.Options.name
-                ChatOptionsSheetPage.Workflow -> ComposerOptionsPage.Workflow.name
                 ChatOptionsSheetPage.Model -> ComposerOptionsPage.Model.name
                 ChatOptionsSheetPage.ModelList -> ComposerOptionsPage.ModelList.name
             }
@@ -350,7 +353,6 @@ internal fun ChatConnectorOptionsButton(
         pageDepth = { entryPage ->
             when (entryPage) {
                 ChatOptionsSheetPage.Options -> 0
-                ChatOptionsSheetPage.Workflow,
                 ChatOptionsSheetPage.Model -> 1
                 ChatOptionsSheetPage.ModelList -> 2
             }
@@ -361,31 +363,18 @@ internal fun ChatConnectorOptionsButton(
         pageRetainedScroll = { entryPage ->
             when (entryPage) {
                 ChatOptionsSheetPage.Options -> optionsScroll
-                ChatOptionsSheetPage.Workflow,
                 ChatOptionsSheetPage.Model,
                 ChatOptionsSheetPage.ModelList -> null
             }
         },
         animateSize = true,
         fullScreenInShortWindow = true,
-        onBack = if (showingSubpage) ({ back() }) else null,
+        onBack = if (showingModel) ({ back() }) else null,
         backFocus = modelBackFocus.takeIf { showingModel },
         feedback = conversationSnackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
+        containerColor = sheetGround,
         content = pageContent,
     )
-}
-
-@Composable
-private fun ChatOptionsWorkflowPage(
-    catalog: ComposerWorkflowCatalog?,
-    selectWorkflow: ((ComposerWorkflow) -> Unit)?,
-    onDismissToEditor: () -> Unit,
-) {
-    if (catalog == null || selectWorkflow == null) return
-    ComposerWorkflowPickerContent(catalog, rememberComposerSuggestionPickerState()) { workflow ->
-        selectWorkflow(workflow)
-        onDismissToEditor()
-    }
 }
 
 @Composable
@@ -481,178 +470,105 @@ private fun ChatOptionsModelPage(
     )
 }
 
+/**
+ * iOS `ComposerAddSheet`: the camera tile, then the pickers as action rows, then Clear draft on its
+ * own. A row whose action is null is left out. iOS fills the strip with recent photos; Android's
+ * photo picker needs no permission, so the strip has the camera alone and All photos opens it.
+ */
 @Composable
-private fun ChatOptionsRootPage(
-    restoreEntry: ComposerOptionsPage?,
-    onClearRestoreEntry: () -> Unit,
-    pickAttachment: ((photos: Boolean) -> Unit)?,
+internal fun ComposerAddPage(
     takePhoto: (() -> Unit)?,
-    recordVoice: (() -> Unit)?,
-    canPickAttachments: Boolean,
-    selectWorkflow: ((ComposerWorkflow) -> Unit)?,
-    canBrowseWorkflows: Boolean,
-    workflowFocus: FocusRequester,
-    showModel: Boolean,
-    modelPicker: ChatModelPickerState?,
-    modelEnabled: Boolean,
-    catalogUnavailable: Boolean,
-    modelFocus: FocusRequester,
-    onOpenWorkflow: () -> Unit,
-    onOpenModel: () -> Unit,
-    onClose: () -> Unit,
+    pickPhotos: (() -> Unit)?,
+    pickFiles: (() -> Unit)?,
+    clearDraft: (() -> Unit)?,
+    canAttach: Boolean = true,
+    model: (@Composable () -> Unit)? = null,
 ) {
-    var positioned by remember { mutableStateOf(false) }
-    LaunchedWhenInteractive(restoreEntry, positioned, modelEnabled) {
-        if (restoreEntry != null && positioned) {
-            if (restoreEntry == ComposerOptionsPage.Model && modelEnabled) modelFocus.requestFocus()
-            else if (restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null)
-                workflowFocus.requestFocus()
-            onClearRestoreEntry()
-        }
-    }
     Column(
-        modifier = Modifier.onGloballyPositioned { positioned = true },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.lg),
     ) {
-        if (pickAttachment != null) {
-            ChatOptionsHeading(R.string.chat_attachments)
-            ConnectorOptionRow(
-                stringResource(R.string.chat_attachment_photos),
-                onClick = {
-                    pickAttachment(true)
-                    onClose()
-                },
-                modifier = Modifier.testTag("chat-options-photos"),
-                enabled = canPickAttachments,
-                icon = UiR.drawable.okou_ic_image,
-                chevron = false,
+        if (takePhoto != null)
+            OkouActionTile(
+                stringResource(R.string.chat_attachment_camera),
+                R.drawable.ic_photo_camera,
+                Modifier.padding(start = OkouListDefaults.RowEdge).testTag("chat-options-camera"),
+                onClick = takePhoto.takeIf { canAttach },
             )
-            if (takePhoto != null) {
-                ConnectorOptionRow(
-                    stringResource(R.string.chat_attachment_take_photo),
-                    onClick = {
-                        takePhoto()
-                        onClose()
-                    },
-                    modifier = Modifier.testTag("chat-options-camera"),
-                    enabled = canPickAttachments,
-                    icon = R.drawable.ic_photo_camera,
-                    chevron = false,
+        Column {
+            if (pickPhotos != null)
+                OkouActionRow(
+                    stringResource(R.string.chat_attachment_photos),
+                    UiR.drawable.okou_ic_images,
+                    pickPhotos,
+                    Modifier.testTag("chat-options-photos"),
+                    enabled = canAttach,
+                )
+            if (pickFiles != null)
+                OkouActionRow(
+                    stringResource(R.string.chat_attachment_files),
+                    UiR.drawable.okou_ic_folder,
+                    pickFiles,
+                    Modifier.testTag("chat-options-files"),
+                    enabled = canAttach,
+                )
+            if (model != null) {
+                ComposerAddDivider(pickPhotos != null || pickFiles != null)
+                model()
+            }
+            if (clearDraft != null) {
+                ComposerAddDivider(pickPhotos != null || pickFiles != null || model != null)
+                OkouActionRow(
+                    stringResource(R.string.chat_options_clear_draft),
+                    UiR.drawable.okou_ic_delete,
+                    clearDraft,
+                    Modifier.testTag("chat-options-clear"),
+                    destructive = true,
                 )
             }
-            ConnectorOptionRow(
-                stringResource(R.string.chat_attachment_files),
-                onClick = {
-                    pickAttachment(false)
-                    onClose()
-                },
-                modifier = Modifier.testTag("chat-options-files"),
-                enabled = canPickAttachments,
-                icon = UiR.drawable.okou_ic_folder,
-                chevron = false,
-            )
-            if (recordVoice != null) {
-                ConnectorOptionRow(
-                    stringResource(R.string.voice_record),
-                    onClick = {
-                        onClose()
-                        recordVoice()
-                    },
-                    modifier = Modifier.testTag("chat-options-voice"),
-                    enabled = canPickAttachments,
-                    icon = R.drawable.ic_mic,
-                    chevron = false,
-                )
-            }
-            if (showModel || selectWorkflow != null)
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        }
-        if (selectWorkflow != null) {
-            ChatOptionsHeading(R.string.composer_workflow_references)
-            ConnectorOptionRow(
-                stringResource(R.string.composer_workflow_title),
-                onClick = onOpenWorkflow,
-                modifier = Modifier.focusRequester(workflowFocus).testTag("chat-options-workflows"),
-                enabled = canBrowseWorkflows,
-                icon = UiR.drawable.okou_ic_account_tree,
-            )
-            if (showModel) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        }
-        if (showModel) {
-            ChatOptionsHeading(R.string.chat_options_settings)
-            val label = modelPicker?.takeIf { it.selectionKnown }?.label()
-            val status =
-                if (catalogUnavailable) stringResource(UiR.string.chat_list_first_load_failed)
-                else null
-            ConnectorOptionRow(
-                stringResource(R.string.chat_options_model),
-                onClick = onOpenModel,
-                modifier =
-                    Modifier.focusRequester(modelFocus).testTag("chat-options-model").semantics {
-                        if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
-                    },
-                enabled = modelEnabled,
-                icon = UiR.drawable.okou_ic_memory,
-                // An empty string reserves the supporting line while reads are pending.
-                supportingText = listOfNotNull(label, status).joinToString(" · "),
-            )
         }
     }
 }
 
+/** The hairline between two groups of rows, which lie on the sheet itself. */
 @Composable
-private fun ChatOptionsHeading(label: Int) {
-    Text(
-        stringResource(label),
-        modifier = Modifier.padding(start = 16.dp).semantics { heading() },
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-internal fun ConnectorOptionRow(
-    title: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    icon: Int = R.drawable.ic_extension,
-    supportingText: String? = null,
-    chevron: Boolean = true,
-) {
-    val colors = MaterialTheme.colorScheme
-    val disabledColor = colors.onSurface.copy(alpha = 0.38f)
-    val primaryColor = if (enabled) colors.onSurface else disabledColor
-    val secondaryColor = if (enabled) colors.onSurfaceVariant else disabledColor
-    Row(
-        modifier
-            .fillMaxWidth()
-            .heightIn(min = if (supportingText == null) 56.dp else 72.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .settingsRowClickable(enabled, onClick)
-            .padding(ListItemDefaults.ContentPadding),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painterResource(icon),
-            contentDescription = null,
-            tint = secondaryColor,
+private fun ComposerAddDivider(visible: Boolean) {
+    if (visible)
+        SettingsDivider(
+            Modifier.padding(vertical = OkouSpace.xs),
+            startInset = OkouListDefaults.RowEdge,
         )
-        Column(Modifier.weight(1f)) {
-            Text(title, color = primaryColor, style = MaterialTheme.typography.bodyLarge)
-            supportingText?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = secondaryColor,
-                )
-            }
-        }
-        if (chevron) {
-            CompositionLocalProvider(LocalContentColor provides secondaryColor) {
-                Icon(painterResource(UiR.drawable.okou_ic_chevron_right), contentDescription = null)
-            }
+}
+
+/** The way to the model while the window is too short for the composer's own control. */
+@Composable
+private fun ComposerModelRow(
+    picker: ChatModelPickerState?,
+    enabled: Boolean,
+    unavailable: Boolean,
+    restoreFocus: Boolean,
+    onFocusRestored: () -> Unit,
+    onOpen: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    var positioned by remember { mutableStateOf(false) }
+    LaunchedWhenInteractive(restoreFocus, positioned, enabled) {
+        if (restoreFocus && positioned) {
+            if (enabled) focus.requestFocus()
+            onFocusRestored()
         }
     }
+    OkouValueRow(
+        title = stringResource(R.string.chat_options_model),
+        value =
+            if (unavailable) stringResource(UiR.string.chat_list_first_load_failed)
+            else picker?.takeIf { it.selectionKnown }?.label().orEmpty(),
+        modifier =
+            Modifier.onGloballyPositioned { positioned = true }
+                .focusRequester(focus)
+                .testTag("chat-options-model")
+                .semantics { if (unavailable) liveRegion = LiveRegionMode.Polite },
+        onClick = onOpen,
+        enabled = enabled,
+    )
 }

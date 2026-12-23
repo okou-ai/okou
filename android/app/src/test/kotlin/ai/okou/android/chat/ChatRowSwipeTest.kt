@@ -2,25 +2,21 @@ package ai.okou.android.chat
 
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
-import ai.okou.android.advanceFrame
-import ai.okou.android.resolvePalette
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.runWithManualClock
 import ai.okou.android.tag
 import ai.okou.android.testConfirmedChat
-import ai.okou.android.text
-import ai.okou.android.textLayoutResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -35,22 +31,26 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
-import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,6 +59,19 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+/**
+ * A 300 x 56 dp row: its capsules are 56 dp (never narrower than the row is tall) with 8 dp gaps,
+ * so Read opens 64 dp, Archive and Delete open 128 dp, and a full swipe needs 150 dp from the start
+ * edge and 184 dp from the end edge.
+ */
+private const val START_OPEN = 64f
+
+private const val END_OPEN = 128f
+
+private const val START_FULL = 150f
+
+private const val END_FULL = 184f
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -71,231 +84,99 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun bothLabelsAreClippedToTheMovingEdgeDuringDragAndReversal() {
+    fun theEndSideRestsOpenOnArchiveThenDeleteCapsulesInBothDirections() {
+        val direction = mutableStateOf(LayoutDirection.Ltr)
         val actions = mutableListOf<ChatRowAction>()
         val row =
-            setSwipeRow(height = 52.dp, surfaceBackground = true, onAction = { actions.add(it) })
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        // Only icon and text pixels are darker than the two light surfaces.
-        val labelLuminance =
-            minOf(colors.surface.luminance(), colors.secondaryContainer.luminance()) * 0.9f
-        fun labelPixels(fromLeft: Boolean, start: Int, end: Int): Int {
-            val pixels = row.captureToImage().toPixelMap()
-            return (start until end).sumOf { distance ->
-                val x = if (fromLeft) distance else pixels.width - distance - 1
-                (16 until 36).count { y -> pixels[x, y].luminance() < labelLuminance }
-            }
-        }
-
-        row.performTouchInput { down(center) }
-        for (sign in listOf(1, -1)) {
-            val fromLeft = sign > 0
-            // A 50dp drag exposes 49dp, including the first 7dp of the label by the icon.
-            row.performTouchInput { moveTo(center + Offset(sign * 50.dp.toPx(), 0f)) }
-            assertEquals(0, labelPixels(fromLeft, 0, 16))
-            assertTrue(labelPixels(fromLeft, 16, 34) > 0)
-            assertEquals(0, labelPixels(fromLeft, 34, 42))
-            val partial = labelPixels(fromLeft, 42, 49)
-            assertTrue(partial > 0)
-            assertEquals(0, labelPixels(fromLeft, 49, 112))
-            row.performTouchInput { moveTo(center + Offset(sign * 60.dp.toPx(), 0f)) }
-            assertTrue(labelPixels(fromLeft, 42, 57) > partial)
-            assertEquals(0, labelPixels(fromLeft, 57, 112))
-            row.performTouchInput { moveTo(center + Offset(sign * 50.dp.toPx(), 0f)) }
-            assertEquals(partial, labelPixels(fromLeft, 42, 49))
-        }
-        row.performTouchInput { cancel() }
-        assertEquals(0, labelPixels(fromLeft = false, start = 36, end = 112))
-        assertTrue(actions.isEmpty())
-    }
-
-    @Test
-    @Config(qualifiers = "de-rDE-w320dp-h640dp-mdpi")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun oversizedEndLabelKeepsTheChatTitleStyleAndOuterIconSpaceInBothDirections() {
-        val direction = mutableStateOf(LayoutDirection.Ltr)
-        val row =
-            setSwipeRow(width = 128.dp, height = 80.dp, start = null) { content ->
+            setSwipeRow(
+                delete = ChatRowAction.Delete,
+                surfaceBackground = true,
+                foregroundTag = "swipe_foreground",
+                onAction = { actions.add(it) },
+            ) { content ->
                 CompositionLocalProvider(
                     LocalLayoutDirection provides direction.value,
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
                     content = content,
                 )
             }
-        val label = text("Archivieren", useUnmergedTree = true)
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val okou = okouColors(dark = false)
         for (layout in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layout }
             val ltr = layout == LayoutDirection.Ltr
-            row.performTouchInput {
-                down(center)
-                moveTo(center + Offset(if (ltr) -60.dp.toPx() else 60.dp.toPx(), 0f))
-            }
-            val bounds = row.getUnclippedBoundsInRoot()
-            val labelBounds = label.getUnclippedBoundsInRoot()
-            assertTrue(
-                "$layout label $labelBounds should exceed row $bounds",
-                labelBounds.width > bounds.width,
-            )
+            val restingLeft = foreground.getUnclippedBoundsInRoot().left
+            row.performTouchInput { slowDrag(if (ltr) -100f else 100f) }
             assertEquals(
-                42.dp,
-                if (ltr) bounds.right - labelBounds.right else labelBounds.left - bounds.left,
+                "$layout resting open",
+                restingLeft + (if (ltr) -END_OPEN else END_OPEN).dp,
+                foreground.getUnclippedBoundsInRoot().left,
             )
-            val style = label.textLayoutResult().layoutInput.style
-            assertEquals(OkouTypography.bodyLarge.fontSize, style.fontSize)
-            assertEquals(OkouTypography.bodyLarge.lineHeight, style.lineHeight)
-            assertEquals(OkouTypography.bodyLarge.fontWeight, style.fontWeight)
-            text("Archivieren").assertDoesNotExist()
-            row.performTouchInput { cancel() }
+            val pixels = row.captureToImage().toPixelMap()
+            fun x(fromEnd: Int) = if (ltr) pixels.width - 1 - fromEnd else fromEnd
+            // As on iOS: Archive at the outer edge in the brand's dark gray, then Delete in red,
+            // 8 dp apart and 8 dp from the row, each drawing only its white glyph.
+            assertEquals(okou.swipeNeutral.toArgb(), pixels[x(28), 4].toArgb())
+            assertEquals(okou.swipeDestructive.toArgb(), pixels[x(92), 4].toArgb())
+            assertTrue("$layout gap", pixels[x(60), 28].toArgb() != okou.swipeNeutral.toArgb())
+            assertTrue("$layout Archive glyph", glyphPixels(row, !ltr, 18 until 38) > 0)
+            assertTrue("$layout Delete glyph", glyphPixels(row, !ltr, 82 until 102) > 0)
+            compose.onNodeWithText("Archive", useUnmergedTree = true).assertDoesNotExist()
+            // A tap on the open row closes it and does not reach the row.
+            row.performTouchInput { click(center) }
+            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         }
+        compose.runOnIdle { assertEquals(emptyList<ChatRowAction>(), actions) }
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun firstArmedSampleAnimatesFromTheRestingColorsOnEitherSide() {
-        val row = setSwipeRow(surfaceBackground = true)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val resting = colors.secondaryContainer.toArgb()
-        val armed = colors.primary.toArgb()
-        val unrevealed = revealedColor(row, 1)
-
-        compose.waitForIdle()
-        compose.runWithManualClock {
-            row.performTouchInput { down(center) }
-            for (sign in listOf(1, -1)) {
-                // The first move, and the reversal in the same gesture, both clear the threshold.
-                row.performTouchInput { moveTo(center + Offset(sign * 88.dp.toPx(), 0f)) }
-                assertEquals(resting, firstVisibleColor(row, unrevealed, sign))
-                advance(80)
-                val inFlight = revealedColor(row, sign)
-                assertTrue(inFlight != resting && inFlight != armed)
-                advance(110)
-                assertEquals(armed, revealedColor(row, sign))
-            }
-            row.performTouchInput { cancel() }
-        }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun ordinaryAndSelectedRowsUseTheMeasuredSwipeCapsulesInBothDirections() {
-        val rowHeight = mutableStateOf(56.dp)
-        val isSelected = mutableStateOf(false)
+    fun anOpenRowsCapsulesPerformTheirActionsAndCloseIt() {
         val actions = mutableListOf<ChatRowAction>()
-        compose.setContent {
-            OkouTheme(dark = true) {
-                // This test mounts a clickable ListItem directly in a non-scrollable Box, so
-                // down(center) emits a synchronous Material press ripple whose API 35 native
-                // RenderNodeAnimator advances on host wall-clock time under Robolectric.
-                CompositionLocalProvider(LocalRippleConfiguration provides null) {
-                    val backdrop =
-                        if (isSelected.value) Color.Black else MaterialTheme.colorScheme.surface
-                    Box(Modifier.width(300.dp).background(backdrop).testTag("swipe")) {
-                        ChatRowSwipe(
-                            ChatRowAction.MarkUnread,
-                            ChatRowAction.Archive,
-                            { actions.add(it) },
-                        ) { modifier ->
-                            ListItem(
-                                selected = isSelected.value,
-                                onClick = {},
-                                shapes = chatRowShapes(),
-                                modifier = modifier.fillMaxWidth().height(rowHeight.value),
-                            ) {}
-                        }
-                    }
-                }
-            }
-        }
-        val row = tag("swipe")
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
-        fun assertPixel(location: String, expected: Color, actual: Color) {
-            // Blending equal colors can round by one channel value at the clipped edge.
-            val rounding = 1.01f / 255f
-            assertTrue(
-                "$location expected $expected, saw $actual",
-                abs(actual.red - expected.red) <= rounding &&
-                    abs(actual.green - expected.green) <= rounding &&
-                    abs(actual.blue - expected.blue) <= rounding,
+        val clicks = mutableListOf<Unit>()
+        val row =
+            setSwipeRow(
+                delete = ChatRowAction.Delete,
+                foregroundTag = "swipe_foreground",
+                onAction = { actions.add(it) },
+                onClick = { clicks.add(Unit) },
             )
-        }
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+        compose.onNodeWithContentDescription("Delete chat").assertDoesNotExist()
 
-        for ((selected, height) in
-            listOf(false, true).flatMap { selected ->
-                listOf(56, 88).map { selected to it }
-            }) {
-            compose.runOnIdle {
-                rowHeight.value = height.dp
-                isSelected.value = selected
-            }
-            val resting = row.captureToImage().toPixelMap()
-            val backdrop = if (selected) Color.Black else colors.surface
-            val fill = if (selected) colors.secondaryContainer else colors.surface
-            assertEquals(fill, resting[150, height / 2])
-            val corner = if (height == 88) backdrop else fill
-            assertEquals(corner, resting[16, 4])
-            assertEquals(corner, resting[resting.width - 17, 4])
+        row.performTouchInput { slowDrag(-100f) }
+        // Delete only asks, as on iOS: the row closes and the action decides what follows.
+        compose.onNodeWithContentDescription("Delete chat").performClick()
+        compose.runOnIdle { assertEquals(listOf(ChatRowAction.Delete), actions) }
+        assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
 
-            for (sign in listOf(1, -1)) {
-                row.performTouchInput {
-                    down(center)
-                    moveTo(center + Offset(sign * 112.dp.toPx(), 0f))
-                }
-                val pixels = row.captureToImage().toPixelMap()
-                fun x(distance: Int) = if (sign > 0) distance else pixels.width - distance - 1
-                val action = pixels[x(60), 2]
-                assertTrue(action != backdrop && action != fill)
-                assertEquals(backdrop, pixels[x(4), 4])
-                assertEquals(if (height == 56) action else backdrop, pixels[x(16), 4])
-                assertEquals(action, pixels[x(90), 2])
-                assertEquals(fill, pixels[x(90), height / 2])
-                assertEquals(if (height == 56) fill else action, pixels[x(104), 4])
-                if (!selected) {
-                    for (inset in 0 until height / 2) {
-                        val farX = x(pixels.width - 1 - inset)
-                        for (y in 0 until 6) {
-                            assertPixel("Opposite cap ($farX, $y)", backdrop, pixels[farX, y])
-                        }
-                    }
-                }
-                // The row is back at its original pixel position even before the finger lifts.
-                row.performTouchInput { moveTo(center + Offset(sign * 0.25f, 0f)) }
-                val aligned = row.captureToImage().toPixelMap()
-                for (inset in 0 until height / 2) {
-                    val nearX = x(inset)
-                    for (y in 0 until 6) {
-                        assertPixel(
-                            "Aligned cap ($nearX, $y)",
-                            resting[nearX, y],
-                            aligned[nearX, y],
-                        )
-                    }
-                }
-                row.performTouchInput {
-                    moveTo(center + Offset(sign * 88.dp.toPx(), 0f))
-                    cancel()
-                }
-                compose.waitUntil(
-                    "Resting row restored after cancellation",
-                    3_000,
-                ) {
-                    val restored = row.captureToImage().toPixelMap()
-                    restored[150, height / 2] == fill &&
-                        restored[16, 4] == corner &&
-                        restored[restored.width - 17, 4] == corner
-                }
-            }
+        row.performTouchInput { slowDrag(-100f) }
+        compose.onNodeWithContentDescription("Archive").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(ChatRowAction.Delete, ChatRowAction.Archive), actions)
         }
-        compose.runOnIdle { assertTrue(actions.isEmpty()) }
+        assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+
+        row.performTouchInput { slowDrag(50f) }
+        assertEquals(restingLeft + START_OPEN.dp, foreground.getUnclippedBoundsInRoot().left)
+        compose.onNodeWithContentDescription("Read").performClick()
+        compose.runOnIdle {
+            assertEquals(
+                listOf(ChatRowAction.Delete, ChatRowAction.Archive, ChatRowAction.MarkRead),
+                actions,
+            )
+            assertTrue("A capsule reached the row: $clicks", clicks.isEmpty())
+        }
+        row.performTouchInput { click(center) }
+        compose.runOnIdle { assertEquals(1, clicks.size) }
     }
 
     @Test
-    fun longSwipesEaseIntoTheRevealLimitAndRetraceInBothLayoutDirections() {
+    fun theRowFollowsTheFingerThenRestsClosesOrCommitsWhereItIsReleased() {
         val layoutDirection = mutableStateOf(LayoutDirection.Ltr)
         val actions = mutableListOf<ChatRowAction>()
         val row =
             setSwipeRow(
-                width = 360.dp,
-                height = 52.dp,
+                delete = ChatRowAction.Delete,
                 themed = false,
                 foregroundTag = "swipe_foreground",
                 onAction = { actions.add(it) },
@@ -305,36 +186,50 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
                     content = content,
                 )
             }
-        val foreground = tag("swipe_foreground")
-        val outward = listOf(40 to 40, 60 to 57, 72 to 66, 88 to 75, 112 to 86, 152 to 97)
-        val path = outward + (168 to 100) + outward.asReversed()
+        val foreground = compose.onNodeWithTag("swipe_foreground")
         for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { layoutDirection.value = direction }
             val restingLeft = foreground.getUnclippedBoundsInRoot().left
             for (sign in listOf(-1, 1)) {
+                val fromStart = (sign > 0) == (direction == LayoutDirection.Ltr)
+                val open = if (fromStart) START_OPEN else END_OPEN
+                val full = if (fromStart) START_FULL else END_FULL
+                // As on iOS, the row follows the finger with no resistance.
                 row.performTouchInput { down(center) }
-                for ((fingerDp, rowDp) in path) {
-                    row.performTouchInput { moveTo(center + Offset(sign * fingerDp.dp.toPx(), 0f)) }
+                for (finger in listOf(40, 100, 170)) {
+                    row.performTouchInput { moveTo(center + Offset(sign * finger.dp.toPx(), 0f)) }
                     assertEquals(
-                        "$direction swipe with ${sign * fingerDp}dp finger displacement",
-                        restingLeft + (sign * rowDp).dp,
+                        "$direction ${sign * finger}dp",
+                        restingLeft + (sign * finger).dp,
                         foreground.getUnclippedBoundsInRoot().left,
                     )
                 }
-                row.performTouchInput { up() }
+                row.performTouchInput { cancel() }
+                assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+
+                // Short of half the open width it closes; past it, it rests open.
+                row.performTouchInput { slowDrag(sign * (open / 2f - 4f)) }
+                assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+                row.performTouchInput { slowDrag(sign * (open / 2f + 4f)) }
+                assertEquals(
+                    restingLeft + (sign * open).dp,
+                    foreground.getUnclippedBoundsInRoot().left,
+                )
+                // A fling toward the edge closes it again.
+                row.performTouchInput {
+                    swipe(center, center - Offset(sign * 40.dp.toPx(), 0f), durationMillis = 32)
+                }
                 assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
                 compose.runOnIdle { assertTrue(actions.isEmpty()) }
 
-                row.performTouchInput {
-                    down(center)
-                    moveTo(center + Offset(sign * 73.dp.toPx(), 0f))
-                    up()
-                }
-                val expected =
-                    if ((sign > 0) == (direction == LayoutDirection.Ltr)) ChatRowAction.MarkRead
-                    else ChatRowAction.Archive
+                // Past half the row, a release commits the first action.
+                row.performTouchInput { slowDrag(sign * (full + 2f)) }
+                assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
                 compose.runOnIdle {
-                    assertEquals(listOf(expected), actions)
+                    assertEquals(
+                        listOf(if (fromStart) ChatRowAction.MarkRead else ChatRowAction.Archive),
+                        actions,
+                    )
                     actions.clear()
                 }
             }
@@ -342,7 +237,7 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
     }
 
     @Test
-    fun theRowFollowsADragAndOnlyAnArmedReleaseCommits() {
+    fun armingAFullSwipeBuzzesOnceAndOnlyAnArmedReleaseCommits() {
         val haptics = mutableListOf<HapticFeedbackType>()
         val actions = mutableListOf<ChatRowAction>()
         val feedback =
@@ -353,135 +248,187 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
             }
         val row =
             setSwipeRow(
-                height = 52.dp,
+                delete = ChatRowAction.Delete,
                 themed = false,
                 foregroundTag = "swipe_foreground",
                 onAction = { actions.add(it) },
             ) { content ->
                 CompositionLocalProvider(LocalHapticFeedback provides feedback, content = content)
             }
-        val foreground = tag("swipe_foreground")
+        val foreground = compose.onNodeWithTag("swipe_foreground")
         val restingLeft = foreground.getUnclippedBoundsInRoot().left
         val thresholdHaptic = HapticFeedbackType.GestureThresholdActivate
         row.performTouchInput {
             down(center)
-            moveTo(center + Offset(-36.dp.toPx(), 0f))
+            moveTo(center + Offset(-(END_FULL - 1f).dp.toPx(), 0f))
         }
-        assertEquals(restingLeft - 36.dp, foreground.getUnclippedBoundsInRoot().left)
-        row.performTouchInput { moveTo(center + Offset(-71.dp.toPx(), 0f)) }
         compose.runOnIdle { assertEquals(emptyList<HapticFeedbackType>(), haptics) }
-        row.performTouchInput { moveTo(center + Offset(-72.dp.toPx(), 0f)) }
+        row.performTouchInput { moveTo(center + Offset(-END_FULL.dp.toPx(), 0f)) }
+        compose.runOnIdle { assertEquals(listOf(thresholdHaptic), haptics) }
+        // Back short of half the row, the release only opens it.
+        row.performTouchInput {
+            moveTo(center + Offset(-100.dp.toPx(), 0f))
+            moveBy(Offset.Zero, delayMillis = 200)
+            up()
+        }
+        assertEquals(restingLeft - END_OPEN.dp, foreground.getUnclippedBoundsInRoot().left)
         compose.runOnIdle {
             assertEquals(listOf(thresholdHaptic), haptics)
             assertEquals(emptyList<ChatRowAction>(), actions)
         }
-        row.performTouchInput { moveTo(center + Offset(-104.dp.toPx(), 0f)) }
-        assertEquals(restingLeft - 82.dp, foreground.getUnclippedBoundsInRoot().left)
+        row.performTouchInput { click(center) }
+        assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+
+        // Far enough but steeper than 1.5:1, the finger is scrolling, not swiping: no commit.
         row.performTouchInput {
-            moveTo(center + Offset(-64.dp.toPx(), 0f))
+            down(center)
+            moveTo(center + Offset(40.dp.toPx(), 0f))
+            moveTo(center + Offset(160.dp.toPx(), 120.dp.toPx()))
+            moveBy(Offset.Zero, delayMillis = 200)
+            up()
+        }
+        compose.runOnIdle { assertEquals(emptyList<ChatRowAction>(), actions) }
+        row.performTouchInput { click(center) }
+        assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+
+        row.performTouchInput {
+            down(center)
+            moveTo(center + Offset(160.dp.toPx(), 0f))
             up()
         }
         compose.runOnIdle {
-            assertEquals(listOf(thresholdHaptic), haptics)
-            assertEquals(emptyList<ChatRowAction>(), actions)
-        }
-
-        compose.runWithManualClock {
-            row.performTouchInput {
-                down(center)
-                moveTo(center + Offset(40.dp.toPx(), 0f))
-                moveTo(center + Offset(96.dp.toPx(), 80.dp.toPx()))
-                moveTo(center + Offset(80.dp.toPx(), 0f))
-                moveTo(center + Offset(56.dp.toPx(), 0f))
-                // Only the finger travel clears the 1.5:1 direction check on release.
-                moveTo(center + Offset(112.dp.toPx(), 72.dp.toPx()))
-            }
-            compose.waitForIdle()
-            advance(32)
-            val releaseLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue("Expected displaced row: $releaseLeft", releaseLeft > restingLeft)
-            row.performTouchInput { up() }
-            compose.waitForIdle()
-            advance(32)
-            compose.runOnIdle {
-                assertEquals(List(3) { thresholdHaptic }, haptics)
-                assertEquals(listOf(ChatRowAction.MarkRead), actions)
-            }
-            advance(64)
-            val returningLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(
-                "Expected return: $releaseLeft -> $returningLeft -> $restingLeft",
-                returningLeft > restingLeft && returningLeft < releaseLeft,
-            )
-            advance(200)
-            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+            assertEquals(List(2) { thresholdHaptic }, haptics)
+            assertEquals(listOf(ChatRowAction.MarkRead), actions)
         }
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun committedLocalSwipeKeepsArmedColorDuringReturnAndSnapsAtReducedMotion() {
+    fun anArmedCapsuleCoversTheRevealAndKeepsItsColorWhileTheRowReturns() {
         val scale = mutableFloatStateOf(1f)
-        val startAction = mutableStateOf<ChatRowAction?>(ChatRowAction.MarkRead)
         val actions = mutableListOf<ChatRowAction>()
         val row =
             setSwipeRow(
-                startProvider = { startAction.value },
+                delete = ChatRowAction.Delete,
                 surfaceBackground = true,
                 foregroundTag = "swipe_foreground",
-                onAction = { action ->
-                    actions.add(action)
-                    startAction.value = null
-                },
+                onAction = { actions.add(it) },
             ) { content ->
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    content()
+                }
+            }
+        val foreground = compose.onNodeWithTag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+        val okou = okouColors(dark = false)
+        row.performTouchInput {
+            down(center)
+            moveTo(center + Offset(-100.dp.toPx(), 0f))
+            moveTo(center + Offset(-200.dp.toPx(), 0f))
+        }
+        compose.waitForIdle()
+        // Armed, Archive spreads over Delete across the whole reveal.
+        val armed = row.captureToImage().toPixelMap()
+        for (fromEnd in listOf(28, 92, 160)) {
+            assertEquals(
+                "Archive at $fromEnd",
+                okou.swipeNeutral.toArgb(),
+                armed[armed.width - 1 - fromEnd, 4].toArgb(),
+            )
+        }
+        compose.runWithManualClock {
+            row.performTouchInput { up() }
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(64)
+            val duringLeft = foreground.getUnclippedBoundsInRoot().left
+            assertTrue(
+                "Expected smooth return: $duringLeft -> $restingLeft",
+                duringLeft < restingLeft && duringLeft > restingLeft - 200.dp,
+            )
+            val returning = row.captureToImage().toPixelMap()
+            assertEquals(
+                okou.swipeNeutral.toArgb(),
+                returning[returning.width - 25, 5].toArgb(),
+            )
+            compose.mainClock.advanceTimeBy(300)
+            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
+        }
+        compose.runOnIdle { assertEquals(listOf(ChatRowAction.Archive), actions) }
+    }
+
+    @Test
+    fun reducedMotionOpensClosesAndReturnsTheRowAtOnce() {
+        val scale = mutableFloatStateOf(0f)
+        val actions = mutableListOf<ChatRowAction>()
+        val row =
+            setSwipeRow(foregroundTag = "swipe_foreground", onAction = { actions.add(it) }) {
+                content ->
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides scale,
                     content = content,
                 )
             }
-        val foreground = tag("swipe_foreground")
+        val foreground = compose.onNodeWithTag("swipe_foreground")
         val restingLeft = foreground.getUnclippedBoundsInRoot().left
-        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
-        val unrevealed = revealedColor(row, 1)
-
-        compose.waitForIdle()
-        compose.runWithManualClock {
-            row.performTouchInput { down(center) }
-            row.performTouchInput { moveTo(center + Offset(88.dp.toPx(), 0f)) }
-            firstVisibleColor(row, unrevealed, 1)
-            advance(180)
-            assertEquals(armed, revealedColor(row, 1))
-            val releaseLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(releaseLeft > restingLeft)
-            row.performTouchInput { up() }
+        // A settle that animated would keep the clock busy for its 250 ms; under reduced motion
+        // the list is idle again within two frames.
+        fun assertSettlesAtOnce(expectedLeft: Dp, gesture: TouchInjectionScope.() -> Unit) {
+            val start = compose.mainClock.currentTime
+            row.performTouchInput(gesture)
             compose.waitForIdle()
-            advance(64)
-            val duringLeft = foreground.getUnclippedBoundsInRoot().left
-            assertTrue(
-                "Expected smooth return: $releaseLeft -> $duringLeft -> $restingLeft",
-                duringLeft > restingLeft && duringLeft < releaseLeft,
-            )
-            assertEquals(armed, row.captureToImage().toPixelMap()[24, 5].toArgb())
-            advance(220)
-            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-
-            compose.runOnIdle {
-                startAction.value = ChatRowAction.MarkRead
-                scale.floatValue = 0f
+            assertTrue(compose.mainClock.currentTime - start <= 32)
+            assertEquals(expectedLeft, foreground.getUnclippedBoundsInRoot().left)
+        }
+        fun releaseAfter(dp: Float, expectedLeft: Dp) {
+            row.performTouchInput {
+                down(center)
+                moveTo(center + Offset(dp.dp.toPx() / 2f, 0f))
+                moveTo(center + Offset(dp.dp.toPx(), 0f))
+                moveBy(Offset.Zero, delayMillis = 200)
             }
             compose.waitForIdle()
-            advance(32)
-            row.performTouchInput { down(center) }
-            row.performTouchInput { moveTo(center + Offset(88.dp.toPx(), 0f)) }
-            firstVisibleColor(row, unrevealed, 1)
-            row.performTouchInput { up() }
-            compose.waitForIdle()
-            advance(32)
-            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
-            compose.runOnIdle {
-                assertEquals(listOf(ChatRowAction.MarkRead, ChatRowAction.MarkRead), actions)
+            assertSettlesAtOnce(expectedLeft) { up() }
+        }
+        releaseAfter(50f, restingLeft + START_OPEN.dp)
+        row.performTouchInput { down(center) }
+        assertSettlesAtOnce(restingLeft) { up() }
+        releaseAfter(START_FULL + 10f, restingLeft)
+        compose.runOnIdle { assertEquals(listOf(ChatRowAction.MarkRead), actions) }
+    }
+
+    @Test
+    fun oneRowRestsOpenAtATimeAndTheListClosesIt() {
+        val group = SwipeRowGroup()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+                    Column(Modifier.width(300.dp)) {
+                        for (index in 0 until 2) {
+                            ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) {
+                                modifier ->
+                                Box(
+                                    modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp)
+                                        .testTag("swipe_foreground_$index"),
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
+        val first = compose.onNodeWithTag("swipe_foreground_0")
+        val second = compose.onNodeWithTag("swipe_foreground_1")
+        val resting = first.getUnclippedBoundsInRoot().left
+        first.performTouchInput { slowDrag(-60f) }
+        assertTrue(first.getUnclippedBoundsInRoot().left < resting)
+        second.performTouchInput { slowDrag(50f) }
+        assertEquals(resting, first.getUnclippedBoundsInRoot().left)
+        assertTrue(second.getUnclippedBoundsInRoot().left > resting)
+        // The list's scroll clears the open row.
+        compose.runOnIdle { group.open = null }
+        assertEquals(resting, second.getUnclippedBoundsInRoot().left)
     }
 
     @Test
@@ -539,51 +486,78 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
         }
     }
 
+    /** A drag of [dp] from the centre, held still before the release so it carries no fling. */
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun reducedMotionSnapsThresholdFeedbackAndReturnOffsetImmediately() {
-        val scale = mutableFloatStateOf(0f)
-        val row =
-            setSwipeRow(surfaceBackground = true, foregroundTag = "swipe_foreground") { content ->
-                CompositionLocalProvider(
-                    LocalPlatformAnimationScale provides scale,
-                    content = content,
-                )
+    fun aTouchElsewhereInTheListClosesTheOpenRowAndOpensNothing() {
+        val group = SwipeRowGroup()
+        var opened = 0
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+                    Column(
+                        Modifier.closeSwipeRowOnTouchElsewhere(group)
+                            .size(300.dp)
+                            .testTag("swipe_list"),
+                    ) {
+                        for (index in 0 until 2) {
+                            ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) {
+                                modifier ->
+                                Box(
+                                    modifier
+                                        .fillMaxWidth()
+                                        .height(56.dp)
+                                        .clickable { opened++ }
+                                        .testTag("swipe_foreground_$index"),
+                                )
+                            }
+                        }
+                    }
+                }
             }
-        val foreground = tag("swipe_foreground")
-        val restingLeft = foreground.getUnclippedBoundsInRoot().left
-        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
-        val unrevealed = revealedColor(row)
-
-        compose.waitForIdle()
-        compose.runWithManualClock {
-            row.performTouchInput {
-                down(center)
-                moveTo(center + Offset(88.dp.toPx(), 0f))
-            }
-            assertEquals(armed, firstVisibleColor(row, unrevealed))
-
-            row.performTouchInput {
-                moveTo(center + Offset(50.dp.toPx(), 0f))
-                up()
-            }
-            compose.waitForIdle()
-            advance(32)
-            assertEquals(restingLeft, foreground.getUnclippedBoundsInRoot().left)
         }
+        val first = compose.onNodeWithTag("swipe_foreground_0")
+        val second = compose.onNodeWithTag("swipe_foreground_1")
+        val resting = first.getUnclippedBoundsInRoot().left
+        fun openFirst() {
+            first.performTouchInput { slowDrag(-60f) }
+            assertTrue(first.getUnclippedBoundsInRoot().left < resting)
+        }
+
+        openFirst()
+        compose.onNodeWithTag("swipe_list").performTouchInput { click(bottomCenter) }
+        assertEquals(resting, first.getUnclippedBoundsInRoot().left)
+
+        openFirst()
+        second.performTouchInput { click() }
+        assertEquals(resting, first.getUnclippedBoundsInRoot().left)
+        assertEquals(0, opened)
+
+        // With no row open, the same tap opens the row under it.
+        second.performTouchInput { click() }
+        assertEquals(1, opened)
+    }
+
+    private fun TouchInjectionScope.slowDrag(dp: Float) {
+        down(center)
+        moveTo(center + Offset(dp.dp.toPx() / 2f, 0f))
+        moveTo(center + Offset(dp.dp.toPx(), 0f))
+        moveBy(Offset.Zero, delayMillis = 200)
+        up()
     }
 
     private fun setSwipeRow(
         width: Dp = 300.dp,
         height: Dp = 56.dp,
         start: ChatRowAction? = ChatRowAction.MarkRead,
-        startProvider: () -> ChatRowAction? = { start },
         end: ChatRowAction? = ChatRowAction.Archive,
+        delete: ChatRowAction? = null,
         themed: Boolean = true,
+        dark: Boolean = false,
         surfaceBackground: Boolean = false,
         foregroundTag: String? = null,
-        activeSwipe: () -> ChatSwipeTransition? = { null },
         onAction: (ChatRowAction) -> Unit = {},
+        onClick: (() -> Unit)? = null,
+        activeSwipe: () -> ChatSwipeTransition? = { null },
         wrap: @Composable (@Composable () -> Unit) -> Unit = { it() },
     ): SemanticsNodeInteraction {
         compose.setContent {
@@ -596,10 +570,11 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
                         .testTag("swipe"),
                 ) {
                     ChatRowSwipe(
-                        readAction = startProvider(),
-                        archiveAction = end,
-                        performAction = onAction,
+                        start,
+                        end,
+                        onAction,
                         activeSwipe = activeSwipe(),
+                        deleteAction = delete,
                     ) { modifier ->
                         Box(
                             modifier
@@ -607,33 +582,31 @@ internal class ChatRowSwipeTest : ComposeRuleFixture {
                                 .height(height)
                                 .let { if (surfaceBackground) it.background(bg) else it }
                                 .let {
+                                    if (onClick != null) it.clickable(onClick = onClick) else it
+                                }
+                                .let {
                                     if (foregroundTag != null) it.testTag(foregroundTag) else it
                                 },
                         )
                     }
                 }
             }
-            if (themed) OkouTheme(dark = false) { wrap(content) } else wrap(content)
+            if (themed) OkouTheme(dark = dark) { wrap(content) } else wrap(content)
         }
-        return tag("swipe")
+        return compose.onNodeWithTag("swipe")
     }
 
-    private fun revealedColor(row: SemanticsNodeInteraction, sign: Int = 1): Int {
-        val pixels = row.captureToImage().toPixelMap()
-        val x = if (sign > 0) 64 else pixels.width - 65
-        return pixels[x, 5].toArgb()
-    }
-
-    private fun firstVisibleColor(
+    /** Counts the white glyph's pixels: brighter than every action fill and the surface's edge. */
+    private fun glyphPixels(
         row: SemanticsNodeInteraction,
-        unrevealed: Int,
-        sign: Int = 1,
+        fromLeft: Boolean,
+        columns: IntRange,
+        rows: IntRange = 18 until 38,
     ): Int {
-        repeat(4) {
-            advanceFrame()
-            val color = revealedColor(row, sign)
-            if (color != unrevealed) return color
+        val pixels = row.captureToImage().toPixelMap()
+        return columns.sumOf { distance ->
+            val x = if (fromLeft) distance else pixels.width - distance - 1
+            rows.count { y -> pixels[x, y].luminance() > .9f && pixels[x, y] != pixels[x, 2] }
         }
-        error("Swipe action on side $sign did not draw")
     }
 }

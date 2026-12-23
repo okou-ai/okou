@@ -149,7 +149,7 @@ class MainActivityTest {
             compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
             compose.onAllNodesWithText(email)[0].assertExists()
-            compose.onNodeWithText("Sign out of Okou?").assertDoesNotExist()
+            compose.onNodeWithText("Sign out?").assertDoesNotExist()
             compose.onNodeWithText("Appearance").assertExists()
         } finally {
             response.complete(Unit)

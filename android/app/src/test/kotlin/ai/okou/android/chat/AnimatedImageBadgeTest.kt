@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
 import ai.okou.android.desc
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.hasAny
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
@@ -27,6 +28,7 @@ import android.graphics.drawable.Animatable
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +60,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
@@ -104,11 +108,13 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
             "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
             Base64.DEFAULT,
         )
+
     private val staticGif: ByteArray =
         Base64.decode(
             "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAOw==",
             Base64.DEFAULT,
         )
+
     private val animatedWebP: ByteArray =
         Base64.decode(
             "UklGRsAAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GSAAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMAAAANABAJ0BKgIAAgACADQloAJ0ugH4AAOwAP7w6Pf/ILlhdcjX/yA/5Af8gP/48gAAAEFOTUZEAAAAAAAAAAAAAQAAAQAAZAAAAFZQOCAsAAAAlAEAnQEqAgACAAAANCWgAnS6AAOYAP75k2//kB//kB//kB//ID/iF3sgMAA=",
@@ -262,9 +268,27 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
         val webpFile = File(temporary.root, "dance.webp").apply { writeBytes(animatedWebP) }
         val staticFile = File(temporary.root, "still.gif").apply { writeBytes(staticGif) }
 
-        val gifAttachment = imageRef("att-gif", "loop.gif", "image/gif", animatedGif)
-        val webpAttachment = imageRef("att-webp", "dance.webp", "image/webp", animatedWebP)
-        val staticAttachment = imageRef("att-static", "still.gif", "image/gif", staticGif)
+        val gifAttachment =
+            ChatAttachmentReference(
+                id = "att-gif",
+                filename = "loop.gif",
+                contentType = "image/gif",
+                size = animatedGif.size.toLong(),
+            )
+        val webpAttachment =
+            ChatAttachmentReference(
+                id = "att-webp",
+                filename = "dance.webp",
+                contentType = "image/webp",
+                size = animatedWebP.size.toLong(),
+            )
+        val staticAttachment =
+            ChatAttachmentReference(
+                id = "att-static",
+                filename = "still.gif",
+                contentType = "image/gif",
+                size = staticGif.size.toLong(),
+            )
         val actions =
             ChatArtifactActions(
                 open = { _, _ -> },
@@ -273,29 +297,53 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 threadId = CHAT_PERSONAL,
             )
 
-        setInteractiveContent {
-            Box(Modifier.width(320.dp).padding(16.dp)) {
-                ChatMessageAttachments(
-                    messageId = "msg-anim",
-                    attachments = listOf(gifAttachment, webpAttachment, staticAttachment),
-                    actions = actions,
-                    localFiles =
-                        mapOf(
-                            gifAttachment.id to gifFile,
-                            webpAttachment.id to webpFile,
-                            staticAttachment.id to staticFile,
-                        ),
-                )
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    Box(Modifier.width(320.dp).padding(16.dp)) {
+                        // Neighbouring pictures of one message stack, so each is its own here.
+                        Column {
+                            listOf(
+                                    gifAttachment to gifFile,
+                                    webpAttachment to webpFile,
+                                    staticAttachment to staticFile,
+                                )
+                                .forEach { (attachment, file) ->
+                                    ChatMessageAttachments(
+                                        messageId = "msg-${attachment.id}",
+                                        attachments = listOf(attachment),
+                                        actions = actions,
+                                        localFiles = mapOf(attachment.id to file),
+                                    )
+                                }
+                        }
+                    }
+                }
             }
         }
 
-        compose.waitUntilExactlyOneExists(animatedImageMatcher("loop.gif"), 5_000)
-        compose.waitUntilExactlyOneExists(animatedImageMatcher("dance.webp"), 5_000)
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("loop.gif") and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Animated image",
+                ),
+            5_000,
+        )
+        compose.waitUntilExactlyOneExists(
+            hasContentDescription("dance.webp") and
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    "Animated image",
+                ),
+            5_000,
+        )
         compose
             .onAllNodesWithTag("chat_attachment_animated_badge", useUnmergedTree = true)
             .assertCountEquals(2)
         compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
-        desc("still.gif")
+        compose
+            .onNodeWithContentDescription("still.gif")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
     }
 
@@ -642,7 +690,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-    fun centersOneSentImageAtFourByThreeAcrossWidths() {
+    fun oneSentImageKeepsTheTranscriptTileAtTheTrailingEdgeAcrossWidths() {
         val width = mutableStateOf(400.dp)
         val image = ChatAttachmentReference("image", "Rollout diagram.png", "image/png")
         val entry =
@@ -653,15 +701,20 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
             OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
         }
 
-        val attachment = desc(image.filename)
-        attachment.assertWidthIsEqualTo(240.dp).assertHeightIsEqualTo(180.dp)
-        val wide = attachment.getUnclippedBoundsInRoot()
-        val group = tag("chat-message-attachments").getUnclippedBoundsInRoot()
-        assertEquals(10.dp, wide.left - group.left)
-        assertEquals(10.dp, group.right - wide.right)
-
+        val attachment = compose.onNodeWithContentDescription(image.filename)
+        val group = compose.onNodeWithTag("chat-message-attachments")
+        fun assertTile() {
+            attachment
+                .assertWidthIsEqualTo(OkouControl.mediaTileWidth)
+                .assertHeightIsEqualTo(OkouControl.cardMediaHeight)
+            assertEquals(
+                group.getUnclippedBoundsInRoot().right,
+                attachment.getUnclippedBoundsInRoot().right,
+            )
+        }
+        assertTile()
         compose.runOnIdle { width.value = 240.dp }
-        attachment.assertWidthIsEqualTo(172.dp).assertHeightIsEqualTo(129.dp)
+        assertTile()
     }
 
     private fun setInteractiveContent(

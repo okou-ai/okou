@@ -40,7 +40,6 @@
         <item quantity="one">%d और पता वापस आया</item>
         <item quantity="other">%d और पते वापस आए</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">अटैचमेंट देखने या डाउनलोड करने के लिए Gmail खोलें।</string>
     <string name="mail_review_gmail_read">ऐक्सेस की समीक्षा करें</string>
     <string name="mail_review_gmail_read_required">यह ईमेल दिखाने के लिए Google को आपकी अनुमति चाहिए।</string>
     <string name="mail_review_gmail_trash">ट्रैश में भेजें</string>

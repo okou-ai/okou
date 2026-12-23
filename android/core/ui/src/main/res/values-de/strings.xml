@@ -115,7 +115,6 @@
     <string name="updates_title">App-Updates</string>
     <string name="updates_installed">Aktuelle Version: %1$s</string>
     <string name="updates_toolbar">Update</string>
-    <string name="updates_required_short">Update erforderlich</string>
     <string name="updates_required">Aktualisiere Okou, um fortzufahren</string>
     <string name="updates_required_description">Diese Version wird nicht mehr unterstützt. Aktualisiere die App, um weiterzuarbeiten.</string>
     <string name="settings_support">Support</string>

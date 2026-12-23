@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="history_syncing">正在同步訊息…</string>
     <string name="history_loading">正在載入對話…</string>
     <string name="history_failed">無法載入這個對話。</string>
     <string name="history_empty">尚無訊息</string>

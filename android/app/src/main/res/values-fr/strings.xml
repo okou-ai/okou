@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">Impossible d’ouvrir cet espace de travail.</string>
     <string name="auth_sign_out_failed">Impossible de se déconnecter.</string>
     <string name="controls_stop">Arrêter le travail en cours</string>
-    <string name="controls_stop_failed">Impossible d’arrêter la tâche.</string>
     <string name="settings">Paramètres</string>
     <string name="auth_preparing_workspace">Préparation de votre espace de travail…</string>
     <string name="auth_choose_workspace">Choisir un espace de travail</string>
@@ -30,7 +29,6 @@
     <string name="auth_create_workspace">Créer un espace de travail</string>
     <string name="auth_create_workspace_pending">Création de l’espace de travail…</string>
     <string name="auth_create_workspace_failed">Impossible de créer un espace de travail.</string>
-    <string name="composer_new_project">Nouvelle discussion dans ce Projet</string>
     <string name="composer_message">Message</string>
     <string name="composer_empty_prompt">Comment puis-je t’aider ?</string>
     <string name="composer_send_to">Envoyer à</string>
@@ -38,7 +36,6 @@
     <string name="composer_project_target_unavailable">Ce projet est indisponible. Choisissez une autre destination.</string>
     <string name="composer_first_send_rejected">Impossible d’envoyer le message. Votre brouillon est conservé.</string>
     <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
-    <string name="composer_retry">Réessayer le même message</string>
     <string name="updates_open_settings">Ouvrir les paramètres</string>
     <string name="settings_sign_out_title">Se déconnecter d’Okou ?</string>
     <string name="settings_sign_out_body">Seul le compte actuel sera déconnecté sur cet appareil. Les brouillons restent associés à ce compte.</string>
@@ -118,5 +115,9 @@
     <string name="settings_open_web">Ouvrir Okou sur le Web</string>
     <string name="settings_signed_in">Connecté</string>
     <string name="settings_workspace">Espace de travail</string>
+    <string name="composer_accept_followup">Accepter la suggestion</string>
+    <string name="composer_stopping">Arrêt en cours…</string>
+    <string name="composer_no_project">Aucun projet</string>
     <string name="composer_model_settings">Paramètres du modèle</string>
+    <string name="composer_model_attention">Les paramètres du modèle nécessitent votre attention</string>
 </resources>

@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestMotionDurationScale
@@ -11,12 +10,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.advance
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.desc
-import ai.okou.android.isColorClose
 import ai.okou.android.node
-import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.tag
-import ai.okou.android.testInputModeManager
 import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
@@ -28,8 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,25 +38,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -90,10 +82,13 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         )
 
     private var recording by mutableStateOf<VoiceCapture?>(null)
-    private var hasDraft by mutableStateOf(false)
+
     private val requests = mutableListOf<Boolean>()
+
     private var hides = 0
+
     private var inset by mutableIntStateOf(0)
+
     private val keyboard =
         object : SoftwareKeyboardController {
             override fun show() = error("The action button should never reopen the keyboard")
@@ -168,11 +163,10 @@ internal class VoiceGestureTest : ComposeRuleFixture {
                 LocalPlatformAnimationScale provides scale,
             ) {
                 Box(Modifier.fillMaxSize().padding(bottom = inset.dp), Alignment.BottomEnd) {
-                    ComposerActionButton(
+                    ComposerMicButton(
                         capture = { recording },
-                        request = if (hasDraft) null else request,
+                        request = request,
                         enabled = true,
-                        onSend = { error("Unexpected Send") },
                     )
                 }
             }
@@ -296,28 +290,19 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     }
 
     @Test
-    fun popupMicYieldsWhenSendMovesAfterTheDraftArrives() {
+    fun theMicStaysInItsPlaceWhenTheDraftArrives() {
         inset = 132
         val mic = holdMic()
         val start = mic.bounds()
-        val popupMic = tag("voice_overlay_mic", useUnmergedTree = true)
         compose.runWithManualClock {
             mic.touchUp()
-            onIdle {
-                recording = null
-                hasDraft = true
-            }
+            onIdle { recording = null }
             advance(32)
-            val send = descRes(UiR.string.composer_send)
-            assertEquals(start, send.bounds())
-            popupMic.assertExists()
-
-            // Move the new button while the old popup is still fading out.
+            assertEquals(start, mic.bounds())
             onIdle { inset = 0 }
-            advance(64)
-            assertEquals(start.top + 132.dp, send.bounds().top)
-            popup().assertExists()
-            popupMic.assertDoesNotExist()
+            advance(400)
+            assertEquals(start.top + 132.dp, mic.bounds().top)
+            popup().assertDoesNotExist()
         }
     }
 
@@ -474,60 +459,69 @@ internal class VoiceGestureTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun glyphsReverseInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
-        var empty by mutableStateOf(true)
-        var sends = 0
-        val request: (Boolean) -> Unit = { requests += it }
+    fun rolesChangeInPlaceWithOnlyTheCurrentActionLiveAndSnapAtZeroScale() {
+        var role by mutableStateOf(ComposerPrimaryRole.Send)
+        val clicks = mutableListOf<ComposerPrimaryRole>()
         setThemedContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                ComposerActionButton(
-                    { null },
-                    if (empty) request else null,
-                    true,
-                    onSend = { sends++ },
-                )
+                ComposerPrimaryButton(role, enabled = true, onClick = { clicks += role })
             }
         }
-        val micLabel = str(R.string.voice_record)
-        val sendLabel = str(UiR.string.composer_send)
-        val mic = descRes(R.string.voice_record)
+        val button = tag("composer-primary")
         val send = descRes(UiR.string.composer_send)
-        val bounds = mic.bounds()
-        fun frame(node: SemanticsNodeInteraction) = node.captureToImage().asAndroidBitmap()
-        val original = frame(mic)
-        fun switch(toMic: Boolean) {
-            onIdle { empty = toMic }
-            // The state write can precede the composition frame. Sample from the label change.
-            val label = if (toMic) micLabel else sendLabel
-            compose.mainClock.advanceTimeUntil(96) {
-                compose.onAllNodesWithContentDescription(label).fetchSemanticsNodes().isNotEmpty()
-            }
-            (if (toMic) send else mic).assertDoesNotExist()
-            assertEquals(bounds, (if (toMic) mic else send).bounds())
-        }
+        val stop = descRes(R.string.controls_stop)
+        val accept = descRes(R.string.composer_accept_followup)
+        val bounds = button.bounds()
+        fun frame() = button.captureToImage().asAndroidBitmap()
+        val arrow = frame()
         compose.runWithManualClock {
-            switch(false)
-            advance(80)
-            val midway = frame(send)
-            assertFalse(original.sameAs(midway))
-            send.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
-            switch(true)
-            assertFalse(original.sameAs(frame(mic)))
-            advance(250)
-            assertTrue(original.sameAs(frame(mic)))
-            mic.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
-            onIdle {
-                assertEquals(1, sends)
-                assertEquals(listOf(false), requests)
-                scale.floatValue = 0f
-            }
-            switch(false)
-            val arrow = frame(send)
-            assertFalse(original.sameAs(arrow))
-            assertFalse(midway.sameAs(arrow))
-            switch(true)
-            assertTrue(original.sameAs(frame(mic)))
+            onIdle { role = ComposerPrimaryRole.Stop }
+            compose.waitForIdle()
+            advance(48)
+            send.assertDoesNotExist()
+            stop.assertIsDisplayed()
+            assertEquals(bounds, button.bounds())
+            val midway = frame()
+            assertFalse(arrow.sameAs(midway))
+            advance(300)
+            val square = frame()
+            assertFalse(midway.sameAs(square))
+            stop.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+            onIdle { scale.floatValue = 0f }
+            onIdle { role = ComposerPrimaryRole.AcceptFollowup }
+            compose.waitForIdle()
+            advance(32)
+            accept.performSemanticsAction(SemanticsActions.OnClick) { assertTrue(it()) }
+            assertFalse(square.sameAs(frame()))
+            onIdle { role = ComposerPrimaryRole.Send }
+            compose.waitForIdle()
+            advance(32)
+            assertTrue(arrow.sameAs(frame()))
+            assertEquals(
+                listOf(ComposerPrimaryRole.Stop, ComposerPrimaryRole.AcceptFollowup),
+                clicks,
+            )
         }
+    }
+
+    @Test
+    fun stoppingKeepsTheStopLabelAndSaysWhatItIsDoing() {
+        setThemedContent {
+            ComposerPrimaryButton(
+                ComposerPrimaryRole.Stop,
+                enabled = false,
+                onClick = { error("A pending stop has nothing to press") },
+                busy = true,
+            )
+        }
+        descRes(R.string.controls_stop)
+            .assertIsNotEnabled()
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    str(R.string.composer_stopping),
+                ),
+            )
     }
 
     @Test
@@ -585,34 +579,6 @@ internal class VoiceGestureTest : ComposeRuleFixture {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun disabledActionButtonUsesMaterialDefaultDisabledColors() {
-        var expectedContainer = Color.Unspecified
-        var surfaceVariant = Color.Unspecified
-        setThemedContent {
-            val colors = MaterialTheme.colorScheme
-            expectedContainer =
-                IconButtonDefaults.filledIconButtonColors()
-                    .disabledContainerColor
-                    .compositeOver(colors.surface)
-            surfaceVariant = colors.surfaceVariant
-            Box(Modifier.background(colors.surface)) {
-                ComposerActionButton({ null }, null, enabled = false, onSend = {})
-            }
-        }
-        val pixels = descRes(UiR.string.composer_send).captureToImage().toPixelMap()
-        val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
-        assertTrue(
-            "Expected M3 default disabled container $expectedContainer, saw $actual",
-            isColorClose(actual, expectedContainer, tolerance = 2f / 255f),
-        )
-        assertFalse(
-            "Disabled action button must not use surfaceVariant ($surfaceVariant)",
-            isColorClose(actual, surfaceVariant, tolerance = 2f / 255f),
-        )
-    }
-
-    @Test
     fun voiceOverlayDismissesImmediatelyWhenDestinationLeavesResumed() {
         val density = compose.density.density
         var interactive by mutableStateOf(true)
@@ -648,40 +614,5 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             step(80)
             overlay.assertDoesNotExist()
         }
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun enabledComposerActionButtonDrawsOnPrimaryKeyboardFocusOutline() {
-        val keyboardMode = testInputModeManager({ InputMode.Keyboard }) { true }
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        setThemedContent {
-            CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {
-                Box(Modifier.background(colors.surface).padding(8.dp)) {
-                    ComposerActionButton({ null }, null, enabled = true, onSend = {})
-                }
-            }
-        }
-        val button = descRes(UiR.string.composer_send)
-        val before = button.assertIsDisplayed().captureToImage().toPixelMap()
-        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val after = button.captureToImage().toPixelMap()
-        var added = false
-        for (x in 0 until minOf(before.width, after.width)) {
-            for (y in 0 until minOf(before.height, after.height)) {
-                if (
-                    after[x, y].toArgb() == colors.onPrimary.toArgb() &&
-                        before[x, y].toArgb() != colors.onPrimary.toArgb()
-                ) {
-                    added = true
-                    break
-                }
-            }
-            if (added) break
-        }
-        assertTrue(
-            "Enabled ComposerActionButton should draw an onPrimary keyboard focus outline",
-            added,
-        )
     }
 }

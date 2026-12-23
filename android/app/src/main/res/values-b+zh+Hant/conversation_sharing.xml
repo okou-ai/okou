@@ -2,7 +2,6 @@
 <resources>
     <string name="conversation_share_snapshot_hint">僅分享選取的訊息快照（含附件與關聯成果），不會包含後續新訊息。</string>
     <string name="conversation_share_incomplete">連結可能包含無法預覽的內容。</string>
-    <string name="conversation_share_title">分享對話</string>
     <string name="conversation_share_all">全選</string>
     <string name="conversation_share_clear">取消全選</string>
     <string name="conversation_share_preview">預覽</string>
@@ -21,4 +20,6 @@
     <string name="conversation_share_failed">無法建立連結。已保留你的選擇。</string>
     <string name="conversation_share_unconfirmed">無法確認連結是否已建立。請選擇「建立連結」核對原請求。</string>
     <string name="conversation_share_access_changed">存取範圍已變更，請確認誰能查看此連結。</string>
+    <string name="conversation_share_action">分享</string>
+    <string name="conversation_share_only_selected">僅包含所選訊息</string>
 </resources>

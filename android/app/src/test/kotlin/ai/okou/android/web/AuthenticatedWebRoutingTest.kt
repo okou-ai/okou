@@ -133,7 +133,7 @@ class AuthenticatedWebRoutingTest {
     @Test
     fun computersManageLimitUsesAuthenticatedWebOrCustomTabsWhenUnsupported() {
         awaitChatList()
-        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Computers"), 10_000)
         compose.onNodeWithTag("search_type_Computers").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("cloud-manage-limit"), 10_000)
@@ -184,7 +184,7 @@ class AuthenticatedWebRoutingTest {
                 .setBody("[Workspace settings]($firstPartyUrl)\n\n[External docs]($externalUrl)")
         }
         awaitChatList(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Artifacts"), 10_000)
         compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText(fixture.summary.title), 10_000)
@@ -207,7 +207,7 @@ class AuthenticatedWebRoutingTest {
             )
         }
         awaitChatList(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Search workspace").performClick()
+        compose.onNodeWithContentDescription("Search").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("search_type_Artifacts"), 10_000)
         compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(hasText(fixture.site.title), 10_000)

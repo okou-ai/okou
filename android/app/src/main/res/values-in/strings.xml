@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">Ruang kerja ini tidak dapat dibuka.</string>
     <string name="auth_sign_out_failed">Tidak dapat keluar.</string>
     <string name="controls_stop">Hentikan pekerjaan berjalan</string>
-    <string name="controls_stop_failed">Tugas tidak dapat dihentikan.</string>
     <string name="settings">Setelan</string>
     <string name="auth_preparing_workspace">Menyiapkan ruang kerja Anda…</string>
     <string name="auth_choose_workspace">Pilih ruang kerja</string>
@@ -30,7 +29,6 @@
     <string name="auth_create_workspace">Buat ruang kerja</string>
     <string name="auth_create_workspace_pending">Membuat ruang kerja…</string>
     <string name="auth_create_workspace_failed">Tidak dapat membuat ruang kerja.</string>
-    <string name="composer_new_project">Chat baru di Proyek ini</string>
     <string name="composer_message">Pesan</string>
     <string name="composer_empty_prompt">Ada yang bisa saya bantu?</string>
     <string name="composer_send_to">Kirim ke</string>
@@ -38,7 +36,6 @@
     <string name="composer_project_target_unavailable">Proyek ini tidak tersedia. Pilih tujuan lain.</string>
     <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
     <string name="composer_project_destination">%1$s. Kirim ke %2$s</string>
-    <string name="composer_retry">Coba lagi pesan yang sama</string>
     <string name="updates_open_settings">Buka Setelan</string>
     <string name="settings_sign_out_title">Keluar dari Okou?</string>
     <string name="settings_sign_out_body">Hanya akun saat ini yang akan keluar dari perangkat ini. Draf tetap tersimpan di akun ini.</string>
@@ -116,5 +113,9 @@
     <string name="settings_open_web">Buka Okou di web</string>
     <string name="settings_signed_in">Sudah masuk</string>
     <string name="settings_workspace">Ruang kerja</string>
+    <string name="composer_accept_followup">Terima saran</string>
+    <string name="composer_stopping">Menghentikan…</string>
+    <string name="composer_no_project">Tanpa proyek</string>
     <string name="composer_model_settings">Setelan model</string>
+    <string name="composer_model_attention">Setelan model perlu diperiksa</string>
 </resources>

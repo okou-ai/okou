@@ -43,7 +43,7 @@ internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
     private var primary by mutableStateOf(Color.Green)
 
     @Test
-    fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
+    fun aPreviewKeepsPageGestureCompletionTimingAfterAShortDrag() {
         render(pageMotion = WorkspacePageMotion.Preview)
         navigate(1)
         compose.runWithManualClock {

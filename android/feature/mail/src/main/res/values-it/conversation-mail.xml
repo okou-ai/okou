@@ -43,7 +43,6 @@
         <item quantity="many">%d altri indirizzi respinti</item>
         <item quantity="other">%d altri indirizzi respinti</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Apri Gmail per vedere o scaricare gli allegati.</string>
     <string name="mail_review_gmail_read">Verifica accesso</string>
     <string name="mail_review_gmail_read_required">Google richiede la tua approvazione per mostrare questa email.</string>
     <string name="mail_review_gmail_trash">Sposta nel cestino</string>

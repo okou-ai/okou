@@ -40,7 +40,6 @@
         <item quantity="one">%d more bounced address</item>
         <item quantity="other">%d more bounced addresses</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Open Gmail to check or download attachments.</string>
     <string name="mail_review_gmail_read">Review access</string>
     <string name="mail_review_gmail_read_required">Google needs your approval to show this email.</string>
     <string name="mail_review_gmail_trash">Move to Trash</string>

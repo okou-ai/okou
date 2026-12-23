@@ -162,7 +162,7 @@ class ForYouSingleShotReadRetryTest {
         runCurrent()
         model.shown("live")
         runCurrent()
-        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, "first"))
+        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, "first"))
         runCurrent()
         assertEquals(listOf("first"), feedback)
 
@@ -175,7 +175,7 @@ class ForYouSingleShotReadRetryTest {
         model.load()
         runCurrent()
         model.shown("live")
-        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, "second"))
+        model.act("live", ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, "second"))
         runCurrent()
         assertEquals(2, reads)
         assertEquals(listOf("first", "second"), feedback)
@@ -411,8 +411,7 @@ class ForYouSingleShotReadRetryTest {
             service.unreadRead = { heldSummary.await() }
             model.shown("live")
             runCurrent()
-            model.selectPage("live", "other")
-            model.shown("other")
+            model.shown("live")
             runCurrent()
             val _ = heldSummary.completeExceptionally(ApiFailure.Http(403, null, null, null))
             runCurrent()
@@ -557,7 +556,7 @@ class ForYouSingleShotReadRetryTest {
 
             // refreshSummary 403 evicts warm cards and cancels an in-flight deck without Snackbar.
             service.unreadRead = { 2L }
-            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            service.cardsRead = { cards(suggestion("other")) }
             model.foreground(false)
             model.foreground(true)
             runCurrent()
@@ -566,7 +565,6 @@ class ForYouSingleShotReadRetryTest {
             model.load()
             runCurrent()
             service.unreadRead = { throw ApiFailure.Http(403, null, null, null) }
-            model.selectPage("live", "other")
             model.shown("other")
             runCurrent()
             assertNull(model.state.value.cards)
@@ -721,7 +719,7 @@ class ForYouSingleShotReadRetryTest {
                 // null with emptyList.
                 authorized = true
                 service.unreadRead = { 3L }
-                service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+                service.cardsRead = { cards(suggestion("other")) }
                 model.foreground(false)
                 model.foreground(true)
                 runCurrent()
@@ -735,14 +733,13 @@ class ForYouSingleShotReadRetryTest {
                 val traceBStates = mutableListOf<ForYouState>()
                 var traceBCollector: Job? = null
                 try {
-                    model.selectPage("live", "other")
                     model.load()
                     runCurrent()
                     model.shown("other")
                     runCurrent()
                     model.act(
                         "other",
-                        ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
+                        ForYouAction.Respond(ForYouFeedbackRequestKind.LATER),
                     )
                     runCurrent()
                     assertTrue(model.state.value.busy)
@@ -908,7 +905,7 @@ class ForYouSingleShotReadRetryTest {
                     service.cardAttempts = 0
                     model.act(
                         "live",
-                        ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
+                        ForYouAction.Respond(ForYouFeedbackRequestKind.LATER),
                     )
                     runCurrent()
 

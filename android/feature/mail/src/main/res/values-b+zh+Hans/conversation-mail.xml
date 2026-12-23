@@ -37,7 +37,6 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">另外 %d 个地址退信</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">请在 Gmail 中查看或下载附件。</string>
     <string name="mail_review_gmail_read">查看授权请求</string>
     <string name="mail_review_gmail_read_required">Google 需要你的授权才能显示这封邮件。</string>
     <string name="mail_review_gmail_trash">移入回收站</string>

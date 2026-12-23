@@ -468,6 +468,7 @@ internal enum class WorkspaceFallbackBackStep {
     CloseHubArtifactDetail,
     CloseHubConnectorDetail,
     CloseHubComputerDetail,
+    ShowAllSearch,
     CloseSearch,
     Back,
 }
@@ -477,6 +478,7 @@ internal fun resolveFallbackBackStep(
     searchActive: Boolean,
     selectedHubDetail: HubDetailKind?,
     searchOwnsFallbackBack: Boolean,
+    searchShowsAll: Boolean,
 ): WorkspaceFallbackBackStep =
     when {
         codeVisible -> WorkspaceFallbackBackStep.CloseCodeReader
@@ -486,7 +488,10 @@ internal fun resolveFallbackBackStep(
             WorkspaceFallbackBackStep.CloseHubConnectorDetail
         searchActive && selectedHubDetail == HubDetailKind.Computer ->
             WorkspaceFallbackBackStep.CloseHubComputerDetail
-        searchOwnsFallbackBack -> WorkspaceFallbackBackStep.CloseSearch
+        // A category is a step inside Search: Back returns to All before it leaves the page.
+        searchOwnsFallbackBack ->
+            if (searchShowsAll) WorkspaceFallbackBackStep.CloseSearch
+            else WorkspaceFallbackBackStep.ShowAllSearch
         else -> WorkspaceFallbackBackStep.Back
     }
 
@@ -550,6 +555,7 @@ internal fun isPhoneDetailReturnsToStart(
 
 internal fun isSearchPredictiveBackEnabled(
     searchOwnsFallbackBack: Boolean,
+    searchShowsAll: Boolean,
     selectedHubDetail: HubDetailKind?,
     showList: Boolean,
     hasActiveShare: Boolean,
@@ -562,6 +568,8 @@ internal fun isSearchPredictiveBackEnabled(
     workflowGuards: WorkspaceWorkflowGuards?,
 ): Boolean =
     searchOwnsFallbackBack &&
+        // The gesture previews the inbox, which Back reaches only from All.
+        searchShowsAll &&
         selectedHubDetail == null &&
         showList &&
         !hasActiveShare &&
