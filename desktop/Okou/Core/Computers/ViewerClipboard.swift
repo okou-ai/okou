@@ -121,6 +121,9 @@ public final class ViewerClipboard {
       remote = nil
       if status == .sent { status = .ready }
     case 6, 7:
+      // Locking can suspend the stream before the host rejects an in-flight copy.
+      // Keep listening for the next unlock without resurrecting the old item.
+      if status == .unavailable && kind == 7 { return }
       guard status == .sending else { throw ComputerFailure.unsupported }
       writer?.cancel()
       writer = nil

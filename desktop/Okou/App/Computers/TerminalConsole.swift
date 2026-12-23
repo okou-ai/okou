@@ -7,10 +7,11 @@ import os
 /// The in-memory backend has no local shell. Rebuild the surface for each
 /// snapshot so buffered output, selection and callbacks cannot cross PTYs.
 @MainActor
-final class TerminalConsole: NSScrollView {
+final class TerminalConsole: NSScrollView, TerminalSurfaceGridResizeDelegate {
   private weak var terminal: RemoteTerminal?
   private var surface: AppTerminalView?
   private var backend: InMemoryTerminalSession?
+  private var metrics: TerminalGridMetrics?
   private var viewport: InMemoryTerminalViewport?
   private var hostGrid: RemoteTerminal.Grid?
   private var snapshot: Data?
@@ -47,15 +48,22 @@ final class TerminalConsole: NSScrollView {
     window?.makeFirstResponder(surface)
   }
 
+  // The surface reports cell pixels. The independent IO callback only
+  // confirms the grid once Ghostty has reflowed the remote screen.
+  func terminalDidResize(_ size: TerminalGridMetrics) {
+    metrics = size
+    if hostGrid != nil { needsLayout = true }
+  }
+
   private func fit() {
     guard let surface, contentSize.width > 0, contentSize.height > 0 else { return }
     var size = contentSize
-    if let hostGrid, let viewport, viewport.cellWidthPixels > 0, viewport.cellHeightPixels > 0 {
+    if let hostGrid, let metrics, metrics.cellWidthPixels > 0, metrics.cellHeightPixels > 0 {
       // Watchers must preserve cursor addressing at the controller's exact grid.
       let scale = window?.backingScaleFactor ?? 1
       size = CGSize(
-        width: (CGFloat(hostGrid.columns) * CGFloat(viewport.cellWidthPixels) + 0.5) / scale,
-        height: (CGFloat(hostGrid.rows) * CGFloat(viewport.cellHeightPixels) + 0.5) / scale)
+        width: (CGFloat(hostGrid.columns) * CGFloat(metrics.cellWidthPixels) + 0.5) / scale,
+        height: (CGFloat(hostGrid.rows) * CGFloat(metrics.cellHeightPixels) + 0.5) / scale)
     }
     if size != surface.frame.size { surface.setFrameSize(size) }
     if let viewport, hostGrid == nil, wantsControl {
@@ -93,6 +101,8 @@ final class TerminalConsole: NSScrollView {
     snapshot = nil
     hostGrid = nil
     viewport = nil
+    metrics = nil
+    surface?.delegate = nil
     surface?.controller = nil
     documentView = nil
     surface = nil
@@ -122,6 +132,7 @@ final class TerminalConsole: NSScrollView {
       })
     backend = renderer
     let view = AppTerminalView(frame: contentView.bounds)
+    view.delegate = self
     view.acceptsFileDrops = false
     view.configuration = TerminalSurfaceOptions(backend: .inMemory(renderer))
     view.controller = controller

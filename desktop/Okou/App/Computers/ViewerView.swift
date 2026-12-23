@@ -3,7 +3,7 @@ import OkouCore
 import SwiftUI
 
 struct ViewerView: View {
-  let session: ViewerSession
+  @Bindable var session: ViewerSession
   let fullScreen: () -> Void
   @State private var center = false
   @State private var pasteboard: ViewerPasteboard?
@@ -183,9 +183,7 @@ struct ViewerView: View {
       }
       Divider()
       Text("Video quality").fontWeight(.medium)
-      Picker(
-        "Capture ceiling", selection: Binding(get: { session.quality }, set: session.chooseQuality)
-      ) {
+      Picker("Capture ceiling", selection: $session.quality) {
         ForEach(DesktopQuality.allCases, id: \.self) { quality in
           Text(String(quality.height) + "p").tag(quality)
         }

@@ -352,6 +352,11 @@ extension ComputerViewerTests {
     try link.receive(10, Data())
     XCTAssertFalse(link.ready)
     XCTAssertNil(link.remote)
+    try link.receive(7, Data())
+    XCTAssertFalse(link.ready)
+    try link.receive(9, Data())
+    XCTAssertTrue(link.ready)
+    XCTAssertNil(link.remote)
     let packet = Data(repeating: 42, count: 140_000)
     try await wire.channel.send(packet)
     let writes = await wire.output

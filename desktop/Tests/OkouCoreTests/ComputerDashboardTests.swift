@@ -228,6 +228,15 @@ final class ComputerDashboardTests: XCTestCase {
               clipboard.send(.text(String(repeating: "x", count: 70_000)))
               while clipboard.status == .sending { try await Task.sleep(for: .milliseconds(10)) }
               XCTAssertEqual(clipboard.status, .sent)
+              let png = try XCTUnwrap(
+                Data(
+                  base64Encoded:
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                ))
+              clipboard.send(.image(png))
+              while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertEqual(clipboard.remote, .image(png))
+              XCTAssertTrue(clipboard.ready)
               input.control(false)
               XCTAssertFalse(clipboard.ready)
               XCTAssertNil(clipboard.remote)
@@ -323,6 +332,10 @@ final class ComputerDashboardTests: XCTestCase {
             clip.sendall(frame(message(dict(type="opened"))) + frame(b"\x09"+bytes(4)+b"\x01"+frame(b"remote")))
             assert read(data) + read(data) == b"\x01"+frame(b"x"*70000)
             clip.sendall(frame(b"\x06"+frame(bytes(4))))
+            image = read(data)
+            assert image[0] == 2 and image[5:13] == b"\x89PNG\r\n\x1a\n"
+            assert struct.unpack(">I", image[1:5])[0] == len(image) - 5
+            clip.sendall(frame(b"\x06"+frame(bytes(4))+b"\x08"+frame(b"")+image))
             sys.stdin.buffer.read()
             sys.exit(0)
         if opening["operation"] == "terminal":

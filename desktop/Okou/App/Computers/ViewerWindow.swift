@@ -45,7 +45,11 @@ final class ViewerWindow: NSWindowController, NSWindowDelegate {
 final class ViewerSession {
   enum Mode { case desktop, terminal }
   private(set) var mode = Mode.desktop
-  private(set) var quality = DesktopQuality.fullHD
+  var quality = DesktopQuality.fullHD {
+    didSet {
+      if oldValue != quality { start(.desktop) }
+    }
+  }
   private(set) var terminal: RemoteTerminal?
   private(set) var console: TerminalConsole?
   let performance = ViewerPerformance()
@@ -65,12 +69,6 @@ final class ViewerSession {
   init(computer: RemoteComputer, client: ComputerClient) {
     self.computer = computer
     self.client = client
-  }
-
-  func chooseQuality(_ value: DesktopQuality) {
-    guard value != quality else { return }
-    quality = value
-    start(.desktop)
   }
 
   func start(_ mode: Mode, control: Bool = false) {
