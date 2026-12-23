@@ -29,7 +29,12 @@
         client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
         return
       }
-      if respondToPicture(url: url, host: host) { return }
+      if url.path.hasPrefix("/download/"),
+        let picture = Self.pictures.withLock({ $0[host]?[url.lastPathComponent] })
+      {
+        sendBinary(url: url, contentType: "image/png", data: picture)
+        return
+      }
       if url.path == "/artifacts/previewzip.zip" || url.path == "/download/previewzip.zip" {
         sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
         return
@@ -39,32 +44,6 @@
     }
 
     override func stopLoading() {}
-
-    private func respondToPicture(url: URL, host: String) -> Bool {
-      let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-      let link = query?.first { $0.name == "url" }?.value
-      let name = link.flatMap { URL(string: $0)?.lastPathComponent } ?? url.lastPathComponent
-      guard let data = Self.pictures.withLock({ $0[host]?[name] }) else { return false }
-      if url.path == "/api/artifacts/by-url" {
-        sendJSON(
-          url: url,
-          body: """
-            {"filename":"\(name)","contentType":"image/png","size":\(data.count),
-            "preview":{"kind":"image","imageUrl":null}}
-            """)
-      } else if url.path.hasPrefix("/api/artifact-references/") {
-        let address = "https://\(host)/download/\(name)"
-        sendJSON(
-          url: url,
-          body: """
-            {"url":"\(address)","downloadUrl":"\(address)","filename":"\(name)","contentType":"image/png",
-            "previewImageUrl":null,"expiresAt":null,"target":null}
-            """)
-      } else {
-        sendBinary(url: url, contentType: "image/png", data: data)
-      }
-      return true
-    }
 
     private func responseJSON(for url: URL, host: String) -> String {
       let parts = url.path.split(separator: "/").map(String.init)
@@ -88,7 +67,7 @@
         return existing
       }
       if let remote = remoteAccessResponseJSON(segments: segments, host: host) { return remote }
-      return accountAndArtifactResponseJSON(segments: segments, host: host)
+      return accountAndArtifactResponseJSON(url: url, segments: segments, host: host)
     }
 
     private func computerAuthorizationResponseJSON(segments: [String], host: String) -> String? {
@@ -310,7 +289,9 @@
       return nil
     }
 
-    private func accountAndArtifactResponseJSON(segments: [String], host: String) -> String {
+    private func accountAndArtifactResponseJSON(url: URL, segments: [String], host: String)
+      -> String
+    {
       if segments.first == "banking" {
         return """
           {"connection":{"id":"75000000-0000-4000-8000-000000000031","status":"active",
@@ -331,12 +312,30 @@
         return "{\"canBuyCredits\":true,\"credits\":420.5,\"tier\":\"pro\"}"
       }
       if segments == ["artifacts", "by-url"] {
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        if let link = query?.first(where: { $0.name == "url" })?.value,
+          let name = URL(string: link)?.lastPathComponent,
+          let data = Self.pictures.withLock({ $0[host]?[name] })
+        {
+          return """
+            {"filename":"\(name)","contentType":"image/png","size":\(data.count),
+            "preview":{"kind":"image","imageUrl":null}}
+            """
+        }
         return """
           {"filename":"release-bundle.zip","contentType":"application/zip",
           "size":\(Self.sampleZipData().count),"preview":{"kind":"zip","imageUrl":null}}
           """
       }
       if segments.first == "artifact-references" {
+        let name = url.lastPathComponent
+        if Self.pictures.withLock({ $0[host]?[name] != nil }) {
+          let address = "https://\(host)/download/\(name)"
+          return """
+            {"url":"\(address)","downloadUrl":"\(address)","filename":"\(name)","contentType":"image/png",
+            "previewImageUrl":null,"expiresAt":null,"target":null}
+            """
+        }
         return """
           {"url":"https://\(host)/download/previewzip.zip",
           "downloadUrl":"https://\(host)/download/previewzip.zip",
