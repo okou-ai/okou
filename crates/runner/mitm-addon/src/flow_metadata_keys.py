@@ -154,22 +154,11 @@ Response streaming
 
 Request streaming
 -----------------
-- ``REQUEST_STREAM_CAPTURE``: ``stream_capture.StreamCapture`` written by
-  ``requestheaders()`` for bounded connector billing inspection. An externally
-  owned callback prevents setup. Repeated addon setup preserves the buffer.
-  Stream cleanup releases the buffer after terminal hooks.
-- ``REQUEST_STREAM_STATE``: ``dict`` containing ``total_bytes`` independently of
-  billing inspection. Written only when this module installs its callback and read
-  for request size. A setup attempt that finds an externally owned callable does
-  not create this state; repeated addon setup preserves existing state.
-  Billing inspection paths also write ``REQUEST_STREAM_CAPTURE``; its bytearray
-  and truncation flag have one owner. Both are removed by stream cleanup.
-- ``REQUEST_STREAM_COMPLETE``: ``bool`` written by ``request()`` after
-  mitmproxy finishes delivering a request whose stream size is tracked by this
-  module. The external-callable no-op path provides no addon stream state from
-  which to establish this marker. Read by connector billing before treating a
-  non-truncated request stream buffer as a complete request body. Removed by
-  stream cleanup.
+- ``REQUEST_STREAM_STATE``: the pass-through callback installed by
+  ``requestheaders()``. It counts forwarded bytes and feeds usage observers.
+  For endpoints with body-based pricing, ``request()`` makes a complete,
+  bounded body available to billing. Terminal cleanup releases the callback
+  after logging and usage reporting.
 
 Model-provider usage
 --------------------
@@ -278,8 +267,6 @@ X_RESOURCE_STREAM_REPORTED: Final = "x_resource_stream_reported"
 X_RESOURCE_REPORTED: Final = "x_resource_reported"
 RESPONSE_STREAM_STATE: Final = "response_stream_state"
 RESPONSE_STREAM_CAPTURE: Final = "response_stream_capture"
-REQUEST_STREAM_CAPTURE: Final = "request_stream_capture"
 REQUEST_STREAM_STATE: Final = "request_stream_state"
-REQUEST_STREAM_COMPLETE: Final = "request_stream_complete"
 X_NDJSON_STATE: Final = "x_ndjson_state"
 X_JSON_STATE: Final = "x_json_state"

@@ -103,7 +103,6 @@ async def test_native_stream_validates_before_forwarding_and_finishes_once(
             saved = await asyncio.to_thread(read_jsonl_text_after_flush, network)
             [entry] = [json.loads(line) for line in saved.splitlines()]
             assert entry["request_size"] == len(complete)
-            assert "request_body" not in entry
             assert "private-prompt-canary" not in saved
 
 
@@ -273,6 +272,5 @@ async def test_policy_rejection_preserves_an_already_streaming_provider_response
             saved = await asyncio.to_thread(read_jsonl_text_after_flush, network)
             [entry] = [json.loads(line) for line in saved.splitlines()]
             assert entry["request_size"] == observed
-            assert "request_body" not in entry
         finally:
             peer.close()

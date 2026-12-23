@@ -145,7 +145,6 @@ async def test_replaces_buffered_head_401_with_bodyless_diagnostic(tmp_path, rea
     assert flow.metadata[metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG] == "fal"
     [network_entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert network_entry["response_size"] == 0
-    assert "response_body" not in network_entry
     [connector_entry, http_error_entry] = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert connector_entry["type"] == "connector_diagnostic"
     assert http_error_entry["type"] == "http_error"
@@ -279,7 +278,6 @@ async def test_streams_unauthenticated_connector_401_diagnostic_without_upstream
     assert stream_capture.captured_response_stream_body(flow) is None
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["response_size"] == len(diagnostic_body)
-    assert not any(key.startswith(("response_headers", "response_body")) for key in entry)
     assert "discarded-upstream-body" not in json.dumps(entry)
     proxy_entries = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     assert sum(entry["type"] == "connector_diagnostic" for entry in proxy_entries) == 1
@@ -542,7 +540,6 @@ async def test_restores_connector_diagnostic_body_when_headers_end_stream(
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["response_size"] == len(content)
-    assert "response_body" not in entry
 
 
 async def test_head_response_stream_emits_no_diagnostic_body(tmp_path, real_flow, mitm_ctx):
@@ -581,7 +578,6 @@ async def test_head_response_stream_emits_no_diagnostic_body(tmp_path, real_flow
     assert "Transfer-Encoding" not in flow.response.headers
     [network_entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert network_entry["response_size"] == 0
-    assert "response_body" not in network_entry
 
 
 async def test_streams_connector_401_when_user_auth_is_present(
@@ -742,7 +738,6 @@ async def test_streamed_connector_401_gets_diagnostic(
     assert entry["request_size"] == len(b"partial request")
     assert entry["firewall_error"] == "connector_not_configured_for_run"
     assert entry["connector_diagnostic_slug"] == "fal"
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
@@ -785,7 +780,6 @@ def test_streamed_authenticated_connector_401_before_request_keeps_upstream_resp
     assert entry["status"] == 401
     assert entry["request_size"] == len(b"partial request")
     assert "firewall_error" not in entry
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
@@ -824,7 +818,6 @@ def test_streamed_query_authenticated_connector_401_before_request_keeps_upstrea
     assert entry["status"] == 401
     assert entry["request_size"] == len(b"partial request")
     assert "firewall_error" not in entry
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
@@ -891,7 +884,6 @@ async def test_browser_passthrough_for_connector_403(
     if early_response:
         assert streamed_body == content
         assert entry["request_size"] == len(request_chunk)
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) is None
 
 
@@ -932,7 +924,6 @@ def test_streamed_api_allow_response_before_request_logs_without_firewall_contex
     assert entry["response_size"] == len(b"api auth error")
     assert "firewall_base" not in entry
     assert "firewall_error" not in entry
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 

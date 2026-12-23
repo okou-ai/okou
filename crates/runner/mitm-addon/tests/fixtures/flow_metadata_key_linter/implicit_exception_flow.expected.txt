@@ -12,8 +12,8 @@ implicit_exception_flow.py:114: use metadata_keys.FIREWALL_ERROR for flow.metada
 implicit_exception_flow.py:129: use metadata_keys.AUTH_CACHE_HIT for flow.metadata access
 implicit_exception_flow.py:137: use metadata_keys.AUTH_URL_REWRITE for flow.metadata access
 implicit_exception_flow.py:145: use metadata_keys.AUTH_RESOLVED_SECRETS for flow.metadata access
-implicit_exception_flow.py:154: use metadata_keys.REQUEST_STREAM_COMPLETE for flow.metadata access
-implicit_exception_flow.py:163: use metadata_keys.REQUEST_STREAM_CAPTURE for flow.metadata access
+implicit_exception_flow.py:154: use metadata_keys.REQUEST_STREAM_STATE for flow.metadata access
+implicit_exception_flow.py:163: use metadata_keys.RESPONSE_STREAM_STATE for flow.metadata access
 implicit_exception_flow.py:172: use metadata_keys.RESPONSE_STREAM_STATE for flow.metadata access
 implicit_exception_flow.py:181: use metadata_keys.RESPONSE_STREAM_CAPTURE for flow.metadata access
 implicit_exception_flow.py:188: use metadata_keys.CONNECTOR_DIAGNOSTIC_SLUG for flow.metadata access
@@ -28,7 +28,7 @@ implicit_exception_flow.py:286: use metadata_keys.AUTH_BASE_FORWARD_ADMISSION fo
 implicit_exception_flow.py:294: use metadata_keys.MODEL_USAGE_PROVIDER for flow.metadata access
 implicit_exception_flow.py:363: use metadata_keys.SANDBOX_NETWORK_LOG_PATH for flow.metadata access
 implicit_exception_flow.py:373: use metadata_keys.FIREWALL_BILLABLE for flow.metadata access
-implicit_exception_flow.py:381: use metadata_keys.REQUEST_STREAM_COMPLETE for flow.metadata access
+implicit_exception_flow.py:381: use metadata_keys.REQUEST_STREAM_STATE for flow.metadata access
 implicit_exception_flow.py:389: use metadata_keys.NETWORK_LOG_TARGET for flow.metadata access
 implicit_exception_flow.py:404: use metadata_keys.FIREWALL_NAME for flow.metadata access
 implicit_exception_flow.py:429: use metadata_keys.FIREWALL_PERMISSION for flow.metadata access

@@ -530,7 +530,6 @@ def test_missing_network_log_target_fails_response(tmp_path, real_flow, mitm_ctx
         mitm_addon.response(flow)
 
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert flow.request.stream is False
     assert not Path(log_path).exists()
 
@@ -599,7 +598,7 @@ def test_response_size_tracks_large_stream_without_body_buffer(tmp_path, real_fl
     assert entry["response_size"] == len(body)
 
 
-def test_request_size_tracks_streamed_bytes_without_logging_body(tmp_path, real_flow, mitm_ctx):
+def test_request_size_counts_streamed_bytes_instead_of_raw_content(tmp_path, real_flow, mitm_ctx):
     flow = real_flow(
         with_response=False,
         host="api.example.com",
@@ -636,8 +635,6 @@ def test_request_size_tracks_streamed_bytes_without_logging_body(tmp_path, real_
 
     entry = read_jsonl_entries_after_flush(Path(log_path))[0]
     assert entry["request_size"] == len(body)
-    assert not any(key.startswith("request_body") for key in entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
@@ -672,7 +669,6 @@ async def test_http_log_records_sizes_without_headers_or_bodies(
         assert callable(stream)
         for chunk in (body[:123], body[123:]):
             assert stream(chunk) == chunk
-        assert request_streaming.captured_request_stream_body(flow) is None
         flow.response = http.Response.make(
             200, reply, {"Content-Type": "text/plain", "X-Private": "private-response-header"}
         )
@@ -688,17 +684,15 @@ async def test_http_log_records_sizes_without_headers_or_bodies(
         for key in entry
     )
     assert "private-" not in json.dumps(entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
 
-async def test_firewalled_partial_streamed_request_omits_body(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
+@pytest.mark.parametrize("chunk", [b"", b'{"partial":true'], ids=["empty", "partial"])
+async def test_early_response_logs_only_received_request_bytes(
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, chunk
 ):
-    reg_path = _write_github_firewall_registry(
-        tmp_path,
-    )
+    reg_path = _write_github_firewall_registry(tmp_path)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -720,7 +714,8 @@ async def test_firewalled_partial_streamed_request_omits_body(
         await await_requestheaders_result(requestheaders_result)
         stream = flow.request.stream
         assert callable(stream)
-        assert stream(b'{"partial":true') == b'{"partial":true'
+        if chunk:
+            assert stream(chunk) == chunk
         flow.response = tutils.tresp(
             status_code=200,
             headers=header_map({"content-length": "0", "content-type": "application/json"}),
@@ -728,46 +723,7 @@ async def test_firewalled_partial_streamed_request_omits_body(
         mitm_addon.response(flow)
 
     entry = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")[0]
-    assert entry["request_size"] == len(b'{"partial":true')
-    assert not any(key.startswith("request_body") for key in entry)
-
-
-async def test_firewalled_empty_incomplete_streamed_request_omits_body(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers
-):
-    reg_path = _write_github_firewall_registry(
-        tmp_path,
-    )
-    flow = real_flow(
-        with_response=False,
-        client_ip="10.200.0.5",
-        host="api.github.com",
-        method="POST",
-        path="/repos/octocat/hello",
-        request_headers=headers(
-            ("Host", "api.github.com"),
-            ("Content-Type", "application/json"),
-            ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
-        ),
-    )
-
-    with (
-        mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"),
-        fake_firewall_headers(headers={"Authorization": "Bearer resolved"}),
-    ):
-        requestheaders_result = mitm_addon.requestheaders(flow)
-        await await_requestheaders_result(requestheaders_result)
-        assert callable(flow.request.stream)
-        flow.response = tutils.tresp(
-            status_code=200,
-            headers=header_map({"content-length": "0", "content-type": "application/json"}),
-        )
-        mitm_addon.response(flow)
-
-    entry = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")[0]
-    assert entry["request_size"] == 0
-    assert not any(key.startswith("request_body") for key in entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
+    assert entry["request_size"] == len(chunk)
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
@@ -799,8 +755,6 @@ async def test_unknown_length_get_without_body_logs_zero_request_size(
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == 0
-    assert not any(key.startswith("request_body") for key in entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 

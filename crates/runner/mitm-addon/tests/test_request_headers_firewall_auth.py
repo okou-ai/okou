@@ -13,7 +13,6 @@ import firewall_auth_client as auth_client
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import request_classification
-import request_streaming
 import upstream_destination_binding
 from body_limits import STREAM_BUFFER_LIMIT
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
@@ -65,7 +64,6 @@ async def test_firewall_allow_header_auth_installs_request_stream(
         await await_requestheaders_result(requestheaders_result)
 
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.request.headers["Authorization"] == "Bearer resolved"
         assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "ALLOW"
         assert flow.metadata[metadata_keys.FIREWALL_BASE] == "https://api.github.com"
@@ -80,7 +78,6 @@ async def test_firewall_allow_header_auth_installs_request_stream(
 
         auth_fetch.assert_awaited_once()
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
-        assert flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] is True
         flow.response = http.Response.make(200, b"ok")
         mitm_addon.response(flow)
 
@@ -88,7 +85,6 @@ async def test_firewall_allow_header_auth_installs_request_stream(
     assert len(entries) == 1
     assert entries[0]["status"] == 200
     assert entries[0]["request_size"] == len(body)
-    assert not any(key.startswith(("request_headers", "request_body")) for key in entries[0])
 
 
 @pytest.mark.parametrize("request_method", ["trace", "track"])
@@ -198,7 +194,6 @@ async def test_firewall_allow_header_auth_requestheaders_strips_connector_intent
     auth_fetch.assert_awaited_once()
     assert flow.response is None
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
-    assert flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] is True
 
 
 @pytest.mark.parametrize("reverse", [False, True])

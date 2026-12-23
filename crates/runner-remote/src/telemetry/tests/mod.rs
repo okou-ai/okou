@@ -54,19 +54,23 @@ async fn deferred_network_upload_keeps_attribution_and_excludes_dns_from_summary
     assert!(!network.contains("private"));
     assert!(!network.contains("spoofed"));
     assert_eq!(logs.len(), 3);
-    let http = logs.get(1).unwrap();
-    assert_eq!(http.get("_time"), Some(&json!("2026-12-10T01:02:04Z")));
-    assert!(http.as_object().unwrap().keys().all(|key| {
-        !key.starts_with("request_body")
-            && !key.starts_with("response_body")
-            && !key.starts_with("request_headers")
-            && !key.starts_with("response_headers")
-    }));
-    assert_eq!(http.get("userId"), Some(&json!("owner")));
-    assert_eq!(http.get("runId"), Some(&json!(context.run_id)));
     assert_eq!(
-        http.pointer("/openrouter/attempts/0/status"),
-        Some(&json!(200))
+        logs.get(1),
+        Some(&json!({
+            "_time": "2026-12-10T01:02:04Z",
+            "type": "http",
+            "runId": context.run_id,
+            "userId": "owner",
+            "firewall_name": "model-provider:example",
+            "status": 200,
+            "latency_ms": 24.5,
+            "request_size": 5,
+            "response_size": 7,
+            "openrouter": {
+                "model": "test",
+                "attempts": [{"model": "test", "status": 200, "provider": "test"}],
+            },
+        }))
     );
     let ops = rows(operations, "sandbox-op-log");
     let [request, summary] = ops.as_slice() else {
@@ -105,8 +109,10 @@ async fn incomplete_network_receipt_cannot_confirm_a_batch() {
         NetworkLogUploadSessionOutcome::Excluded
     );
     let requests = server.assert_finished_with_requests().await;
-    let logs = rows(requests.first().unwrap(), "sandbox-telemetry-network");
-    assert!(logs.get(1).unwrap().get("response_body").is_none());
+    let [network] = requests.as_slice() else {
+        panic!("expected a single network upload without derived operations")
+    };
+    assert_eq!(rows(network, "sandbox-telemetry-network").len(), 3);
 }
 
 #[tokio::test]

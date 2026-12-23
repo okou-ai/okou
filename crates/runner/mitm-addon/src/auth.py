@@ -90,7 +90,7 @@ class FirewallAuthHandlingResult(Enum):
 
 
 class FirewallHeaderPhaseAuthResult(Enum):
-    """Firewall auth result for requestheaders() stream-capture probing."""
+    """Firewall authorization result for header-phase request streaming."""
 
     APPLIED = "applied"
     FALLBACK = "fallback"

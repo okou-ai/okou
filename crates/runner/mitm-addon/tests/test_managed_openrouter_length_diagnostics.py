@@ -88,8 +88,9 @@ async def test_length_rejection_persists_exact_or_explicitly_unavailable_evidenc
     assert "private-body-canary" not in text
     network_path = Path(info["networkLogPath"])
     network_text = await asyncio.to_thread(read_jsonl_text_after_flush, network_path)
-    network_records = [json.loads(line) for line in network_text.splitlines()]
-    assert all("request_body" not in row for row in network_records)
+    assert "private-length-canary" not in network_text
+    assert "private-credential-canary" not in network_text
+    assert "private-body-canary" not in network_text
 
 
 @pytest.mark.parametrize("dialect", ["openai-completions", "openai-responses"])

@@ -13,7 +13,6 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import registry
 import request_classification
-import request_streaming
 import upstream_admission
 import upstream_destination_binding
 from body_limits import STREAM_BUFFER_LIMIT
@@ -390,7 +389,6 @@ async def test_firewall_allow_header_auth_uses_connected_upstream_when_tls_verif
         await await_requestheaders_result(requestheaders_result)
 
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.server_conn.address == ("172.66.0.243", 443)
         assert flow.request.headers["Authorization"] == "Bearer resolved"
 
@@ -398,7 +396,6 @@ async def test_firewall_allow_header_auth_uses_connected_upstream_when_tls_verif
 
     auth_fetch.assert_awaited_once()
     assert flow.response is None
-    assert flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] is True
     binding = upstream_destination_binding.binding_snapshot_for_tests()[flow.server_conn.id]
     assert binding.host == "api.github.com"
     assert binding.kinds == frozenset(("connector_auth",))
@@ -777,7 +774,6 @@ async def test_firewall_allow_header_auth_unconnected_skips_prior_client_binding
         await await_requestheaders_result(requestheaders_result)
 
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.server_conn.address == ("api.github.com", 443)
         assert flow.request.headers["Authorization"] == "Bearer resolved"
 
@@ -786,7 +782,6 @@ async def test_firewall_allow_header_auth_unconnected_skips_prior_client_binding
     auth_fetch.assert_awaited_once()
     assert flow.response is None
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
-    assert flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] is True
     assert client_binding_lookups == 0
     binding = upstream_destination_binding.binding_snapshot_for_tests()[flow.server_conn.id]
     assert binding.host == "api.github.com"
@@ -981,7 +976,6 @@ async def test_firewall_allow_unknown_body_length_retargets_unconnected_upstream
     ):
         await await_requestheaders_result(mitm_addon.requestheaders(flow))
         assert callable(flow.request.stream)
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.request.headers["Authorization"] == "Bearer resolved"
         assert flow.server_conn.address == ("api.github.com", 443)
 

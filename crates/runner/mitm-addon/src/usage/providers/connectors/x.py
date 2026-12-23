@@ -15,7 +15,6 @@ import flow_metadata
 import flow_metadata_keys as metadata_keys
 import matching
 import request_streaming
-from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from logging_utils import log_proxy_entry
 from runtime_url_parsing import runtime_url_path
 from utc_timestamp import utc_millisecond_timestamp
@@ -72,7 +71,6 @@ def _strip_request_target_query(request_target: str) -> str:
     return path_or_url
 
 
-_REQUEST_BODY_REFINEMENT_LIMIT = REQUEST_BODY_BILLING_INSPECTION_LIMIT
 _REQUEST_QUERY_HINT_MAX_BYTES = 64 * 1024
 _REQUEST_QUERY_HINT_KEY_MAX_CHARS = 128
 _REQUEST_QUERY_HINT_VALUE_MAX_BYTES = 16 * 1024
@@ -369,24 +367,6 @@ def _response_metadata(flow: http.HTTPFlow) -> dict:
     return result
 
 
-def _request_body_for_billing_refinement(flow: http.HTTPFlow) -> bytes | None:
-    """Select the authoritative request body eligible for billing refinement.
-
-    When present, stream capture is authoritative over ``flow.request.raw_content``:
-    only a complete, non-truncated capture is returned. Raw content is used only
-    when no stream capture exists.
-    """
-    captured = request_streaming.captured_request_stream_body(flow)
-    if captured is not None:
-        if (
-            flow.metadata.get(metadata_keys.REQUEST_STREAM_COMPLETE) is True
-            and not captured.truncated
-        ):
-            return bytes(captured.buffer)
-        return None
-    return flow.request.raw_content
-
-
 def _compute_billable_counts(
     method: str,
     req_meta: dict,
@@ -623,10 +603,8 @@ def _report_usage(
     endpoint_bucket = response_context.endpoint_bucket
     if bucket_needs_body_refinement(endpoint_bucket, method, request_path):
         request_body = billing_body.decode_request_body_for_billing(
-            _request_body_for_billing_refinement(flow),
+            request_streaming.request_body_for_billing(flow),
             flow.request.headers,
-            max_raw=_REQUEST_BODY_REFINEMENT_LIMIT,
-            max_decoded=_REQUEST_BODY_REFINEMENT_LIMIT,
         )
         endpoint_bucket = refine_bucket_with_body(
             endpoint_bucket,

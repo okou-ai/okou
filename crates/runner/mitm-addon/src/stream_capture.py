@@ -2,28 +2,13 @@
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import NamedTuple, TypedDict
+from typing import NamedTuple
 
 from mitmproxy import http
 
 import flow_metadata_keys as metadata_keys
 
 type StreamCallback = Callable[[bytes], bytes | Iterable[bytes]]
-
-
-class StreamByteCount(TypedDict):
-    total_bytes: int
-
-
-def empty_stream_byte_count() -> StreamByteCount:
-    return {"total_bytes": 0}
-
-
-def streamed_byte_count(state: StreamByteCount | None) -> int | None:
-    """Project an observed count, including zero, from optional stream state."""
-    if state is None:
-        return None
-    return int(state["total_bytes"])
 
 
 class CapturedStreamBody(NamedTuple):
@@ -54,22 +39,16 @@ class StreamCapture:
         return True
 
 
-def captured_stream_body(
-    capture: StreamCapture | None,
-) -> CapturedStreamBody | None:
-    """Return the current view of a writer-owned capture, including an empty one."""
+def captured_response_stream_body(flow: http.HTTPFlow) -> CapturedStreamBody | None:
+    """Read the bounded response prefix used for usage inspection."""
+    capture: StreamCapture | None = flow.metadata.get(metadata_keys.RESPONSE_STREAM_CAPTURE)
     if capture is None:
         return None
     return CapturedStreamBody(capture.buffer, capture.truncated)
 
 
-def captured_response_stream_body(flow: http.HTTPFlow) -> CapturedStreamBody | None:
-    """Read the response capture owned by streaming."""
-    return captured_stream_body(flow.metadata.get(metadata_keys.RESPONSE_STREAM_CAPTURE))
-
-
 def clear_response_capture_state(flow: http.HTTPFlow) -> None:
-    """Remove byte accounting and optional body capture, leaving callbacks to their owners."""
+    """Release the response byte count and usage inspection buffer."""
     flow.metadata.pop(metadata_keys.RESPONSE_STREAM_STATE, None)
     flow.metadata.pop(metadata_keys.RESPONSE_STREAM_CAPTURE, None)
 

@@ -218,7 +218,6 @@ async def test_payload_independent_sigv4_signs_before_streaming(
         streamed_body = b"x" * (STREAM_BUFFER_LIMIT + 17)
         assert callback(streamed_body) == streamed_body
         assert request_streaming.streamed_request_size(flow) == len(streamed_body)
-        assert request_streaming.captured_request_stream_body(flow) is None
 
         assert f"Credential={RESOLVED_AWS_ACCESS_KEY_ID}/" in flow.request.headers["authorization"]
         await mitm_addon.request(flow)

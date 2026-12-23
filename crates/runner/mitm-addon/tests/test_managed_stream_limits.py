@@ -84,8 +84,6 @@ async def test_independent_removed_limits_over_native_wire(
                 assert upload.tail == b""
                 assert not upload.transport_pending
                 assert peer.flow.request.raw_content is None
-                captured = request_streaming.captured_request_stream_body(peer.flow)
-                assert captured is None
                 assert b"data: {}" in peer.response
                 await peer.respond(first=False, final=True)
                 assert not peer.flow.live

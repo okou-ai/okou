@@ -74,7 +74,6 @@ def test_claude_http_uses_final_usage_and_selectively_reads_compressed_effort(
     assert request_stream(wire[:10]) == wire[:10]
     assert request_stream(wire[10:]) == wire[10:]
     assert request_stream(b"") == b""
-    assert request_streaming.captured_request_stream_body(flow) is None
 
     mitm_addon.responseheaders(flow)
     response_stream(flow)(

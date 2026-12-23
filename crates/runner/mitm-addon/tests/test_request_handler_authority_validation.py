@@ -744,7 +744,6 @@ async def test_redacts_over_budget_host_from_network_log(
     [network_log_entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert network_log_entry["action"] == "DENY"
     assert network_log_entry["firewall_error"] == "invalid_authority"
-    assert "request_headers" not in network_log_entry
     assert "a" * 256 not in json.dumps(network_log_entry)
 
 

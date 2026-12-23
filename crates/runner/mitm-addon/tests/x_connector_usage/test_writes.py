@@ -9,7 +9,7 @@ import pytest
 
 import flow_metadata_keys as metadata_keys
 import request_streaming
-from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT, STREAM_BUFFER_LIMIT
+from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from tests.body_decode_helpers import track_zlib_decompressor
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.repeated_bytes_helpers import repeat_bytes
@@ -492,31 +492,20 @@ def test_tweet_create_raw_body_over_cap_stays_conservative(x_usage, tmp_path, re
     assert p["quantity"] == 1
 
 
-def test_tweet_create_refines_from_complete_stream_capture(x_usage, tmp_path, real_flow):
-    flow = x_usage.make_flow(
-        real_flow,
-        tmp_path,
-        path="/2/tweets",
-        body=json.dumps({"data": {"id": "1"}}).encode(),
-        status=201,
-        permission="tweet.write",
-        rule="POST /2/tweets",
-    )
-    flow.request.method = "POST"
-    flow.request.raw_content = None
-    request_streaming.configure_request_stream(flow, inspect_body=True)
-    stream = flow.request.stream
-    assert callable(stream)
-    assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
-    flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
-
-    p = x_usage.call_and_get_single_billing(flow)
-    assert p["category"] == "content.create"
-    assert p["quantity"] == 1
-
-
-def test_tweet_create_refines_from_complete_stream_capture_when_raw_content_is_empty(
-    x_usage, tmp_path, real_flow
+@pytest.mark.parametrize(
+    ("raw_content", "complete", "extra_byte", "expected_category"),
+    [
+        (None, True, False, "content.create"),
+        (b"", True, False, "content.create"),
+        (b'{"text":"https://example.com"}', True, False, "content.create"),
+        (None, False, False, "content.create_with_url"),
+        (None, True, True, "content.create_with_url"),
+        (b'{"text":"hello world"}', True, True, "content.create_with_url"),
+    ],
+    ids=["at-limit", "empty-raw", "stale-raw", "interrupted", "over-limit", "over-limit-stale-raw"],
+)
+def test_tweet_pricing_uses_only_complete_uploads_within_the_billing_limit(
+    x_usage, tmp_path, real_flow, raw_content, complete, extra_byte, expected_category
 ):
     flow = x_usage.make_flow(
         real_flow,
@@ -528,113 +517,20 @@ def test_tweet_create_refines_from_complete_stream_capture_when_raw_content_is_e
         rule="POST /2/tweets",
     )
     flow.request.method = "POST"
-    flow.request.raw_content = b""
-    request_streaming.configure_request_stream(flow, inspect_body=True)
+    flow.request.raw_content = raw_content
+    request_streaming.configure_request_stream(flow, inspect_for_billing=True)
     stream = flow.request.stream
     assert callable(stream)
-    assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
-    flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
+    body = b'{"text":"hello world"}'.ljust(REQUEST_BODY_BILLING_INSPECTION_LIMIT)
+    assert stream(body) == body
+    if extra_byte:
+        assert stream(b" ") == b" "
+    if complete:
+        request_streaming.finish_billing_body(flow)
 
-    p = x_usage.call_and_get_single_billing(flow)
-    assert p["category"] == "content.create"
-    assert p["quantity"] == 1
-
-
-def test_tweet_create_complete_stream_capture_overrides_stale_raw_content(
-    x_usage, tmp_path, real_flow
-):
-    flow = x_usage.make_flow(
-        real_flow,
-        tmp_path,
-        path="/2/tweets",
-        body=json.dumps({"data": {"id": "1"}}).encode(),
-        status=201,
-        permission="tweet.write",
-        rule="POST /2/tweets",
-        request_body=b'{"text":"https://example.com"}',
-    )
-    flow.request.method = "POST"
-    request_streaming.configure_request_stream(flow, inspect_body=True)
-    stream = flow.request.stream
-    assert callable(stream)
-    assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
-    flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
-
-    p = x_usage.call_and_get_single_billing(flow)
-    assert p["category"] == "content.create"
-    assert p["quantity"] == 1
-
-
-def test_tweet_create_truncated_stream_capture_ignores_stale_raw_content(
-    x_usage, tmp_path, real_flow
-):
-    flow = x_usage.make_flow(
-        real_flow,
-        tmp_path,
-        path="/2/tweets",
-        body=json.dumps({"data": {"id": "1"}}).encode(),
-        status=201,
-        permission="tweet.write",
-        rule="POST /2/tweets",
-        request_body=b'{"text":"hello world"}',
-    )
-    flow.request.method = "POST"
-    request_streaming.configure_request_stream(flow, inspect_body=True)
-    stream = flow.request.stream
-    assert callable(stream)
-    request_body = repeat_bytes(b"{" + b'"text":"', b"x", STREAM_BUFFER_LIMIT, b'"}')
-    assert stream(request_body) == request_body
-    flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
-
-    p = x_usage.call_and_get_single_billing(flow)
-    assert p["category"] == "content.create_with_url"
-    assert p["quantity"] == 1
-
-
-def test_tweet_create_incomplete_stream_capture_stays_conservative(x_usage, tmp_path, real_flow):
-    flow = x_usage.make_flow(
-        real_flow,
-        tmp_path,
-        path="/2/tweets",
-        body=json.dumps({"data": {"id": "1"}}).encode(),
-        status=201,
-        permission="tweet.write",
-        rule="POST /2/tweets",
-    )
-    flow.request.method = "POST"
-    flow.request.raw_content = None
-    request_streaming.configure_request_stream(flow, inspect_body=True)
-    stream = flow.request.stream
-    assert callable(stream)
-    assert stream(b'{"text":"hello world"}') == b'{"text":"hello world"}'
-
-    p = x_usage.call_and_get_single_billing(flow)
-    assert p["category"] == "content.create_with_url"
-    assert p["quantity"] == 1
-
-
-def test_tweet_create_truncated_stream_capture_stays_conservative(x_usage, tmp_path, real_flow):
-    flow = x_usage.make_flow(
-        real_flow,
-        tmp_path,
-        path="/2/tweets",
-        body=json.dumps({"data": {"id": "1"}}).encode(),
-        status=201,
-        permission="tweet.write",
-        rule="POST /2/tweets",
-    )
-    flow.request.method = "POST"
-    flow.request.raw_content = None
-    request_streaming.configure_request_stream(flow, inspect_body=True)
-    stream = flow.request.stream
-    assert callable(stream)
-    request_body = repeat_bytes(b"{" + b'"text":"', b"x", STREAM_BUFFER_LIMIT, b'"}')
-    assert stream(request_body) == request_body
-    flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
-
-    p = x_usage.call_and_get_single_billing(flow)
-    assert p["category"] == "content.create_with_url"
-    assert p["quantity"] == 1
+    event = x_usage.call_and_get_single_billing(flow)
+    assert event["category"] == expected_category
+    assert event["quantity"] == 1
 
 
 @pytest.mark.parametrize("request_encoding", ["gzip", "deflate", "br", "zstd", "x-okou-test"])

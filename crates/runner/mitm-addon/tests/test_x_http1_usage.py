@@ -67,7 +67,7 @@ _POST = b'{"data":{"id":"44"}}'
         pytest.param(205, "", _POST, True, id="205-ids"),
     ],
 )
-async def test_x_usage_without_logging_response_content(
+async def test_x_usage_tracks_http1_status_and_wire_size(
     real_flow,
     tmp_path,
     sync_usage_executor,
@@ -102,8 +102,6 @@ async def test_x_usage_without_logging_response_content(
     [entry] = read_jsonl_entries_after_flush(tmp_path / "network.jsonl")
     assert entry["status"] == status
     assert entry["response_size"] == len(body)
-    if payload:
-        assert "response_body" not in entry
 
     if status != 200 and not hint:
         assert webhook.usage_events() == []

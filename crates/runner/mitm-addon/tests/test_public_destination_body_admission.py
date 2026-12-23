@@ -98,7 +98,6 @@ async def test_headers_only_http2_deferred_request_needs_no_declared_body_length
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == 0
     assert entry["status"] == 200
-    assert not any(key.startswith("request_body") for key in entry)
 
 
 @pytest.mark.parametrize("policy_only", [False, True], ids=["credentials", "policy-only"])
@@ -328,7 +327,6 @@ async def test_bounded_deferred_upload_forwards_after_authorization_and_releases
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == len(body)
     assert entry["status"] == 200
-    assert not any(key.startswith("request_body") for key in entry)
 
 
 @pytest.mark.parametrize(

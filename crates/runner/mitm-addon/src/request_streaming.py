@@ -1,85 +1,73 @@
-"""Shared request streaming state for size and connector billing.
+"""Count forwarded request bytes and feed usage observers."""
 
-When this module installs its pass-through callback, the callback counts every
-chunk. Only callers requesting billing inspection retain a capped prefix.
-
-Configuration preserves any existing callable stream without composing with it.
-When setup first finds an externally owned callback, it creates no addon
-observation or capture state, so the size and capture helpers return ``None``. A
-repeated call for this module's callback leaves its existing state intact.
-Terminal response and error handling retain installed metadata through connector
-usage reporting, then release it.
-"""
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from mitmproxy import http
 
 import flow_metadata_keys as metadata_keys
 import stream_capture
 import subscription_usage
-from body_limits import STREAM_BUFFER_LIMIT
-
-_REQUEST_STREAM_CALLBACK = "_request_stream_callback"
+from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 
 
-def configure_request_stream(
-    flow: http.HTTPFlow,
-    *,
-    inspect_body: bool = False,
-) -> None:
-    """Install size observation and an optional capped billing inspection prefix.
+@dataclass(slots=True, eq=False, repr=False)
+class _RequestStream:
+    observe_usage: Callable[[bytes], None] | None
+    billing_buffer: bytearray | None
+    total_bytes: int = 0
+    billing_body: bytes | None = None
 
-    If the request stream is already callable, preserve it without composition
-    and do not create or reset addon request-stream metadata. An external callback
-    encountered before addon setup therefore leaves no addon size or capture state,
-    while repeated addon configuration retains the state installed by the first
-    call.
-    """
+    def __call__(self, chunk: bytes) -> bytes:
+        self.total_bytes += len(chunk)
+        if self.billing_buffer is not None:
+            if self.total_bytes > REQUEST_BODY_BILLING_INSPECTION_LIMIT:
+                self.billing_buffer = None
+            else:
+                self.billing_buffer.extend(chunk)
+        if self.observe_usage is not None:
+            self.observe_usage(chunk)
+        return chunk
+
+
+def configure_request_stream(flow: http.HTTPFlow, *, inspect_for_billing: bool = False) -> None:
+    """Install a pass-through observer only when the stream has no owner."""
     if callable(flow.request.stream):
         return
 
-    state = stream_capture.empty_stream_byte_count()
-    buf_limit = STREAM_BUFFER_LIMIT
-    capture = stream_capture.StreamCapture() if inspect_body else None
-    observe_usage_request = subscription_usage.request_observer(flow)
+    stream = _RequestStream(
+        observe_usage=subscription_usage.request_observer(flow),
+        billing_buffer=bytearray() if inspect_for_billing else None,
+    )
+    flow.metadata[metadata_keys.REQUEST_STREAM_STATE] = stream
+    flow.request.stream = stream
 
-    def stream_and_buffer(chunk: bytes) -> bytes:
-        state["total_bytes"] += len(chunk)
-        if capture is not None:
-            capture.append(chunk, limit=buf_limit)
-        if observe_usage_request is not None:
-            observe_usage_request(chunk)
-        return chunk
 
-    flow.request.stream = stream_and_buffer
-    if capture is not None:
-        flow.metadata[metadata_keys.REQUEST_STREAM_CAPTURE] = capture
-    flow.metadata[metadata_keys.REQUEST_STREAM_STATE] = state
-    flow.metadata[_REQUEST_STREAM_CALLBACK] = stream_and_buffer
+def _request_stream(flow: http.HTTPFlow) -> _RequestStream | None:
+    return flow.metadata.get(metadata_keys.REQUEST_STREAM_STATE)
 
 
 def streamed_request_size(flow: http.HTTPFlow) -> int | None:
-    """Return total request bytes observed by the request stream callback."""
-    return stream_capture.streamed_byte_count(flow.metadata.get(metadata_keys.REQUEST_STREAM_STATE))
+    """Return the observed byte count, including zero, for an addon-owned stream."""
+    stream = _request_stream(flow)
+    return stream.total_bytes if stream is not None else None
 
 
-def captured_request_stream_body(flow: http.HTTPFlow) -> stream_capture.CapturedStreamBody | None:
-    """Return buffered bytes and truncation state for billing inspection.
+def finish_billing_body(flow: http.HTTPFlow) -> None:
+    """Only mitmproxy's request hook confirms that the entire upload arrived."""
+    stream = _request_stream(flow)
+    if stream is not None and stream.billing_buffer is not None:
+        stream.billing_body = bytes(stream.billing_buffer)
+        stream.billing_buffer = None
 
-    Request completeness is recorded separately in ``REQUEST_STREAM_COMPLETE``.
-    """
-    return stream_capture.captured_stream_body(
-        flow.metadata.get(metadata_keys.REQUEST_STREAM_CAPTURE)
-    )
+
+def request_body_for_billing(flow: http.HTTPFlow) -> bytes | None:
+    """Use raw content only for buffered requests, never for partial uploads."""
+    stream = _request_stream(flow)
+    return flow.request.raw_content if stream is None else stream.billing_body
 
 
 def release_request_stream_state(flow: http.HTTPFlow) -> None:
-    """Release shared stream state after terminal consumers have finished.
-
-    Terminal cleanup calls this after network logging and applicable connector
-    usage reporting.
-    """
-    stream_callback = flow.metadata.pop(_REQUEST_STREAM_CALLBACK, None)
-    flow.metadata.pop(metadata_keys.REQUEST_STREAM_CAPTURE, None)
-    flow.metadata.pop(metadata_keys.REQUEST_STREAM_STATE, None)
-    flow.metadata.pop(metadata_keys.REQUEST_STREAM_COMPLETE, None)
-    stream_capture.replace_owned_stream(flow.request, stream_callback)
+    """Release the observer after network logging and connector usage reporting."""
+    stream = flow.metadata.pop(metadata_keys.REQUEST_STREAM_STATE, None)
+    stream_capture.replace_owned_stream(flow.request, stream)

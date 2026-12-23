@@ -811,10 +811,10 @@ streaming path only after stream-safe credential resolution and current
 registry, connector ownership and TLS/destination checks succeed. The shared
 request stream counts every forwarded byte. Response and error handlers read
 the full byte count before terminal cleanup releases the stream state. Billable
-connector endpoints that need body-based pricing retain up to 64 KiB for
-inspection. Only complete, untruncated bodies refine pricing. Other requests
-need only byte counters. Small declared bodies up to 64 KiB retain their
-existing buffered path and billing inspection.
+connector endpoints with body-based pricing buffer up to 64 KiB in memory.
+The stream discards that buffer as soon as the upload exceeds the limit.
+Billing can use the body only after the request hook confirms completion.
+Small declared bodies up to 64 KiB use mitmproxy's buffered request path.
 
 Data Router requests stay buffered and require a valid Content-Length of at most
 1 MiB, except when native framing proves the request ends at headers. Oversized

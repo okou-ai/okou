@@ -133,7 +133,6 @@ async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
             assert any(isinstance(cmd, HttpRequestHook) for cmd in observed) is request_complete
             assert flow.request.raw_content is None
             assert request_streaming.streamed_request_size(flow) == (forwarded_size)
-            assert request_streaming.captured_request_stream_body(flow) is None
 
         if framing == "chunked":
             observed = await _drive_http_event(
@@ -166,11 +165,8 @@ async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
     assert entry["action"] == "ALLOW"
     assert entry["url"] == f"http://{_HOST}/upload"
     assert entry["status"] == 200
-    assert "request_body" not in entry
     assert flow.request.stream is False
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
-    assert metadata_keys.REQUEST_STREAM_COMPLETE not in flow.metadata
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata
 
 
@@ -201,17 +197,14 @@ async def test_interrupted_upload_logs_partial_size_and_releases_state(
             addon_context, http_layer, events.DataReceived(client, chunk)
         )
         assert _receive_upstream(observed, peer) == (chunk, False)
-        assert request_streaming.captured_request_stream_body(flow) is None
         client.state = connection.ConnectionState.CLOSED
         await _drive_http_event(addon_context, http_layer, events.ConnectionClosed(client))
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == len(chunk)
-    assert "request_body" not in entry
     assert flow.error is not None
     assert flow.request.stream is False
     assert flow.request.raw_content is None
     assert request_streaming.streamed_request_size(flow) is None
-    assert metadata_keys.REQUEST_STREAM_COMPLETE not in flow.metadata
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata

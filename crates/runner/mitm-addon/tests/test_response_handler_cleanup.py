@@ -91,7 +91,6 @@ def test_response_without_run_id_releases_request_stream_state(real_flow):
     mitm_addon.response(flow)
 
     assert flow.request.stream is False
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
@@ -111,7 +110,6 @@ def test_response_does_not_clear_replaced_request_stream_callback(real_flow):
     mitm_addon.response(flow)
 
     assert flow.request.stream is external_stream
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 

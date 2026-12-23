@@ -58,7 +58,7 @@ def _write_auth_base_firewall_registry(
     )
 
 
-async def test_oversized_auth_base_request_does_not_capture_request_body(
+async def test_oversized_auth_base_request_is_denied_before_auth_and_keeps_secrets_out_of_logs(
     tmp_path, real_flow, mitm_ctx, headers
 ):
     request_body = b'{"secret":"super-secret-body"}'
@@ -110,8 +110,6 @@ async def test_oversized_auth_base_request_does_not_capture_request_body(
     network_log_text = read_jsonl_text_after_flush(tmp_path / "net.jsonl")
     assert "super-secret-body" not in network_log_text
     network_log_entry = json.loads(network_log_text)
-    assert "request_body" not in network_log_entry
-    assert "request_body_truncated" not in network_log_entry
     assert network_log_entry["firewall_error"] == "auth_base_request_body_too_large"
 
     proxy_log_text = read_jsonl_text_after_flush(tmp_path / "proxy.jsonl")
@@ -162,7 +160,6 @@ async def test_auth_base_requestheaders_rejects_oversized_content_length_before_
     network_log_entry = json.loads(network_log_text)
     assert network_log_entry["error"] == Error.KILLED_MESSAGE
     assert network_log_entry["request_size"] == 0
-    assert "request_body" not in network_log_entry
     assert network_log_entry["firewall_error"] == "auth_base_request_body_too_large"
 
     proxy_log_text = read_jsonl_text_after_flush(tmp_path / "proxy.jsonl")
@@ -216,7 +213,6 @@ async def test_auth_base_requestheaders_rejects_saturated_admission_before_auth(
     network_log_entry = json.loads(network_log_text)
     assert network_log_entry["error"] == Error.KILLED_MESSAGE
     assert network_log_entry["request_size"] == 0
-    assert "request_body" not in network_log_entry
     assert network_log_entry["firewall_error"] == auth.AUTH_BASE_FORWARDING_SATURATED_ERROR
 
 

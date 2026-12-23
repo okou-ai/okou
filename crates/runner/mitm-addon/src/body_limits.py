@@ -1,13 +1,8 @@
 """Shared body size limits for mitm-addon buffering and decoding."""
 
-# Cap for request and response stream buffers. Stream-buffered request-body
-# billing inspection depends on this cap for complete, untruncated bodies, so do
-# not raise its inspection cap independently without also changing that source.
+# Response usage inspection keeps a bounded prefix. Request billing requires
+# the entire body to fit within the same limit, both on the wire and decoded.
 STREAM_BUFFER_LIMIT = 64 * 1024
-
-# Cap for connector request-body billing inspection. This is intentionally tied
-# to STREAM_BUFFER_LIMIT while stream-buffered billing refinement reads complete
-# bodies from request stream buffers.
 REQUEST_BODY_BILLING_INSPECTION_LIMIT = STREAM_BUFFER_LIMIT
 
 # Maximum decoded chunk size fed to incremental usage parsers. gzip/deflate

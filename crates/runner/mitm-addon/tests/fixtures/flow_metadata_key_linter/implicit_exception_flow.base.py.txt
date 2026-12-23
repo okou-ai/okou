@@ -151,7 +151,7 @@ def first_for_iteration_failure(flow, manager, rows):
         for _row in rows:
             metadata = {}
         metadata = {}
-    return metadata["request_stream_complete"]
+    return metadata["request_stream_state"]
 
 
 def later_for_iteration_failure(flow, manager, rows):
@@ -160,7 +160,7 @@ def later_for_iteration_failure(flow, manager, rows):
         for _row in rows:
             metadata = flow.metadata
         metadata = {}
-    return metadata["request_stream_capture"]
+    return metadata["response_stream_state"]
 
 
 def later_while_test_failure(flow, manager, condition):
@@ -378,7 +378,7 @@ def eager_comprehension_reaches_later_iteration(flow, manager, rows):
     with manager:
         [(metadata := flow.metadata) for _item in rows]
         metadata = {}
-    return metadata["request_stream_complete"]
+    return metadata["request_stream_state"]
 
 
 def assignment_binds_before_later_target_failure(flow, manager, target):

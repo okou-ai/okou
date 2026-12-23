@@ -645,7 +645,7 @@ def configure_response_stream(
         return
 
     openrouter_routing_log.observe_headers(flow)
-    metrics = stream_capture.empty_stream_byte_count()
+    metrics = {"total_bytes": 0}
     setup = _configure_response_inspection_stream(
         flow,
         websocket_header_work_limit=websocket_header_work_limit,
@@ -727,9 +727,8 @@ def streamed_response_size(flow: http.HTTPFlow) -> int | None:
     logging then uses the empty 502's Content-Length, so it can log zero
     even when the upstream sent body bytes.
     """
-    return stream_capture.streamed_byte_count(
-        flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)
-    )
+    metrics = flow.metadata.get(metadata_keys.RESPONSE_STREAM_STATE)
+    return None if metrics is None else int(metrics["total_bytes"])
 
 
 def _take_completed_model_json_finalizer(

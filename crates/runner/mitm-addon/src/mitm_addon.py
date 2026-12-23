@@ -1512,7 +1512,7 @@ async def _try_firewall_request_stream_from_headers(
         if flow.response is None:
             request_streaming.configure_request_stream(
                 flow,
-                inspect_body=usage.needs_connector_request_body_inspection(flow),
+                inspect_for_billing=usage.needs_connector_request_body_inspection(flow),
             )
             if managed_policy is not None:
                 upload = managed_upload.get(flow)
@@ -1800,14 +1800,11 @@ async def request(flow: http.HTTPFlow) -> None:
         # transport ownership until its drain or terminal response boundary.
         if flow.error is not None:
             managed_openrouter.release_from_flow(flow)
-        elif managed_upload.get(flow) is not None:
-            flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
         _release_early_request_preparation(flow)
         return
 
     try:
-        if request_streaming.streamed_request_size(flow) is not None:
-            flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
+        request_streaming.finish_billing_body(flow)
 
         try:
             preparation = custom_http.prepare(flow, registry_path=get_registry_path())

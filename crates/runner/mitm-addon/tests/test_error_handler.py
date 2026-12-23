@@ -162,7 +162,6 @@ class TestErrorHandler:
         assert entry["error"] == "connection reset by peer"
         assert "firewall_error" not in entry
         assert "connector_diagnostic_slug" not in entry
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) is None
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
 
@@ -238,10 +237,9 @@ class TestErrorHandler:
         assert entry["status"] == 0
         assert entry["request_size"] == len(b"partial request")
         assert entry["error"] == "connection reset by peer"
-        assert not any(key.startswith(("request_headers", "request_body")) for key in entry)
+        assert "Key user-provided" not in json.dumps(entry)
         assert "partial request" not in json.dumps(entry)
         assert "firewall_error" not in entry
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) is None
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
         assert flow.request.stream is False
@@ -284,7 +282,7 @@ class TestErrorHandler:
         [entry] = read_jsonl_entries_after_flush(log_path)
         assert entry["status"] == 0
         assert entry["error"] == "connection reset by peer"
-        assert not any(key.startswith(("response_headers", "response_body")) for key in entry)
+        assert "session=secret" not in json.dumps(entry)
         assert "partial response" not in json.dumps(entry)
         assert metadata_keys.RESPONSE_STREAM_STATE not in flow.metadata
         assert stream_capture.captured_response_stream_body(flow) is None
@@ -438,7 +436,6 @@ class TestErrorHandler:
             mitm_addon.error(flow)
 
         assert flow.request.stream is False
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) is None
 
     def test_error_does_not_bill_partial_x_json_response(
@@ -522,18 +519,6 @@ class TestErrorHandler:
         assert entry["latency_ms"] > 0
         assert_utc_millisecond_timestamp(entry["timestamp"])
         assert flow.metadata[metadata_keys.ORIGINAL_URL] == raw_url
-        assert {
-            "request_headers",
-            "request_headers_truncated",
-            "request_body",
-            "request_body_encoding",
-            "request_body_truncated",
-            "response_headers",
-            "response_headers_truncated",
-            "response_body",
-            "response_body_encoding",
-            "response_body_truncated",
-        }.isdisjoint(entry)
 
     def test_error_log_omits_url_when_json_escaping_exceeds_line_budget(
         self, tmp_path, real_flow, mitm_ctx
@@ -631,7 +616,6 @@ class TestErrorHandler:
             mitm_addon.error(flow)
 
         assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert flow.request.stream is False
         assert not Path(log_path).exists()
 
@@ -671,7 +655,6 @@ class TestErrorHandler:
         [entry] = read_jsonl_entries_after_flush(Path(log_path))
         assert entry["request_size"] == len(body)
         assert entry["error"] == "connection reset by peer"
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) is None
         assert flow.request.stream is False
 

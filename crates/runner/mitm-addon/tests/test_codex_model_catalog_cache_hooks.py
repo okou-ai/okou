@@ -985,7 +985,6 @@ async def test_catalog_wait_revalidates_only_provider_continuation(
     assert "_codex_model_catalog_cache_state" not in follower.metadata
     assert "_codex_model_catalog_cache_telemetry" not in follower.metadata
     assert mitm_addon._FIREWALL_AUTH_APPLIED_IN_REQUESTHEADERS not in follower.metadata
-    assert request_streaming.captured_request_stream_body(follower) is None
     assert request_streaming.streamed_request_size(follower) is None
 
 
@@ -1161,7 +1160,6 @@ async def test_cancelled_requestheaders_catalog_follower_releases_usage_tracking
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in follower.metadata
     assert mitm_addon._FIREWALL_AUTH_APPLIED_IN_REQUESTHEADERS not in follower.metadata
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in follower.metadata
-    assert request_streaming.captured_request_stream_body(follower) is None
     assert request_streaming.streamed_request_size(follower) is None
 
 

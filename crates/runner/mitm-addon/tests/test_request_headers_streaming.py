@@ -41,7 +41,6 @@ def test_api_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx):
     callback = _request_stream(flow)
     body = b"x" * (STREAM_BUFFER_LIMIT + 10)
     assert callback(body) == body
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) == STREAM_BUFFER_LIMIT + 10
 
 
@@ -62,7 +61,6 @@ def test_browser_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx, he
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC in flow.metadata
 
 
@@ -82,7 +80,6 @@ def test_final_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx):
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is None
 
 
 def test_small_bounded_body_does_not_install_request_stream(tmp_path, real_flow, mitm_ctx, headers):
@@ -173,7 +170,6 @@ def test_bodyless_method_without_content_length_installs_request_stream(
 
         callback = _request_stream(flow)
         assert callback(b"body over http2") == b"body over http2"
-        assert request_streaming.captured_request_stream_body(flow) is None
 
 
 def test_body_over_stream_limit_installs_request_stream(tmp_path, real_flow, mitm_ctx, headers):
@@ -196,7 +192,6 @@ def test_body_over_stream_limit_installs_request_stream(tmp_path, real_flow, mit
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is None
 
 
 def test_preserves_preexisting_callable_stream(tmp_path, real_flow, mitm_ctx):
@@ -221,7 +216,6 @@ def test_preserves_preexisting_callable_stream(tmp_path, real_flow, mitm_ctx):
 
     assert flow.request.stream is existing_stream
     assert _request_stream(flow)(b"request body") == b"existing:request body"
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
@@ -241,16 +235,13 @@ def test_repeated_configuration_preserves_stream_state(tmp_path, real_flow, mitm
         mitm_addon.requestheaders(flow)
         callback = _request_stream(flow)
         assert callback(b"first chunk") == b"first chunk"
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert request_streaming.streamed_request_size(flow) == len(b"first chunk")
 
         mitm_addon.requestheaders(flow)
 
     assert flow.request.stream is callback
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) == len(b"first chunk")
     assert callback(b"second chunk") == b"second chunk"
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) == len(b"first chunksecond chunk")
 
 
@@ -276,7 +267,6 @@ def test_replaces_boolean_stream_with_size_callback(tmp_path, real_flow, mitm_ct
 
     callback = _request_stream(flow)
     assert callback(b"partial request") == b"partial request"
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) == len(b"partial request")
 
 
@@ -319,7 +309,6 @@ def test_chunked_body_installs_request_stream(tmp_path, real_flow, mitm_ctx, hea
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is None
 
 
 def test_non_stream_requestheaders_probe_restores_request_metadata(

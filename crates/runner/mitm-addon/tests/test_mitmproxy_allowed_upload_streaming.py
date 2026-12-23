@@ -235,8 +235,6 @@ async def test_allowed_upload_forwards_before_eof_with_bounded_retention(
             forwarded_size += len(sent.event.data)
             assert len(stream.request_body_buf) == 0
             assert flow.request.raw_content is None
-            captured = request_streaming.captured_request_stream_body(flow)
-            assert captured is None
 
         assert forwarded_size == upload_size
         assert request_streaming.streamed_request_size(flow) == upload_size
@@ -250,8 +248,6 @@ async def test_allowed_upload_forwards_before_eof_with_bounded_retention(
     assert "vm0_sandbox_header.run.signed" not in (tmp_path / "net.jsonl").read_text()
     assert entry["request_size"] == upload_size
     assert entry["status"] == 200
-    assert not any(key.startswith("request_body") for key in entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert flow.request.stream is False
 
@@ -298,8 +294,6 @@ async def test_billable_upload_preserves_usage(
     assert event["quantity"] == 1
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == len(body)
-    assert not any(key.startswith("request_body") for key in entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert flow.request.stream is False
 
 
@@ -360,9 +354,6 @@ async def test_unknown_length_tweet_keeps_bounded_billing_refinement(
             == body
         )
         assert len(stream.request_body_buf) == 0
-        captured = request_streaming.captured_request_stream_body(flow)
-        assert captured is not None
-        assert len(captured.buffer) <= STREAM_BUFFER_LIMIT
         await _finish_upload(addon_context, stream)
         usage.flush_usage_events(trigger="test")
 
@@ -372,6 +363,4 @@ async def test_unknown_length_tweet_keeps_bounded_billing_refinement(
     assert event["quantity"] == 1
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == len(body)
-    assert not any(key.startswith("request_body") for key in entry)
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert flow.request.stream is False

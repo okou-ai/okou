@@ -427,7 +427,6 @@ async def test_header_phase_streamed_billable_flow_error_releases_tracking(
         buffered=0,
         reports=0,
     )
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
