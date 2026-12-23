@@ -177,26 +177,43 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun partialConnectorPreviewDoesNotBecomeATotalWhileComposing() {
+    fun delayedFirstConnectorHitDoesNotConfirmAnEmptySearchWhileComposing() =
+        checkDelayedDiscovery("Drive", total = 1) {
+            text("No matching results").assertDoesNotExist()
+        }
+
+    @Test
+    fun partialConnectorPreviewDoesNotBecomeATotalWhileComposing() =
+        checkDelayedDiscovery("Google", total = 2) { text("Google Calendar").assertIsDisplayed() }
+
+    private fun checkDelayedDiscovery(keyword: String, total: Int, checkPreview: () -> Unit) {
         val discovery = CountDownLatch(1)
         compose.withConnectorHub(
             initialType = WorkspaceSearchType.All,
             configure = { it.keywordDiscoveryGate = discovery },
             container = { InterceptPlatformTextInput(ime.interceptor, it) },
         ) { _, model ->
-            startComposing("Google", "Connectors", null) { waitExists(hasText("Google Calendar")) }
+            startComposing(keyword, "Connectors", null) {
+                waitIdle {
+                    val state = model.uiState.value
+                    state.connected.data != null &&
+                        state.customConnectors.data != null &&
+                        state.matches?.entries?.startedAt != null
+                }
+                checkPreview()
+            }
             discovery.countDown()
             waitIdle {
                 model.uiState.value.matches?.entries?.data?.entries?.any {
                     it.slug == "google-drive"
                 } == true
             }
-            text("Google Calendar").assertIsDisplayed()
+            checkPreview()
             text("Google Drive").assertDoesNotExist()
             assertSearchCount("Connectors", null)
 
             compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("", 1)) }
-            assertSearchCount("Connectors", 2)
+            assertSearchCount("Connectors", total)
             text("Google Drive").assertIsDisplayed()
         }
     }

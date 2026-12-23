@@ -106,6 +106,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
+import kotlin.time.TimeMark
 
 private const val CONNECTOR_CATALOG_HEADER = "connector-catalog-header"
 
@@ -113,6 +114,17 @@ private enum class ConnectorDetailSubpage {
     Details,
     Permissions,
     EditCustom,
+}
+
+/** Rows and the state of just the reads that can change them. */
+data class ConnectorCatalog(
+    val sections: ConnectorCatalogSections?,
+    val pending: Boolean,
+    val failure: ConnectorReadFailure?,
+    val startedAt: TimeMark?,
+) {
+    val settled: Boolean
+        get() = !pending && failure == null && startedAt == null
 }
 
 data class ConnectorCatalogSections(
@@ -555,14 +567,14 @@ private fun ConnectorCatalogHeaderRow(
 }
 
 @Composable
-fun rememberConnectorCatalogSections(
+fun rememberConnectorCatalog(
     state: ConnectorUiState,
     scope: ConnectorDirectoryScope,
     filter: ConnectorBrowseFilter?,
     query: String,
     hasPendingInput: Boolean,
     includePartial: Boolean,
-): ConnectorCatalogSections? {
+): ConnectorCatalog {
     val current =
         remember(
             scope,
@@ -577,35 +589,38 @@ fun rememberConnectorCatalogSections(
             state.accounts,
             state.cachedAccounts,
         ) {
-            connectorDirectorySections(
-                state,
-                scope,
-                filter?.category,
-                filter,
-                query,
-                includePartial,
-            )
+            state.connectorCatalog(scope, filter, query, includePartial)
         }
     val displayed =
         key(scope, filter, query, includePartial) {
             retainSearchResultsWhileComposing(current, hasPendingInput)
         }
     if (current === displayed) return current
-    if (current == null || displayed == null) return null
     return remember(displayed, current) {
-        // A service can move between Connected and Discover when its last account disappears.
-        val previous = displayed.connected + displayed.custom + displayed.discover
-        val connected = previous.visibleSearchRows(current.connected) { it.target }
+        // A late first hit is still deferred. The held preview cannot establish a zero or total.
         current.copy(
-            connected = connected,
-            custom = previous.visibleSearchRows(current.custom) { it.target },
-            discover = previous.visibleSearchRows(current.discover) { it.target },
-            discoverHeading =
-                current.discoverHeading.takeUnless {
-                    it == R.string.connector_discover && connected.isEmpty()
-                },
+            sections = current.sections?.retainVisible(displayed.sections),
+            pending = current.pending || (current.settled && !displayed.settled),
         )
     }
+}
+
+private fun ConnectorCatalogSections.retainVisible(
+    displayed: ConnectorCatalogSections?,
+): ConnectorCatalogSections? {
+    if (displayed == null) return null
+    // A service may move between Connected and Discover when its last account disappears.
+    val previous = displayed.connected + displayed.custom + displayed.discover
+    val visibleConnected = previous.visibleSearchRows(connected) { it.target }
+    return copy(
+        connected = visibleConnected,
+        custom = previous.visibleSearchRows(custom) { it.target },
+        discover = previous.visibleSearchRows(discover) { it.target },
+        discoverHeading =
+            discoverHeading.takeUnless {
+                it == R.string.connector_discover && visibleConnected.isEmpty()
+            },
+    )
 }
 
 @Composable
@@ -614,7 +629,7 @@ fun ConnectorCatalogBody(
     category: String?,
     query: String,
     directory: ConnectorUiState,
-    sections: ConnectorCatalogSections?,
+    catalog: ConnectorCatalog?,
     filter: ConnectorBrowseFilter?,
     position: LazyListState,
     announcements: PaneReadAnnouncements,
@@ -649,6 +664,7 @@ fun ConnectorCatalogBody(
         }
     }
     val restoreRow = returnFocus.pending?.rowKey
+    val sections = catalog?.sections
     val connectedOnly = scope == ConnectorDirectoryScope.Connected
     val customOnly = scope == ConnectorDirectoryScope.Custom
     val recommended = scope == ConnectorDirectoryScope.All && filter == null
@@ -658,29 +674,15 @@ fun ConnectorCatalogBody(
     val filtered = directory.directoryMatchesRead(scope, filter)
     val catalogRead = filtered ?: directory.browse
     val serviceEntries = catalogRead.data?.entries
+    // The Custom directory can still offer creation when only the account overview failed.
     val failure =
-        when (scope) {
-            ConnectorDirectoryScope.Custom ->
-                listOfNotNull(
-                        directory.customConnectors.failure,
-                        directory.connected.failure.takeIf { customData == null },
-                    )
-                    .maxOrNull()
-            ConnectorDirectoryScope.Connected ->
-                listOfNotNull(
-                        directory.connected.failure,
-                        filtered?.failure,
-                        directory.customConnectors.failure.takeIf { needsCustom },
-                    )
-                    .maxOrNull()
-            ConnectorDirectoryScope.All ->
-                listOfNotNull(
-                        catalogRead.failure,
-                        directory.connected.failure,
-                        directory.customConnectors.failure.takeIf { needsCustom },
-                    )
-                    .maxOrNull()
-        }
+        if (customOnly) {
+            listOfNotNull(
+                    directory.customConnectors.failure,
+                    directory.connected.failure.takeIf { customData == null },
+                )
+                .maxOrNull()
+        } else catalog?.failure
 
     val startedAt =
         when {
@@ -822,17 +824,6 @@ fun ConnectorCatalogBody(
     }
     val canChooseAlternative =
         returnRequest != null && returnRow == null && sections != null && !sections.isEmpty
-    val refreshInProgress =
-        directory.connected.startedAt != null ||
-            (when (scope) {
-                ConnectorDirectoryScope.Custom -> directory.customConnectors.startedAt != null
-                ConnectorDirectoryScope.Connected ->
-                    filtered?.startedAt != null ||
-                        (needsCustom && directory.customConnectors.startedAt != null)
-                ConnectorDirectoryScope.All ->
-                    catalogRead.startedAt != null ||
-                        (needsCustom && directory.customConnectors.startedAt != null)
-            })
     Column(
         modifier
             .fillMaxSize()
@@ -848,7 +839,7 @@ fun ConnectorCatalogBody(
                         returnFocus.requestNearestVisibleRow(position, request.previousIndex)
                 },
                 revealRow = returnRow,
-                refreshInProgress = refreshInProgress,
+                refreshInProgress = catalog?.startedAt != null,
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) directoryContent@{
@@ -1066,7 +1057,7 @@ fun ConnectorCatalogBody(
 }
 
 // Categories contain only built-in services. Custom accounts cannot change a category result.
-fun ConnectorUiState.needsCustomConnectors(
+private fun ConnectorUiState.needsCustomConnectors(
     scope: ConnectorDirectoryScope,
     category: String?,
 ): Boolean =
@@ -1074,7 +1065,7 @@ fun ConnectorUiState.needsCustomConnectors(
         (scope != ConnectorDirectoryScope.Connected ||
             connected.data?.keys?.any { it is ConnectorTarget.Custom } == true)
 
-fun ConnectorUiState.directoryMatchesRead(
+private fun ConnectorUiState.directoryMatchesRead(
     scope: ConnectorDirectoryScope,
     filter: ConnectorBrowseFilter?,
 ): ConnectorRead<ConnectorBrowse>? {
@@ -1087,20 +1078,44 @@ fun ConnectorUiState.directoryMatchesRead(
     return matches?.takeIf { it.filter == filter }?.entries ?: ConnectorRead()
 }
 
-fun connectorDirectorySections(
-    state: ConnectorUiState,
+fun ConnectorUiState.connectorCatalog(
     scope: ConnectorDirectoryScope,
-    category: String?,
     filter: ConnectorBrowseFilter?,
     query: String,
     includePartial: Boolean = false,
+): ConnectorCatalog {
+    val category = filter?.category
+    val customList = userCustomConnectors
+    val filtered = directoryMatchesRead(scope, filter)
+    val reads =
+        buildList<ConnectorRead<*>> {
+            if (scope != ConnectorDirectoryScope.Custom || !customList.isNullOrEmpty())
+                add(connected)
+            if (needsCustomConnectors(scope, category)) add(customConnectors)
+            if (filtered != null) add(filtered)
+            else if (scope == ConnectorDirectoryScope.All) add(browse)
+        }
+    val pending = reads.any { it.data == null && it.failure == null }
+    return ConnectorCatalog(
+        sections =
+            if (pending && !includePartial) null
+            else connectorDirectorySections(this, scope, category, filtered, query, customList),
+        pending = pending,
+        failure = reads.mapNotNull { it.failure }.maxOrNull(),
+        startedAt = reads.mapNotNull { it.startedAt }.maxByOrNull { it.elapsedNow() },
+    )
+}
+
+private fun connectorDirectorySections(
+    state: ConnectorUiState,
+    scope: ConnectorDirectoryScope,
+    category: String?,
+    filtered: ConnectorRead<ConnectorBrowse>?,
+    query: String,
+    customList: List<CustomConnectorDefinition>?,
 ): ConnectorCatalogSections? {
     val connected = state.connected.data
-    val customList = state.userCustomConnectors
     if (scope == ConnectorDirectoryScope.Custom) {
-        val customWaiting = customList == null && state.customConnectors.failure == null
-        val connectedWaiting = connected == null && state.connected.failure == null
-        if (customWaiting || (connectedWaiting && !customList.isNullOrEmpty())) return null
         if (customList == null) return null
         val rows =
             customList
@@ -1116,17 +1131,12 @@ fun connectorDirectorySections(
     }
 
     val connectedOnly = scope == ConnectorDirectoryScope.Connected
-    val recommended = scope == ConnectorDirectoryScope.All && filter == null
-    val filtered = state.directoryMatchesRead(scope, filter)
-    val customWaiting =
-        state.needsCustomConnectors(scope, category) &&
-            customList == null &&
-            state.customConnectors.failure == null
+    val recommended = scope == ConnectorDirectoryScope.All && filtered == null
     val catalogRead = filtered ?: state.browse
     val serviceEntries = catalogRead.data?.entries
     if (connectedOnly) {
         if (connected == null) return null
-        if (customWaiting || (filtered != null && serviceEntries == null)) return null
+        if (filtered != null && serviceEntries == null) return null
         val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
         val connectedRows =
             state.visibleConnected
@@ -1146,10 +1156,6 @@ fun connectorDirectorySections(
                 .sortedWith(compareBy { it.name.lowercase(Locale.ROOT) })
         return ConnectorCatalogSections(connected = connectedRows, discover = emptyList())
     }
-    val catalogWaiting = serviceEntries == null && catalogRead.failure == null
-    val connectedWaiting = connected == null && state.connected.failure == null
-    // Workspace search can preview available services while other sources are still loading.
-    if (!includePartial && (catalogWaiting || connectedWaiting || customWaiting)) return null
     if (
         serviceEntries == null &&
             connected == null &&
@@ -1159,7 +1165,7 @@ fun connectorDirectorySections(
     }
 
     val bySlug = serviceEntries.orEmpty().associateBy { it.slug }
-    val serverKeywordMatch = filter?.keyword != null
+    val serverKeywordMatch = filtered != null && category == null
     val connectedRows =
         state.visibleConnected
             ?.mapNotNull { (target, service) ->

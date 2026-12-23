@@ -10,17 +10,12 @@ import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.artifactHttpProblem
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.connectors.ConnectorBrowseFilter
-import ai.okou.android.connectors.ConnectorCatalogSections
+import ai.okou.android.connectors.ConnectorCatalog
 import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.connectors.connectorDirectorySections
-import ai.okou.android.connectors.directoryMatchesRead
-import ai.okou.android.connectors.needsCustomConnectors
 import ai.okou.android.markContentReadStart
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceHostPresence
@@ -28,7 +23,6 @@ import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.remotedevices.computersCatalogSections
 import ai.okou.android.state.ComputersDirectoryScope
-import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.WorkflowScope
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
@@ -147,49 +141,23 @@ internal data class SearchConnectorHit(
 }
 
 internal fun ConnectorUiState.searchCatalog(
-    keyword: String,
-    scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
-    filter: ConnectorBrowseFilter? = ConnectorBrowseFilter.of(keyword, null),
-    sections: ConnectorCatalogSections? =
-        connectorDirectorySections(
-            state = this,
-            scope = scope,
-            category = filter?.category,
-            filter = filter,
-            query = keyword,
-            includePartial = true,
-        ),
+    catalog: ConnectorCatalog,
 ): SearchRead<SearchConnectorHit> {
-    val rows =
-        if (sections == null) emptyList()
-        else
-            (sections.connected + sections.discover).map {
-                SearchConnectorHit(it, accountsFor(it.target))
-            }
-
-    val reads =
-        buildList<ConnectorRead<*>> {
-            if (scope != ConnectorDirectoryScope.Custom || !userCustomConnectors.isNullOrEmpty()) {
-                add(connected)
-            }
-            directoryMatchesRead(scope, filter)?.let { add(it) }
-            if (needsCustomConnectors(scope, filter?.category)) add(customConnectors)
-        }
-    val pending = reads.any { it.data == null && it.failure == null }
-    val failed = reads.any { it.failure != null }
-    if (rows.isEmpty()) {
-        if (pending) return SearchRead.Loading
-        if (reads.any { it.failure == ConnectorReadFailure.Unavailable })
-            return SearchRead.AccessLost
-        if (failed) return SearchRead.Failed
+    val sections = catalog.sections
+    if (sections == null || sections.isEmpty) {
+        if (catalog.pending) return SearchRead.Loading
+        if (catalog.failure == ConnectorReadFailure.Unavailable) return SearchRead.AccessLost
+        if (catalog.failure != null) return SearchRead.Failed
         if (sections == null) return SearchRead.Loading
     }
     return SearchRead.Ready(
-        rows,
+        (sections.connected + sections.discover).map {
+            SearchConnectorHit(it, accountsFor(it.target))
+        },
         refresh =
             when {
-                pending || reads.any { it.startedAt != null } -> SearchRefresh.Reading
-                failed -> SearchRefresh.Failed
+                catalog.pending || catalog.startedAt != null -> SearchRefresh.Reading
+                catalog.failure != null -> SearchRefresh.Failed
                 else -> SearchRefresh.Idle
             },
     )

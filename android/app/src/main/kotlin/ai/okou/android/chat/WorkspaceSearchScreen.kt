@@ -302,12 +302,6 @@ internal fun WorkspaceSearchScreen(
     val chatsById =
         remember(resultList.threadsByRecency) { resultList.threadsByRecency.associateBy { it.id } }
     val currentRemote = resultRemote?.takeIf { it.keyword == keyword }
-    // A partial preview held by the IME is still partial after discovery finishes.
-    val settledConnectors = connectorResults.settled()
-    val connectorCountKnown =
-        key(search, search.type, keyword) {
-            retainSearchResultsWhileComposing(settledConnectors != null, search.hasPendingInput)
-        }
     val counts = buildMap {
         if (keyword.isNotEmpty()) {
             if (
@@ -337,8 +331,8 @@ internal fun WorkspaceSearchScreen(
                     put(WorkspaceSearchType.Workflows, SearchCount(it.rows.size))
                 }
             }
-            if (onOpenConnector != null && connectorCountKnown) {
-                settledConnectors?.let {
+            if (onOpenConnector != null) {
+                connectorResults.settled()?.let {
                     put(WorkspaceSearchType.Connectors, SearchCount(it.rows.size))
                 }
             }

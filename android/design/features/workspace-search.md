@@ -78,7 +78,8 @@ keep the available hits in All and omit that domain's total.
 During IME composition, keep the committed results in place and defer new
 matches. If a refresh withdraws a workflow, computer, connector or matching
 account, update the rows, count and TalkBack description together. A partial
-connector denial keeps the remaining hits visible without a total.
+connector denial keeps the remaining hits visible without a total. If the first
+match arrives while composing, defer it without showing a false empty state.
 
 - **`All` layout:** Lead with up to two `Top match` rows for exact or prefix
   workflow names/commands, connector service names, or computer display names
