@@ -482,6 +482,36 @@ test(
   },
 );
 
+test("ios-notifications-008 expires unread and badge counts after seven days without dismissing the reminder", async () => {
+  const apns = createApnsFixture(context);
+  const { member, advance } = await readState();
+  const owner = await member();
+  const phone = await registerIosPush(context, owner.actor);
+  advance();
+  await reconcile(owner, phone, [], 1);
+  const unread = await owner.completed("Review the weekly report");
+  const delivered = [receipt("weekly", unread)];
+  const boundary = now() + 7 * 24 * 60 * 60 * 1000;
+  mockNow(boundary);
+  await expect(reconcile(owner, phone, delivered, 1)).resolves.toStrictEqual({
+    unreadCount: 1,
+    badgeCount: 1,
+    removeIdentifiers: [],
+  });
+
+  mockNow(boundary + 1);
+  await expect(reconcile(owner, phone, delivered, 1)).resolves.toStrictEqual({
+    unreadCount: 0,
+    badgeCount: 0,
+    removeIdentifiers: [],
+  });
+  const beforeUnread = apns.requests.length;
+  await chat.markThreadUnread(owner.actor, unread.threadId);
+  expect(apns.requests.slice(beforeUnread).at(-1)?.payload).toMatchObject({
+    aps: { badge: 0 },
+  });
+});
+
 test(
   "chat-callbacks.bdd-076 gives each iOS device a badge from its own acknowledged notification set",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

@@ -1748,6 +1748,11 @@ class SessionModel(
                 identity,
                 { current(ticket, snapshot) },
                 { workspaceFailure(ticket, snapshot, it) },
+                realtimeInvalidations =
+                    realtime.changes.mapNotNull { changes ->
+                        if (changes.personalInstructions || changes.resync) Unit else null
+                    },
+                foreground = { foreground.value },
             )
         }
         val featureSwitches = workspaceFeatureSwitches(owner, ticket, snapshot)
@@ -1769,13 +1774,21 @@ class SessionModel(
                     workspaceFeatureSwitches = featureSwitches,
                     realtimeInvalidations =
                         realtime.changes.mapNotNull { changes ->
-                            if (!changes.resync && !changes.billing && !changes.runModels) {
+                            if (
+                                !changes.resync &&
+                                    !changes.billing &&
+                                    !changes.runModels &&
+                                    !changes.defaultModel &&
+                                    !changes.defaultImageModel
+                            ) {
                                 null
                             } else {
                                 WorkspaceSettingsRealtimeInvalidation(
                                     billing = changes.billing,
                                     runModels = changes.runModels,
                                     resync = changes.resync,
+                                    defaultModel = changes.defaultModel,
+                                    defaultImageModel = changes.defaultImageModel,
                                 )
                             }
                         },

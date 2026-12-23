@@ -4,7 +4,10 @@ package ai.okou.android.chat
  * The next draft of one ordinary first send. The composer retains it with the pending request
  * across owner replacement. Only the main-thread composer and its inputs mutate it.
  */
-internal class FollowUpDraft(private val origin: String) {
+internal class FollowUpDraft(
+    private val origin: String,
+    val sync: DraftSyncSession = DraftSyncSession(),
+) {
     private val inputs = mutableSetOf<DraftInput>()
     private var keepInNewChat = false
     var destination: ComposerTarget? = null

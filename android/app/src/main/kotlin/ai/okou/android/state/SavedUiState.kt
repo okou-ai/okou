@@ -364,6 +364,7 @@ internal data class ComposerOptionsPresentation(
     val restoreEditor: Boolean = false,
     val restoreKeyboard: Boolean = false,
     val directModel: Boolean = false,
+    val blockId: String? = null,
 )
 
 @Composable
@@ -378,6 +379,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.restoreEditor,
                         value.restoreKeyboard,
                         value.directModel,
+                        value.blockId.orEmpty(),
                     )
                 },
                 restore = { values ->
@@ -386,6 +388,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         values[1] as Boolean,
                         values[2] as Boolean,
                         values.getOrNull(3) == true,
+                        (values.getOrNull(4) as? String)?.ifEmpty { null },
                     )
                 },
             ),

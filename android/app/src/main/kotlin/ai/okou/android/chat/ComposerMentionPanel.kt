@@ -128,7 +128,6 @@ internal fun ComposerMentionRows(
             key = {
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
-                    is ComposerMentionTarget.Computer -> "computer:${target.deviceId}"
                     is ComposerMentionTarget.Project -> "project:${target.projectId}"
                 }
             },
