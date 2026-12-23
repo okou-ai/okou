@@ -125,8 +125,7 @@ const FAL_OUTPUT_SAFETY_FILTER_MESSAGE =
   "The generated image was blocked by the safety filter.";
 const FAL_INPUT_SAFETY_FILTER_MESSAGE =
   "The content could not be processed because it contained material flagged by a content checker.";
-const FAL_INPUT_MEDIA_DOWNLOAD_MESSAGE =
-  "Failed to download the file. Please check if the URL is accessible and try again.";
+const FAL_FILE_DOWNLOAD_ERROR = "file_download_error";
 const FAL_INPUT_MEDIA_LOAD_MESSAGE =
   "Failed to load the image. Please ensure the image file is not corrupted and is in a supported format.";
 const FAL_INVALID_IMAGE_URL_SCHEME_MESSAGES = [
@@ -161,7 +160,7 @@ interface FalGenerationFailure {
   readonly providerHttpStatus?: number;
   readonly providerErrorType?: string;
   readonly downloadMismatch?:
-    "unrecognized_location" | "conflicting_safety_message";
+    "missing_or_invalid_location" | "unrecognized_location";
 }
 
 function normalizeFalFailureMessage(message: string): string {
@@ -215,6 +214,7 @@ function falFailureDetailDiagnostics(
         : undefined;
     return {
       message:
+        providerErrorType !== FAL_FILE_DOWNLOAD_ERROR &&
         typeof entry.msg === "string"
           ? normalizeFalFailureMessage(entry.msg)
           : undefined,
@@ -226,7 +226,7 @@ function falFailureDetailDiagnostics(
 
 interface FalStructuredFailureRule {
   readonly providerErrorType: string;
-  readonly message: string;
+  readonly message: string | null;
   readonly locations: readonly string[];
   readonly retryPolicy: Exclude<FalGenerationFailureRetryPolicy, "manual_once">;
   readonly error: FalGenerationFailure["error"];
@@ -249,8 +249,9 @@ const FAL_STRUCTURED_FAILURE_RULES: readonly FalStructuredFailureRule[] = [
     userInput: true,
   },
   {
-    providerErrorType: "file_download_error",
-    message: FAL_INPUT_MEDIA_DOWNLOAD_MESSAGE,
+    // Fal's machine type and input location identify a download failure.
+    providerErrorType: FAL_FILE_DOWNLOAD_ERROR,
+    message: null,
     locations: [
       "body.image_urls",
       "body.input.image_urls",
@@ -366,7 +367,6 @@ function falFailureLocationMatches(
 
 function classifyFalFailureDiagnostic(
   diagnostic: FalFailureDiagnostic | null,
-  isDownloadRejection: boolean,
 ): FalGenerationFailure | undefined {
   if (!diagnostic) {
     return undefined;
@@ -399,7 +399,7 @@ function classifyFalFailureDiagnostic(
   const rule = FAL_STRUCTURED_FAILURE_RULES.find((candidate) => {
     return (
       candidate.providerErrorType === diagnostic.providerErrorType &&
-      (isDownloadRejection ||
+      (candidate.message === null ||
         normalizeFalFailureMessage(candidate.message) === diagnostic.message) &&
       diagnosticLocation !== undefined &&
       candidate.locations.some((location) => {
@@ -430,6 +430,8 @@ function falGenerationFailure(
   const diagnostics = isRecord(payload.body)
     ? falFailureDetailDiagnostics(payload.body.detail)
     : [null];
+  const classifications = diagnostics.map(classifyFalFailureDiagnostic);
+  const firstClassification = classifications[0];
   const providerErrorType = diagnostics[0]?.providerErrorType;
   const evidence = {
     providerHttpStatus: payload.providerHttpStatus,
@@ -439,15 +441,6 @@ function falGenerationFailure(
       ? providerErrorType
       : undefined,
   };
-  // Fal varies the prose for 422 input downloads. Require agreement on the
-  // machine type across the envelope and check each input location separately.
-  const isDownloadRejection =
-    evidence.providerHttpStatus === 422 &&
-    evidence.providerErrorType === "file_download_error";
-  const classifications = diagnostics.map((diagnostic) => {
-    return classifyFalFailureDiagnostic(diagnostic, isDownloadRejection);
-  });
-  const firstClassification = classifications[0];
   // Specific, consistent detail wins over the outer reported status, including
   // Fal's 422 wrapper. Never choose the first entry of a mixed/unknown failure.
   if (
@@ -468,12 +461,12 @@ function falGenerationFailure(
     return { ...FAL_PROVIDER_UNAVAILABLE_FAILURE, ...evidence };
   }
   let downloadMismatch: FalGenerationFailure["downloadMismatch"];
-  if (isDownloadRejection) {
-    const safetyConflict = diagnostics.some((entry) => {
-      return entry?.message === FAL_OUTPUT_SAFETY_FILTER_MESSAGE;
+  if (evidence.providerErrorType === FAL_FILE_DOWNLOAD_ERROR) {
+    const missingLocation = diagnostics.some((entry) => {
+      return !entry?.location?.length;
     });
-    downloadMismatch = safetyConflict
-      ? "conflicting_safety_message"
+    downloadMismatch = missingLocation
+      ? "missing_or_invalid_location"
       : "unrecognized_location";
   }
   return {

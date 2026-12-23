@@ -400,6 +400,18 @@ test.each([
     scenario: "a short download message with a 503 status",
     status: 503,
     detail: [downloadError],
+    error: mediaUnreachable,
+  },
+  {
+    scenario: "an input download without a message or outer status",
+    status: undefined,
+    detail: [{ type: "file_download_error", loc: ["body", "image_urls", 0] }],
+    error: mediaUnreachable,
+  },
+  {
+    scenario: "a download error without an input location",
+    status: 422,
+    detail: [{ type: "file_download_error", msg: downloadError.msg }],
     error: generationFailed,
   },
 ])(
@@ -414,7 +426,8 @@ test.each([
     const id = body.generationId;
     await image.settle(id, {
       status: "ERROR",
-      error: `Unexpected status code: ${status}`,
+      error:
+        status === undefined ? undefined : `Unexpected status code: ${status}`,
       payload: { detail },
     });
     await expect(assertFailedImage(image, id, error)).resolves.toMatchObject({
