@@ -78,7 +78,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 click("Discard")
                 compose.mainClock.advanceTimeBy(80)
                 assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
-                absent("Apply")
+                assertMissing("Apply")
                 if (animationScale == 0f) {
                     page.assertDoesNotExist()
                 } else {
