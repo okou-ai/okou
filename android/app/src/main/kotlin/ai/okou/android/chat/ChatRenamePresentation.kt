@@ -15,7 +15,6 @@ internal sealed interface WorkspaceRenameTarget {
     data class Chat(
         override val id: String,
         val fromConversation: Boolean,
-        val editStatus: Boolean = false,
     ) : WorkspaceRenameTarget
 
     data class Project(override val id: String, val newlyCreated: Boolean = false) :
@@ -28,23 +27,49 @@ internal data class ChatStatusSubmission(
     val titleAtSelection: String,
 )
 
-internal sealed interface WorkspaceRenameEditor {
+internal sealed interface WorkspaceEditor {
     val target: WorkspaceRenameTarget
     val restoreFocus: Boolean
 }
 
-internal class ChatStatusEditor(
+internal class ChatManagement(
     override val target: WorkspaceRenameTarget.Chat,
     override val restoreFocus: Boolean,
-) : WorkspaceRenameEditor {
-    var submitted by mutableStateOf<ChatStatusSubmission?>(null)
+) : WorkspaceEditor {
+    var page by mutableStateOf<ChatManagementPage>(ChatManagementPage.Actions)
+
+    val openRenameId: String?
+        get() =
+            when (page) {
+                is ChatManagementPage.Rename,
+                is ChatManagementPage.Status -> target.id
+                else -> null
+            }
 }
 
-internal class ChatRenameEditor(
-    override val target: WorkspaceRenameTarget,
+internal sealed interface ChatManagementPage {
+    data object Actions : ChatManagementPage
+
+    data object Move : ChatManagementPage
+
+    data object Delete : ChatManagementPage
+
+    class Rename(val editor: RenameEditor) : ChatManagementPage
+
+    class Status : ChatManagementPage {
+        var submitted by mutableStateOf<ChatStatusSubmission?>(null)
+    }
+}
+
+internal class ProjectRename(
+    override val target: WorkspaceRenameTarget.Project,
     initialName: String,
     override val restoreFocus: Boolean,
-) : WorkspaceRenameEditor {
+) : WorkspaceEditor {
+    val editor = RenameEditor(initialName)
+}
+
+internal class RenameEditor(initialName: String) {
     val field = WorkspaceNameField(initialName)
     private val draft = RenameDraft(initialName, field.input)
     var submitted by mutableStateOf<RenameSubmission?>(null)
@@ -90,7 +115,7 @@ internal class ProjectCreationEditor(
 
 /** Retains workspace name forms and their focus destinations across Activity recreation. */
 class WorkspaceNamePresentation : ViewModel() {
-    internal var editor by mutableStateOf<WorkspaceRenameEditor?>(null)
+    internal var editor by mutableStateOf<WorkspaceEditor?>(null)
         private set
 
     internal var focusReturn by mutableStateOf<WorkspaceRenameTarget?>(null)
@@ -169,33 +194,24 @@ class WorkspaceNamePresentation : ViewModel() {
         restoreCreationFocus = false
     }
 
-    internal fun openChat(
-        target: WorkspaceRenameTarget.Chat,
-        restoreFocus: Boolean,
-        list: ChatListUiState,
-    ) {
-        val id = target.id
-        val thread =
-            list.confirmedThreads.firstOrNull { it.id == id && it.hidden != true } ?: return
+    internal fun manageChat(target: WorkspaceRenameTarget.Chat, restoreFocus: Boolean) {
         focusReturn = null
-        editor =
-            if (target.editStatus) ChatStatusEditor(target, restoreFocus)
-            else {
-                val title = (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty()
-                ChatRenameEditor(target, title, restoreFocus)
-            }
+        editor = ChatManagement(target, restoreFocus)
     }
 
     internal fun openProject(id: String, restoreFocus: Boolean, list: ChatListUiState) {
         val project = list.projects.firstOrNull { it.id == id } ?: return
         focusReturn = null
-        editor = ChatRenameEditor(WorkspaceRenameTarget.Project(id), project.name, restoreFocus)
+        editor = ProjectRename(WorkspaceRenameTarget.Project(id), project.name, restoreFocus)
     }
 
-    internal fun dismiss(openEditor: WorkspaceRenameEditor) {
+    internal fun dismiss(
+        openEditor: WorkspaceEditor,
+        restoreFocus: Boolean = openEditor.restoreFocus,
+    ) {
         if (editor !== openEditor) return
         editor = null
-        focusReturn = openEditor.target.takeIf { openEditor.restoreFocus }
+        focusReturn = openEditor.target.takeIf { restoreFocus }
     }
 
     internal fun finishFocus(request: WorkspaceRenameTarget) {

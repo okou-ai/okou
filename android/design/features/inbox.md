@@ -151,18 +151,29 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
 
 Both the row menu and [conversation More](conversation.md#transcript-and-app-bar)
 end with `Manage chat` (`tune`) when there are actions to manage. Separate it
-from preceding items with a divider. Replace the first level in place in the
-[anchored menu](../shared/components.md#menus-panels-and-confirmation-dialogs),
-following the Home Filter submenu pattern.
+from preceding items with a divider. Close the menu and open the shared
+[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+titled `Manage chat`. Identify the target with its current chat title below
+the heading. Start at the top even when the originating menu was scrolled.
 
-- List `Rename chat`, [`Chat status`](#chat-status), `Move chat` and finally
-  `Delete chat` in that order. Separate the destructive action with a divider.
-  In a conversation, also include unpin and the read/unread toggle before
-  rename, then mute/unmute and archive/restore after move. Only show eligible
-  actions, once each.
-- Start each level at the top. Back or Escape returns one level. Outside
-  dismissal and Tab close the entire menu. Choosing an action closes the
-  menu before opening its editor or confirmation.
+- **Conversation only:** Put eligible unpin, read/unread, mute/unmute and
+  archive/restore actions first. Pair each icon with its own visible label
+  underneath, with one touch and focus target per action. Use equal-width
+  columns when all `labelMedium` labels fit on one line, otherwise use regular
+  panel rows. Apply the [management colors](../shared/foundations.md#color-exceptions).
+  Separate these actions from editing with a divider. The list already
+  exposes these commands directly, so omit this group there.
+- **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
+  `Move chat` and `Delete chat` rows in order. Separate delete with a divider
+  and require the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+- When sync adds or removes actions, keep keyboard focus on the same
+  available action even if its label changes or the group switches layouts.
+- Rename, status and move use [nested pages](../shared/motion.md#adaptive-panel-transitions)
+  in this panel. Back steps out to management. Back at the root, outside
+  dismissal or a downward dismissal gesture closes the panel without
+  reopening the menu. Restore keyboard focus to the origin on dismissal.
+  A completed action closes the panel. Keep the existing feedback and Undo
+  behavior. Dismiss management if its target disappears.
 
 ### Chat status
 
@@ -289,9 +300,10 @@ with one pane Snackbar.
 - In both placements, verify that a tap opens a chat and a long press opens
   only `New Project`. Cancel and check that the list stays in place. Check
   the accessible action label and disabled behavior.
-- Check both menu levels as eligibility changes, including pinned, muted and
-  untitled chats. Verify keyboard focus, Back, outside dismissal and access
-  to the last action in a short window with large text.
+- Check menu and panel eligibility for pinned, muted and untitled chats.
+  Verify the target, order and absence of duplicate actions from both origins.
+  Check keyboard focus, nested Back, outside dismissal and access to the last
+  action in short windows with large text.
 - Verify chat/Project row priority indicators (muted > running > unread),
   running pulse contrast and reduced-motion static rings, and LTR/RTL swipe
   thresholds, haptics, and Undo rollback.

@@ -132,8 +132,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-internal data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
-
 internal data class WorkspaceActionStrings(
     val linkUnavailable: String,
     val browserUnavailable: String,
@@ -207,7 +205,6 @@ internal class WorkspaceChatScopedState {
     val conversationNavigationErrors = mutableStateListOf<ConversationNavigationError>()
     val listNavigationErrors = mutableStateListOf<ListNavigationError>()
     var confirmingProjectDelete by mutableStateOf<String?>(null)
-    var moveTarget by mutableStateOf<ChatMoveTarget?>(null)
     var moveFocus by mutableStateOf<ProjectMoveFocus?>(null)
 }
 
@@ -302,12 +299,6 @@ internal class WorkspaceChromeState(
         get() = chatScoped.confirmingProjectDelete
         set(value) {
             chatScoped.confirmingProjectDelete = value
-        }
-
-    var moveTarget: ChatMoveTarget?
-        get() = chatScoped.moveTarget
-        set(value) {
-            chatScoped.moveTarget = value
         }
 
     var moveFocus: ProjectMoveFocus?

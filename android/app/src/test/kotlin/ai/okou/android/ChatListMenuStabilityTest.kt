@@ -11,11 +11,12 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatPinOrderLock
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ChatStatusSheet
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
+import ai.okou.android.chat.EditorPanel
 import ai.okou.android.chat.ProjectListUiState
 import ai.okou.android.chat.ProvisionalChat
+import ai.okou.android.chat.chatStatusChoices
 import ai.okou.android.chat.openChatCache
 import ai.okou.android.updates.UpdateToolbarAction
 import android.view.KeyEvent as AndroidKeyEvent
@@ -1047,6 +1048,21 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun managementKeepsDeleteFocusedWhenMoveBecomesAvailable(): Unit = withTouchModeDisabled {
+        val loaded = networkList(chat(MENU_CHAT_A, "Chat A"))
+        val uiState = mutableStateOf(loaded.copy(projectList = ProjectListUiState()))
+        setChatListContent(uiState)
+        longClickChat(MENU_CHAT_A)
+        text("Manage chat").performClick()
+        text("Move chat").assertDoesNotExist()
+        text("Delete chat").focus().assertIsFocused()
+
+        uiState.setOnIdle(loaded)
+        text("Move chat").assertIsDisplayed()
+        text("Delete chat").assertIsFocused()
+    }
+
+    @Test
     fun chatStatusRequiresARealTitleWhileManualRenameRemainsAvailable() {
         val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
         setChatListContent(uiState)
@@ -1070,14 +1086,16 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 var chosen: String? = null
                 compose.setContent {
                     OkouTheme {
-                        ChatStatusSheet(
-                            title = "🚀",
-                            enabled = true,
-                            pending = null,
-                            snackbar = remember { SnackbarHostState() },
-                            dismiss = {},
-                            select = { chosen = it },
-                        )
+                        val page =
+                            chatStatusChoices(
+                                title = "🚀",
+                                enabled = true,
+                                pending = null,
+                                snackbar = remember { SnackbarHostState() },
+                                dismiss = {},
+                                select = { chosen = it },
+                            )
+                        EditorPanel(page, dismiss = {}, back = {})
                     }
                 }
                 val last = text("Shipped").assertIsDisplayed().assertIsFocused()
@@ -1464,8 +1482,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                     confirmingProjectDelete = confirmingProjectDelete.value,
                     dismissProjectDelete = { confirmingProjectDelete.value = null },
                     confirmProjectDelete = {},
-                    renameEditor = null,
-                    dismissRename = {},
+                    openRenameId = null,
                 )
             }
 

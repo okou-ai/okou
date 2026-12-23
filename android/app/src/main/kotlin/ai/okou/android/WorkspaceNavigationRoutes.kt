@@ -10,19 +10,15 @@ import ai.okou.android.chat.ChatDraftPreviewTarget
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationUiState
-import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberListedChat
-import ai.okou.android.chat.rowActions
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit
@@ -491,33 +487,6 @@ internal fun rememberWorkspaceChatNavigation(
                 missingFromReadyList = absent && listState.value.listPhase == ChatReadPhase.Ready,
             )
         }
-    }
-}
-
-@Composable
-internal fun WorkspaceChatMovePicker(
-    threadId: String,
-    listState: State<ChatListUiState>,
-    dismiss: () -> Unit,
-    move: (String?) -> Unit,
-    nameProject: () -> Unit,
-) {
-    val list = listState.value
-    val chat = list.threads.firstOrNull { it.id == threadId && it.hidden != true }
-    if (
-        chat != null &&
-            ChatRowAction.MoveProject in list.rowActions(chat) &&
-            threadId !in list.pendingRowActions
-    ) {
-        ProjectMovePicker(
-            list.projectMoveDestinations(chat),
-            canMoveOutside = chat.projectId != null,
-            dismiss = dismiss,
-            move = move,
-            nameProject = nameProject,
-        )
-    } else {
-        LaunchedEffect(threadId) { dismiss() }
     }
 }
 

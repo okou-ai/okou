@@ -16,7 +16,7 @@ workspace access is ready—opening the chat’s Cloud Browser session via the
 [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
 or Custom Tabs fallback—and eligible `Share conversation`). Keep these tools
 on the first level and group chat actions under the shared
-[`Manage chat` submenu](inbox.md#manage-chat).
+[`Manage chat` panel](inbox.md#manage-chat).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
   for the single-line chat title and default `labelMedium` for the subtitle
@@ -530,8 +530,9 @@ the full-page empty state when no rules deliver here.
   selectable, sharing stays read-only and the row fits in both themes at
   `320dp` with `200%` text.
 - Check that More lists the available tools followed by `Manage chat` when
-  applicable. Verify that Back from management returns to the tools and
-  that a pending chat action does not disable the tools.
+  applicable. Verify the quick actions fit or switch to rows with long
+  labels or large text. Check that dismissing management returns to the
+  conversation and that a pending chat action does not disable the tools.
 - Switch Options previews and reopen the chat. Verify the completion mark
   stays visible without a suggestion, then check a plain reply can offer one.
 - Verify `New chat` → confirmed chat promotion without flicker, model/Project

@@ -172,8 +172,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                         confirmingProjectDelete = null,
                         dismissProjectDelete = {},
                         confirmProjectDelete = {},
-                        renameEditor = null,
-                        dismissRename = {},
+                        openRenameId = null,
                     )
                     ConversationRoute(
                         model.history,

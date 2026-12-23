@@ -789,9 +789,7 @@ internal class WorkspaceChromeAndSkeletonTest : ComposeRuleFixture {
                         ConversationToolbarActions(
                             listState = remember { mutableStateOf(ChatListUiState()) },
                             thread = null,
-                            onRowAction = { _, _ -> },
-                            onMove = {},
-                            onRename = { _, _ -> },
+                            onManage = { _, _ -> },
                             renameFocus = null,
                             onRenameFocusFinished = {},
                             onFind = {},

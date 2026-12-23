@@ -2,6 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.auth.SessionStage
+import ai.okou.android.chat.ChatManagement
+import ai.okou.android.chat.ChatManagementPanel
 import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContent
@@ -12,6 +14,7 @@ import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
+import ai.okou.android.chat.ProjectRename
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
@@ -39,6 +42,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
@@ -438,6 +442,45 @@ internal fun WorkspaceOverlayHost(
     )
     // Workflow pages also show feedback from chat operations.
     if (chats != null) {
+        val names = models.namePresentation
+        val editor = names?.editor
+        if (names != null && editor != null)
+            key(editor) {
+                when (editor) {
+                    is ProjectRename ->
+                        WorkspaceProjectRenameForm(chats, models.listState.value, editor) {
+                            names.dismiss(editor)
+                        }
+                    is ChatManagement -> {
+                        val target = editor.target
+                        ChatManagementPanel(
+                            management = editor,
+                            list = models.listState.value,
+                            dismiss = { names.dismiss(editor) },
+                            perform = { actions.rowAction(target.id, it, target.fromConversation) },
+                            rename = { chats.renameThread(target.id, it, target.fromConversation) },
+                            setStatus = {
+                                chats.setChatStatus(target.id, it, target.fromConversation)
+                            },
+                            clearFailure = chats::dismissRowActionFailure,
+                            move = { destination ->
+                                val focusingProject = actions.moveChat(target, destination)
+                                names.dismiss(
+                                    editor,
+                                    restoreFocus = editor.restoreFocus && !focusingProject,
+                                )
+                            },
+                            nameProject = {
+                                names.dismiss(editor, restoreFocus = false)
+                                names.openProjectCreation(
+                                    restoreFocus = false,
+                                    fromThreadId = target.id,
+                                )
+                            },
+                        )
+                    }
+                }
+            }
         WorkspaceChatFeedback(
             chats,
             models.listState,
@@ -480,26 +523,7 @@ internal fun WorkspaceOverlayHost(
                     actions::handOffRecoveredProjectDraft,
                 )
             },
-            renameEditor = models.namePresentation?.editor,
-            dismissRename = { models.namePresentation?.dismiss(it) },
-        )
-    }
-    chrome.moveTarget?.let { from ->
-        WorkspaceChatMovePicker(
-            from.threadId,
-            models.listState,
-            dismiss = { chrome.moveTarget = null },
-            move = { destination ->
-                chrome.moveTarget = null
-                actions.moveChat(from, destination)
-            },
-            nameProject = {
-                chrome.moveTarget = null
-                models.namePresentation?.openProjectCreation(
-                    restoreFocus = false,
-                    fromThreadId = from.threadId,
-                )
-            },
+            openRenameId = (editor as? ChatManagement)?.openRenameId,
         )
     }
 }

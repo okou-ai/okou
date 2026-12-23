@@ -3,23 +3,19 @@ package ai.okou.android
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
-import ai.okou.android.chat.ChatStatusEditor
-import ai.okou.android.chat.ChatStatusForm
 import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
+import ai.okou.android.chat.EditorPanel
 import ai.okou.android.chat.ProjectDeleteFeedback
-import ai.okou.android.chat.RenameListItemSheet
+import ai.okou.android.chat.ProjectRename
 import ai.okou.android.chat.RenameStatus
 import ai.okou.android.chat.RunControlIntent
 import ai.okou.android.chat.RunControlKind
 import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.WorkspaceRenameEditor
-import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
 import ai.okou.android.chat.hasUsableList
@@ -27,7 +23,7 @@ import ai.okou.android.chat.label
 import ai.okou.android.chat.liveRunsIncluding
 import ai.okou.android.chat.needsProjectsToConfirmEmptyInbox
 import ai.okou.android.chat.recoversInBackground
-import ai.okou.android.chat.rowActions
+import ai.okou.android.chat.renamePage
 import ai.okou.android.chat.runIdsFor
 import ai.okou.android.chat.visibleQueueIds
 import androidx.compose.material3.SnackbarDuration
@@ -189,18 +185,9 @@ internal fun WorkspaceChatFeedback(
     confirmingProjectDelete: String?,
     dismissProjectDelete: () -> Unit,
     confirmProjectDelete: (String) -> Unit,
-    renameEditor: WorkspaceRenameEditor?,
-    dismissRename: (WorkspaceRenameEditor) -> Unit,
+    openRenameId: String?,
 ) {
     val list = listState.value
-    if (renameEditor != null)
-        key(renameEditor) {
-            val dismiss = { dismissRename(renameEditor) }
-            when (renameEditor) {
-                is ChatRenameEditor -> WorkspaceRenameForm(chats, list, renameEditor, dismiss)
-                is ChatStatusEditor -> ChatStatusForm(chats, list, renameEditor, dismiss)
-            }
-        }
     val deleteFeedback = if (showChatList) list.projectList.deleteFeedback else emptyList()
     val deleteProject = list.projects.firstOrNull { it.id == confirmingProjectDelete }
     if (deleteProject != null && showChatList) {
@@ -220,7 +207,6 @@ internal fun WorkspaceChatFeedback(
     LaunchedEffect(chats, hiddenConversationUndo) {
         hiddenConversationUndo?.let(chats::dismissRowUndo)
     }
-    val openRenameId = (renameEditor?.target as? WorkspaceRenameTarget.Chat)?.id
     // The open editor owns its failure even if a resize hides the pane that opened it.
     val paneFailures =
         if (openRenameId == null) list.rowActionFailures
@@ -474,78 +460,44 @@ private fun ProjectDeleteSnackbar(
 }
 
 @Composable
-private fun WorkspaceRenameForm(
+internal fun WorkspaceProjectRenameForm(
     chats: ChatListModel,
     list: ChatListUiState,
-    editor: ChatRenameEditor,
+    editor: ProjectRename,
     dismiss: () -> Unit,
 ) {
-    val target = editor.target
-    val id = target.id
-    when (target) {
-        is WorkspaceRenameTarget.Chat -> {
-            val thread = list.confirmedThreads.firstOrNull { it.id == id && it.hidden != true }
-            if (thread == null) {
-                if (list.listPhase == ChatReadPhase.Ready) LaunchedEffect(Unit) { dismiss() }
-                return
-            }
-            val failure = list.rowActionFailures.lastOrNull { it.renameThreadId == id }
-            val status =
-                when {
-                    list.pendingRowActions[id] == ChatRowAction.Rename -> RenameStatus.Saving
-                    failure != null -> RenameStatus.Rejected
-                    else -> RenameStatus.Editing
-                }
-            RenameListItemSheet(
-                editor = editor,
-                confirmedName =
-                    (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty(),
-                confirmedEventId = list.confirmedRenameIds[id],
-                titleRes = R.string.chat_rename,
-                labelRes = R.string.chat_title_field,
-                enabled =
-                    ChatRowAction.Rename in list.rowActions(thread) &&
-                        id !in list.pendingRowActions,
-                status = status,
-                dismiss = {
-                    if (failure != null) chats.dismissRowActionFailure(failure)
-                    dismiss()
-                },
-                saved = dismiss,
-                save = { chats.renameThread(id, it, target.fromConversation) },
-            )
-        }
-        is WorkspaceRenameTarget.Project -> {
-            val project = list.projects.firstOrNull { it.id == id }
-            if (project == null) {
-                if (list.projectsPhase == ChatReadPhase.Ready) LaunchedEffect(Unit) { dismiss() }
-                return
-            }
-            val rejection = list.projectRenameRejection?.takeIf { it.projectId == id }
-            val status =
-                when {
-                    list.renamingProjectId == id -> RenameStatus.Saving
-                    rejection != null -> RenameStatus.Rejected
-                    else -> RenameStatus.Editing
-                }
-            RenameListItemSheet(
-                editor = editor,
-                confirmedName = project.name,
-                confirmedEventId = list.projectList.confirmedRenameIds[id],
-                titleRes = R.string.chat_rename_project,
-                labelRes = R.string.chat_project_name,
-                projectName = true,
-                enabled = list.canRenameProject(id),
-                status = status,
-                dismiss = {
-                    rejection?.let(chats::dismissProjectRenameRejection)
-                    dismiss()
-                },
-                saved = dismiss,
-                save = { chats.renameProject(id, it) },
-            )
-        }
+    val id = editor.target.id
+    val project = list.projects.firstOrNull { it.id == id }
+    if (project == null) {
+        if (list.projectsPhase == ChatReadPhase.Ready) LaunchedEffect(Unit) { dismiss() }
+        return
     }
+    val rejection = list.projectRenameRejection?.takeIf { it.projectId == id }
+    val status =
+        when {
+            list.renamingProjectId == id -> RenameStatus.Saving
+            rejection != null -> RenameStatus.Rejected
+            else -> RenameStatus.Editing
+        }
+    val close = {
+        rejection?.let(chats::dismissProjectRenameRejection)
+        dismiss()
+    }
+    val page =
+        renamePage(
+            editor = editor.editor,
+            confirmedName = project.name,
+            confirmedEventId = list.projectList.confirmedRenameIds[id],
+            titleRes = R.string.chat_rename_project,
+            labelRes = R.string.chat_project_name,
+            projectName = true,
+            enabled = list.canRenameProject(id),
+            status = status,
+            dismiss = close,
+            saved = dismiss,
+            save = { chats.renameProject(id, it) },
+        ) ?: return
+    EditorPanel(page, close)
 }
 
 @Composable

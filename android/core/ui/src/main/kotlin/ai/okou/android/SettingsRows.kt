@@ -621,11 +621,18 @@ fun SettingsChoiceRow(
     trailing: (@Composable (Color) -> Unit)? = null,
     selectionIndicator: (@Composable (Color) -> Unit)? = null,
     selectable: Boolean = true,
+    destructive: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val baseForeground = if (selected) colors.onSecondaryContainer else colors.onSurface
-    val foreground = if (enabled) baseForeground else disabledSettingsContentColor()
-    val leadingColor = if (enabled && !selected) colors.onSurfaceVariant else foreground
+    val foreground =
+        when {
+            !enabled -> disabledSettingsContentColor()
+            destructive -> colors.error
+            else -> baseForeground
+        }
+    val leadingColor =
+        if (enabled && !selected && !destructive) colors.onSurfaceVariant else foreground
     val shape = RoundedCornerShape(12.dp)
     val interaction =
         if (selectable) {

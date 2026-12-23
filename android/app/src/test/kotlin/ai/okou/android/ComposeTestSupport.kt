@@ -6,6 +6,8 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceEntryModels
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ChatManagement
+import ai.okou.android.chat.ChatManagementPanel
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ForYouEntry
@@ -35,6 +37,7 @@ import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
@@ -660,10 +663,8 @@ internal fun TestChatListScreen(
     provisionalChats: List<ProvisionalChat> = state.acceptedNewChats,
     openProvisional: (ProvisionalChat) -> Unit = {},
     performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
-    requestMove: (String) -> Unit = {},
     moveFocus: ProjectMoveFocus? = null,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit = {},
-    renameThread: (WorkspaceRenameTarget.Chat, Boolean) -> Unit = { _, _ -> },
     renameProject: (String, Boolean) -> Unit = { _, _ -> },
     setProjectArchived: (String, Boolean) -> Boolean = { _, _ -> false },
     stepProject: (String, Boolean) -> Boolean = { _, _ -> false },
@@ -688,6 +689,20 @@ internal fun TestChatListScreen(
     expandProjects: Set<String> = emptySet(),
     feedback: @Composable () -> Unit = {},
 ) {
+    var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
+    management?.let { active ->
+        ChatManagementPanel(
+            management = active,
+            list = state,
+            dismiss = { management = null },
+            perform = { performRowAction(active.target.id, it).let {} },
+            rename = { null },
+            setStatus = { null },
+            clearFailure = {},
+            move = {},
+            nameProject = {},
+        )
+    }
     ChatListScreen(
         state = state,
         draftIds = rememberChatDraftIds(state.threads, null, selectedChatId),
@@ -695,10 +710,9 @@ internal fun TestChatListScreen(
         provisionalChats = provisionalChats,
         openProvisional = openProvisional,
         performRowAction = performRowAction,
-        requestMove = requestMove,
         moveFocus = moveFocus,
         onMoveFocusFinished = onMoveFocusFinished,
-        renameThread = renameThread,
+        manageChat = { target, restore -> management = ChatManagement(target, restore) },
         renameProject = renameProject,
         setProjectArchived = setProjectArchived,
         stepProject = stepProject,
