@@ -11,6 +11,25 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.106.4](https://github.com/okou-ai/okou/compare/api-v3.106.3...api-v3.106.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **api:** hand off run delivery and settlement to cloudflare workflows ([#58802](https://github.com/okou-ai/okou/issues/58802)) ([f3812e4](https://github.com/okou-ai/okou/commit/f3812e44e859085133611a9223a49f2a06ef48b5))
+* **api:** record postgres failure phases on worker requests ([#58822](https://github.com/okou-ai/okou/issues/58822)) ([158e6d4](https://github.com/okou-ai/okou/commit/158e6d445d79108b426d91c4d2dffda7dd5982f3))
+* **api:** restore scheduled workflow progress refreshes ([#58785](https://github.com/okou-ai/okou/issues/58785)) ([50434fa](https://github.com/okou-ai/okou/commit/50434fad0b2a90fd7520e6335572c90a4b605123)) [#58524](https://github.com/okou-ai/okou/issues/58524)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.100.0
+    * @okouai/core bumped to 8.1025.2
+    * @okouai/db bumped to 3.52.2
+    * @okouai/pi-agent-runtime bumped to 1.59.37
+
 ## [3.106.3](https://github.com/okou-ai/okou/compare/api-v3.106.2...api-v3.106.3) (2026-12-23)
 
 

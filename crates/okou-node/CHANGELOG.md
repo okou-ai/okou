@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.40.0](https://github.com/okou-ai/okou/compare/okou-node-v1.39.2...okou-node-v1.40.0) (2026-12-23)
+
+
+### Features
+
+* **android:** wire embedded node host jni bridge, kotlin bindings and session runtime ([#58702](https://github.com/okou-ai/okou/issues/58702)) ([7ceb446](https://github.com/okou-ai/okou/commit/7ceb446b52ab541a2d1aea3e0422f057803b6ca8))
+
+
+### Refactoring
+
+* **node:** retire the worker probe and scope interactive stream grants ([#58795](https://github.com/okou-ai/okou/issues/58795)) ([902276c](https://github.com/okou-ai/okou/commit/902276cbd3042817cd44cca952cc1809543930ff))
+
 ## [1.39.2](https://github.com/okou-ai/okou/compare/okou-node-v1.39.1...okou-node-v1.39.2) (2026-12-22)
 
 

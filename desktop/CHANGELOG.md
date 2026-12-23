@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.46.1](https://github.com/okou-ai/okou/compare/desktop-v1.46.0...desktop-v1.46.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **desktop:** preserve native arrow flags for remote mac shortcuts ([#58810](https://github.com/okou-ai/okou/issues/58810)) ([4f05479](https://github.com/okou-ai/okou/commit/4f054799c98e210816805d89f3dbcbef1d56885d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.46.0](https://github.com/okou-ai/okou/compare/desktop-v1.45.0...desktop-v1.46.0) (2026-12-23)
 
 
