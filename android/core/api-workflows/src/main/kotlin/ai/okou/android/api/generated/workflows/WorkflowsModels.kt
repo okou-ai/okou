@@ -2258,6 +2258,38 @@ data class UpdateWorkflowAccessRequest(
 )
 
 @Serializable
+enum class CreateSkillImportSessionRequestProvider {
+    @SerialName("claudeCode") CLAUDECODE,
+    @SerialName("codex") CODEX,
+}
+
+@Serializable
+data class CreateSkillImportSessionRequest(
+    val `provider`: CreateSkillImportSessionRequestProvider,
+)
+
+@Serializable
+data class SkillImportSessionLimits(
+    val `maxSkillsPerSession`: Long,
+    val `maxInstructionBytes`: Long,
+    val `maxFilesPerSkill`: Long,
+    val `maxFileBytes`: Long,
+    val `maxTotalFileBytes`: Long,
+    val `maxRequestBytes`: Long,
+)
+
+@Serializable
+class SkillImportSession(
+    val `sessionId`: String,
+    val `uploadUrl`: String,
+    val `token`: String,
+    val `expiresAt`: String,
+    val `limits`: SkillImportSessionLimits,
+)
+
+typealias ImportedSkills = List<WorkflowSummary>
+
+@Serializable
 data class WorkspaceWorkflowAutomationsItem(
     val `workflow`: WorkflowSummary,
     val `automation`: WorkflowAutomation,

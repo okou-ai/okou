@@ -433,7 +433,10 @@ describe("okou subagent", () => {
     vi.stubEnv("OKOU_RUN_ID", "run-one");
     await run("kill", "1");
     await expect(access(dirname(first.stdout))).rejects.toThrow();
-    expect((await run("list")).join("\n")).not.toContain(`${first.pid}`);
+    const remaining = (await run("list")).slice(1).map((row) => {
+      return row.split("\t").slice(0, 2);
+    });
+    expect(remaining).toStrictEqual([["2", String(second.pid)]]);
   });
 
   it("uses autonomous model/tool turns, queues repeated steering, and removes temporary logs on completion", async () => {

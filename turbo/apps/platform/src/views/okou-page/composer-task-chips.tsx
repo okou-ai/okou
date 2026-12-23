@@ -277,7 +277,6 @@ export function ComposerTemplateRail({
   const previewFirst = category !== undefined && !page;
   const leadingCount =
     templates.length + previews.length + (showImport ? 1 : 0);
-  const setMode = useSet(signals.create.setMode$);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const viewSignal = useViewSignal();
@@ -293,9 +292,6 @@ export function ComposerTemplateRail({
                 key="import"
                 signals={signals}
                 kind="illustration"
-                onImported={() => {
-                  setMode(null);
-                }}
               />,
             ]
           : []),
@@ -604,7 +600,6 @@ function ComposerDocumentTemplateRail({
   readonly category?: DocumentCategory;
   readonly searching?: boolean;
 }) {
-  const setMode = useSet(signals.create.setMode$);
   const selectTemplate = useSet(signals.taskChips.selectTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
   const viewSignal = useViewSignal();
@@ -621,9 +616,6 @@ function ComposerDocumentTemplateRail({
                 key="import"
                 signals={signals}
                 kind="document"
-                onImported={() => {
-                  setMode(null);
-                }}
               />,
             ]
           : []),
