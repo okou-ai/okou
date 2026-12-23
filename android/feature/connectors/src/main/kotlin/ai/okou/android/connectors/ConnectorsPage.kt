@@ -1560,8 +1560,7 @@ private val connectorCategoryNames: Map<String, Pair<Int, Int>> =
         "engineering-team-execution" to
             (R.string.connector_category_developer to R.string.connector_category_developer_full),
         "finance" to oneName(R.string.connector_category_finance),
-        "marketing-content-growth" to
-            oneName(R.string.connector_category_marketing),
+        "marketing-content-growth" to oneName(R.string.connector_category_marketing),
         "meetings-scheduling" to
             (R.string.connector_category_meetings to R.string.connector_category_meetings_full),
         "other" to oneName(R.string.connector_category_other),
