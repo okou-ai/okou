@@ -46,12 +46,17 @@ function followupMessage(
   };
 }
 
+interface RegisteredTrigger extends GmailTriggerDescriptor {
+  readonly id: string;
+  readonly initiallyComplete: boolean;
+}
+
 function createGmailTriggerSignals(
-  { threadId, sourceEventId, originalUrl: sourceUrl }: GmailTriggerDescriptor,
+  card: RegisteredTrigger,
   receipts$: CardInputReceipts,
 ) {
+  const { threadId, sourceEventId, originalUrl: sourceUrl, id } = card;
   const params = { threadId, sourceEventId };
-  const id = gmailTriggerId(threadId, sourceEventId);
   const receipt = createCardReceipt(threadId, id, receipts$);
   const authorize$ = gmailAuthorization();
   const busy$ = state(false);
@@ -60,7 +65,9 @@ function createGmailTriggerSignals(
   const sent$ = state(false);
   const reload$ = state(0);
   const review$ = computed(async (get) => {
-    if (get(receipt.status$) || get(sent$)) {
+    // A receipt in history needs no preview. A receipt arriving later must
+    // retire the controls without invalidating an already visible proposal.
+    if (card.initiallyComplete || get(sent$)) {
       return null;
     }
     get(reload$);
@@ -178,7 +185,10 @@ function createGmailTriggerSignals(
 
 export type GmailTriggerSignals = ReturnType<typeof createGmailTriggerSignals>;
 export function createGmailTriggerRegistry(receipts$: CardInputReceipts) {
-  return createCardSignalsRegistry<GmailTriggerDescriptor, GmailTriggerSignals>(
+  const cards = createCardSignalsRegistry<
+    RegisteredTrigger,
+    GmailTriggerSignals
+  >(
     (card) => {
       return card.sourceEventId + "/" + card.originalUrl;
     },
@@ -186,4 +196,13 @@ export function createGmailTriggerRegistry(receipts$: CardInputReceipts) {
       return createGmailTriggerSignals(card, receipts$);
     },
   );
+  const register$ = command(({ get, set }, card: GmailTriggerDescriptor) => {
+    const id = gmailTriggerId(card.threadId, card.sourceEventId);
+    return set(cards.register$, {
+      ...card,
+      id,
+      initiallyComplete: get(receipts$).has(id),
+    });
+  });
+  return { register$ };
 }

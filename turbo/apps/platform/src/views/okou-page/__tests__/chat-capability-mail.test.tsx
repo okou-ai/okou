@@ -40,9 +40,11 @@ import {
   SECOND_CAPABILITY_RUN_ID,
 } from "./chat-capability-test-helpers.ts";
 import {
+  completedEvent,
   createChatRunFixtures,
   findButton,
   promptEvent,
+  publishRunUpdate,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -173,10 +175,26 @@ function arrangeTrigger(mailbox: string | null = inbox) {
   const events = completedConversation(
     `Watch invoices.\n\n[Review Gmail trigger](${sourceUrl})`,
   );
-  installCapabilityChat({
-    events: [events[0]!, { ...events[1]!, id: sourceEventId }],
-  });
+  events[1] = { ...events[1]!, id: sourceEventId };
+  events.push(
+    completedEvent({
+      id: crypto.randomUUID(),
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
+    }),
+  );
+  installCapabilityChat({ events });
   const triggerId = gmailTriggerId(RUN_THREAD_ID, sourceEventId);
+  const addReceipt = () => {
+    events.push(
+      promptEvent({
+        id: triggerId,
+        runId: SECOND_CAPABILITY_RUN_ID,
+        seqId: 4,
+        text: "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      }),
+    );
+  };
   const card = {
     sourceUrl,
     workflowName: "Invoice summary",
@@ -194,7 +212,7 @@ function arrangeTrigger(mailbox: string | null = inbox) {
     await readyChat();
     await screen.findByText(/Watch invoices/u);
   };
-  return { open, card, triggerId, sourceEventId };
+  return { open, card, triggerId, sourceEventId, addReceipt };
 }
 
 test("does not promote Gmail trigger links outside remediation", async () => {
@@ -202,6 +220,49 @@ test("does not promote Gmail trigger links outside remediation", async () => {
   await open(false);
   expect(screen.queryByText("Invoice summary")).toBeNull();
   expect(screen.getByText("Review Gmail trigger")).toBeInTheDocument();
+});
+
+test("opening a completed Gmail trigger does not request another review", async () => {
+  const { open, addReceipt } = arrangeTrigger();
+  addReceipt();
+  let requests = 0;
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      requests++;
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Review unavailable" },
+      });
+    },
+  );
+  await open();
+  await screen.findByText("Gmail trigger created");
+  expect(requests).toBe(0);
+});
+
+test("a Gmail trigger confirmed in another tab keeps the reviewed rule and inbox in this chat", async () => {
+  const { open, card, addReceipt } = arrangeTrigger();
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      return respond(200, {
+        ...card,
+        mailboxes: [{ id: crypto.randomUUID(), email: inbox, action: "use" }],
+      });
+    },
+  );
+  await open();
+  const create = await findButton("Create trigger");
+  await screen.findByText(inbox);
+  addReceipt();
+  publishRunUpdate();
+  await expect(
+    screen.findByText("Gmail trigger created"),
+  ).resolves.toBeInTheDocument();
+  expect(create).not.toBeInTheDocument();
+  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
+  expect(screen.getByText(/Subject contains.*Invoice/iu)).toBeInTheDocument();
+  expect(screen.getByText(inbox)).toBeInTheDocument();
 });
 
 test("Gmail trigger waits for an explicit choice between connected inboxes", async () => {

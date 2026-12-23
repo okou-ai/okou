@@ -1,6 +1,6 @@
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Button, cn } from "@okouai/ui";
+import { Button } from "@okouai/ui";
 import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validators/workflows";
@@ -26,47 +26,59 @@ export function GmailTriggerCard({
 }: {
   readonly signals: GmailTriggerSignals;
 }) {
-  const { t } = useTranslation();
   const receipt = useGet(signals.receipt$);
-  const receiptLabel = useCardReceiptLabel(receipt);
   const submitted = useGet(signals.sent$);
-  const summary = useGet(signals.created$);
-  const complete = !!receipt || submitted;
   return (
-    <ChatCard
-      className={cn(
-        "flex w-full min-w-0 flex-col gap-3 p-4 text-left",
-        (!complete || summary) && "h-[240px] @[520px]:h-[178px]",
-      )}
-    >
-      {complete ? (
-        <>
-          {summary && (
-            <GmailTriggerHeader
-              workflowName={summary.workflowName}
-              eventConfig={summary.eventConfig}
-            />
-          )}
-          {summary?.mailbox && (
-            <bdi className="overflow-auto text-sm text-muted-foreground">
-              {summary.mailbox}
-            </bdi>
-          )}
-          <div
-            role="status"
-            className="mt-auto flex items-center gap-2 text-sm"
-          >
-            <Check size={16} aria-hidden="true" />
-            {t(($) => {
-              return $.chat.gmailTrigger.created;
-            })}
-            {receipt && receipt !== "sent" ? receiptLabel : null}
-          </div>
-        </>
+    <ChatCard className="flex h-[240px] w-full min-w-0 flex-col gap-3 p-4 text-left @[520px]:h-[178px]">
+      {receipt || submitted ? (
+        <GmailTriggerReceipt signals={signals} />
       ) : (
         <GmailTriggerContent signals={signals} />
       )}
     </ChatCard>
+  );
+}
+
+function GmailTriggerReceipt({
+  signals,
+}: {
+  readonly signals: GmailTriggerSignals;
+}) {
+  const { t } = useTranslation();
+  const receipt = useGet(signals.receipt$);
+  const receiptLabel = useCardReceiptLabel(receipt);
+  const preview = useLoadable(signals.review$);
+  const summary =
+    useGet(signals.created$) ??
+    (preview.state === "hasData" ? preview.data : null);
+  return (
+    <>
+      {summary && (
+        <GmailTriggerHeader
+          workflowName={summary.workflowName}
+          eventConfig={summary.eventConfig}
+        />
+      )}
+      {summary?.mailbox && (
+        <bdi className="overflow-auto text-sm text-muted-foreground">
+          {summary.mailbox}
+        </bdi>
+      )}
+      <div
+        role="status"
+        className={
+          summary
+            ? "mt-auto flex items-center gap-2 text-sm"
+            : "flex h-full items-center justify-center gap-2 text-sm"
+        }
+      >
+        <Check size={16} aria-hidden="true" />
+        {t(($) => {
+          return $.chat.gmailTrigger.created;
+        })}
+        {receipt && receipt !== "sent" ? receiptLabel : null}
+      </div>
+    </>
   );
 }
 
