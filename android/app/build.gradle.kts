@@ -80,10 +80,12 @@ require(Regex("[0-9]+\\.[0-9]+\\.[0-9]+").matches(androidNdkVersion)) {
     "Android ndk-version.txt must contain a pinned major.minor.build NDK version"
 }
 
+val ciVersionCode = providers.environmentVariable("OKOU_ANDROID_CI_VERSION_CODE")
 val appVersionCode =
     providers
         .exec {
             workingDir(rootProject.projectDir)
+            environment("OKOU_ANDROID_CI_VERSION_CODE", ciVersionCode.getOrElse(""))
             commandLine("bash", "scripts/version-code.sh")
         }
         .standardOutput
