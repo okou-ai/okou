@@ -80,7 +80,7 @@ class CaptureScenario {
             mode.nightMode = if (dark) UiModeManager.MODE_NIGHT_YES else UiModeManager.MODE_NIGHT_NO
             val folder = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, short, "directory")
             val mention = ComposerInlineMention(0, short.length + 1, folder)
-            val draft = "@$short " + (if (dark) "参考" else "see") + " @brief"
+            val draft = "@$short " + (if (dark) "参考" else "see")
             fixture.drafts["/api/chat-drafts/composer"] =
                 plainDraftDocument(draft, mentions = listOf(mention))
             withDisplayOverrides(
@@ -120,7 +120,7 @@ class CaptureScenario {
                         }
                     }
                     text(R.string.chat_new_message).click()
-                    checkNotNull(device.waitObject(editText(true).textContains("brief")))
+                    checkNotNull(device.waitObject(editText(true).textContains(short)))
                     val target = ComposerTarget()
                     composer {
                         checkNotNull(it.workspaceFiles)
@@ -131,10 +131,11 @@ class CaptureScenario {
                     }
                     editor(enabled = true).click()
                     awaitIme(scenario, true)
-                    check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END, KeyEvent.META_CTRL_ON))
-                    // The English keyboard can mark the last word as composing on focus.
-                    // Complete its stem and keep the caret inside the same @ token.
-                    check(device.pressKeyCode(KeyEvent.KEYCODE_PERIOD))
+                    // Publish a committed suffix after focus. A tap on the expanding composer
+                    // can put the caret on either side of the already bound folder.
+                    composer {
+                        it.edit(target, ComposerInlineContent("$draft @brief.", listOf(mention)))
+                    }
                     checkNotNull(device.waitObject(editText(true).textContains("brief.")))
                     val result =
                         app.pkgDesc(app.getString(R.string.inline_reference_file) + ", " + path)
