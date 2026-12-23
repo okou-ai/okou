@@ -4318,7 +4318,11 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
             row.assertDoesNotExist()
             assertEquals(2, requests.get())
         }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
+internal class ChatListFeedbackRootTest : ChatListRootTestFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactConversationKeepsArchiveUndoBetweenJumpAndComposer() {
