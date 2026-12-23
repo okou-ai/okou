@@ -186,6 +186,12 @@ fun MarkdownBlocks(
     }
 }
 
+// A media link rendered in the gallery is no longer a separate resource card.
+private fun MarkdownBlock.endsWithGallery(spans: List<MarkdownMediaSpan>?): Boolean {
+    val end = spans?.lastOrNull()?.end ?: return false
+    return this is MarkdownBlock.Paragraph && text.text.substring(end).isBlank()
+}
+
 @Composable
 private fun MarkdownBlockColumn(
     blocks: List<MarkdownBlock>,
@@ -207,11 +213,14 @@ private fun MarkdownBlockColumn(
     val density = LocalDensity.current
     Column(modifier) {
         for ((index, block) in blocks.withIndex()) {
-            val previousEndsWithCard =
-                blocks.getOrNull(index - 1)?.endsWithVisibleCard(showCards) == true
-            val currentStartsWithCard = block.startsWithVisibleCard(showCards)
+            val previous = blocks.getOrNull(index - 1)
             val spacing =
-                if (previousEndsWithCard && currentStartsWithCard) MarkdownCardSpacing
+                if (
+                    previous?.endsWithVisibleCard(showCards) == true &&
+                        block.startsWithVisibleCard(showCards) &&
+                        !previous.endsWithGallery(embeds.media["$path${index - 1}"])
+                )
+                    MarkdownCardSpacing
                 else MarkdownBlockSpacing
             val blockPath = "$path$index"
             val blockModifier =
@@ -494,6 +503,15 @@ private fun MarkdownContentView(
         ConversationLinkText(text, style, focusPrefix, links, modifier, alignment, findPath = path)
         return
     }
+    // A continuation rendered entirely in the preceding gallery needs no paragraph padding.
+    val continuation = spans.singleOrNull()
+    if (
+        continuation != null &&
+            continuation.items.isEmpty() &&
+            inserts.size == 1 &&
+            text.text.substring(continuation.end).isBlank()
+    )
+        return
     val omitStandaloneWrappers =
         inserts.size == 1 &&
             (inserts[0] is MarkdownInsert.Card || inserts[0] is MarkdownInsert.Action) &&
@@ -564,7 +582,7 @@ private fun MarkdownContentView(
             if (omitStandaloneWrappers) AnnotatedString("")
             else text.subSequence(start, text.length)
         if (after.isNotBlank()) {
-            Spacer(Modifier.height(MarkdownBlockSpacing))
+            if (previous != null) Spacer(Modifier.height(MarkdownBlockSpacing))
             ConversationLinkText(
                 after,
                 style,

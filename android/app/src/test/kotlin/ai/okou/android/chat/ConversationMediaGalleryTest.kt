@@ -1,0 +1,221 @@
+package ai.okou.android.chat
+
+import ai.okou.android.ActivityComposeFixture
+import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.InlineImageFixture
+import ai.okou.android.OkouTheme
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.testPngBytes
+import ai.okou.android.withViewModel
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.unit.dp
+import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalTestApi::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w320dp-h640dp-mdpi",
+    application = TestOkouApplication::class,
+)
+internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
+    @Test fun landscapeLoadsFirst() = verifyDelayedPreviews(landscapeFirst = true)
+
+    @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
+
+    @Test
+    fun proseAfterAGalleryContinuationKeepsOneParagraphGap() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            var media by mutableStateOf("[First](https://a.okou.io/aaaaaaaaaa.png)\n\n")
+            withGallery(api, { "${media}Read on" }) {
+                fun anchor() = text("Read on", substring = true).getUnclippedBoundsInRoot().top
+                val top = anchor()
+                compose.runOnIdle { media += "[Second](https://a.okou.io/bbbbbbbbbb.png) " }
+                waitDesc("Media thumbnails, 1 of 2")
+                assertEquals(top, anchor())
+                compose.runOnIdle { media += "\n\n![Third](/artifacts/cccccccccc.png) " }
+                waitDesc("Media thumbnails, 1 of 3")
+                assertEquals(top, anchor())
+            }
+        }
+    }
+
+    @Test
+    fun thumbnailsWithoutAltTextAnnounceOnlyAuthorizedNamesOrMediaTypes() {
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            api.interceptCommandPath("/api/artifact-references/recording1.mp4") {
+                MockResponse().setResponseCode(404)
+            }
+            val source =
+                "![](/artifacts/${fixture.readyReference}) ![](/artifacts/${fixture.deniedReference}) ![](/artifacts/recording1.mp4)"
+            withGallery(api, { source }) {
+                text("1/3").performClick()
+                waitExists(hasContentDescription(fixture.filename) and isSelected(), 5_000)
+                node(hasContentDescription("Video") and isNotSelected()).assertIsDisplayed()
+                node(hasContentDescription("Image") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 3")
+                node(hasContentDescription("Image") and isSelected()).assertIsDisplayed()
+            }
+        }
+    }
+
+    private fun withGallery(api: ChatListApiFixture, source: () -> String, verify: () -> Unit) {
+        compose.withViewModel(
+            "gallery",
+            { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+        ) { catalog ->
+            compose.setContent {
+                OkouTheme {
+                    Column(Modifier.width(240.dp)) {
+                        HistoryMarkdown(
+                            source = source(),
+                            style = MaterialTheme.typography.bodyLarge,
+                            artifacts =
+                                ChatArtifactActions(
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                    images = catalog.inlineImages,
+                                    threadId = CHAT_PERSONAL,
+                                    mediaGalleryEnabled = true,
+                                ),
+                            messageId = "gallery",
+                            artifactTurnKey = "gallery",
+                            links = ConversationLinkActions({ _, _ -> }, null, {}),
+                        )
+                    }
+                }
+            }
+            verify()
+        }
+    }
+
+    private fun verifyDelayedPreviews(landscapeFirst: Boolean) {
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            val landscape = "/artifacts/${fixture.readyReference}"
+            val square = "/artifacts/${fixture.earlierReference}"
+            val wideGate = TestGate()
+            val squareGate = TestGate()
+            fun delay(source: String, gate: TestGate, bytes: ByteArray) {
+                api.interceptCommandPath("/inline-thumbnail/${source.substringAfterLast('/')}") {
+                    gate.hold()
+                    MockResponse()
+                        .setHeader("Content-Type", "image/png")
+                        .setBody(Buffer().write(bytes))
+                }
+            }
+            delay(landscape, wideGate, testPngBytes(160, 90))
+            delay(square, squareGate, testPngBytes(100, 100))
+            compose.withViewModel(
+                "gallery",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { catalog ->
+                try {
+                    var opened: Pair<String, String>? = null
+                    var restore by mutableStateOf<String?>(null)
+                    val restoration = StateRestorationTester(compose)
+                    restoration.setContent {
+                        OkouTheme {
+                            Column(
+                                Modifier.width(240.dp)
+                                    .height(340.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                Spacer(Modifier.height(240.dp))
+                                HistoryMarkdown(
+                                    source =
+                                        "![Wide]($landscape) ![Square]($square)\n\nReading anchor",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    artifacts =
+                                        ChatArtifactActions(
+                                            open = { _, _ -> error("Expected the inline viewer") },
+                                            restoreKey = restore,
+                                            restored = { restore = null },
+                                            images = catalog.inlineImages,
+                                            threadId = CHAT_PERSONAL,
+                                            openInlineImage = { link, key -> opened = link to key },
+                                            mediaGalleryEnabled = true,
+                                        ),
+                                    messageId = "gallery",
+                                    artifactTurnKey = "gallery",
+                                )
+                                Spacer(Modifier.height(340.dp))
+                            }
+                        }
+                    }
+                    val anchor =
+                        text("Reading anchor").performScrollTo().fetchSemanticsNode().boundsInRoot
+                    val frame = desc("Wide").getUnclippedBoundsInRoot()
+                    val page = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                    fun assertStable(label: String) {
+                        assertEquals(
+                            anchor,
+                            text("Reading anchor").fetchSemanticsNode().boundsInRoot,
+                        )
+                        assertEquals(
+                            frame,
+                            node(hasContentDescription(label) and page).getUnclippedBoundsInRoot(),
+                        )
+                        node(hasContentDescription(label) and isSelected()).assertIsDisplayed()
+                    }
+                    restoration.emulateSavedInstanceStateRestore()
+                    text("1/2").performClick()
+                    assertStable("Wide")
+                    fun release(source: String, gate: TestGate) {
+                        gate.open()
+                        waitIdle(5_000) {
+                            catalog.inlineImages.thumbnail(CHAT_PERSONAL, source) != null
+                        }
+                    }
+                    if (landscapeFirst) release(landscape, wideGate)
+                    else release(square, squareGate)
+                    assertStable("Wide")
+                    desc("Square").performClick()
+                    waitDesc("Media thumbnails, 2 of 2")
+                    assertStable("Square")
+                    if (landscapeFirst) release(square, squareGate)
+                    else release(landscape, wideGate)
+                    val ready =
+                        hasContentDescription("Square") and
+                            page and
+                            hasClickAction() and
+                            SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+                    waitExists(ready, 5_000)
+                    assertStable("Square")
+                    node(ready).performClick()
+                    val (link, key) = checkNotNull(opened)
+                    assertEquals(square, link)
+                    desc("Wide").performClick()
+                    waitDesc("Media thumbnails, 1 of 2")
+                    compose.runOnIdle { restore = key }
+                    waitDesc("Media thumbnails, 2 of 2")
+                    assertStable("Square")
+                } finally {
+                    wideGate.open()
+                    squareGate.open()
+                }
+            }
+        }
+    }
+}

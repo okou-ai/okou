@@ -92,6 +92,7 @@
     <string name="inline_image_no_thumbnail">无缩略图</string>
     <string name="inline_image_view_original">查看原图</string>
     <string name="inline_image_open_link">打开链接</string>
+    <string name="inline_media_thumbnails">媒体缩略图，现为第 %1$d 项，共 %2$d 项</string>
     <string name="chat_options_title">聊天选项</string>
     <string name="chat_options_settings">聊天设置</string>
     <string name="chat_options_model">模型</string>

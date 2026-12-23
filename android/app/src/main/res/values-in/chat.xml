@@ -92,6 +92,7 @@
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_view_original">Lihat gambar asli</string>
     <string name="inline_image_open_link">Buka tautan</string>
+    <string name="inline_media_thumbnails">Thumbnail media, %1$d dari %2$d</string>
     <string name="chat_options_title">Opsi chat</string>
     <string name="chat_options_settings">Setelan chat</string>
     <string name="chat_options_model">Model</string>
