@@ -657,6 +657,32 @@ export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
 }
 
+export function clerkOrganizationLogoRejection(
+  error: unknown,
+): "decode_failed" | "unsupported_type" | "invalid_body" | null {
+  if (
+    !isClerkAPIResponseError(error) ||
+    error.status !== 400 ||
+    error.errors.length !== 1 ||
+    error.errors[0]?.code !== "request_body_invalid"
+  ) {
+    return null;
+  }
+
+  // Clerk uses the same code for both image errors and malformed requests.
+  switch (error.errors[0].message) {
+    case "Image decode error": {
+      return "decode_failed";
+    }
+    case "Unsupported image type": {
+      return "unsupported_type";
+    }
+    default: {
+      return "invalid_body";
+    }
+  }
+}
+
 export function hasClerkMembershipQuotaError(
   errors: readonly { readonly code: string }[],
 ): boolean {
