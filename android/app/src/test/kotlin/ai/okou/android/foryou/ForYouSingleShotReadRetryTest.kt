@@ -7,6 +7,7 @@ import ai.okou.android.FIRST_SUGGESTION
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.ChatEvents
@@ -17,6 +18,7 @@ import ai.okou.android.api.generated.ForYouConsumeRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequest
 import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatComposerModel
@@ -27,6 +29,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.composerSendActions
 import ai.okou.android.chat.openChatCache
 import ai.okou.android.chatEventWire
+import ai.okou.android.runStep
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -38,7 +41,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -153,8 +155,7 @@ class ForYouSingleShotReadRetryTest {
         }
         seedDeck(service, model, "live")
         shown(model, "live")
-        model.act("live", laterAction("first"))
-        runCurrent()
+        runStep { model.act("live", laterAction("first")) }
         assertEquals(listOf("first"), feedback)
 
         service.cardsRead = { cards() }
@@ -163,31 +164,21 @@ class ForYouSingleShotReadRetryTest {
         service.cardsRead = { cards(suggestion("live")) }
         load(model)
         model.shown("live")
-        model.act("live", laterAction("second"))
-        runCurrent()
+        runStep { model.act("live", laterAction("second")) }
         assertEquals(2, reads)
         assertEquals(listOf("first", "second"), feedback)
     }
-
-    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
 
     private fun laterAction(id: String? = null) =
         if (id == null) ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false)
         else ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, false, id)
 
-    private fun TestScope.load(model: ForYouModel) {
-        model.load()
-        runCurrent()
-    }
+    private fun TestScope.load(model: ForYouModel) = runStep { model.load() }
 
-    private fun TestScope.shown(model: ForYouModel, id: String) {
-        model.shown(id)
-        runCurrent()
-    }
+    private fun TestScope.shown(model: ForYouModel, id: String) = runStep { model.shown(id) }
 
-    private fun TestScope.checkSource(model: ForYouModel, id: String) {
+    private fun TestScope.checkSource(model: ForYouModel, id: String) = runStep {
         model.checkSource(id)
-        runCurrent()
     }
 
     private fun <T> TestScope.resolve(deferred: CompletableDeferred<T>, value: T) {
@@ -253,8 +244,7 @@ class ForYouSingleShotReadRetryTest {
         service.cardsRead = { held.await() }
         cancelAll(held) {
             if (startLoad) {
-                model.load()
-                runCurrent()
+                runStep { model.load() }
             }
             block(held)
         }
@@ -276,11 +266,6 @@ class ForYouSingleShotReadRetryTest {
         } finally {
             collector.cancel()
         }
-    }
-
-    private fun TestScope.step(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
     }
 
     private fun cards(vararg items: String): ForYouCards =
@@ -386,8 +371,7 @@ class ForYouSingleShotReadRetryTest {
             block(service, model)
         } finally {
             try {
-                store.clear()
-                runCurrent()
+                runStep { store.clear() }
             } finally {
                 try {
                     journal.close()
@@ -434,18 +418,17 @@ class ForYouSingleShotReadRetryTest {
             checkSource(model, CHAT_IN_PROJECT)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
             model.visible(false)
-            step(5_000)
+            advanceAndRun(5_000)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
 
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
-            model.visible(true)
-            runCurrent()
+            runStep { model.visible(true) }
             val suggestion = model.state.value.current as ForYouCard.Suggestion
             model.act(suggestion.id, ForYouAction.Choose(suggestion.content.options.single()))
             runCurrent()
             assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
             model.visible(false)
-            step(3_000)
+            advanceAndRun(3_000)
             assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
             assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())
@@ -670,8 +653,7 @@ class ForYouSingleShotReadRetryTest {
                 cancelAll(heldSummary401, heldSource) {
                     withHeldDeck(service, model) {
                         shown(model, "live")
-                        model.act("live", ForYouAction.OpenDirection)
-                        runCurrent()
+                        runStep { model.act("live", ForYouAction.OpenDirection) }
                         assertTrue(model.state.value.busy)
 
                         val transitions =
@@ -702,8 +684,7 @@ class ForYouSingleShotReadRetryTest {
                     model.selectPage("live", "other")
                     withHeldDeck(service, model) {
                         shown(model, "other")
-                        model.act("other", laterAction())
-                        runCurrent()
+                        runStep { model.act("other", laterAction()) }
                         assertTrue(model.state.value.busy)
 
                         val transitions =
@@ -738,7 +719,7 @@ class ForYouSingleShotReadRetryTest {
             service.cardsRead = { throw httpError(403) }
             load(model)
             assertEvicted(model.state.value)
-            step(10_000)
+            advanceAndRun(10_000)
             assertEquals(1, service.markAttempts)
 
             // Case 2: late NonCancellable markRead 404 after 403 eviction cannot trigger load().
@@ -805,8 +786,7 @@ class ForYouSingleShotReadRetryTest {
                     withHeldDeck(service, model) {
                         shown(model, "live")
                         service.cardAttempts = 0
-                        model.act("live", laterAction())
-                        runCurrent()
+                        runStep { model.act("live", laterAction()) }
 
                         assertEquals(1, failures.size)
                         assertEvicted(checkNotNull(stateAtSessionFailure))

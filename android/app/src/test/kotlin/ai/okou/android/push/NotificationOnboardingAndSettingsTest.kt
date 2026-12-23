@@ -1,5 +1,6 @@
 package ai.okou.android.push
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposerRootApplication
 import ai.okou.android.MainActivity
 import ai.okou.android.TestAndroidPushService
@@ -8,6 +9,7 @@ import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.runAllCleanups
+import ai.okou.android.waitMainIdle
 import android.Manifest
 import android.app.NotificationManager
 import android.os.Looper
@@ -21,8 +23,6 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -56,8 +56,8 @@ import org.robolectric.annotation.Config
     qualifiers = "en-rUS-w411dp-h731dp-notnight",
     application = ComposerRootApplication::class,
 )
-class NotificationOnboardingAndSettingsTest {
-    @get:Rule val compose = createEmptyComposeRule()
+internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
+    @get:Rule override val compose = createEmptyComposeRule()
     @get:Rule val temporary = TemporaryFolder()
 
     private val app: ComposerRootApplication
@@ -76,13 +76,6 @@ class NotificationOnboardingAndSettingsTest {
             { app.fixture.close() },
             { app.cacheSnapshot.restore() },
         )
-    }
-
-    private fun waitUntilIdle(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
-        compose.waitUntil(timeoutMillis) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
     }
 
     private fun settleUi() {
@@ -138,9 +131,8 @@ class NotificationOnboardingAndSettingsTest {
         return registrar
     }
 
-    private fun waitNode(matcher: SemanticsMatcher) {
-        waitUntilIdle { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
-    }
+    private fun waitNode(matcher: SemanticsMatcher) =
+        waitMainIdle(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
     private fun withMainActivity(
         onFinally: () -> Unit = {},
@@ -163,27 +155,27 @@ class NotificationOnboardingAndSettingsTest {
     private fun typeMessageUntilSendReady(text: String, openNewChat: Boolean = false) {
         if (openNewChat) {
             waitNode(hasText("New chat"))
-            compose.onNodeWithText("New chat").performClick()
+            text("New chat").performClick()
         } else {
             waitNode(hasSetTextAction())
         }
-        compose.onNode(hasSetTextAction()).performTextInput(text)
+        node(hasSetTextAction()).performTextInput(text)
         waitNode(hasContentDescription("Send") and isEnabled())
     }
 
     private fun tapSend() {
-        compose.onNodeWithContentDescription("Send").performClick()
+        desc("Send").performClick()
     }
 
     private fun openSettingsNotifications() {
         waitNode(hasContentDescription("Settings"))
         compose.openChatListSettings()
-        compose.onNodeWithText("Notifications").performScrollTo()
+        text("Notifications").performScrollTo()
     }
 
     private fun ActivityScenario<MainActivity>.awaitPermissionRequested(): Any? {
         var captured: Any? = null
-        waitUntilIdle {
+        waitMainIdle(5_000) {
             var requested = false
             onActivity { activity ->
                 val request = shadowOf(activity).lastRequestedPermission
@@ -197,8 +189,8 @@ class NotificationOnboardingAndSettingsTest {
         return captured
     }
 
-    private fun ActivityScenario<MainActivity>.awaitNotificationSettingsOpened() {
-        waitUntilIdle {
+    private fun ActivityScenario<MainActivity>.awaitNotificationSettingsOpened() =
+        waitMainIdle(5_000) {
             var openedSettings = false
             onActivity { activity ->
                 val next = shadowOf(activity).nextStartedActivity
@@ -208,7 +200,6 @@ class NotificationOnboardingAndSettingsTest {
             }
             openedSettings
         }
-    }
 
     private fun ActivityScenario<MainActivity>.assertNoPermissionRequested() {
         onActivity { activity -> assertNull(shadowOf(activity).lastRequestedPermission) }
@@ -227,7 +218,7 @@ class NotificationOnboardingAndSettingsTest {
             app.fixture.rejectSend = true
             typeMessageUntilSendReady("Rejected message", openNewChat = true)
             tapSend()
-            waitUntilIdle {
+            waitMainIdle(5_000) {
                 app.fixture.requests.any {
                     it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat/events"
                 }
@@ -240,13 +231,13 @@ class NotificationOnboardingAndSettingsTest {
             // First accepted message requests POST_NOTIFICATIONS once.
             app.fixture.rejectSend = false
             tapSend()
-            waitUntilIdle { registrar.permissionPrompted.value }
+            waitMainIdle(5_000) { registrar.permissionPrompted.value }
             val firstPermissionRequest = scenario.awaitPermissionRequested()
 
             // Second accepted send must not re-prompt.
             typeMessageUntilSendReady("Second message")
             tapSend()
-            waitUntilIdle { app.fixture.inputs.size >= 2 }
+            waitMainIdle(5_000) { app.fixture.inputs.size >= 2 }
             settleUi()
             scenario.onActivity { activity ->
                 assertSame(firstPermissionRequest, shadowOf(activity).lastRequestedPermission)
@@ -265,7 +256,7 @@ class NotificationOnboardingAndSettingsTest {
         withMainActivity { scenario ->
             typeMessageUntilSendReady("No GMS send", openNewChat = true)
             tapSend()
-            waitUntilIdle { app.fixture.inputs.isNotEmpty() }
+            waitMainIdle(5_000) { app.fixture.inputs.isNotEmpty() }
             settleUi()
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()
@@ -284,16 +275,15 @@ class NotificationOnboardingAndSettingsTest {
             )
         withMainActivity { scenario ->
             openSettingsNotifications()
-            compose.onNodeWithText("Notifications").assertIsDisplayed()
-            compose.onNodeWithText("Off").assertIsDisplayed()
+            assertDisplayed("Notifications", "Off")
 
             // First click while unprompted requests POST_NOTIFICATIONS runtime permission.
-            compose.onNodeWithText("Notifications").performClick()
+            text("Notifications").performClick()
             scenario.awaitPermissionRequested()
             assertTrue(registrar.permissionPrompted.value)
 
             // Subsequent click after prompt without rationale opens Android notification settings.
-            compose.onNodeWithText("Notifications").performClick()
+            text("Notifications").performClick()
             scenario.awaitNotificationSettingsOpened()
             val nm = app.getSystemService(NotificationManager::class.java)
             assertTrue(
@@ -306,12 +296,12 @@ class NotificationOnboardingAndSettingsTest {
             scenario.moveToState(Lifecycle.State.STARTED)
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitNode(hasText("On"))
-            waitUntilIdle { registrations >= 1 }
+            waitMainIdle(5_000) { registrations >= 1 }
 
             // Recreating while Settings is open keeps On on the first frame without blinking Off.
             scenario.recreate()
-            compose.onNodeWithText("Notifications").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("On").assertIsDisplayed().assertIsEnabled()
+            text("Notifications").performScrollTo().assertIsDisplayed()
+            text("On").assertIsDisplayed().assertIsEnabled()
         }
     }
 
@@ -321,7 +311,7 @@ class NotificationOnboardingAndSettingsTest {
         val registrar = installPushRegistrar()
         withMainActivity { scenario ->
             openSettingsNotifications()
-            compose.onNodeWithText("Notifications").performClick()
+            text("Notifications").performClick()
             scenario.awaitNotificationSettingsOpened()
             assertFalse(registrar.permissionPrompted.value)
         }
@@ -352,10 +342,10 @@ class NotificationOnboardingAndSettingsTest {
             )
         withMainActivity(onFinally = { releaseFirstCheck.complete(false) }) { scenario ->
             typeMessageUntilSendReady("Backgrounded send", openNewChat = true)
-            waitUntilIdle { registrar.state.value == PushRegistrationState.PermissionDenied }
+            waitMainIdle(5_000) { registrar.state.value == PushRegistrationState.PermissionDenied }
             holdNextCheck.set(true)
             tapSend()
-            waitUntilIdle { firstCheckEntered.isCompleted }
+            waitMainIdle(5_000) { firstCheckEntered.isCompleted }
 
             // Stop Activity while isPushAvailable() is suspended: repeatOnLifecycle(STARTED) must
             // cancel the automatic prompt.
@@ -370,7 +360,7 @@ class NotificationOnboardingAndSettingsTest {
             scenario.moveToState(Lifecycle.State.RESUMED)
             typeMessageUntilSendReady("Foreground follow-up")
             tapSend()
-            waitUntilIdle { registrar.permissionPrompted.value }
+            waitMainIdle(5_000) { registrar.permissionPrompted.value }
             scenario.awaitPermissionRequested()
         }
     }
@@ -386,18 +376,18 @@ class NotificationOnboardingAndSettingsTest {
             )
         withMainActivity { scenario ->
             openSettingsNotifications()
-            compose.onNodeWithText("Notifications").assertIsDisplayed()
-            compose.onNodeWithText("Off").assertIsDisplayed().assertIsEnabled()
-            compose.onNodeWithText(explanation).assertDoesNotExist()
+            text("Notifications").assertIsDisplayed()
+            text("Off").assertIsDisplayed().assertIsEnabled()
+            text(explanation).assertDoesNotExist()
 
             // Play Services becomes unavailable before the next click: tapping updates row to
             // disabled Unavailable without launching permission or system settings.
             playServicesAvailable = false
-            compose.onNodeWithText("Notifications").performClick()
-            waitUntilIdle { !registrar.pushAvailable.value }
+            text("Notifications").performClick()
+            waitMainIdle(5_000) { !registrar.pushAvailable.value }
             waitNode(hasText("Unavailable"))
-            compose.onNodeWithText("Unavailable").assertIsNotEnabled()
-            compose.onNodeWithText(explanation).assertIsDisplayed()
+            text("Unavailable").assertIsNotEnabled()
+            text(explanation).assertIsDisplayed()
             scenario.onActivity { activity ->
                 assertNull(shadowOf(activity).lastRequestedPermission)
                 assertNull(shadowOf(activity).nextStartedActivity)

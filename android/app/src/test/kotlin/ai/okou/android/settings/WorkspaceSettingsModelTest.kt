@@ -6,14 +6,16 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.cancelAndJoinFixtureJobs
+import ai.okou.android.runStep
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
+import ai.okou.android.testModel
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
@@ -32,7 +34,7 @@ import org.junit.rules.TemporaryFolder
 internal suspend fun TestScope.withSettingsOwner(
     releases: Array<out CompletableDeferred<Unit>>,
     block: suspend (ChatListApiFixture, CoroutineScope) -> Unit,
-) {
+): Unit =
     ChatListApiFixture().use { api ->
         val job = SupervisorJob(backgroundScope.coroutineContext.job)
         try {
@@ -42,7 +44,6 @@ internal suspend fun TestScope.withSettingsOwner(
             cancelAndJoinFixtureJobs(listOf(job))
         }
     }
-}
 
 internal abstract class WorkspaceSettingsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
@@ -80,9 +81,6 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 
     internal fun gate() = CompletableDeferred<Unit>()
 
-    internal fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
-
     internal fun withSettingsApi(
         configure: SettingsApiFixture.() -> Unit = {},
         immediateMain: Boolean = false,
@@ -92,9 +90,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
             block(api, SettingsApiFixture(api).apply(configure))
         }
 
-    internal fun TestScope.showAndRun(model: WorkspaceSettingsModel, page: Dest) {
+    internal fun TestScope.showAndRun(model: WorkspaceSettingsModel, page: Dest) = runStep {
         model.visible(page)
-        runCurrent()
     }
 
     internal fun WorkspaceSettingsModel.reopen(page: Dest) {
@@ -136,26 +133,22 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         defaultModelStore: DefaultModelStore? = null,
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
-        ViewModelProvider(
-                store,
-                viewModelFactory {
-                    initializer {
-                        WorkspaceSettingsModel(
-                            service,
-                            identity,
-                            defaultModelStore ?: defaultModelStore(),
-                            admin,
-                            readWorkspaceAdmin,
-                            authorized,
-                            onSessionFailure,
-                            cache,
-                            nowMillis,
-                            monotonicMillis,
-                            realtimeInvalidations = realtimeInvalidations,
-                        )
-                    }
-                },
-            )[WorkspaceSettingsModel::class.java]
+        store
+            .testModel {
+                WorkspaceSettingsModel(
+                    service,
+                    identity,
+                    defaultModelStore ?: defaultModelStore(),
+                    admin,
+                    readWorkspaceAdmin,
+                    authorized,
+                    onSessionFailure,
+                    cache,
+                    nowMillis,
+                    monotonicMillis,
+                    realtimeInvalidations = realtimeInvalidations,
+                )
+            }
             .also { presentationJobs += checkNotNull(it.viewModelScope.coroutineContext[Job]) }
 }
 
@@ -178,7 +171,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                 object : WorkspaceSession by api.service {
                     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
                         pendingRead?.await()
-                        if (fail) throw http(400)
+                        if (fail) throw httpError(400)
                         return ModelAccountSubscriptions(emptyList())
                     }
                 }
@@ -187,8 +180,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(emptyList<Any>(), m.accts.value)
             assertNull(m.accts.refreshFailure)
             fail = true
-            m.reopen(Dest.ModelAccounts)
-            runCurrent()
+            runStep { m.reopen(Dest.ModelAccounts) }
             val failed = m.accts
             assertEquals(emptyList<Any>(), failed.value)
             assertNotNull(failed.refreshFailure)
@@ -200,8 +192,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             showAndRun(m, Dest.ModelAccounts)
             assertEquals(emptyList<Any>(), m.accts.value)
             assertNull(m.accts.refreshFailure)
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNotSame(failed.refreshFailure, checkNotNull(m.accts.refreshFailure))
         }
 
@@ -356,8 +347,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         fixture.activationStatus = 500
         m.activate(Acct.alternateAccount)
         activationStarted.await()
-        m.reopen(Dest.ModelAccounts)
-        runCurrent()
+        runStep { m.reopen(Dest.ModelAccounts) }
         assertFalse(rereadStarted.isCompleted)
         continueActivation.complete(Unit)
         val failed = m.await { it.actionFailures.isNotEmpty() }
@@ -395,8 +385,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val m = settings(api, service = service)
         showAndRun(m, Dest.ModelAccounts)
         assertEquals("pro", m.accts.value?.first()?.planType)
-        m.reopen(Dest.ModelAccounts)
-        runCurrent()
+        runStep { m.reopen(Dest.ModelAccounts) }
         assertEquals(2, reads)
         fixture.activationStatus = 400
         m.activate(Acct.alternateAccount)
@@ -751,8 +740,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
         catalog = updated
-        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
-        runCurrent()
+        runStep { invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true)) }
         assertEquals(2, modelReads)
         assertEquals("auto", m.defaultModel.state.value.selectedModel)
     }

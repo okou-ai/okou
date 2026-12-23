@@ -459,13 +459,7 @@ class ConversationTurnsTest {
         ComposerMessagePreview(id, CHAT_PERSONAL, text, disposition)
 
     private fun assistantMsg(id: String, text: String, streaming: Boolean = false) =
-        HistoryMessage(
-            id,
-            HISTORY_RUN,
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-            streaming = streaming,
-        )
+        testReply(text, id = id, runId = HISTORY_RUN, streaming = streaming)
 
     private fun liveOutput(vararg messages: HistoryMessage) =
         RunOutputState(CHAT_PERSONAL, messages.toList(), RunOutputPhase.Live)
@@ -496,16 +490,14 @@ class ConversationTurnsTest {
         revoke: String? = null,
         time: String = "10:00:00",
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                "event-$seq",
-                seq,
-                type = type,
-                payload = payload,
-                run = run,
-                revoke = revoke,
-                createdAt = "2026-11-24T${time}Z",
-            ),
+        testHistoryEvent(
+            "event-$seq",
+            seq,
+            type = type,
+            payload = payload,
+            run = run,
+            revoke = revoke,
+            createdAt = "2026-11-24T${time}Z",
         )
 
     private fun transcript(vararg rows: HistoryEvent) =

@@ -179,8 +179,7 @@ class MailDraftBodyTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailDraftBodyReviewTest : MailReviewPanelFixture() {
     @Test
     fun nativeReviewShowsTableAndOrderedLinksAndUsesSystemHandlers() {

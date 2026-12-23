@@ -1,6 +1,6 @@
 package ai.okou.android.push
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.EmptyComposeFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.R
 import ai.okou.android.TestAuthentication
@@ -21,19 +21,16 @@ import ai.okou.android.auth.awaitClerkWorkspaceSelection
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chatEventWire
+import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.createdChatEvent
 import ai.okou.android.decodeChatEvents
-import ai.okou.android.desc
-import ai.okou.android.hasAny
 import ai.okou.android.openChatListSettings
 import ai.okou.android.readyWorkspaceId
 import ai.okou.android.replyEvent
 import ai.okou.android.replyPage
 import ai.okou.android.sessionModel
-import ai.okou.android.tag
 import ai.okou.android.testAuthenticationState
-import ai.okou.android.text
 import ai.okou.android.waitMainIdle
 import ai.okou.android.waitMainNode
 import ai.okou.android.waitMainTag
@@ -49,7 +46,6 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -62,10 +58,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -82,15 +75,12 @@ open class NotificationTapTestApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w411dp-h731dp-notnight",
     application = NotificationTapTestApplication::class,
 )
-internal class NotificationTapRoutingTest : ComposeRuleFixture {
-    @get:Rule override val compose = createEmptyComposeRule()
-
+internal class NotificationTapRoutingTest : EmptyComposeFixture() {
     private val app: NotificationTapTestApplication
         get() = ApplicationProvider.getApplicationContext()
 
@@ -194,10 +184,8 @@ internal class NotificationTapRoutingTest : ComposeRuleFixture {
             ),
         )
         ActivityScenario.launch<MainActivity>(notificationTapIntent()).use { scenario ->
-            try {
+            completeOnExit(allowCatchup) {
                 block(scenario, catchupStarted, allowCatchup)
-            } finally {
-                allowCatchup.complete(Unit)
             }
         }
     }
@@ -578,7 +566,7 @@ internal class NotificationTapRoutingTest : ComposeRuleFixture {
     }
 
     @Test
-    fun manualWorkspaceSelectionCancelsInFlightNotificationWorkspaceSwitch() {
+    fun manualWorkspaceSelectionCancelsInFlightNotificationWorkspaceSwitch() =
         withGatedOrgCMembership(
             "org-b" to singleThreadService("Reply B", "Thread B", THREAD_B, RUN_B),
         ) { activity, sendGatedOrgCTap, auth, releaseMemberships ->
@@ -598,7 +586,6 @@ internal class NotificationTapRoutingTest : ComposeRuleFixture {
             assertNull(app.notificationTaps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
         }
-    }
 
     @Test
     fun sameThreadWarmTapDismissesOpenConversationActionsMenuAndRefreshesNewRun() {
@@ -653,7 +640,7 @@ internal class NotificationTapRoutingTest : ComposeRuleFixture {
     }
 
     @Test
-    fun userNavigationInCurrentWorkspacePreservesAnInFlightTapToAnotherWorkspace() {
+    fun userNavigationInCurrentWorkspacePreservesAnInFlightTapToAnotherWorkspace() =
         withGatedOrgCMembership(
             "org-c" to singleThreadService("Reply C", "Thread C", THREAD_B, RUN_B),
         ) { activity, sendGatedOrgCTap, _, releaseMemberships ->
@@ -674,10 +661,9 @@ internal class NotificationTapRoutingTest : ComposeRuleFixture {
             assertEquals("org-c", activity.readyWorkspaceId())
             assertNull(app.notificationTaps.pending.value)
         }
-    }
 
     @Test
-    fun openingConnectorsAndRecreatingDuringCatchUpCancelsTapAndKeepsConnectorsOpen() {
+    fun openingConnectorsAndRecreatingDuringCatchUpCancelsTapAndKeepsConnectorsOpen() =
         withDelayedCatchup("Delayed Thread A", "Should not hijack") {
             scenario,
             catchupStarted,
@@ -697,7 +683,6 @@ internal class NotificationTapRoutingTest : ComposeRuleFixture {
             text("Should not hijack", substring = true).assertDoesNotExist()
             assertNull(app.notificationTaps.pending.value)
         }
-    }
 
     @Test
     fun notificationTapFromRemotelyDeletedOpenChatStillRoutesToTargetThread() {

@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -33,6 +32,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
 internal abstract class RunControlsModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val secondRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -40,8 +41,6 @@ internal abstract class RunControlsModelTestFixture {
     protected val twoRuns by lazy { listOf(input("first", 1), input("second", 2, secondRun)) }
 
     protected fun eventId(label: String) = UUID.nameUUIDFromBytes(label.toByteArray()).toString()
-
-    protected fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
     protected fun acceptedResponse() =
         jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
@@ -228,8 +227,7 @@ internal abstract class RunControlsModelTestFixture {
     ) {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scopeJobs = mutableListOf<Job>()
-        Dispatchers.setMain(dispatcher)
-        try {
+        withTestMain(dispatcher) {
             val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
             val cache = ChatCacheStore(context, temporary.newFolder(), dispatcher)
             try {
@@ -277,8 +275,6 @@ internal abstract class RunControlsModelTestFixture {
             } finally {
                 withContext(NonCancellable) { cache.close() }
             }
-        } finally {
-            Dispatchers.resetMain()
         }
     }
 
@@ -392,8 +388,6 @@ internal abstract class RunControlsModelTestFixture {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class RunControlsModelTest : RunControlsModelTestFixture() {
     @Test
     fun stopSnapshotsAllDisplayedRunsAnd201DoesNotConfirmCompletion() =
@@ -569,8 +563,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             val settled = f.controls.awaitSettled()
             assertEquals(setOf(HISTORY_RUN), settled.settledRuns[CHAT_PERSONAL])
             assertEquals(HISTORY_RUN, f.history.state.transcript?.activeRunId)
-            f.controls.stopRuns()
-            runCurrent()
+            runStep { f.controls.stopRuns() }
             f.assertPosts(1)
             gate.open()
         }
@@ -607,11 +600,9 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
         val anchor = ConversationAnchor(eventId("input"), 18f)
         withControls { f ->
             val intent = f.acceptStop()
-            f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor)
-            runCurrent()
+            runStep { f.history.rememberReadingAnchor(CHAT_PERSONAL, anchor) }
             f.api.historyRows = { errorResponse("NOT_FOUND", "Chat missing", 404) }
-            f.controls.checkAndAwait(intent.id, Phase.Unknown)
-            runCurrent()
+            runStep { f.controls.checkAndAwait(intent.id, Phase.Unknown) }
             assertEquals(HistoryPhase.Missing, f.history.state.phase)
             assertNull(f.history.state.transcript)
             assertNull(f.history.restoreReadingAnchor(CHAT_PERSONAL))
@@ -792,8 +783,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
             f.api.historyRows = { errorResponse("UNAUTHENTICATED", "Session expired", 401) }
             f.controls.check(CHAT_PERSONAL)
             val before = f.controls.state
-            f.retired.await()
-            runCurrent()
+            runStep { f.retired.await() }
             assertEquals(before.withAllUnknown(), f.controls.state)
             f.assertPosts(1)
         }
@@ -804,8 +794,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                 val before = f.controls.state
                 f.authorized.set(false)
                 f.owners.clear()
-                gate.open()
-                runCurrent()
+                runStep { gate.open() }
                 f.controls.stopRuns()
                 assertEquals(before.withAllUnknown(), f.controls.state)
                 f.assertPosts(1)
@@ -814,8 +803,6 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
     @Test
     fun pendingControlsAreSharedUntilTheWorkspaceOwnerEnds() =
@@ -860,8 +847,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     assertEquals(2, repeated.size)
                     assertEquals(repeated.first(), repeated.last())
                     assertEquals(a.id, repeated.last().str("clientEventId"))
-                    gate.open()
-                    runCurrent()
+                    runStep { gate.open() }
                     assertEquals(Phase.Accepted, peer.controls.state.phases[a.id])
                 }
             }
@@ -908,8 +894,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                     assertEquals(Phase.Unknown, peer.controls.state.phases[original.id])
                     assertEquals(Phase.Accepted, peer.controls.state.phases[newer.id])
                     peer.controls.checkAndAwait(original.id, Phase.Retryable)
-                    gate.open()
-                    runCurrent()
+                    runStep { gate.open() }
                     assertEquals(Phase.Retryable, peer.controls.state.phases[original.id])
                     assertEquals(setOf(original, newer), peer.controls.state.pending.toSet())
                     f.assertPosts(2)
@@ -939,8 +924,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 requested.complete(Unit)
                 detailResponse(CHAT_DATE)
             }
-            peer.controls.check(CHAT_IN_PROJECT)
-            runCurrent()
+            runStep { peer.controls.check(CHAT_IN_PROJECT) }
             assertEquals(ChatReadPhase.Ready, peer.history.state.detailPhase)
             assertFalse(requested.isCompleted)
             peer.history.invalidateDetail(CHAT_IN_PROJECT)
@@ -971,8 +955,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                         checkNotNull(f.controls.viewModelScope.coroutineContext[Job])
                             .cancelAndJoin()
                         assertEquals(label, Phase.Unknown, peer.controls.state.phases[intent.id])
-                        f.controls.stopRuns(secondRun)
-                        runCurrent()
+                        runStep { f.controls.stopRuns(secondRun) }
                         assertEquals(label, listOf(intent), peer.controls.state.pending)
                         f.owners.clear()
                         gate.open()

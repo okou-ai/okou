@@ -173,64 +173,55 @@ class RealtimeTokenBridgeTest {
     }
 
     @Test
-    fun chatChangesParsesCanonicalTopicsAndImplementsArtifactCatalogChanges() {
-        assertEquals(ChatChanges(list = true), chatChanges("threadListChanged"))
-        assertEquals(ChatChanges(indicators = true), chatChanges("chatIndicatorsChanged"))
-        assertEquals(ChatChanges(readCursor = true), chatChanges("chatThreadReadCursorUpdated"))
-        assertEquals(ChatChanges(forYou = true), chatChanges("agentSuggestionsChanged"))
-        assertEquals(ChatChanges(remoteDevices = true), chatChanges("remoteDevicesChanged"))
-        assertEquals(
-            ChatChanges(remoteDevices = true, organization = true),
-            chatChanges("computerAccessLimitChanged"),
-        )
-        assertEquals(
-            ChatChanges(connectorAccountAccess = true),
-            chatChanges("connectorAccountAccessChanged"),
-        )
-        assertEquals(
-            ChatChanges(connectorPermissions = true),
-            chatChanges("connectorPermissionUpdated"),
-        )
-        assertEquals(ChatChanges(billing = true), chatChanges("billing:changed"))
-        assertEquals(ChatChanges(runModels = true), chatChanges("runModelsChanged"))
-        assertEquals(ChatChanges(bankingAccess = true), chatChanges("bankingAccessChanged"))
-        assertEquals(ChatChanges(draftTargets = setOf("new")), chatChanges("draftChanged:new"))
-        assertEquals(
-            ChatChanges(draftTargets = setOf(threadId)),
-            chatChanges("draftChanged:$threadId"),
-        )
-        assertEquals(
-            ChatChanges(messageThreads = setOf(threadId)),
-            chatChanges("chatThreadMessageCreated:$threadId"),
-        )
-        assertEquals(
-            ChatChanges(detailThreads = setOf(threadId)),
-            chatChanges("chatThreadDetailChanged:$threadId"),
-        )
-        assertEquals(
-            ChatChanges(usageThreads = setOf(threadId)),
-            chatChanges("chatThreadUsageChanged:$threadId"),
-        )
-        assertEquals(
-            ChatChanges(artifactThreads = setOf(threadId)),
-            chatChanges("chatArtifactCatalogChanged:$threadId"),
-        )
-        assertEquals(
-            ChatChanges(mailDraftIds = setOf(threadId)),
-            chatChanges("mailDraftChanged:${threadId.uppercase()}"),
-        )
-        assertEquals(
-            ChatChanges(browserUserActionThreads = setOf(threadId)),
-            chatChanges("browserUserActionChanged:${threadId.uppercase()}"),
-        )
+    fun chatChangesParsesCanonicalTopics() {
+        fun topic(name: String, expected: ChatChanges) =
+            assertEquals(name, expected, chatChanges(name))
+        topic("threadListChanged", ChatChanges(list = true))
+        topic("chatIndicatorsChanged", ChatChanges(indicators = true))
+        topic("chatThreadReadCursorUpdated", ChatChanges(readCursor = true))
+        topic("agentSuggestionsChanged", ChatChanges(forYou = true))
+        topic("remoteDevicesChanged", ChatChanges(remoteDevices = true))
+        topic("computerUseHostsChanged", ChatChanges(remoteDevices = true))
+        topic("computerAccessLimitChanged", ChatChanges(remoteDevices = true, organization = true))
+        topic("runQueueChanged", ChatChanges(runQueue = true))
+        topic("connectorAccountAccessChanged", ChatChanges(connectorAccountAccess = true))
+        topic("connectorPermissionUpdated", ChatChanges(connectorPermissions = true))
+        topic("billing:changed", ChatChanges(billing = true))
+        topic("runModelsChanged", ChatChanges(runModels = true))
+        topic("bankingAccessChanged", ChatChanges(bankingAccess = true))
+        topic("draftChanged:new", ChatChanges(draftTargets = setOf("new")))
+        val ids = setOf(threadId)
+        topic("draftChanged:$threadId", ChatChanges(draftTargets = ids))
+        for (id in listOf(threadId, otherThreadId)) {
+            topic("chatThreadMessageCreated:$id", ChatChanges(messageThreads = setOf(id)))
+            topic("chatThreadDetailChanged:$id", ChatChanges(detailThreads = setOf(id)))
+        }
+        topic("chatThreadUsageChanged:$threadId", ChatChanges(usageThreads = ids))
+        topic("chatArtifactCatalogChanged:$threadId", ChatChanges(artifactThreads = ids))
+        val upper = threadId.uppercase()
+        topic("mailDraftChanged:$upper", ChatChanges(mailDraftIds = ids))
+        topic("browserUserActionChanged:$upper", ChatChanges(browserUserActionThreads = ids))
         for (invalid in
             listOf(
                 null,
                 "unknownTopic",
                 "draftChanged:invalid",
                 "chatThreadMessageCreated:not-a-chat",
+                "chatThreadMessageCreated:not-a-thread",
                 "connector:changed",
             )) assertNull(chatChanges(invalid))
+    }
+
+    @Test
+    fun mergedChangesPreserveIndependentTargetsAndArtifactInvalidations() {
+        val fresh = checkNotNull(chatChanges("draftChanged:new"))
+        val thread = checkNotNull(chatChanges("draftChanged:$otherThreadId"))
+        assertEquals(ChatChanges(draftTargets = setOf("new", otherThreadId)), fresh + thread)
+        val first = ChatChanges(browserSessionThreads = setOf(threadId))
+        val second = ChatChanges(browserSessionThreads = setOf(otherThreadId))
+        assertEquals(setOf(threadId, otherThreadId), (first + second).browserSessionThreads)
+        assertTrue((ChatChanges(bankingAccess = true) + ChatChanges(list = true)).bankingAccess)
+        assertTrue((ChatChanges() + checkNotNull(chatChanges("runQueueChanged"))).runQueue)
 
         val combined: ArtifactCatalogChanges =
             ChatChanges(resync = true, messageThreads = setOf(threadId)) +

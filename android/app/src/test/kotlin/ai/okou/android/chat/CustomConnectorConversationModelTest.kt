@@ -324,7 +324,7 @@ class CustomConnectorConversationModelTest {
                 firstOauthCompletionGate = firstCheckGate,
             ),
         ) {
-            try {
+            releaseLatches(firstCheckGate) {
                 val id = "custom-oauth-in-flight-return"
                 openCustomAuth(id, connectRequest("Resume after in-flight return"))
                 customAuth.startOAuth()
@@ -340,8 +340,6 @@ class CustomConnectorConversationModelTest {
                 assertEquals(1, api.oauthCompletionRequests.get())
 
                 assertTrue(customAuth.onNativeAuthorizationReturn("ATTEMPT-123"))
-            } finally {
-                firstCheckGate.countDown()
             }
             awaitFollowup("custom-oauth-in-flight-return", FollowupState.Sent)
 
@@ -898,8 +896,6 @@ class CustomConnectorConversationModelTest {
     }
 
     private fun parseJson(raw: String) = Json.parseToJsonElement(raw).jsonObject
-
-    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
 
     private fun accountIntent(body: JsonObject) = body.getValue("account").jsonObject.str("intent")
 

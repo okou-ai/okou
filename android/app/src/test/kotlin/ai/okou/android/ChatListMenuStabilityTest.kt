@@ -47,7 +47,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -70,8 +69,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -82,8 +79,6 @@ internal const val MENU_CHAT_C = "44444444-4444-4444-8444-444444444444"
 internal const val MENU_PROJECT = "33333333-3333-4333-8333-333333333333"
 internal const val NEW_IN_PROJECT = "New chat in this Project"
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     @Test
     fun archiveSwipeSubmitsOnReleaseAndClosesOnlyTheOutgoingSlot() {
@@ -491,8 +486,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h320dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w400dp-h320dp")
 internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
     @Test
     fun scrolledPinKeepsItsSeparatorWithTheEarlierPinOffscreen() =
@@ -940,8 +934,6 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -1033,8 +1025,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     fun manageChatStartsAtTheTopAfterScrollingTheRowMenuAtLargeFontSize() {
         setChatListContent(mutableStateOf(networkList(chat(MENU_CHAT_A, "Chat A"))), fontScale = 2f)
         longClickChat(MENU_CHAT_A)
-        text("Rename chat").assertDoesNotExist()
-        text("Delete chat").assertDoesNotExist()
+        assertMissing("Rename chat", "Delete chat")
         text("Manage chat").performScrollTo().assertIsDisplayed().performClick()
         text("Pin chat").assertDoesNotExist()
         text("Rename chat").assertIsDisplayed()
@@ -1493,7 +1484,8 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 }
 
-internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
     private class MountedChatList(
         val id: Int,
         val uiState: State<ChatListUiState>,
@@ -1507,8 +1499,6 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
         val animationScale: Float?,
         val open: (ConfirmedChat) -> Unit,
     )
-
-    @get:Rule override val compose = createComposeRule()
 
     protected lateinit var chatListState: LazyListState
     private var mountedList by mutableStateOf<MountedChatList?>(null)
@@ -1565,15 +1555,13 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
         durationMillis: Long? = null,
     ) = swipeHorizontal(1f, distance, durationMillis)
 
-    protected fun <T> MutableState<T>.setOnIdle(newValue: T) {
-        compose.runOnIdle { value = newValue }
+    protected fun <T> MutableState<T>.setOnIdle(newValue: T): Unit = compose.runOnIdle {
+        value = newValue
     }
 
     protected fun MutableState<ChatListUiState>.update(
         transform: ChatListUiState.() -> ChatListUiState,
-    ) {
-        compose.runOnIdle { value = value.transform() }
-    }
+    ): Unit = compose.runOnIdle { value = value.transform() }
 
     protected fun MutableState<ChatListUiState>.updateThreads(
         transform: (List<ConfirmedChat>) -> List<ConfirmedChat>,
@@ -1720,13 +1708,12 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
         return compose.runWithManualClockResult {
             if (swipeRight) chatNode(first).swipeRight() else chatNode(first).swipeLeft()
             val positions = mutableListOf<Dp>()
-            fun advanceFrames(count: Int) {
+            fun advanceFrames(count: Int) =
                 repeat(count) {
                     advanceFrame()
                     positions.add(next.bounds().top)
                     onFrame?.invoke()
                 }
-            }
             if (duringExit != null) {
                 advanceFrames(interruptAt)
                 duringExit(::advanceFrames)
@@ -1916,9 +1903,8 @@ internal abstract class ChatListInteractionFixture : ComposeRuleFixture {
         assertEquals(original, row.displayedBounds())
     }
 
-    protected fun assertMonotonic(message: String, values: List<Dp>, check: (Dp, Dp) -> Boolean) {
+    protected fun assertMonotonic(message: String, values: List<Dp>, check: (Dp, Dp) -> Boolean) =
         assertTrue(message, values.zipWithNext().all { (a, b) -> check(a, b) })
-    }
 
     protected fun assertMonotonicStep(message: String, values: List<Dp>, shrinking: Boolean) {
         assertMonotonic("$message: $values", values) { a, b ->

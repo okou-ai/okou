@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.cancelAndJoinFixtureJobs
 import java.io.IOException
@@ -409,8 +410,6 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
     }
 
-    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
-
     private fun toolsTest(
         open: Boolean = true,
         catalogClock: TimeSource = TimeSource.Monotonic,
@@ -636,9 +635,9 @@ class BuiltInToolsSettingsTest {
         }
 
         fun applyImageModel(id: String): String {
-            if (failImage) throw ApiFailure.Http(400, null, null, null)
+            if (failImage) throw httpError(400)
             image = id
-            if (loseImageResponse) throw ApiFailure.Http(503, null, null, null)
+            if (loseImageResponse) throw httpError(503)
             return image
         }
 

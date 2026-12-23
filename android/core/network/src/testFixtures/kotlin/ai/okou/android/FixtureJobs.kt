@@ -1,9 +1,14 @@
 package ai.okou.android
 
+import java.util.concurrent.CountDownLatch
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -17,5 +22,32 @@ suspend fun joinFixtureJobs(jobs: Collection<Job>) {
     withContext(NonCancellable) {
         // Use a real deadline while runTest drives the owners and HTTP callbacks return from I/O.
         withContext(Dispatchers.Default) { withTimeout(5.seconds) { jobs.joinAll() } }
+    }
+}
+
+inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) =
+    releaseLatchesResult(*latches, block = block)
+
+inline fun <T> releaseLatchesResult(vararg latches: CountDownLatch, block: () -> T): T =
+    try {
+        block()
+    } finally {
+        latches.forEach(CountDownLatch::countDown)
+    }
+
+inline fun completeOnExit(vararg gates: CompletableDeferred<Unit>, block: () -> Unit) {
+    try {
+        block()
+    } finally {
+        gates.forEach { it.complete(Unit) }
+    }
+}
+
+inline fun withFixtureScope(context: CoroutineContext, block: (CoroutineScope) -> Unit) {
+    val scope = CoroutineScope(context)
+    try {
+        block(scope)
+    } finally {
+        scope.cancel()
     }
 }

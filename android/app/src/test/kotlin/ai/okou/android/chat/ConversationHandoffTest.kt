@@ -3,11 +3,12 @@ package ai.okou.android.chat
 import ai.okou.android.BuildConfig
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.settings.WorkspaceBillingSummary
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -29,9 +30,6 @@ class ConversationHandoffTest {
     private val planReq = ConversationHandoff.Plan(planUrl)
 
     private fun gate() = CompletableDeferred<Unit>()
-
-    private fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
 
     private fun authorized(id: String = authorization) =
         HandoffResult(HandoffStatus.Authorized, authorizationId = id)
@@ -253,9 +251,9 @@ class ConversationHandoffTest {
         handoffTest({
             attempts += testScheduler.currentTime
             when (attempts.size) {
-                1 -> throw http(503, 1)
+                1 -> throw httpError(503, retryAfter = 1)
                 2,
-                3 -> throw http(503)
+                3 -> throw httpError(503)
                 else -> HandoffResult(HandoffStatus.Pending)
             }
         }) {
@@ -273,7 +271,7 @@ class ConversationHandoffTest {
     fun leavingTheCardStopsStatusRetriesUntilItIsActiveAgain() {
         var reads = 0
         handoffTest({
-            if (++reads == 1) throw http(503, 5)
+            if (++reads == 1) throw httpError(503, retryAfter = 5)
             HandoffResult(HandoffStatus.Pending)
         }) {
             activate(spendReq)
@@ -290,7 +288,7 @@ class ConversationHandoffTest {
     @Test
     fun consentRetriesWithSameAuthorizationIdAfterFailure() {
         var failSend = true
-        handoffTest({ authorized() }, onSend = { if (failSend) throw http(503) }) {
+        handoffTest({ authorized() }, onSend = { if (failSend) throw httpError(503) }) {
             activate(consentReq)
             cont(settle = true)
             assertEquals(listOf(authorization), sent.map { it.clientEventId })
@@ -364,7 +362,7 @@ class ConversationHandoffTest {
         var failReads = false
         handoffTest({
             reads++
-            if (failReads) throw http(403)
+            if (failReads) throw httpError(403)
             authorized()
         }) {
             activate(consentReq)
@@ -386,7 +384,7 @@ class ConversationHandoffTest {
             if (++inFlightReads == 1) authorized()
             else {
                 holdSecondRead.await()
-                throw http(403)
+                throw httpError(403)
             }
         }) {
             activate(consentReq)
@@ -438,7 +436,7 @@ class ConversationHandoffTest {
 
     @Test
     fun observeReconcilesConsentHistoryReceiptsIncludingFinalDisposition() {
-        handoffTest({ authorized() }, onSend = { throw http(503) }) {
+        handoffTest({ authorized() }, onSend = { throw httpError(503) }) {
             activate(consentReq)
             cont()
             assertEquals(Failed, observed().followup)
@@ -466,7 +464,7 @@ class ConversationHandoffTest {
             { authorized() },
             onSend = {
                 sendGate.await()
-                throw http(503)
+                throw httpError(503)
             },
         ) {
             activate(consentReq)
@@ -496,7 +494,7 @@ class ConversationHandoffTest {
                         firstStarted.complete(Unit)
                         withContext(NonCancellable) {
                             releaseFirst.await()
-                            throw http(503)
+                            throw httpError(503)
                         }
                     } else {
                         secondStarted.complete(Unit)
@@ -513,7 +511,7 @@ class ConversationHandoffTest {
                 else -> HandoffResult(HandoffStatus.Open)
             }
         }) {
-            try {
+            completeOnExit(releaseFirst, releaseSecond, releasePlan) {
                 // Initial read cancels and prunes cleanly; immediate reactivation is not clobbered.
                 activate(spendReq)
                 firstStarted.await()
@@ -544,10 +542,6 @@ class ConversationHandoffTest {
                 assertEquals("free", restored.result?.tier)
                 release(releasePlan)
                 assertEquals("free", entry(planReq)?.result?.tier)
-            } finally {
-                releaseFirst.complete(Unit)
-                releaseSecond.complete(Unit)
-                releasePlan.complete(Unit)
             }
         }
     }

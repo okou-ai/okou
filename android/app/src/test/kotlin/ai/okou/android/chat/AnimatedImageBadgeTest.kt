@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
@@ -14,20 +13,15 @@ import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
 import ai.okou.android.bounds
-import ai.okou.android.desc
-import ai.okou.android.hasAny
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
-import ai.okou.android.tag
+import ai.okou.android.setOkouContent
 import ai.okou.android.testPngBytes
-import ai.okou.android.text
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModel
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.util.Base64
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,7 +50,6 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -79,25 +72,13 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class AnimatedImageBadgeTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
 
     private val animatedGif =
@@ -200,7 +181,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
 
             fun assertAnimated(specimen: InlineSpecimen) {
                 compose.runOnIdle { active.value = specimen }
-                compose.waitUntilExactlyOneExists(animatedImageMatcher(specimen.alt), 5_000)
+                waitExists(animatedImageMatcher(specimen.alt), 5_000)
                 tag("inline_image_animated_badge", useUnmergedTree = true).assertIsDisplayed()
                 text("GIF", useUnmergedTree = true).assertIsDisplayed()
                 text("GIF").assertDoesNotExist()
@@ -246,8 +227,8 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
             }
         }
 
-        compose.waitUntilExactlyOneExists(animatedImageMatcher("loop.gif"), 5_000)
-        compose.waitUntilExactlyOneExists(animatedImageMatcher("dance.webp"), 5_000)
+        waitExists(animatedImageMatcher("loop.gif"), 5_000)
+        waitExists(animatedImageMatcher("dance.webp"), 5_000)
         unmergedTag("chat_attachment_animated_badge").assertCountEquals(2)
         compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
         desc("still.gif")
@@ -279,7 +260,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 )
             }
 
-            compose.waitUntilExactlyOneExists(animatedImageMatcher("remote.webp"), 5_000)
+            waitExists(animatedImageMatcher("remote.webp"), 5_000)
             tag("chat_attachment_animated_badge", useUnmergedTree = true).assertIsDisplayed()
             text("GIF", useUnmergedTree = true).assertIsDisplayed()
         }
@@ -607,13 +588,9 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
     private fun setInteractiveContent(
         interactive: () -> Boolean = { true },
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
-                    content()
-                }
-            }
+    ) = compose.setOkouContent {
+        CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
+            content()
         }
     }
 
@@ -638,7 +615,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
 
     private fun withInlineImages(
         block: (api: ChatListApiFixture, images: InlineArtifactImages) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             compose.withViewModel(
                 "inline images",
@@ -647,7 +624,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 block(api, catalog.inlineImages)
             }
         }
-    }
 
     private fun ChatListApiFixture.stubFileUrl(
         fileId: String,

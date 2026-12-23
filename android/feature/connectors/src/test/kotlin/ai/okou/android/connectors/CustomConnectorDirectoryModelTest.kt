@@ -8,6 +8,8 @@ import ai.okou.android.FixtureCustomHeaderInjection
 import ai.okou.android.FixtureCustomOAuthConfig
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
+import ai.okou.android.releaseLatches
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.util.concurrent.CountDownLatch
@@ -601,7 +603,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     fun ownerDeleteEvictsConnectorNotifiesAccountChangeAndWorksBeforeAccountsLoad() {
         val changed = mutableListOf<Pair<ConnectorTarget, String?>>()
         val accountsGate = CountDownLatch(1)
-        try {
+        releaseLatches(accountsGate) {
             withCustomModel(
                 httpConnector(accessMode = "viewer"),
                 configure = { fixture ->
@@ -627,8 +629,6 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                 assertNull(deleted.permissions.confirmedAt)
                 assertEquals(listOf(target to null), changed)
             }
-        } finally {
-            accountsGate.countDown()
         }
     }
 
@@ -1009,10 +1009,10 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                     ConnectorProblem.AutomaticOAuthProviderUnavailable,
             )
         for ((code, expected) in codeMapping) {
-            assertEquals(expected, automaticOAuthProblem(ApiFailure.Http(400, code, null, null)))
+            assertEquals(expected, automaticOAuthProblem(httpError(400, code)))
             assertTrue(expected.isError)
         }
-        assertNull(automaticOAuthProblem(ApiFailure.Http(502, null, null, null)))
+        assertNull(automaticOAuthProblem(httpError(502)))
 
         withCustomModel(
             mcpConnector(

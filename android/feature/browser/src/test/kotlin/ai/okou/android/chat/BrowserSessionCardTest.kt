@@ -6,6 +6,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
 import android.util.Base64
 import android.view.WindowManager
@@ -98,7 +99,7 @@ class BrowserSessionCardTest {
     private fun withImageServer(
         dispatch: (RecordedRequest) -> MockResponse,
         block: (MockWebServer) -> Unit,
-    ) {
+    ): Unit =
         MockWebServer().use { imageServer ->
             imageServer.dispatcher =
                 object : Dispatcher() {
@@ -108,7 +109,6 @@ class BrowserSessionCardTest {
             imageServer.start()
             block(imageServer)
         }
-    }
 
     private fun withBrowserApi(
         onBrowser: () -> MockResponse,
@@ -151,11 +151,10 @@ class BrowserSessionCardTest {
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
     }
 
-    private fun emitBrowserChange(changes: MutableSharedFlow<ChatChanges>) {
+    private fun emitBrowserChange(changes: MutableSharedFlow<ChatChanges>) =
         assertTrue(
             changes.tryEmit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD))),
         )
-    }
 
     private fun assertOpenableStatus(status: String, expectedColor: Color) {
         assertStatusColor(status, expectedColor)
@@ -181,12 +180,11 @@ class BrowserSessionCardTest {
         return picked
     }
 
-    private fun assertOpenedBrowser() {
+    private fun assertOpenedBrowser() =
         assertEquals(
             "${TrustedPlatformUrls.defaultWebOrigin}/browsers/$BROWSER_TEST_THREAD",
             shadowOf(compose.activity).nextStartedActivity.dataString,
         )
-    }
 
     private fun withBrowserCard(
         api: BrowserHttpFixture,

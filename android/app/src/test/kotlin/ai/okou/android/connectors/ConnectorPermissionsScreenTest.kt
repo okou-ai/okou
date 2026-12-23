@@ -1,23 +1,16 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val CAL_READ = "读取日历与日程"
@@ -25,32 +18,14 @@ private const val CAL_WRITE = "创建和更新日程"
 private const val CONNECT_PROMPT = "Connect an account to edit these permissions."
 private const val PERMS_LIST = "connector-permissions-list"
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-class ConnectorPermissionsScreenTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private fun text(label: String) = compose.onNodeWithText(label)
-
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
+internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
 
     private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
-
-    private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
-
-    private fun absent(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
     private fun awaitClick(label: String) {
         compose.waitText(label)
         text(label).performClick()
-    }
-
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-    private fun SemanticsNodeInteraction.polite() {
-        assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     private fun assertOtherUntouched(model: ConnectorModel) = compose.runOnIdle {
@@ -67,20 +42,20 @@ class ConnectorPermissionsScreenTest {
                 "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBounds.bottom}",
                 searchBounds.top - topBarBounds.bottom in 11.5.dp..12.5.dp,
             )
-            absent(CAL_READ)
+            assertMissing(CAL_READ)
             desc("Change policies for Calendar").performClick()
             click("Allow for 1 hour")
             text("Apply").assertIsEnabled()
-            shown("Other endpoints")
+            assertDisplayed("Other endpoints")
             assertOtherUntouched(model)
             desc("Search permissions").performTextReplacement("Read saved")
             compose.waitText(CAL_READ)
-            absent("Calendar", CAL_WRITE)
+            assertMissing("Calendar", CAL_WRITE)
             click("Cancel")
             compose.waitText("Discard unsaved changes?")
             assertTrue(fixture.firewallWrites.isEmpty())
             click("Discard")
-            absent("Apply")
+            assertMissing("Apply")
         }
 
     @Test fun discardKeepsTheEditedPolicyAndApplyVisibleDuringPop() = assertDiscardExit(1f)
@@ -103,7 +78,7 @@ class ConnectorPermissionsScreenTest {
                 click("Discard")
                 compose.mainClock.advanceTimeBy(80)
                 assertTrue(model.uiState.value.permissionDraft.edits.isEmpty())
-                absent("Apply")
+                assertMissing("Apply")
                 if (animationScale == 0f) {
                     page.assertDoesNotExist()
                 } else {
@@ -172,8 +147,7 @@ class ConnectorPermissionsScreenTest {
         ) { _, _ ->
             awaitClick("Calendar")
             click("Events")
-            fun row(label: String) =
-                compose.onNode(hasText(label) and hasClickAction()).assertIsDisplayed()
+            fun row(label: String) = node(hasText(label) and hasClickAction()).assertIsDisplayed()
             val first = row("calendars:read").bounds()
             val last = row("calendars:write").bounds()
             val heading = row("Events").bounds()
@@ -200,11 +174,11 @@ class ConnectorPermissionsScreenTest {
     fun unconnectedServiceShowsReadOnlyDefaultsWithoutEditControls() =
         withEditor(slug = "gmail", categorized = false) { fixture, _ ->
             compose.waitText(CONNECT_PROMPT)
-            shown("读取邮件", "Other endpoints")
+            assertDisplayed("读取邮件", "Other endpoints")
             assertTrue(
                 compose.onAllNodesWithText("Ask each time").fetchSemanticsNodes().isNotEmpty(),
             )
-            absent("Apply", "Cancel")
+            assertMissing("Apply", "Cancel")
             desc("More actions").assertDoesNotExist()
             assertTrue(fixture.firewallReads.isEmpty())
         }
@@ -220,7 +194,7 @@ class ConnectorPermissionsScreenTest {
             },
         ) { _, _ ->
             compose.waitText("Couldn’t load")
-            absent(CONNECT_PROMPT, "Retry", "Apply")
+            assertMissing(CONNECT_PROMPT, "Retry", "Apply")
             desc("Back").assertIsEnabled()
         }
 
@@ -228,9 +202,9 @@ class ConnectorPermissionsScreenTest {
     fun deniedAccountReadsShowPermissionFailureInsteadOfConnectPrompt() =
         withEditor(categorized = false, configure = { it.denyAccountReads = true }) { _, _ ->
             compose.waitText("Couldn’t load permissions.")
-            text("Couldn’t load permissions.").polite()
-            absent(CONNECT_PROMPT, "Apply")
-            shown(CAL_READ)
+            text("Couldn’t load permissions.").assert(politeLiveRegion)
+            assertMissing(CONNECT_PROMPT, "Apply")
+            assertDisplayed(CAL_READ)
             desc("More actions").assertDoesNotExist()
         }
 
@@ -257,7 +231,7 @@ class ConnectorPermissionsScreenTest {
             },
         ) { _, _ ->
             compose.waitText("Couldn’t load")
-            absent("Couldn’t load permissions.", CONNECT_PROMPT, "Apply")
+            assertMissing("Couldn’t load permissions.", CONNECT_PROMPT, "Apply")
             desc("Back").assertIsEnabled()
         }
 
@@ -275,10 +249,10 @@ class ConnectorPermissionsScreenTest {
             },
         ) { fixture, model ->
             compose.waitText("Calendar")
-            absent(CAL_READ)
+            assertMissing(CAL_READ)
             click("Calendar")
             compose.waitText(CAL_READ)
-            compose.onNode(hasText("Allowed · ", substring = true)).assertIsDisplayed()
+            node(hasText("Allowed · ", substring = true)).assertIsDisplayed()
             click("Other")
             awaitClick(CAL_WRITE)
             compose.popupItem("Deny").performClick()
@@ -314,12 +288,11 @@ class ConnectorPermissionsScreenTest {
             val initialCancel = cancel.bounds()
             val listDuringTransition = compose.runWithManualClockResult {
                 apply.performClick()
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+                waitMainIdle {
                     model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
                 }
                 repeat(5) {
-                    compose.mainClock.advanceTimeByFrame()
+                    advanceFrame()
                     compose.waitForIdle()
                 }
                 assertEquals(initialApply, apply.bounds())
@@ -336,7 +309,7 @@ class ConnectorPermissionsScreenTest {
             }
             text("Couldn’t confirm permissions. Your changes are kept.")
                 .assertIsDisplayed()
-                .polite()
+                .assert(politeLiveRegion)
             assertEquals(initialApply, apply.assertIsEnabled().bounds())
             assertEquals(initialCancel, cancel.bounds())
         }
@@ -366,8 +339,7 @@ class ConnectorPermissionsScreenTest {
         mode: String,
     ) {
         text("Apply").assertIsEnabled().performClick()
-        compose.waitUntil("$mode save settled", 10_000) {
-            shadowOf(Looper.getMainLooper()).idle()
+        waitMainIdle("$mode save settled") {
             fixture.firewallWrites.size >= writeCount &&
                 model.uiState.value.permissionSave != ConnectorPermissionSave.Saving
         }

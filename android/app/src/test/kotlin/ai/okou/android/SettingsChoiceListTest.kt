@@ -20,7 +20,6 @@ import ai.okou.android.settings.ModelPickerSheet
 import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets as PlatformInsets
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,7 +61,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -76,17 +74,12 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w360dp-h480dp")
-internal class SettingsChoiceListTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class SettingsChoiceListTest : ActivityComposeFixture() {
     private val restoration = StateRestorationTester(compose)
     private val windowWidth = mutableIntStateOf(360)
     private val windowHeight = mutableIntStateOf(480)
@@ -511,8 +504,7 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
             }
             val back = desc("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
-            text("Model 12").assertIsSelected().assertIsDisplayed()
-            text("Model").assertIsDisplayed()
+            assertDisplayed(text("Model 12").assertIsSelected(), text("Model"))
             back.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             tag("model-picker").assertDoesNotExist()
         }

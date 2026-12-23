@@ -1,8 +1,8 @@
 package ai.okou.android.auth
 
 import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.runStep
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testOrganization
 import kotlinx.coroutines.CancellationException
@@ -15,13 +15,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
     private val memberAccess = listOf(MembershipAccess("org-a", "org:member", emptyList()))
     private val createFailedSwitch =
@@ -114,14 +109,12 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             block(m)
         }
 
-    private fun TestScope.act(m: SessionModel, action: SessionModel.(Long) -> Unit) {
+    private fun TestScope.act(m: SessionModel, action: SessionModel.(Long) -> Unit) = runStep {
         m.action(m.uiState.value.generation)
-        runCurrent()
     }
 
-    private fun <T> TestScope.completeAndRun(gate: CompletableDeferred<T>, value: T) {
+    private fun <T> TestScope.completeAndRun(gate: CompletableDeferred<T>, value: T) = runStep {
         gate.complete(value)
-        runCurrent()
     }
 
     private suspend fun <T> CompletableDeferred<T>.awaitCancel(onCancel: () -> Unit): T =
@@ -297,8 +290,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             model.assertStage(SessionStage.Ready)
             failOrganization = true
             auth.available = emptyList()
-            auth.setAccess(memberAccess)
-            runCurrent()
+            runStep { auth.setAccess(memberAccess) }
             model.assertStage(SessionStage.AccessRemoved)
             auth.refreshedMembership = { null }
             act(model) { retry(it) }
@@ -418,8 +410,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             assertTrue(checking.checkingWorkspace)
             model.createWorkspace(checking.generation)
             model.acceptInvitation(invitation.id, checking.generation)
-            model.chooseWorkspace(existing.id, checking.generation)
-            runCurrent()
+            runStep { model.chooseWorkspace(existing.id, checking.generation) }
             assertEquals(0, createCalls())
             assertEquals(0, acceptCalls)
             assertEquals(0, selectCalls)
@@ -549,8 +540,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             assertEquals(1, membershipCalls)
             act(model) { refreshWorkspaceChooser(it) }
             assertEquals(2, membershipCalls)
-            model.foregroundChanged(true)
-            runCurrent()
+            runStep { model.foregroundChanged(true) }
             assertEquals(2, membershipCalls)
             completeAndRun(chooserGate, auth.available)
             assertEquals(auth.available, model.uiState.value.memberships)
@@ -575,8 +565,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             act(model) { chooseWorkspace("org-b", it) }
             assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
             assertFalse(model.uiState.value.canCreateWorkspace)
-            auth.state.value = testAuthenticationState("user-a", "session-b", "org-a")
-            runCurrent()
+            runStep { auth.state.value = testAuthenticationState("user-a", "session-b", "org-a") }
             model.assertStage(SessionStage.Ready)
             assertTrue(model.uiState.value.canCreateWorkspace)
         }

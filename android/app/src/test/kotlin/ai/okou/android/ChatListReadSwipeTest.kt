@@ -28,17 +28,10 @@ import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp-mdpi",
-    application = TestOkouApplication::class,
-)
+@Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

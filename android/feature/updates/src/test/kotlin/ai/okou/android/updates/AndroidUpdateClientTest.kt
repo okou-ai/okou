@@ -429,12 +429,11 @@ class AndroidUpdateClientTest {
         }
     }
 
-    private suspend fun withUpdateServer(block: suspend (MockWebServer, File) -> Unit) {
+    private suspend fun withUpdateServer(block: suspend (MockWebServer, File) -> Unit): Unit =
         MockWebServer().use { server ->
             server.start()
             block(server, files.newFolder())
         }
-    }
 
     private fun updateClient(
         server: MockWebServer,

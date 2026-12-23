@@ -7,6 +7,7 @@ import ai.okou.android.drainScopeJobs
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
 import ai.okou.android.viewModelScopeJobs
+import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -18,19 +19,19 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.rules.TemporaryFolder
+
+internal fun buildZipBytes(vararg entries: Pair<String, ByteArray>) =
+    buildZipBytes(entries.asList())
 
 internal fun buildZipBytes(entries: List<Pair<String, ByteArray>>): ByteArray {
     val out = ByteArrayOutputStream()
@@ -173,8 +174,7 @@ internal fun withArtifactCatalog(
     block: suspend TestScope.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
 ) =
     runTest(timeout = timeout) {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
+        withTestMain(StandardTestDispatcher(testScheduler)) {
             ChatListApiFixture().use { api ->
                 configure(api)
                 val owners = ViewModelStore()
@@ -200,8 +200,6 @@ internal fun withArtifactCatalog(
                     drainScopeJobs(jobs)
                 }
             }
-        } finally {
-            Dispatchers.resetMain()
         }
     }
 

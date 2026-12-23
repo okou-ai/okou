@@ -1,10 +1,10 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
@@ -12,19 +12,11 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
-import ai.okou.android.desc
 import ai.okou.android.focus
-import ai.okou.android.node
 import ai.okou.android.press
 import ai.okou.android.releaseLatches
 import ai.okou.android.setOkouContent
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitAny
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -52,7 +44,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
@@ -67,10 +58,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 private const val NAMING_UI_CUSTOM_ID = "66666666-6666-4666-8666-666666666661"
@@ -81,10 +69,8 @@ private const val NAMING_UI_NET_FAIL = "Couldn’t reach Okou. Check your connec
 private const val POLICY_ERROR = "Couldn’t save the access policy change."
 private const val POLICY_UNCONFIRMED = "Couldn’t confirm the access policy change."
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-internal class ConnectorAccountNamingUiTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
 
     private val onSheet = hasAnyAncestor(hasTestTag(NAMING_UI_SHEET_TAG))
 
@@ -516,8 +502,6 @@ internal class ConnectorAccountNamingUiTest : ComposeRuleFixture {
         }
 
     private fun presetChip(key: String) = tag("connector-name-preset-$key")
-
-    private fun clickBack() = desc("Back").performClick()
 
     private fun waitAndClick(label: String, scroll: Boolean = false) {
         compose.waitText(label)

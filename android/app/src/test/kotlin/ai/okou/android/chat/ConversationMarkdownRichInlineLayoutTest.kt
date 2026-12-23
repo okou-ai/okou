@@ -1,22 +1,16 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.desc
-import ai.okou.android.node
+import ai.okou.android.assertDisplayed
 import ai.okou.android.prepareTestApplicationPermissions
-import ai.okou.android.tag
-import ai.okou.android.text
+import ai.okou.android.setOkouContent
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitExists
 import ai.okou.android.withKeyboardInput
 import android.content.ClipboardManager
-import android.content.Intent
-import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -58,7 +52,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -78,22 +71,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
-import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp", application = TestOkouApplication::class)
-internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture() {
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
     @Test
@@ -159,13 +146,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
     fun clockSettingAndTimeZoneChangesRefreshTheVisibleTimestamp() {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         prepareTestApplicationPermissions(context)
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val previousZone = TimeZone.getDefault()
         val source = "At <time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>"
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            Settings.System.putString(context.contentResolver, setting, "24")
+        checkTimestampRefresh(context) {
             setLightContent {
                 CompositionLocalProvider(
                     LocalMarkdownTimeFormat provides rememberMarkdownTimeFormat(),
@@ -173,18 +155,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                     Reply(source)
                 }
             }
-            text("18:30", substring = true).assertIsDisplayed()
-
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
-            waitExists(hasText("10:30", substring = true), 3_000)
-            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
-            waitExists(hasText("AM", substring = true), 3_000)
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
         }
     }
 
@@ -209,13 +179,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         var dark by mutableStateOf(false)
         var selected by mutableStateOf(false)
         val source = "ألوان #ffffff و `#000000`"
-        val message =
-            HistoryMessage(
-                "swatches",
-                "run",
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            )
+        val message = testReply(source, id = "swatches", runId = "run")
         compose.setContent {
             OkouTheme(dark = dark) {
                 CompositionLocalProvider(
@@ -335,8 +299,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         source = "$artifact<br>Summary.\n\n$action<b"
         waitExists(artifactCard, 5_000)
         node(artifactCard).performClick()
-        text("Summary.", substring = true).assertIsDisplayed()
-        text("$action<b").assertIsDisplayed()
+        assertDisplayed(text("Summary.", substring = true), text("$action<b"))
         tag("browser-session-card").assertDoesNotExist()
 
         source += ">Proceed</b>"
@@ -395,13 +358,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         val match = "Confirm the release owner."
         val source = "1. Review the rollout\n   - $sibling\n   - $match\n2. Notify the team"
         val start = source.indexOf(match)
-        val message =
-            HistoryMessage(
-                "reply",
-                null,
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            )
+        val message = testReply(source)
         val target = message.workspaceSearchTarget(start until start + match.length, false)
         compose.setContent {
             MaterialTheme {
@@ -642,8 +599,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         }
     }
 
-    private fun setLightContent(content: @Composable () -> Unit) = compose.setContent {
-        OkouTheme(dark = false) { content() }
+    private fun setLightContent(content: @Composable () -> Unit) = compose.setOkouContent {
+        content()
     }
 
     private fun setReply(

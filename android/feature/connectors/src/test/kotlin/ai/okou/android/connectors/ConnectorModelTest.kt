@@ -13,6 +13,7 @@ import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
+import ai.okou.android.releaseLatches
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -301,7 +302,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     }
                 }
             }
-            try {
+            releaseLatches(initialReply, retryReply) {
                 model.setFilter(query)
                 assertNull(model.uiState.value.matches?.entries?.startedAt)
                 clock += 1.seconds
@@ -324,9 +325,6 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 assertTrue(result?.entries?.data?.entries?.isEmpty() == true)
                 assertNull(result?.entries?.startedAt)
                 assertEquals(2, attempts.get())
-            } finally {
-                initialReply.countDown()
-                retryReply.countDown()
             }
         }
     }
@@ -846,15 +844,13 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     fun cancellingAuthorizationResumesDirectoryAndReopenedDetailReads() {
         val reply = CountDownLatch(1)
         withModel(CONNECTOR_CALENDAR, configure = { it.overviewReplyGate = reply }) { _, model ->
-            try {
+            releaseLatches(reply) {
                 model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
                 model.await { it.connected.startedAt != null }
                 model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
                 model.reopen()
                 assertNull(model.uiState.value.accounts.data)
                 model.dismissAction()
-            } finally {
-                reply.countDown()
             }
             val loaded = model.await {
                 it.connected.data?.containsKey(calendarTarget) == true &&
@@ -1101,7 +1097,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             includeGrantExamples = true,
             clock = clock,
         ) { fixture, model ->
-            try {
+            releaseLatches(reply) {
                 beforeStart(model)
                 model.startDeviceAuth(open = true)
                 if (pauseBeforePoll) model.pause()
@@ -1109,8 +1105,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 val before = model.uiState.value
                 clock += 30.seconds
                 atDeadline(model, before)
-            } finally {
-                reply.countDown()
             }
             verify(fixture, model)
         }
@@ -1156,7 +1150,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             model.await { it.connected.isConfirmed }
             fixture.overviewReplyGate = overviewReply
             fixture.manualReplyGate = manualReply
-            try {
+            releaseLatches(overviewReply, manualReply) {
                 model.resume()
                 model.await { it.connected.startedAt != null }
                 model.startAuthorization(null, "manual", mapOf("workspace" to "example"))
@@ -1178,9 +1172,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 val foreground = model.await { it.detail.confirmedAt != pending.detail.confirmedAt }
                 assertEquals(pending.connected, foreground.connected)
                 assertEquals(pending.accounts, foreground.accounts)
-            } finally {
-                overviewReply.countDown()
-                manualReply.countDown()
             }
 
             val confirmed = model.awaitAuthorized()

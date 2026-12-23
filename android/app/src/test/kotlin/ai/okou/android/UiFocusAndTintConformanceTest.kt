@@ -609,36 +609,34 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         expandProjects: () -> Set<String> = { emptySet() },
         projectExpansion: ProjectExpansionModel? = null,
         platformScale: FloatState? = null,
-    ) {
-        compose.setContent {
-            val content: @Composable () -> Unit = {
-                TestChatListScreen(
-                    state = state(),
-                    performRowAction = performRowAction,
-                    projectExpansion = projectExpansion,
-                    newChat = newChat,
-                    selectedChatId = selectedChatId(),
-                    wide = wide,
-                    newChatEnabled = newChatEnabled(),
-                    chatActionsEnabled = chatActionsEnabled(),
-                    forYou = forYou(),
-                    expandProjects = expandProjects(),
-                )
+    ) = compose.setContent {
+        val content: @Composable () -> Unit = {
+            TestChatListScreen(
+                state = state(),
+                performRowAction = performRowAction,
+                projectExpansion = projectExpansion,
+                newChat = newChat,
+                selectedChatId = selectedChatId(),
+                wide = wide,
+                newChatEnabled = newChatEnabled(),
+                chatActionsEnabled = chatActionsEnabled(),
+                forYou = forYou(),
+                expandProjects = expandProjects(),
+            )
+        }
+        if (colorScheme != null) {
+            MaterialTheme(colorScheme = colorScheme) {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    Box(Modifier.fillMaxSize().background(Color.White)) { content() }
+                }
             }
-            if (colorScheme != null) {
-                MaterialTheme(colorScheme = colorScheme) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        Box(Modifier.fillMaxSize().background(Color.White)) { content() }
-                    }
-                }
-            } else {
-                OkouTheme(dark = dark()) {
-                    CompositionLocalProvider(
-                        LocalPlatformAnimationScale provides
-                            (platformScale ?: LocalPlatformAnimationScale.current),
-                        content = content,
-                    )
-                }
+        } else {
+            OkouTheme(dark = dark()) {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides
+                        (platformScale ?: LocalPlatformAnimationScale.current),
+                    content = content,
+                )
             }
         }
     }

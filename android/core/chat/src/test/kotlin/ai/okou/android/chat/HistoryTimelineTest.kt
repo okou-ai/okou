@@ -5,7 +5,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -220,16 +220,14 @@ class HistoryTimelineTest {
         at: String = CHAT_DATE,
         payload: String = "null",
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                id,
-                seq,
-                type = type,
-                run = run,
-                payload = payload,
-                revoke = revoke,
-                createdAt = at,
-            ),
+        testHistoryEvent(
+            id,
+            seq,
+            type = type,
+            run = run,
+            payload = payload,
+            revoke = revoke,
+            createdAt = at,
         )
 
     private fun checkpoint(vararg rows: HistoryEvent) =

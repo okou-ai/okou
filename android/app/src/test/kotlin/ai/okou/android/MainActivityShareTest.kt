@@ -21,7 +21,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -36,23 +35,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w411dp-h731dp-notnight",
     application = ComposerRootApplication::class,
 )
-internal class MainActivityShareTest : ComposeRuleFixture {
-    @get:Rule override val compose = createEmptyComposeRule()
-
+internal class MainActivityShareTest : EmptyComposeFixture() {
     private val app: ComposerRootApplication
         get() = ApplicationProvider.getApplicationContext()
 
@@ -144,17 +137,15 @@ internal class MainActivityShareTest : ComposeRuleFixture {
     private fun ActivityScenario<MainActivity>.readyComposer(): ChatComposerModel? =
         sessionModel().uiState.value.ready?.composer
 
-    private fun ActivityScenario<MainActivity>.awaitReadyAttachment() {
+    private fun ActivityScenario<MainActivity>.awaitReadyAttachment() =
         waitMainIdle(5_000) {
             val attachment =
                 readyComposer()?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()
             attachment?.staged == true && attachment.reference != null
         }
-    }
 
-    private fun assertComposerSelectionEnd(expected: Int) {
+    private fun assertComposerSelectionEnd(expected: Int) =
         assertEquals(TextRange(expected), node(hasSetTextAction()).selectionRange())
-    }
 
     @Test
     fun coldStartShareShowsTextAndStagedAttachmentBeforeVerificationAndUploadsOnceReady() {
@@ -197,7 +188,7 @@ internal class MainActivityShareTest : ComposeRuleFixture {
     }
 
     @Test
-    fun warmShareFromSettingsNavigatesToNewChatAndRetainsSingleSessionModel() {
+    fun warmShareFromSettingsNavigatesToNewChatAndRetainsSingleSessionModel() =
         withActivity { scenario ->
             waitMainText("New chat", timeoutMillis = 5_000)
             val initialSession = scenario.sessionModel()
@@ -210,7 +201,6 @@ internal class MainActivityShareTest : ComposeRuleFixture {
             text("Display mode").assertDoesNotExist()
             assertSame(initialSession, scenario.sessionModel())
         }
-    }
 
     @Test
     fun shareWaitsForInFlightOutsideProjectFirstSendThenOpensFreshNewChat() {

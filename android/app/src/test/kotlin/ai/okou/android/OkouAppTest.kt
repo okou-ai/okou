@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
@@ -40,7 +41,6 @@ import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
 import ai.okou.android.updates.updateToolbarAction
 import android.content.res.Configuration
-import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -80,7 +80,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -105,10 +104,8 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,17 +114,12 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-internal class OkouAppTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+internal class OkouAppTest : ActivityComposeFixture() {
     private val owners = ViewModelStore()
     private var background: Color? = null
     private val deviceConfiguration = mutableStateOf<Configuration?>(null)
@@ -158,7 +150,7 @@ internal class OkouAppTest : ComposeRuleFixture {
             }
 
         override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+            throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
         override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
             if (cursor.seqId == 0L && initialHistory.isNotEmpty()) {
@@ -257,7 +249,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                                         update: MemberPreferencesUpdate,
                                     ): MemberPreferences {
                                         if (failPreferenceSave())
-                                            throw ApiFailure.Http(400, "BAD_REQUEST", null, null)
+                                            throw httpError(400, "BAD_REQUEST")
                                         return service.updatePreferences(update)
                                     }
                                 },
@@ -394,10 +386,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         return models.preferences
     }
 
-    @After
-    fun clearOwners() {
-        compose.runOnUiThread { owners.clear() }
-    }
+    @After fun clearOwners(): Unit = compose.runOnUiThread { owners.clear() }
 
     @Test
     fun idleRunControlsDoNotQueueDetailReadsOnOpenOrResume() {
@@ -444,14 +433,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                 thread = CHAT_IN_PROJECT,
                 title = "Second chat",
             )
-        val prompt =
-            historyEventWire(
-                HISTORY_LAST_EVENT,
-                37,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Stream the reply"}]}}""",
-            )
+        val prompt = promptEventWire(HISTORY_LAST_EVENT, 37, "Stream the reply")
         val rename =
             chatEventWire(
                 id = "a4e64c1c-f533-49c6-81d1-d5c06ba94376",
@@ -502,23 +484,21 @@ internal class OkouAppTest : ComposeRuleFixture {
         waitIdle("the visible conversation to subscribe to the run", 5_000) {
             output.target.value?.runId == HISTORY_RUN
         }
-        fun emit(index: Long, text: String) {
-            compose.runOnIdle {
-                output.receive(
-                    checkNotNull(output.target.value),
-                    RunOutputSignal.Delta(
-                        SessionOutputDelta(
-                            CHAT_PERSONAL,
-                            HISTORY_RUN,
-                            "dbaf3444-98f4-495d-b626-72e31c5f9518",
-                            "recomposition-test",
-                            CHAT_DATE,
-                            index,
-                            text,
-                        ),
+        fun emit(index: Long, text: String): Unit = compose.runOnIdle {
+            output.receive(
+                checkNotNull(output.target.value),
+                RunOutputSignal.Delta(
+                    SessionOutputDelta(
+                        CHAT_PERSONAL,
+                        HISTORY_RUN,
+                        "dbaf3444-98f4-495d-b626-72e31c5f9518",
+                        "recomposition-test",
+                        CHAT_DATE,
+                        index,
+                        text,
                     ),
-                )
-            }
+                ),
+            )
         }
         emit(0, "A live")
         waitExists(hasText("A live"), 5_000)
@@ -762,9 +742,8 @@ internal class OkouAppTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h900dp")
-    fun openingTheModelPickerDoesNotRestartCatalogFeedbackTimeout() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        try {
+    fun openingTheModelPickerDoesNotRestartCatalogFeedbackTimeout() =
+        withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
             ChatListApiFixture().use { api ->
                 DefaultModelApiFixture(api)
                 val failCatalog = AtomicBoolean(false)
@@ -807,10 +786,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                     notice.assertDoesNotExist()
                 }
             }
-        } finally {
-            scope.cancel()
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-notnight")
@@ -851,8 +827,7 @@ internal class OkouAppTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w900dp-h900dp")
     fun expandedWindowShowsOneListAndAnUnselectedPaneUntilTheWindowShrinks() {
         render()
-        tag("chat_list").assertExists()
-        tag("workspace_new_chat").assertExists()
+        assertExists(tag("chat_list"), tag("workspace_new_chat"))
         tag("conversation").assertDoesNotExist()
         compose.openChatListSettings()
         text("Follow system").assertExists()

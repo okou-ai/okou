@@ -1,6 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.httpError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin

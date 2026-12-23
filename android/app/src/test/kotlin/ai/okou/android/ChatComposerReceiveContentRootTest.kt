@@ -61,7 +61,6 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -76,16 +75,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -111,7 +107,6 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
     sdk = [35],
@@ -340,17 +335,9 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         )
 }
 
-@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = TestOkouApplication::class,
-)
-internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
+internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
         val target = ComposerTarget()
@@ -804,22 +791,19 @@ internal class ComposerTextControllerTest {
                     dispatcher,
                 )
             val owners = ViewModelStore()
-            Dispatchers.setMain(dispatcher)
-            try {
-                val model = createComposerModel(owners, store, withAttachments = true)
-                model.open(target)
-                advanceUntilIdle()
-                assertNotNull(model.uiState.value.journal)
-                test(model)
-            } finally {
+            withTestMain(dispatcher) {
                 try {
-                    owners.clear()
-                    runCurrent()
+                    val model = createComposerModel(owners, store, withAttachments = true)
+                    model.open(target)
+                    advanceUntilIdle()
+                    assertNotNull(model.uiState.value.journal)
+                    test(model)
                 } finally {
                     try {
-                        withContext(NonCancellable) { store.close() }
+                        owners.clear()
+                        runCurrent()
                     } finally {
-                        Dispatchers.resetMain()
+                        withContext(NonCancellable) { store.close() }
                     }
                 }
             }

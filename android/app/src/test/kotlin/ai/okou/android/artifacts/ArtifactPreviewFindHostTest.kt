@@ -1,11 +1,10 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertMissing
 import ai.okou.android.bounds
 import ai.okou.android.chat.LocalFileViewer
@@ -13,23 +12,15 @@ import ai.okou.android.chat.ModalLocalFileViewerDialog
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.desc
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.hasAny
-import ai.okou.android.node
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitTag
+import ai.okou.android.waitMainIdle
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
 import android.text.format.Formatter
-import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,7 +34,6 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
@@ -60,20 +50,14 @@ import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
-internal abstract class ArtifactPreviewUiFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
     protected fun str(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
 
     protected fun waitText(label: String) = waitExists(hasText(label), 5_000)
@@ -113,24 +97,22 @@ internal abstract class ArtifactPreviewUiFixture : ComposeRuleFixture {
         items: List<LocalFilePreviewItem>,
         scopeTitle: String? = null,
         interactive: Boolean = true,
-    ) {
-        compose.setOkouContent {
-            val viewer: @Composable () -> Unit = {
-                LocalFileViewer(
-                    items = items,
-                    wide = false,
-                    onBack = {},
-                    scopeTitle = scopeTitle,
-                )
-            }
-            if (interactive) {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    content = viewer,
-                )
-            } else {
-                viewer()
-            }
+    ) = compose.setOkouContent {
+        val viewer: @Composable () -> Unit = {
+            LocalFileViewer(
+                items = items,
+                wide = false,
+                onBack = {},
+                scopeTitle = scopeTitle,
+            )
+        }
+        if (interactive) {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides true,
+                content = viewer,
+            )
+        } else {
+            viewer()
         }
     }
 
@@ -183,14 +165,13 @@ internal abstract class ArtifactPreviewUiFixture : ComposeRuleFixture {
         }
     }
 
-    protected fun backToDirectory(backDescription: String, filename: String, rowTag: String) {
+    protected fun backToDirectory(backDescription: String, filename: String, rowTag: String) =
         compose.runWithManualClock {
             desc(backDescription).performClick()
             val title = hasTestTag("artifact_preview_title") and hasText(filename)
             compose.mainClock.advanceTimeUntil(1_000) { hasAny(title) }
             tag(rowTag).assertExists()
         }
-    }
 
     protected fun withRemoteArtifactPreview(
         id: String,
@@ -199,7 +180,7 @@ internal abstract class ArtifactPreviewUiFixture : ComposeRuleFixture {
         awaitZipContent: Boolean = false,
         routes: ArtifactFileRoutes.() -> Unit,
         block: (ArtifactCatalogModel) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             ArtifactApiFixture(api).apply { install() }
             ArtifactFileRoutes(api).apply(routes).installOn(api)
@@ -232,23 +213,15 @@ internal abstract class ArtifactPreviewUiFixture : ComposeRuleFixture {
                 }
             }
             if (awaitZipContent) {
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+                waitMainIdle(5_000) {
                     model.observePreview(id).value?.content is ArtifactContent.Zip
                 }
             }
             block(model)
         }
-    }
 }
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
 internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     private fun clipboardText() =
         compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
@@ -564,7 +537,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
 
     @Test
     fun rendersTarGzDirectoryListAndNestedCrossFormatZipInsideTarGz() {
-        val innerZip = buildZipBytes(listOf("hello.txt" to "Inside ZIP inside TarGz".toByteArray()))
+        val innerZip = buildZipBytes("hello.txt" to "Inside ZIP inside TarGz".toByteArray())
         val outerTarGz =
             buildTarGzBytes(
                 listOf(
@@ -582,8 +555,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             bytesPath = "/bytes/ui.tar.gz",
             bytes = outerTarGz,
         ) { model ->
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle(5_000) {
                 model.observePreview(tarGzId).value?.content is ArtifactContent.Zip
             }
 
@@ -611,7 +583,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         val innerTarGz =
             buildTarGzBytes(listOf("./src/leaf.txt" to "Inside TarGz inside ZIP".toByteArray()))
         val outerZipFile =
-            writeFile("outer.zip", buildZipBytes(listOf("bundles/nested.tar.gz" to innerTarGz)))
+            writeFile("outer.zip", buildZipBytes("bundles/nested.tar.gz" to innerTarGz))
 
         showLocalArchive("local-outer-zip", "outer.zip", "application/zip", outerZipFile)
 
@@ -637,8 +609,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         ) { model ->
             releaseLatches(release) {
                 val preview = model.observePreview(id)
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
+                waitMainIdle(5_000) {
                     preview.value?.access?.save != null && preview.value?.content == null
                 }
                 assertArchiveExportWithoutOpen()
@@ -750,10 +721,8 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             writeFile(
                 "packages-nested.zip",
                 buildZipBytes(
-                    listOf(
-                        "logs/service.log.gz" to innerGzBytes,
-                        "libs/demo.jar" to innerJarBytes,
-                    ),
+                    "logs/service.log.gz" to innerGzBytes,
+                    "libs/demo.jar" to innerJarBytes,
                 ),
             )
         val backToArchive = str(ArtifactsR.string.artifact_zip_back)

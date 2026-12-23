@@ -4,7 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatReplayFixture.uuid
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistorySnapshotVariant2
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -22,11 +22,11 @@ internal class ConversationHistoryPaginationTest {
     private val tail = event(91)
 
     private fun checkpoint(): HistoryCheckpoint {
-        val row = HistoryEvent.decode(historyEventWire())
+        val row = testHistoryEvent()
         return HistoryCheckpoint(CHAT_PERSONAL, listOf(row), row.cursor)
     }
 
-    private fun event(seq: Long) = HistoryEvent.decode(historyEventWire(uuid(seq.toInt()), seq))
+    private fun event(seq: Long) = testHistoryEvent(uuid(seq.toInt()), seq)
 
     private val HistoryEvent.cursor
         get() = HistoryCursor(id, seqId)

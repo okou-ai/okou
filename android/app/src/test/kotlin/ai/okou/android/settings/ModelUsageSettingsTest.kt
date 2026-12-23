@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.runStep
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -34,7 +35,7 @@ class ModelUsageSettingsTest {
             ) -> ModelUsageSnapshot)? =
             null,
         block: suspend (SettingsApiFixture, ModelUsageSettings, TestTimeSource) -> Unit,
-    ) {
+    ) =
         withSettingsOwner(releases) { api, owner ->
             val fixture = SettingsApiFixture(api)
             val clock = TestTimeSource()
@@ -61,7 +62,6 @@ class ModelUsageSettingsTest {
                 )
             block(fixture, model, clock)
         }
-    }
 
     private suspend fun TestScope.withCreditUsage(
         vararg releases: CompletableDeferred<Unit>,
@@ -78,7 +78,7 @@ class ModelUsageSettingsTest {
             ) -> CreditUsageRecordPage)? =
             null,
         block: suspend (SettingsApiFixture, CreditUsageSettings, TestTimeSource) -> Unit,
-    ) {
+    ) =
         withSettingsOwner(releases) { api, owner ->
             val fixture = SettingsApiFixture(api)
             val clock = TestTimeSource()
@@ -108,7 +108,6 @@ class ModelUsageSettingsTest {
                 )
             block(fixture, model, clock)
         }
-    }
 
     private fun creditRow(
         threadId: String?,
@@ -153,8 +152,7 @@ class ModelUsageSettingsTest {
 
             model.hide()
             fixture.modelUsageStatus = 400
-            model.show("Asia/Shanghai")
-            runCurrent()
+            runStep { model.show("Asia/Shanghai") }
             assertNotNull(model.state.value.data.value)
             assertFalse(model.state.value.data.refreshing)
             model.state.first { it.data.unavailable }
@@ -207,8 +205,7 @@ class ModelUsageSettingsTest {
             assertEquals(ModelUsageRange.Last7Days, sevenDay.selectedRange)
             assertEquals("Dec 11", sevenDay.data.value!!.buckets.first().label)
 
-            releaseToday.complete(Unit)
-            runCurrent()
+            runStep { releaseToday.complete(Unit) }
             assertEquals(ModelUsageRange.Last7Days, model.state.value.selectedRange)
             assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
             assertEquals(
@@ -261,8 +258,7 @@ class ModelUsageSettingsTest {
 
             model.clearUsage()
             assertNull(model.state.value.data.value)
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNull(model.state.value.data.value)
             model.hide()
 
@@ -331,8 +327,7 @@ class ModelUsageSettingsTest {
             entered.await()
             authorized = false
             model.synchronizeAfterSessionFailure()
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNull(model.state.value.data.value)
         }
     }
@@ -524,8 +519,7 @@ class ModelUsageSettingsTest {
                     it.myRange == ModelUsageRange.Yesterday &&
                         it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
                 }
-            releasePage2.complete(Unit)
-            runCurrent()
+            runStep { releasePage2.complete(Unit) }
             assertEquals(listOf("yesterday-1"), switched.myData.value!!.rows.map { it.threadId })
         }
     }
@@ -563,8 +557,7 @@ class ModelUsageSettingsTest {
             model.refreshIfVisible()
             refreshHeld.await()
             repeat(3) { model.refreshIfVisible() }
-            releasePage.complete(Unit)
-            runCurrent()
+            runStep { releasePage.complete(Unit) }
             assertTrue(model.state.value.mySyncPending)
             assertFalse(model.state.value.loadingMore)
             assertEquals(1, model.state.value.myData.value?.rows?.size)
@@ -657,8 +650,7 @@ class ModelUsageSettingsTest {
             fixture.creditUsageMembersStatus = 401
             model.selectTab(CreditUsageTab.Team)
             sessionFailed.await()
-            model.synchronizeAfterSessionFailure()
-            runCurrent()
+            runStep { model.synchronizeAfterSessionFailure() }
 
             assertEquals(1, sessionFailures)
             assertEquals(0, revokedCalls)
