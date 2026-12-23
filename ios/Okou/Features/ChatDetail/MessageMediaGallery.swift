@@ -107,6 +107,7 @@ private struct GalleryPages: View {
   let frame: MessageArtifactCardRead
   @Binding var position: ChatArtifact.Source?
   @Binding var phase: ScrollPhase
+  @State private var displayedRatio: CGFloat?
   let open: (ChatArtifact, Data?) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @LoadableValue private var value: Loadable<MessageArtifactStore.Card>
@@ -133,8 +134,10 @@ private struct GalleryPages: View {
     let data =
       value.data?.thumbnail ?? (value.state == .loading ? placeholder.data?.thumbnail : nil)
     let image = data.flatMap(UIImage.init(data:))
-    let ratio = image.map { max(9.0 / 16, $0.size.width / max(1, $0.size.height)) } ?? 16.0 / 9
-    Color.clear.aspectRatio(ratio, contentMode: .fit)
+    let ratio: CGFloat? =
+      image.map { max(9.0 / 16, $0.size.width / max(1, $0.size.height)) }
+      ?? (value.state == .loading ? nil : 16.0 / 9)
+    Color.clear.aspectRatio(displayedRatio ?? ratio ?? 16.0 / 9, contentMode: .fit)
       .overlay {
         if items.count == 1 {
           page(image, data: data)
@@ -161,7 +164,20 @@ private struct GalleryPages: View {
           .onScrollPhaseChange { _, newPhase in scrollingChanged(to: newPhase) }
         }
       }
-      .animation(reduceMotion ? nil : OkouMotion.transition, value: ratio)
+      .onChange(of: ratio, initial: true) { _, next in
+        resize(to: next)
+      }
+  }
+
+  // Animate the layout transaction so the strip and following message move
+  // together with the image. Keep the previous size until a preview arrives.
+  private func resize(to ratio: CGFloat?) {
+    guard displayedRatio != nil else {
+      displayedRatio = ratio ?? 16.0 / 9
+      return
+    }
+    guard let ratio, ratio != displayedRatio else { return }
+    withAnimation(reduceMotion ? nil : OkouMotion.transition) { displayedRatio = ratio }
   }
 
   private func scrollingChanged(to nextPhase: ScrollPhase) {
