@@ -491,6 +491,65 @@ class MemberPreferencesDebugRunTest {
     }
 
     @Test
+    fun aDebugTapDoesNotDropAnExplicitTimezoneScheduleRepair() = check {
+        openForegroundSettings()
+        triggerTimezoneConflict("Asia/Tokyo")
+        val gate =
+            api.holdWrite(predicate = { it.debugRunDuration != null }) {
+                api.stored.copy(debugRunUntil = Instant.parse("2030-01-02T12:05:00Z"))
+            }
+        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        model.stopDebugRunRefresh()
+        pickTimezone(state.timezone)
+        assertEquals(2, api.requests.size)
+
+        complete(gate)
+        assertEquals(patch(timezone = "Asia/Tokyo"), api.requests.last())
+        assertReadyTimezone("Asia/Tokyo")
+        assertEquals(1, api.reads)
+    }
+
+    @Test
+    fun queuedCutoffReadWaitsForTheDuePreferenceRetry() = check {
+        openForegroundSettings()
+        api.write = { update ->
+            if (api.requests.size == 1) throw httpError(429, retryAfter = 10)
+            api.persist(update)
+        }
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        val gate = api.holdLoad()
+        runStep { model.refreshDebugRun() }
+        advance(10_000)
+        assertWriteTimes(0L, 10_000L)
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertEquals(1, api.reads)
+        complete(gate)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun pausingDuringAnUnconfirmedTapKeepsTheConfirmationRead() = check {
+        openForegroundSettings()
+        val until = Instant.parse("2030-01-02T12:05:00Z")
+        api.write = {
+            api.updateStored { copy(debugRunUntil = until) }
+            throw IOException("lost response")
+        }
+        val gate = api.holdLoad()
+        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        runStep {
+            model.foreground(false)
+            model.stopDebugRunRefresh()
+        }
+        assertEquals(DebugRunDuration.OneHour, state.savingDebugRun)
+        complete(gate)
+        assertEquals(until, state.confirmed.debugRunUntil)
+        assertEquals(DebugRunDuration.OneHour, api.requests.single().debugRunDuration)
+        assertEquals(1, api.reads)
+        assertFalse(state.busy)
+    }
+
+    @Test
     fun clearedOwnerCannotPublishALateDebugDeadline() = check {
         val gate = CompletableDeferred<Unit>()
         api.write = {

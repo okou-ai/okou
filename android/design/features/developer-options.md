@@ -60,8 +60,12 @@ log cutoff.` and read back the cutoff without repeating the action.
 
 Show automatic refresh failures only on Developer options, keeping the last
 confirmed cutoff visible. Leaving the page clears that feedback and cancels
-pending automatic reads. A submitted tap and its confirmation read can finish
-after navigation.
+pending automatic reads. Keep the tapped button pending through confirmation.
+The tap and its readback belong to the workspace and can finish after
+navigation or an Activity pause.
+
+Preserve pending preference edits and time zone schedule repairs during a
+logging request. Run due preference retries before a queued cutoff refresh.
 
 ## Feature switches
 
