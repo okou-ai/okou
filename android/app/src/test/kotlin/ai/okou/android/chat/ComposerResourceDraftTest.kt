@@ -320,19 +320,39 @@ internal class ComposerResourceDraftTest {
 
     @Test
     fun attachmentMetadataMustRoundTripAlongsideReferences() {
-        val upload =
-            """{"type":"file","fileId":"f","filenameSnapshot":"Notes","contentType":"text/plain"}"""
-        fun snapshot(size: String) =
+        fun snapshot(
+            id: String = "f",
+            name: String = "Notes",
+            type: String = "text/plain",
+            size: String = "8",
+        ) =
             Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[$skill,$upload]},"draftAttachments":[
-                    {"id":"f","url":"/notes","filename":"Notes","contentType":"text/plain","size":$size}]}""",
+                    """{"draftUserMessage":{"version":1,"parts":[$skill,
+                    {"type":"file","fileId":"$id","filenameSnapshot":"$name","contentType":"$type"}]},
+                    "draftAttachments":[
+                    {"id":"$id","url":"/notes","filename":"$name","contentType":"$type","size":$size}]}""",
                 )
                 .jsonObject
-        val valid = snapshot("8")
+        val valid = snapshot()
         assertEquals(valid, valid.restore().draftDocument())
-        val invalid = snapshot("\"8\"")
-        assertNull(invalid.editableContent())
-        assertNull(invalid.structuredContent())
+        for (draft in
+            listOf(
+                snapshot(size = "\"8\""),
+                snapshot(id = ""),
+                snapshot(name = ""),
+                snapshot(type = ""),
+            )) {
+            assertNull(draft.editableContent())
+            assertNull(draft.structuredContent())
+        }
+    }
+
+    @Test
+    fun onlyNullRepresentsAnEmptyMessage() {
+        assertEquals(plainDraftDocument(""), plainDraftDocument("").restore().draftDocument())
+        val malformed = document("")
+        assertNull(malformed.editableContent())
+        assertNull(malformed.structuredContent())
     }
 
     @Test
@@ -400,9 +420,37 @@ internal class ComposerResourceDraftTest {
                 """{"type":"additional_info","text":""}""",
                 """{"type":"automation","workflowName":""}""",
                 """{"type":"automation","workflowName":"Run","workflowId":"bad"}""",
+                """{"type":"automation","workflowName":"Run","automationBrief":null}""",
+                """{"type":"source","kind":"slack","href":null}""",
+                """{"type":"source","kind":"slack","href":"relative"}""",
+                """{"type":"source","kind":"slack","href":"not a URL"}""",
+                """{"type":"source","kind":"slack","href":"https://"}""",
+                """{"type":"source","kind":"mcp","clientId":" "}""",
+                """{"type":"source","kind":"mcp","clientId":"id","clientName":null}""",
+                """{"type":"source","kind":"mcp","clientId":"${"x".repeat(2049)}"}""",
+                """{"type":"source","kind":"mcp","clientId":"id","clientName":" "}""",
+                """{"type":"source","kind":"mcp","clientId":"id","clientName":"${"x".repeat(121)}"}""",
                 """$chat,{"type":"source","kind":"slack"}""",
             )) {
             assertNull(invalid, document("$invalid,$artifact").structuredContent())
+        }
+    }
+
+    @Test
+    fun validExternalSourcesSurviveSuggestionSaveAndSend() {
+        for (source in
+            listOf(
+                """{"type":"source","kind":"slack","href":"https://example.org/item"}""",
+                """{"type":"source","kind":"mcp","clientId":"${"x".repeat(2048)}","clientName":"${"n".repeat(120)}"}""",
+            )) {
+            val original = document("$source,$skill")
+            val draft =
+                checkNotNull(EditableComposerDraft().prependSuggestion(original, null, null))
+            assertEquals(original, draft.draftDocument())
+            assertEquals(
+                original["draftUserMessage"],
+                Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
+            )
         }
     }
 

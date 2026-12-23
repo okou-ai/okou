@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3Template as GenerationTemplate
 import java.net.URI
+import java.net.URISyntaxException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -153,20 +154,25 @@ internal fun ComposerMentionTarget.isValidMention(): Boolean =
 
 private val avatarVoiceId = Regex("[A-Za-z0-9._:-]{1,200}")
 
-// The generated model checks types but does not express the URL and avatar constraints.
-private fun JsonObject.hasValidPreview(): Boolean {
-    val value = stringField("previewUrl")?.trimWebWhitespace() ?: return true
+// Preview and external source URLs are optional. Validate them without opening the link.
+internal fun JsonObject.hasValidDraftUrl(key: String): Boolean {
+    val value = stringField(key)?.trimWebWhitespace() ?: return key !in this
     return when (value.substringBefore(':').lowercase()) {
         "http",
         "https" -> value.toHttpUrlOrNull() != null
-        else -> URI.create(value).isAbsolute
+        else ->
+            try {
+                URI(value).isAbsolute
+            } catch (_: URISyntaxException) {
+                false
+            }
     }
 }
 
 private fun JsonObject.hasValidAvatarOptions(): Boolean =
     stringField("titleSnapshot")?.isBlankWebDraft() != true &&
         stringField("voiceId")?.trimWebWhitespace()?.matches(avatarVoiceId) != false &&
-        hasValidPreview()
+        hasValidDraftUrl("previewUrl")
 
 // Use the generated template union to check required fields, enums and unknown keys.
 // Keep the selection in the journal exactly as supplied, including presentation settings.
@@ -184,7 +190,7 @@ private fun JsonObject.isValidTemplate(): Boolean {
         else ->
             selection.values.all {
                 it is JsonPrimitive && it.isString && it.content.isNotEmpty()
-            } && selection.hasValidPreview()
+            } && selection.hasValidDraftUrl("previewUrl")
     }
 }
 

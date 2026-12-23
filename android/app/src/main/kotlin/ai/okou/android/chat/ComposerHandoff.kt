@@ -65,7 +65,7 @@ private fun EditableComposerDraft.handoffParts() =
     if (structuredParts != null || mentions.isNotEmpty() || hasFeedback) messageParts()
     else listOfNotNull(text.takeIf { it.isNotEmpty() }?.let(::textDraftPart))
 
-// The wire model checks field types. Run and workflow references also require valid IDs.
+// The wire model checks field types but omits length, ID and URL constraints.
 private fun JsonObject.validHandoffSource(): Boolean =
     when (val type = stringField("type")) {
         "chat_thread",
@@ -76,8 +76,16 @@ private fun JsonObject.validHandoffSource(): Boolean =
                 (type != "chat_fork" || isStrictUuid(stringField("eventId")))
         "automation" ->
             !stringField("workflowName").isNullOrEmpty() &&
-                ("workflowId" !in this || isStrictUuid(stringField("workflowId")))
-        "source" -> true
+                ("workflowId" !in this || isStrictUuid(stringField("workflowId"))) &&
+                ("automationBrief" !in this || stringField("automationBrief") != null)
+        "source" ->
+            if (stringField("kind") == "mcp") {
+                val id = stringField("clientId").orEmpty()
+                id.length <= 2048 &&
+                    !id.isBlankWebDraft() &&
+                    ("clientName" !in this ||
+                        stringField("clientName").orEmpty().trimWebWhitespace().length in 1..120)
+            } else hasValidDraftUrl("href")
         else -> false
     }
 

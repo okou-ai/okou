@@ -221,6 +221,8 @@ internal fun ComposerDraft.attachmentReferences(): List<ChatAttachmentReference>
             val id = fields.stringField("id") ?: return null
             val filename = fields.stringField("filename") ?: return null
             val type = fields.stringField("contentType") ?: return null
+            // The corresponding file part requires all three fields to be nonempty.
+            if (id.isEmpty() || filename.isEmpty() || type.isEmpty()) return null
             val url = fields.stringField("url") ?: return null
             val size =
                 (fields["size"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
@@ -236,7 +238,9 @@ internal fun ComposerDraft.messageParts(): List<JsonObject>? {
     val message = document as? JsonObject ?: return null
     if (message.keys != setOf("version", "parts") || message["version"] != JsonPrimitive(1))
         return null
-    return (message["parts"] as? JsonArray)?.map {
+    val parts = message["parts"] as? JsonArray ?: return null
+    if (parts.isEmpty()) return null
+    return parts.map {
         val part = it as? JsonObject ?: return null
         if (part.stringField("type") == "feedback" && part["note"] is JsonArray) {
             val note =

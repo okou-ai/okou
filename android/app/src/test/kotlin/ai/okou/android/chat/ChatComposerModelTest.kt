@@ -1254,6 +1254,30 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
     }
 
     @Test
+    fun malformedPresetSourceCannotBecomeAdditionalContext() = checkOpened { service, _, model ->
+        val source = Json.parseToJsonElement("""{"type":"source","kind":"slack"}""").jsonObject
+        val original =
+            plainDraftDocument("Keep", structuredParts = listOf(textDraftPart("Keep"), source))
+        service.drafts[existingRemote] = original
+        val preset =
+            Json.parseToJsonElement(
+                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+                        {"type":"source","kind":"mcp","clientId":" "},
+                        {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
+                    ]}}""",
+                )
+                .jsonObject
+        val result = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, preset)
+        }
+        advanceUntilIdle()
+
+        assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals(original, service.drafts[existingRemote])
+    }
+
+    @Test
     fun refreshDuringSuggestionUsesTheNewerDraftAndAppliesTheCardOnce() =
         checkOpened { service, _, model ->
             val response = service.gate()

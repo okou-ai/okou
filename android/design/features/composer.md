@@ -139,13 +139,15 @@ Back, and returns.
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
-  or malformed references in the body or quote notes. A For You suggestion
-  can keep a forwarded chat with its run, but the same checks apply to text,
-  references and quotes. Leave the draft and card untouched if a quote range
-  is invalid or only one of the range and event ID is present. Each copy of
-  an uploaded file remains independently removable after adding a suggestion.
-  If file parts and attachment rows disagree on the number of copies, filename
-  or content type, leave the draft untouched.
+  or malformed references in the body or quote notes. An empty list of parts
+  in a saved message is invalid. Each uploaded file needs an ID, filename and
+  content type. File parts and attachment rows must agree on these fields
+  and the number of copies. Each copy remains independently removable.
+  A For You suggestion can keep a forwarded chat with its run, but the same
+  checks apply to text, references and quotes. Leave the draft and card
+  untouched if a quote range is invalid or only one of the range and event
+  ID is present. Reject invalid source links and malformed MCP client details
+  in either message, even when keeping the source as additional context.
 
 ### References from another device
 
