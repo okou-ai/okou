@@ -356,6 +356,26 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun templateOnlyBubbleStartsOnTheFirstLineAtDoubleFontScale() {
+        val message =
+            entry(
+                """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"presentation","selection":{"templateId":"deck:review","outputFormat":"pptx"}}}""",
+            )
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+            ) {
+                Box(Modifier.width(288.dp)) { ConversationMessageRow(message) }
+            }
+        }
+        val layout = rawText("Template Weekly Review").textLayoutResult()
+        val rendered = layout.layoutInput.text
+        assertEquals(0, layout.getLineForOffset(rendered.text.indexOf("Template")))
+        assertTrue(layout.lineCount > 1)
+        assertEquals("Weekly Review", rendered.withoutReferenceDecorations())
+    }
+
+    @Test
     fun shortChineseReferencesKeepTheirSymbolsAndClosingPunctuationAtDoubleFontScale() {
         val activity = compose.activity
         val config =

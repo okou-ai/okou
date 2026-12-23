@@ -112,9 +112,12 @@ private val HistoryInlineReference.kind: ReferenceKind
             is HistoryInlineReference.Skill -> ReferenceKind.Skill
         }
 
-// A break belongs before the whole reference. Figure spaces (GL) stay with the type.
+// Allow a break after preceding prose. At the start of a line it can create an empty first line.
+internal const val ReferenceBreak = '\u200b'
+
+// Figure spaces (GL) stay with the type.
 // The direction mark anchors the icon on the LTR side of a mixed-direction boundary.
-private const val ReferenceStart = "\u200b\u2066\u200e"
+private const val ReferenceStart = "\u2066\u200e"
 // A breakable thin space lets following prose wrap with its punctuation.
 private const val ReferenceEnd = "\u2009\u2069"
 private const val Decoration = "reference-decoration"
@@ -327,6 +330,9 @@ internal fun InlineUserText(
             val visual = buildAnnotatedString {
                 for ((index, part) in run.withIndex()) {
                     val kind = part.inlineReference?.kind
+                    val decorationStart = length
+                    if (kind != null && length > 0 && !run[index - 1].text.endsWith('\n'))
+                        append(ReferenceBreak)
                     val start = length
                     val spokenStart = readable.length
                     val links = targets[index]
@@ -342,7 +348,12 @@ internal fun InlineUserText(
                         val display = mark.display(name)
                         append(display)
                         addStyle(colors.referenceStyle, start, length)
-                        addStringAnnotation(Decoration, "", start, start + mark.prefix.length)
+                        addStringAnnotation(
+                            Decoration,
+                            "",
+                            decorationStart,
+                            start + mark.prefix.length,
+                        )
                         var original = 0
                         for (i in mark.prefix.length until display.length) {
                             if (original < name.length && display[i] == name[original]) original++

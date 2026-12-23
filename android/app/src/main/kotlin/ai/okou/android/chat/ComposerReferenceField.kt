@@ -118,11 +118,17 @@ internal fun ComposerReferenceField(
                 // interior out of the cursor path. Apply styles only after all replacements.
                 for (span in spans.asReversed()) {
                     val display = labels[span.target] ?: continue
-                    replace(span.start, span.end, display)
+                    val afterText = span.start > 0 && charAt(span.start - 1) != '\n'
+                    replace(
+                        span.start,
+                        span.end,
+                        if (afterText) "$ReferenceBreak$display" else display,
+                    )
                 }
                 var shift = 0
                 for (span in spans) {
                     val display = labels[span.target] ?: continue
+                    if (charAt(span.start + shift) == ReferenceBreak) shift++
                     val start = span.start + shift
                     addStyle(emphasis, start, start + display.length)
                     shift += display.length - (span.end - span.start)

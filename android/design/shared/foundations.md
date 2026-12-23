@@ -91,7 +91,8 @@ the native selection above it. Decorations never increase line height or
 add an accessibility stop. In a sent message or note, taps open addresses
 and available chats, projects, artifacts and computers by their bound identity.
 
-Move short references to a fresh line together when possible. Keep the type
+Move short references to a fresh line together when possible. A reference
+at the start of a paragraph starts on its first line, even at 200%. Keep the type
 with the start of a longer name and let the full name or path wrap. Allow a
 break after the reference so following prose can wrap with its punctuation.
 Announce type and name once. Keep copy, selection and Find free of decorative marks.
