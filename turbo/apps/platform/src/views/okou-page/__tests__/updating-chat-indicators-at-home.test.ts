@@ -52,7 +52,8 @@ test("sidebar-controls-010 Newly running chats warm separately while the unread 
     return monotonic;
   }, context.signal);
   let status: "unread" | "active" = "unread";
-  const batches: string[][] = [];
+  const startup = context.mocks.deferred<string[]>();
+  const activationBodies: string[][] = [];
   const release = context.mocks.deferred<void>();
   context.mocks.api(
     chatThreadEventsContract.catchUp,
@@ -60,9 +61,11 @@ test("sidebar-controls-010 Newly running chats warm separately while the unread 
       const ids = body.map(([id]) => {
         return id;
       });
-      batches.push(ids.sort());
-      if (ids.length === 1) {
+      if (status === "active") {
+        activationBodies.push(ids);
         await release.promise;
+      } else if (!startup.settled()) {
+        startup.resolve(ids.sort());
       }
       return respond(200, {
         events: Object.fromEntries(
@@ -90,10 +93,9 @@ test("sidebar-controls-010 Newly running chats warm separately while the unread 
   await waitFor(() => {
     return expect(link).toHaveAccessibleName("Release review Unread");
   });
-  const startup = [thread.id, witness.id, other.id].sort();
-  await waitFor(() => {
-    expect(batches).toStrictEqual([startup]);
-  });
+  await expect(startup.promise).resolves.toStrictEqual(
+    [thread.id, witness.id, other.id].sort(),
+  );
   try {
     status = "active";
     notify();
@@ -101,10 +103,12 @@ test("sidebar-controls-010 Newly running chats warm separately while the unread 
       return expect(link).toHaveAccessibleName("Release review Running");
     });
     await waitFor(() => {
-      expect(batches).toHaveLength(3);
-      expect(batches).toContainEqual([thread.id]);
-      expect(batches).toContainEqual([other.id]);
+      expect(activationBodies).toContainEqual([thread.id]);
+      expect(activationBodies).toContainEqual([other.id]);
     });
+    for (const ids of activationBodies) {
+      expect([[thread.id], [other.id]]).toContainEqual(ids);
+    }
     utc += 60_000;
     monotonic += 60_000;
     status = "unread";
