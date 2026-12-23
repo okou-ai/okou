@@ -23,7 +23,7 @@ python3 desktop/scripts/node_app.py "$TARGET_TRIPLE" "$RUNNER_TEMP/node.zip" --s
 
 # The signed LaunchAgent consults the CLI to pick up a verified update at startup.
 OKOU_NODE_APP_ZIP="$RUNNER_TEMP/node.zip" cargo build --release --locked \
-  --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node
+  --manifest-path crates/Cargo.toml --target "$TARGET_TRIPLE" -p okou-node --features legacy-update-probe
 cli="crates/target/$TARGET_TRIPLE/release/okou-node"
 codesign --force --sign "$identity" --identifier ai.okou.node.cli --options runtime --timestamp "$cli"
 codesign --verify --strict "$cli"

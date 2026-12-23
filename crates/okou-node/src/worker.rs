@@ -1,7 +1,7 @@
 //! Node 1.33.0 starts a candidate as `worker` and checks its version before
 //! installing it. Only answer that single challenge on the inherited socket.
-use crate::config::NODE_VERSION;
-use crate::node::frame::{read_json, write_json};
+use okou_node::config::NODE_VERSION;
+use okou_node::node::frame::{read_json, write_json};
 use std::{future::poll_fn, io, os::fd::AsFd, os::unix::net::UnixStream as Socket};
 use tokio::net::UnixStream;
 use tokio_util::compat::{FuturesAsyncReadCompatExt, TokioAsyncReadCompatExt};

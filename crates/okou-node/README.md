@@ -308,7 +308,11 @@ okou-node status           # compare CLI and running versions
 Owners can also request an update from the Computers list or with
 `okou remote update <connection-id>` for an online managed service.
 The node verifies the GitHub Actions release workflow's Sigstore provenance
-and platform checksum, then probes the worker before replacing the executable.
+and platform checksum, then runs the candidate with `probe-update` and checks
+its version before replacing the executable. Standalone release binaries
+also enable `legacy-update-probe` because the 1.33.0 updater downloads the
+latest release directly and checks its version over a local worker socket.
+Desktop helpers, Android hosts and Guest nodes do not serve as update candidates.
 If the CLI is already current but the running service is older, it still
 restarts the service. A stopped service stays stopped. Restart foreground
 processes yourself.

@@ -65,6 +65,10 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     }
 }
 
+fn interactive_control(claims: &TicketClaims, client: &ClientInfo) -> bool {
+    claims.service == Some(Service::Control) && claims.owner && client.kind == "web"
+}
+
 /// Checks whether `claims` and `client` are permitted to open a parsed device target.
 pub(super) fn authorize_device_target(
     target: Target<'_>,
@@ -80,9 +84,7 @@ pub(super) fn authorize_device_target(
     if !claims.allows(scope) {
         return Err(format!("Ticket scope does not allow {scope}"));
     }
-    if matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL)
-        && (claims.service != Some(Service::Control) || !claims.owner || client.kind != "web")
-    {
+    if matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL) && !interactive_control(claims, client) {
         return Err("Interactive streams require a browser Control session".into());
     }
     if client.kind == "web" && !browser_allowed {
@@ -137,6 +139,12 @@ impl SessionPolicy {
 
     pub fn claims(&self) -> &TicketClaims {
         &self.claims
+    }
+
+    pub(super) fn supports_stream_grants(&self) -> bool {
+        interactive_control(&self.claims, &self.client)
+            && self.claims.access_version.is_some()
+            && (self.claims.allows(SCOPE_TERMINAL) || self.claims.allows(SCOPE_SCREEN))
     }
 
     pub fn ticket_exp(&self) -> u64 {
@@ -271,6 +279,37 @@ mod tests {
             };
             assert!(authorize_device_target(target, &agent, &web).is_err());
         }
+    }
+
+    #[test]
+    fn stream_grants_are_advertised_only_to_interactive_viewers() {
+        let advertised = |ticket, kind| {
+            SessionPolicy::admit(
+                LinkKind::Iroh {
+                    endpoint_id: "host".into(),
+                    path: "direct".into(),
+                },
+                [super::super::iroh::CONTROL_VERSION; 2],
+                ticket,
+                client(kind),
+            )
+            .unwrap()
+            .supports_stream_grants()
+        };
+        let mut owner = claims(true, SUB, &[SCOPE_TERMINAL]);
+        assert!(!advertised(owner.clone(), "web"));
+        owner.access_version = Some(crate::node::ticket::AccessVersion {
+            generation: 1,
+            member_id: Some("alice".into()),
+            control: 0,
+            network: 0,
+        });
+        assert!(advertised(owner.clone(), "web"));
+        assert!(!advertised(owner.clone(), "cli"));
+        owner.scope = vec![SCOPE_SCREEN.into()];
+        assert!(advertised(owner.clone(), "web"));
+        owner.scope = vec![SCOPE_FS.into()];
+        assert!(!advertised(owner, "web"));
     }
 
     #[test]

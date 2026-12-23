@@ -1,5 +1,7 @@
 #[cfg(target_os = "macos")]
 mod mac_bundle;
+#[cfg(feature = "legacy-update-probe")]
+mod worker;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -36,6 +38,7 @@ enum Command {
     #[cfg(all(target_os = "macos", bundled_node_app))]
     #[command(hide = true)]
     PrepareApp,
+    #[cfg(feature = "legacy-update-probe")]
     #[command(hide = true)]
     Worker,
     #[command(hide = true)]
@@ -212,7 +215,8 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             println!("{NODE_VERSION}");
             Ok(())
         }
-        Command::Worker => okou_node::update::answer_worker_probe()
+        #[cfg(feature = "legacy-update-probe")]
+        Command::Worker => worker::answer_worker_probe()
             .await
             .map_err(|e| e.to_string()),
         Command::Sandbox { run_id } => okou_node::node::sandbox::run(run_id).await,
