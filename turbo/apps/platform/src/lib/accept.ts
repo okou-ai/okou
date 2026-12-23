@@ -173,8 +173,9 @@ interface AcceptOptions {
 /**
  * Awaits a typed API response and returns it if the status code is in `codes`.
  * Otherwise throws an `ApiError` and, by default, shows a toast. A 401
- * propagates without a toast or request replay. A force-upgrade response (426)
- * aborts the root lifecycle before reaching `accept()`.
+ * reaching this layer propagates without a toast or further retries.
+ * A force-upgrade response (426) aborts the root lifecycle before reaching
+ * `accept()`.
  *
  * Browser network failures propagate without showing their raw error message.
  *
