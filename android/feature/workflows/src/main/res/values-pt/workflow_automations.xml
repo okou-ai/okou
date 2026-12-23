@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">Ações para %1$s</string>
+    <string name="workflow_cron">Cron personalizado</string>
+    <string name="workflow_date">Data</string>
+    <string name="workflow_once">Uma vez</string>
+    <string name="workflow_future_time">Escolha uma data e hora futuras válidas.</string>
+    <string name="workflow_time_gap">Este horário não existe neste fuso. Escolha outro horário ou fuso.</string>
+    <string name="workflow_time_overlap">Este horário ocorre duas vezes. Escolha a diferença em relação ao UTC.</string>
+    <string name="workflow_interval">Intervalo</string>
+    <string name="workflow_interval_summary">Intervalo · %1$d s</string>
+    <string name="workflow_interval_help">A primeira execução pode começar já. O intervalo começa ao fim de cada execução.</string>
+    <string name="workflow_duration_error">Digite uma duração inteira de 1 a 2.147.483.647 segundos.</string>
+    <string name="workflow_unit">Unidade</string>
+    <string name="workflow_seconds">Segundos</string>
+    <string name="workflow_minutes">Minutos</string>
+    <string name="workflow_hours">Horas</string>
+    <string name="workflow_add_condition">Adicionar condição</string>
+    <string name="workflow_add_term">Adicionar termo</string>
+    <string name="workflow_remove">Remover</string>
+    <string name="workflow_all_mail">Todos os e-mails recebidos</string>
+    <string name="workflow_choose_condition">Escolha um filtro</string>
+    <string name="workflow_mail_help">O e-mail deve atender a todas as condições. Deixe o assunto em branco para ignorá-lo.</string>
+    <string name="workflow_change_failed">A ação não foi confirmada. Confira o resultado antes de tentar de novo.</string>
+    <string name="workflow_delete_automation">Excluir automação</string>
+    <string name="workflow_delete_rule_note">Excluir “%1$s” e cancelar os gatilhos pendentes? Os chats e as execuções iniciadas serão mantidos.</string>
+</resources>

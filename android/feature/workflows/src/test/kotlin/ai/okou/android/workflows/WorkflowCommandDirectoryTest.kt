@@ -128,7 +128,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
         openWorkflow(tab = WorkflowTab.Automations)
         val saved = CompletableDeferred<WorkflowAutomation>()
         service.createRule = { _, _ -> saved.await() }
-        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC")))
+        editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
         assertTrue(ui.writing)
         selectAndRun(null)
         showDirectory(false)

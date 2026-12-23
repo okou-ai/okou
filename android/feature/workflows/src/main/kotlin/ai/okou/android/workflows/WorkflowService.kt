@@ -86,6 +86,8 @@ internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     )
 
 internal interface WorkflowOperations : ComposerWorkflowService {
+    suspend fun deleteAutomation(id: String)
+
     suspend fun workflows(): Workflows
 
     suspend fun workflow(id: String): WorkflowDetail
@@ -134,6 +136,9 @@ private class HttpWorkflowOperations(private val transport: ApiTransport) : Work
                 recordComposerWorkflowUse(it, RecordComposerWorkflowUseRequest(ids))
             }
             .workflowIds
+
+    override suspend fun deleteAutomation(id: String) =
+        transport.writeNoContent(service) { deleteWorkflowAutomation(it, id) }
 
     override suspend fun workflows(): Workflows =
         transport.read(service) { workflows(it, WorkflowsQuery()) }
