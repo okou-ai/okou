@@ -42,6 +42,7 @@ import {
 } from "../okou-page/chat-draft.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { debounceCommand, detach, Reason, settle } from "../utils.ts";
+import type { ChatRunModelSelection } from "./chat-event-state.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import { createChatComposerLayoutOnRef } from "./chat-layout.ts";
 import { createChatRunUsageSignals } from "./chat-run-usage.ts";
@@ -574,7 +575,7 @@ function createRenderedChatGroups(
     // Keep the same turns as the status and follow-up projections.
     const { activeGroups, allGroups } = get(semanticGroups$);
     // Resolve each run before windowing can separate a reply from its prompt.
-    const modelsByRun = new Map<string, string>();
+    const modelsByRun = new Map<string, ChatRunModelSelection>();
     const groups = allGroups.map(({ role, events }) => {
       return {
         beginEventId: events[0]!.event.id,
@@ -734,16 +735,14 @@ const registerUserMessageRenderDocument$ = command(
 
 function enrichedChatEventsFromSemantic(
   entries: readonly SemanticChatEventState[],
-  modelsByRun: Map<string, string>,
+  modelsByRun: Map<string, ChatRunModelSelection>,
 ): EnrichedChatEvent[] {
   return entries.map((entry) => {
     const { event, isQueued, inputCreatedAt, inputOriginId } = entry;
     const { runId } = event;
     let runModel = runId === undefined ? undefined : modelsByRun.get(runId);
     if (runModel === undefined && "userMessage" in event) {
-      runModel = modelSelectionFromUserMessage(
-        event.userMessage,
-      )?.selectedModel;
+      runModel = modelSelectionFromUserMessage(event.userMessage);
       if (runId !== undefined && runModel !== undefined) {
         modelsByRun.set(runId, runModel);
       }

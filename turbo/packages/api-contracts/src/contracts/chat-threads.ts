@@ -592,6 +592,7 @@ export const chatThreadUsageContract = c.router({
     headers: authHeadersSchema,
     pathParams: chatThreadIdPathParamsSchema,
     body: object({
+      includeReasoningEffort: boolean().optional(),
       chatEventIds: array(uuid())
         .min(1)
         .max(CHAT_THREAD_USAGE_RUN_LIMIT)
@@ -608,6 +609,7 @@ export const chatThreadUsageContract = c.router({
     ),
     responses: {
       200: object({
+        reasoningEfforts: record(uuid(), reasoningEffortSchema).optional(),
         runs: array(
           object({
             runId: uuid(),

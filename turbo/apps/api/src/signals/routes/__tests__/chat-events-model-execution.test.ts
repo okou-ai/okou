@@ -8,6 +8,7 @@ import {
 import { userModelPreferenceContract } from "@okouai/api-contracts/contracts/user-model-preference";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { boolean, literal, object as zObject } from "zod";
 
@@ -35,6 +36,7 @@ import {
   mockClaudeCodeTokenEndpoint,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
+import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -343,11 +345,15 @@ describe("personal Codex subscription native execution", () => {
         return Promise.reject(new Error("KMS decryption unavailable"));
       });
 
-      const { execution } = await sendPromptAndClaim(actor, runnerGroup, {
-        prompt: "Run fast GPT-6.1 Sol on native Codex",
-        model: "gpt-6.1-sol",
-        runOptions: { codexServiceTier: "fast", reasoningEffort: "high" },
-      });
+      const { execution, threadId, runId } = await sendPromptAndClaim(
+        actor,
+        runnerGroup,
+        {
+          prompt: "Run fast GPT-6.1 Sol on native Codex",
+          model: "gpt-6.1-sol",
+          runOptions: { codexServiceTier: "fast", reasoningEffort: "high" },
+        },
+      );
 
       expect(execution.cliAgentType).toBe("codex");
       expect(execution.environment).toMatchObject({
@@ -370,6 +376,27 @@ describe("personal Codex subscription native execution", () => {
         },
       });
       expect(execution.billableFirewalls).toStrictEqual([]);
+
+      const readEffort = async () => {
+        signIn(actor);
+        const { body } = await accept(
+          chatThreadUsageApi.read({
+            headers,
+            params: { id: threadId },
+            body: {
+              chatEventIds: [runId, randomUUID()],
+              includeReasoningEffort: true,
+            },
+          }),
+          [200],
+        );
+        return body.reasoningEfforts;
+      };
+      await expect(readEffort()).resolves.toBeUndefined();
+      await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.ChatReplyModelAvatar]: true,
+      });
+      await expect(readEffort()).resolves.toStrictEqual({ [runId]: "high" });
     },
   );
 

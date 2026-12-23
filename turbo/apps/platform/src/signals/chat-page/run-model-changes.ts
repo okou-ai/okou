@@ -11,14 +11,7 @@ export function modelSelectionFromUserMessage(
   const modelPart = document?.parts.find((part) => {
     return part.type === "model";
   });
-  return modelPart?.type === "model"
-    ? {
-        selectedModel: modelPart.selectedModel,
-        ...(modelPart.serviceTier === undefined
-          ? {}
-          : { serviceTier: modelPart.serviceTier }),
-      }
-    : undefined;
+  return modelPart?.type === "model" ? modelPart : undefined;
 }
 
 function modelChangeRunKey(

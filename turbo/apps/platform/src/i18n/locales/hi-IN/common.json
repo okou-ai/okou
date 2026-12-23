@@ -2402,6 +2402,7 @@
       "keepGoing": "जारी रखें",
       "keepGoingAt": "चलते रहें · {{timestamp}}",
       "modelChangedTo": "मॉडल को {{model}} में बदल दिया गया है",
+      "modelWorkedFor": "{{model}} ने {{duration}} तक काम किया",
       "relatedArtifactCount_one": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifactCount_other": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifacts": "संबंधित आर्टिफ़ैक्ट",

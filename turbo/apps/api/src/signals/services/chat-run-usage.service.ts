@@ -21,6 +21,7 @@ import {
   pgInt8ToSafeIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
+import { canonicalChatInputModelSelection } from "./canonical-chat-event-read.service";
 import { writeDb$ } from "../external/db";
 import {
   modelCatalog$,
@@ -194,6 +195,7 @@ export const readChatThreadUsage$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly chatEventIds: readonly string[];
+      readonly includeReasoningEffort: boolean;
     },
     signal: AbortSignal,
   ) => {
@@ -238,8 +240,33 @@ export const readChatThreadUsage$ = command(
       ? await get(modelCatalog$)
       : undefined;
     signal.throwIfAborted();
-    return {
-      runs: groupTurnUsage(rows, catalog),
-    };
+    const runs = groupTurnUsage(rows, catalog);
+    if (!args.includeReasoningEffort) {
+      return { runs };
+    }
+
+    // Claimed inputs survive usage rollup and can have no billable usage at all.
+    const inputs = await db
+      .select({
+        runId: chatEvents.id,
+        selection: canonicalChatInputModelSelection(),
+      })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.chatThreadId, args.threadId),
+          eq(chatEvents.id, chatEvents.runId),
+          inArray(chatEvents.id, uniqueIds),
+        ),
+      );
+    signal.throwIfAborted();
+    const reasoningEfforts = Object.fromEntries(
+      inputs.flatMap(({ runId, selection }) => {
+        return selection?.reasoningEffort
+          ? [[runId, selection.reasoningEffort] as const]
+          : [];
+      }),
+    );
+    return { runs, reasoningEfforts };
   },
 );

@@ -5,6 +5,7 @@ import {
 } from "@okouai/api-contracts/client/chat-threads";
 import type {
   ChatEventUsagePayload,
+  ReasoningEffort,
   ChatThreadRunEstimate,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -14,8 +15,14 @@ import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
 
+interface ChatRunUsage {
+  readonly runId: string;
+  readonly usage: ChatEventUsagePayload | undefined;
+  readonly reasoningEffort: ReasoningEffort | undefined;
+}
+
 export const emptyChatRunUsage$ = computed(
-  (): Promise<ChatEventUsagePayload | undefined> => {
+  (): Promise<ChatRunUsage | undefined> => {
     return Promise.resolve(undefined);
   },
 );
@@ -36,7 +43,7 @@ const ESTIMATE_REFRESH_INTERVAL_MS = 5000;
 
 export interface ChatRunUsageSignals {
   readonly runId: string;
-  readonly usage$: Computed<Promise<ChatEventUsagePayload | undefined>>;
+  readonly usage$: Computed<Promise<ChatRunUsage | undefined>>;
   readonly estimate$: Computed<Promise<ChatThreadRunEstimate | undefined>>;
 }
 
@@ -59,16 +66,26 @@ function createRunUsageSignals(
     }
     get(usageRevision$);
     const client = get(apiClient$)(chatThreadUsageContract);
+    const features = await get(featureSwitches$);
     const result = await accept(
       client.read({
         params: { id: threadId },
-        body: { chatEventIds: [runId] },
+        body: {
+          chatEventIds: [runId],
+          ...(features[FeatureSwitchKey.ChatReplyModelAvatar]
+            ? { includeReasoningEffort: true }
+            : {}),
+        },
       }),
       [200],
     );
-    return result.body.runs.find((run) => {
-      return run.runId === runId;
-    })?.usage;
+    return {
+      runId,
+      usage: result.body.runs.find((run) => {
+        return run.runId === runId;
+      })?.usage,
+      reasoningEffort: result.body.reasoningEfforts?.[runId],
+    };
   });
   const estimateRefresh$ = state({ count: 0, at: monotonicNow() });
   const estimate$ = computed(async (get) => {

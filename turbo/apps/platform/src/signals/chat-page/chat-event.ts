@@ -34,6 +34,7 @@ import {
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
 } from "./chat-thread-event-sourcing.ts";
+import type { ChatRunModelSelection } from "./chat-event-state.ts";
 import type { ChatEvent } from "./chat-event-types.ts";
 import type { VoicePlayer } from "./voice-player.ts";
 import type { ArtifactSignals } from "./artifact-card-signals.ts";
@@ -105,7 +106,7 @@ export type EnrichedChatEvent = ChatEvent & {
   /** The parsed body, present once the event entered the render window. */
   tree: Root | undefined;
   isQueued: boolean;
-  runModel?: string;
+  runModel?: ChatRunModelSelection;
   /** The user's submission time, preserved across delivery replacement events. */
   inputCreatedAt?: string;
   /** The first input of a delivery replacement chain, for a stable identity. */
@@ -118,7 +119,7 @@ export interface ChatEventGroup {
   beginEventId: string;
   role: "user" | "assistant";
   events: EnrichedChatEvent[];
-  runModel?: string;
+  runModel?: ChatRunModelSelection;
   /** Only the current response can ask for input. */
   question?: ElicitationActionSignals;
   /** Only the last eligible assistant group in a run shows its usage chip. */

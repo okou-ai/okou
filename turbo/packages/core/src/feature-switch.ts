@@ -169,7 +169,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatReplyModelAvatar]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show the model logo in place of Okou’s avatar beside each chat reply.",
+      "Show each reply’s model logo and include its model, effort and speed alongside the work duration.",
     enabled: false,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {

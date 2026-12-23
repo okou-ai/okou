@@ -2402,6 +2402,7 @@
       "keepGoing": "Keep going",
       "keepGoingAt": "Keep going · {{timestamp}}",
       "modelChangedTo": "Model changed to {{model}}",
+      "modelWorkedFor": "{{model}} worked for {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artifact",
       "relatedArtifactCount_other": "{{formattedCount}} artifacts",
       "relatedArtifacts": "Related artifacts",
