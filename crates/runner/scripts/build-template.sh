@@ -121,7 +121,9 @@ AGY_VERSION="1.6.2"
 AGY_BUILD="5702762789470208"
 GWSCLI_VERSION="1.0.24.1047115588"
 XURL_VERSION="1.3.4"
-AGENT_BROWSER_VERSION="0.39.4-vm0.1"
+AGENT_BROWSER_VERSION="0.45.1"
+AGENT_BROWSER_X64_SHA256="02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603"
+AGENT_BROWSER_ARM64_SHA256="dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3"
 PNPM_VERSION="12.30.1"
 UV_VERSION="0.14.0"
 YQ_VERSION="4.55.1"
@@ -551,24 +553,26 @@ install_runtimes() {
     rmdir "$work_dir"
   '
 
-  # agent-browser CLI (vm0 fork with opt-in native system root certificate support)
-  sudo chroot "$ROOTFS_DIR" bash -c "
-    ARCH=\$(dpkg --print-architecture)
-    case \"\$ARCH\" in
-      amd64)
-        PLATFORM=\"linux-x64\"
-        ;;
-      arm64)
-        PLATFORM=\"linux-arm64\"
-        ;;
-      *) echo \"Unsupported architecture: \$ARCH\" >&2; exit 1 ;;
+  # Upstream supports the guest's system roots for CDP, WSS and providers.
+  sudo chroot "$ROOTFS_DIR" env AGENT_BROWSER_VERSION="$AGENT_BROWSER_VERSION" \
+    AGENT_BROWSER_X64_SHA256="$AGENT_BROWSER_X64_SHA256" \
+    AGENT_BROWSER_ARM64_SHA256="$AGENT_BROWSER_ARM64_SHA256" bash -c '
+    set -euo pipefail
+    case "$(dpkg --print-architecture)" in
+      amd64) platform=linux-x64; digest=$AGENT_BROWSER_X64_SHA256 ;;
+      arm64) platform=linux-arm64; digest=$AGENT_BROWSER_ARM64_SHA256 ;;
+      *) echo "Unsupported agent-browser architecture" >&2; exit 1 ;;
     esac
-    DOWNLOAD_BASE_URL=\"https://github.com/okou-ai/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}\"
-    curl -fsSL \"\${DOWNLOAD_BASE_URL}/agent-browser-\${PLATFORM}\" -o /tmp/agent-browser
-    install -m 0755 /tmp/agent-browser /usr/local/bin/agent-browser
-    rm /tmp/agent-browser
-    test \"\$(/usr/local/bin/agent-browser --version)\" = \"agent-browser ${AGENT_BROWSER_VERSION}\"
-  "
+    work_dir=$(mktemp -d)
+    cd "$work_dir"
+    curl -fsSL "https://github.com/vercel-labs/agent-browser/releases/download/v${AGENT_BROWSER_VERSION}/agent-browser-${platform}" -o agent-browser
+    echo "$digest  agent-browser" | sha256sum -c -
+    install -m 0755 agent-browser /usr/local/bin/agent-browser
+    test "$(/usr/local/bin/agent-browser --version)" = "agent-browser $AGENT_BROWSER_VERSION"
+    rm -f agent-browser
+    cd /
+    rmdir "$work_dir"
+  '
 
   # Google distributes the official Workspace CLI through rolling downloads.
   sudo chroot "$ROOTFS_DIR" env GWSCLI_VERSION="$GWSCLI_VERSION" bash -c '

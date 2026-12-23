@@ -186,8 +186,11 @@ The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
 stream starts with `tabs` for one profile, `action` for one operation, or
 `bind` with its profile ID and
 either an opaque tab handle or a request for a new tab. Binding pins the
-stream to one connection generation. Further frames are method and parameter
-pairs with one outstanding request at a time. The extension reconstructs
+stream to one connection generation. Updated extensions include `pageDriver: 1`
+alongside `origin` and `background` in the bind reply. Older clients ignore
+the extra field. A client requiring upstream form and click support rejects
+a binding without it before exposing a page endpoint. Further frames are
+method and parameter pairs with one outstanding request at a time. The extension reconstructs
 supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
 
@@ -196,19 +199,21 @@ the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
 The Node supplies it to the extension for both bindings and actions. A stream
 label or caller-provided thread ID cannot authorize access to task state.
 
-For a bound tab, the CLI may opt in to chunked snapshots by including
-`okouSnapshotChunks: true` in `Accessibility.getFullAXTree` parameters. The
+For a bound tab, the CLI may opt in to chunked snapshots and screenshots by
+including `okouSnapshotChunks: true` in the `Accessibility.getFullAXTree` or
+`Page.captureScreenshot` parameters. The
 extension consumes the option locally. A complete native reply of at most
 1,000,000 UTF-8 bytes keeps the ordinary single-response format. An older
 extension ignores the option. Without opt-in, the size limit still applies.
 
-For larger replies, the extension retains one filtered `{nodes}` JSON value
-per binding (up to 16 MiB) and returns `{snapshotId, offset, total, chunk, done}`.
+For larger replies, the extension retains one filtered `{nodes}` snapshot or
+`{data}` PNG screenshot per binding (up to 16 MiB of UTF-8 JSON) and returns
+`{snapshotId, offset, total, chunk, done}`.
 Each `chunk` encodes 384 KiB of bytes as Base64, except for the shorter final
 block. The CLI requests the next block with `Okou.readSnapshotChunk` and
 `{snapshotId, offset}` on the same stream. Offsets and totals count decoded
 bytes. The CLI verifies the sequence and decodes UTF-8 only after receiving
-the entire snapshot. Completion, a new snapshot, navigation, release or a
+the entire reply. Completion, a new snapshot or screenshot, navigation, release or a
 60-second expiry discards the retained bytes. A failed read never resumes
 against another document.
 

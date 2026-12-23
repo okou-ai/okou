@@ -441,7 +441,7 @@ const useCommand = new Command()
     `\nNotes:
   - Default to Cloud Browser. Only for an explicitly selected computer, use browser profiles --connection-id <id> --json, then --connection-id and --profile-id together. Never fall back on failure.
   - For multiple profiles, attach each independently and use its returned agentBrowserSession. Never use an alias alone to verify an account. To operate an existing tab, choose a unique target with browser tabs or ask the user to pick it in the extension.
-  - On Mac, keep secrets out of commands. Leave private input to the user. Release the session on takeover or completion. The following lease and shared window instructions apply only to Cloud Browser.
+  - On Mac, use agent-browser --session <returned session> for page operations, including screenshot. Start with snapshot -i and verify effects. Never replay an uncertain write. Keep secrets out of commands. Leave private input to the user. Release the session on takeover or completion. The following lease and shared window instructions apply only to Cloud Browser.
   - The browser outlives this run; the user can keep working in it from the viewer link
   - Okou reclaims it after ${BROWSER_IDLE_LEASE_MINUTES} idle minutes
   - \`okou browser use\` restores a reclaimed browser's login profile and reopens saved tab URLs when possible
@@ -741,7 +741,8 @@ export const browserCommand = new Command()
     "after",
     `
 Examples:
-  Mac Chrome actions:        okou browser action --help
+  Manage Mac Chrome profile: okou browser action --help
+  Attach a Mac Chrome tab:   okou browser use --help
   Attach or resume:          okou browser use
   Inspect existing tabs:     okou browser tab list
   Select an existing tab:    okou browser tab select t2
