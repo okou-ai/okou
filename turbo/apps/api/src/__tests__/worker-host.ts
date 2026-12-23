@@ -80,7 +80,7 @@ export function workerHost(options?: {
   readonly apnsProvider?: HttpHandler;
   readonly gcpMtls?: RequestRuntime["gcpMtls"];
   readonly onFirstTask?: () => void;
-  readonly withholdWakes?: boolean;
+  readonly rejectWakes?: boolean;
 }) {
   const workflowKeys: string[] = [];
   const workflows: Promise<unknown>[] = [];
@@ -102,8 +102,8 @@ export function workerHost(options?: {
         onFirstTask?.();
         onFirstTask = undefined;
         workflowKeys.push(params.apiTask);
-        if (options?.withholdWakes) {
-          return Promise.resolve();
+        if (options?.rejectWakes) {
+          return Promise.reject(new Error("Workflow creation unavailable"));
         }
         return createLocalTask(params.apiTask, () => {
           const runtime = new ApiTaskRunner(executionContext, bindings);

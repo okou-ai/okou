@@ -16,6 +16,7 @@ import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
+import { flushApiTasksForTest } from "./api-task-host";
 import { localHyperdrive, workerHost } from "./worker-host";
 import { testContext } from "./test-context";
 
@@ -155,15 +156,32 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
   expect(directRequests).toStrictEqual([]);
 });
 
-test("worker-lifecycle-009 persists the terminal chat event when the Guest disconnects during completion", async () => {
+// Chat delivery invalidates indicators. Settlement refreshes authorization cards.
+function captureTerminalSignals() {
+  const signals: string[] = [];
+  captureAblyPublications(context, {
+    onPublish({ name }) {
+      if (
+        name === "chatIndicatorsChanged" ||
+        name === "desktopShellAuthorizationChanged"
+      ) {
+        signals.push(name);
+      }
+    },
+  });
+  return signals;
+}
+
+test("worker-lifecycle-009 leaves delivery and settlement for fresh Workers when the Guest disconnects and wakes fail", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish this turn" });
+  const signals = captureTerminalSignals();
   const client = new AbortController();
   const started = createDeferredPromise<void>(context.signal);
   const host = workerHost({
     onFirstTask: started.resolve,
-    withholdWakes: true,
+    rejectWakes: true,
   });
   const response = host.request("/api/webhooks/run/complete", {
     method: "POST",
@@ -175,24 +193,38 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
     body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
   });
 
-  // Disconnect as the private Workflow is woken. Drop the wake and let a fresh host consume the receipt.
+  // An unsuccessful handoff must leave both effects unclaimed.
   await started.promise;
   client.abort();
+  await response;
+  run.trackedEntry.done = true;
   expect(host.workflows).toHaveLength(0);
-  expect(host.workflowKeys.length).toBeGreaterThan(0);
+  expect(signals).toStrictEqual([]);
+  expect(host.workflowKeys).toHaveLength(1);
+  const delivery = workerHost({ rejectWakes: true });
+  const [id] = host.workflowKeys;
+  await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe(
+    "completed",
+  );
+  await expect(delivery.tasks.consumeContinuation(id)).resolves.toBe("idle");
+  expect(signals).toStrictEqual(["chatIndicatorsChanged"]);
+
+  // Delivery also wakes the released-slot pick and push. Recover each key once.
   const recovery = workerHost();
-  for (const id of host.workflowKeys) {
-    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe(
+  for (const key of delivery.workflowKeys) {
+    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe(
       "completed",
     );
-    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe("idle");
+    await expect(recovery.tasks.consumeContinuation(key)).resolves.toBe("idle");
   }
+  expect(signals).toStrictEqual([
+    "chatIndicatorsChanged",
+    "desktopShellAuthorizationChanged",
+  ]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
   );
-  await response;
-  run.trackedEntry.done = true;
   expect(
     rows.filter((row) => {
       return row.runId === run.runId && row.eventType === "run.completed";
@@ -204,6 +236,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
+  const signals = captureTerminalSignals();
   const hosts = [workerHost(), workerHost()];
   const responses = await Promise.all(
     hosts.map(async (host) => {
@@ -219,12 +252,12 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
       return await response.json();
     }),
   );
-  await Promise.all(
-    hosts.flatMap((host) => {
-      return host.workflows;
-    }),
-  );
+  await flushApiTasksForTest();
   run.trackedEntry.done = true;
+  expect(signals).toStrictEqual([
+    "chatIndicatorsChanged",
+    "desktopShellAuthorizationChanged",
+  ]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,

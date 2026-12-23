@@ -12,7 +12,7 @@ import { bodyResultOf } from "../context/request";
 import { requestIO } from "../context/request-io";
 import type { RouteEntry } from "../route-entry";
 import { operationKey } from "../services/api-continuation-input";
-import { consumeContinuation } from "../services/api-continuation.service";
+import { wakeContinuation } from "../services/api-continuation.service";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
@@ -107,29 +107,21 @@ const dispatchCompletion$ = command(
           )
         : undefined;
 
-      // The terminal marker, slot release and both obligations committed
-      // together. Start promptly while connected. A disconnected request
-      // leaves any unclaimed work for the scheduled Workflow scan.
+      // Both tasks are durable. Only the Workflow should claim delivery on
+      // Workers, so losing the HTTP invocation cannot strand its attempt.
       const { runId } = result.sideEffects;
-      for (const kind of [
-        "terminal-delivery",
-        "terminal-settlement",
-      ] as const) {
-        const outcome = await settleIncludingAbort(() => {
-          return consumeContinuation(
-            AbortSignal.timeout(90_000),
-            operationKey(kind, runId),
-            requestIO().wake,
-          );
-        });
-        signal.throwIfAborted();
-        if (!outcome.ok || outcome.value === "failed") {
-          L.error("Terminal task requires reconciliation", { runId, kind });
-        }
+      const outcome = await settleIncludingAbort(() => {
+        return wakeContinuation(
+          operationKey("terminal-delivery", runId),
+          requestIO().wake,
+        );
+      });
+      signal.throwIfAborted();
+      if (!outcome.ok) {
+        L.error("Terminal task requires reconciliation", { runId });
       }
 
-      // The archive query starts as soon as we call set(). Give the terminal
-      // chat callback and released-slot picks first access to the pool.
+      // Start the archive query only after handing off delivery.
       if (firstSuccessfulCompletion && result.memoryWarmSource) {
         requestIO().hint(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),

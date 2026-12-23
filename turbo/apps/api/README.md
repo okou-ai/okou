@@ -96,8 +96,11 @@ The API binds `API_TASKS` only to the verified Workflow in its environment.
 Node and isolated previews without that binding execute the consumer inline.
 
 The completion statement admits delivery and settlement with the terminal
-marker and slot release. The connected handler can claim both immediately.
-The same primary-key and lease checks protect the scheduled recovery path.
+marker and slot release. With the private binding, the webhook wakes delivery
+without claiming either task. After recording success or failure, the delivery
+consumer wakes settlement. A missed wake leaves the corresponding row available
+for the scheduled scan. Recovery can claim either task independently using the
+same primary-key and lease checks.
 The scheduled Workflow scans up to four additional due rows each minute.
 Scheduling of the existing Cron jobs is unchanged. The scheduled handler awaits
 all due jobs and reports failures without retrying successful siblings.

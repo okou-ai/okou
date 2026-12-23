@@ -16,6 +16,7 @@ import { configureChatRunFinishedEventDispatcher$ } from "./chat-run-finished-ev
 import { decryptSecretValue } from "./crypto.utils";
 import {
   envelope,
+  operationKey,
   sealContinuation,
   singleAttemptKinds,
 } from "./api-continuation-input";
@@ -39,7 +40,28 @@ const persist$ = command(
 );
 const persist = rpcSignalHandler(persist$);
 
-/** Delivery of a wake is an optimization. The scheduled scan owns a missed wake. */
+/** Wake an already committed task. The scheduled scan owns a missed wake. */
+export async function wakeContinuation(id: string, wake?: WakeApiTask) {
+  async function run() {
+    const result = await execute(AbortSignal.timeout(90_000), id, wake);
+    if (typeof result !== "string") {
+      throw result.error;
+    }
+    return result;
+  }
+  if (!wake) {
+    // Local servers and isolated previews have no private Workflow service.
+    await run();
+    return;
+  }
+  const outcome = await settleIncludingAbort(() => {
+    return wake(id, run);
+  });
+  if (!outcome.ok) {
+    L.warn("API task wake deferred to scheduled recovery");
+  }
+}
+
 export async function admitContinuations(
   jobs: readonly ApiContinuation[],
   wake?: WakeApiTask,
@@ -49,20 +71,8 @@ export async function admitContinuations(
   }
   const rows = await persist(AbortSignal.timeout(10_000), jobs);
   await Promise.all(
-    rows.map(async ({ id }) => {
-      if (!wake) {
-        // Local servers and isolated previews have no private Workflow service.
-        await consumeContinuation(AbortSignal.timeout(90_000), id);
-        return;
-      }
-      const outcome = await settleIncludingAbort(() => {
-        return wake(id, () => {
-          return consumeContinuation(AbortSignal.timeout(90_000), id, wake);
-        });
-      });
-      if (!outcome.ok) {
-        L.warn("API task wake deferred to scheduled recovery");
-      }
+    rows.map(({ id }) => {
+      return wakeContinuation(id, wake);
     }),
   );
 }
@@ -140,12 +150,19 @@ const consume$ = command(
       return "failed" as const;
     }
     const cipher = task.cipher;
+    let settlementKey: string | undefined;
     const outcome = await settle(
       runInvocation(
         async () => {
           const stored = envelope.parse(JSON.parse(decryptSecretValue(cipher)));
           if (stored.key !== task.key || stored.input.kind !== task.kind) {
             throw new Error("Mismatched continuation");
+          }
+          if (stored.input.kind === "terminal-delivery") {
+            settlementKey = operationKey(
+              "terminal-settlement",
+              stored.input.runId,
+            );
           }
           set(configureChatRunFinishedEventDispatcher$);
           await set(dispatchContinuation$, stored.input, signal);
@@ -187,6 +204,12 @@ const consume$ = command(
     if (!receipt) {
       return "superseded" as const;
     }
+    // Settlement was committed alongside delivery. Wake it after either
+    // receipt so a rejected delivery never prevents billing reconciliation.
+    if (settlementKey) {
+      await wakeContinuation(settlementKey, wake);
+      signal.throwIfAborted();
+    }
     if (!outcome.ok) {
       return { status: "failed", error: outcome.error } as const;
     }
@@ -194,17 +217,6 @@ const consume$ = command(
   },
 );
 const execute = rpcSignalHandler(consume$);
-export async function consumeContinuation(
-  signal: AbortSignal,
-  key?: string,
-  wake?: WakeApiTask,
-) {
-  const result = await execute(signal, key, wake);
-  if (typeof result !== "string") {
-    throw result.error;
-  }
-  return result;
-}
 
 // RPC results are recorded in Workflow history. Expose the disposition only.
 // A handled rejection must not look like an RPC failure and trigger an
