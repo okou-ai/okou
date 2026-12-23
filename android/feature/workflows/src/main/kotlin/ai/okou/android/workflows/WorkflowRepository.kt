@@ -94,6 +94,7 @@ class WorkflowRepository(
     private var commandReadForSend = false
     private var pendingCommands: WorkflowRangeAttempt? = null
     private var commandRefreshPending = false
+    private var commandIdsInvalidated = false
     private var sequence = 0L
     private var commandSequence = 0L
     internal val catalogRead = WorkflowRangeRead()
@@ -115,6 +116,7 @@ class WorkflowRepository(
         changes: WorkflowDirectoryChanges,
     ) {
         val commands = rows.mapNotNull { if (it.canUse) it.command else null }
+        commandIdsInvalidated = false
         publish(changes.commands(commands, ::cachedCommand))
         commandRead?.cancel()
     }
@@ -186,6 +188,7 @@ class WorkflowRepository(
         currentCoroutineContext().ensureActive()
         if (!commandRefreshPending && authorized()) {
             commandSequence = attempt.sequence
+            commandIdsInvalidated = attempt.invalidated
             val workflows = attempt.changes.commands(commands, ::cachedCommand)
             onCommandsReceived(publish(workflows).byId)
         }
@@ -209,6 +212,8 @@ class WorkflowRepository(
     }
 
     internal fun invalidateCommands() {
+        // A private command can take over a cached name while the picker is closed.
+        commandIdsInvalidated = true
         // A picker can reopen before a read from its previous visit finishes.
         pendingCommands?.let {
             it.invalidated = true
@@ -303,20 +308,19 @@ class WorkflowRepository(
 
         scope.launch {
             hydrate()
-            if (!canRecord()) return@launch
-            // Either list can confirm a missing name while disk restoration is suspended.
-            val refreshed =
-                catalogRead.receipt !== catalogAtSend || commandSequence != commandsAtSend
-            val missing = !refreshed && state.value.snapshot?.covers(commands) != true
-            val lookup =
-                if (missing || commandRead?.isActive == true) refreshCatalog(forSend = true)
-                else null
             recentUpdates.withLock {
-                lookup?.join()
                 search?.join()
+                if (!canRecord()) return@withLock
+                // Either list may have settled the names while waiting for search or a prior send.
+                val refreshed =
+                    catalogRead.receipt !== catalogAtSend || commandSequence != commandsAtSend
+                val missing = !refreshed && state.value.snapshot?.covers(commands) != true
+                if (commandIdsInvalidated || missing || commandRead?.isActive == true)
+                    refreshCatalog(forSend = true)?.join()
+                if (!canRecord() || commandIdsInvalidated) return@withLock
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.idsFor(commands)
-                if (!canRecord() || ids.isEmpty()) return@withLock
+                if (ids.isEmpty()) return@withLock
                 // Recording returns the full order, superseding even a read still awaiting IDs.
                 recentRead?.cancel()
                 val generation = recentGeneration.incrementAndGet()

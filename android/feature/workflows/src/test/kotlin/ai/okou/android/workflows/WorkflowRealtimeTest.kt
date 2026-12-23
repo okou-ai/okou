@@ -215,6 +215,59 @@ internal class WorkflowRealtimeTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun aSendRechecksTheOwnerOfACachedNameAfterThePickerCloses() {
+        for (changeDuringRead in listOf(false, true)) {
+            workflowTest {
+                val command = catalogList.single().command
+                val old = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { old.await() }
+                val visit = scope.launch { model.repository.showSuggestions("one") }
+                runCurrent()
+                visit.cancelAndJoin()
+                val shared = listOf(command.copy(id = "shared"))
+                if (!changeDuringRead) completeAndRun(old, shared)
+                model.realtimeChanged(workflowThreads = setOf("one"))
+                if (changeDuringRead) completeAndRun(old, shared)
+                runCurrent()
+                assertEquals(1, service.commandReads)
+
+                service.commandRead = { listOf(command) }
+                repeat(2) { model.repository.recordUse(setOf(command.name)) }
+                runCurrent()
+                assertEquals(listOf(command), commands)
+                assertEquals(List(2) { listOf(command.id) }, service.usageWrites)
+                assertEquals(2, service.commandReads)
+            }
+        }
+    }
+
+    @Test
+    fun aFailedLookupAfterResyncKeepsTheDisplayButCannotRecordTheOldId() = workflowTest {
+        val command = catalogList.single().command
+        val previous = listOf(command.copy(id = "previous"))
+        service.commandRead = { previous }
+        model.repository.refresh()
+        runCurrent()
+        val search = service.holdCatalog()
+        openSearch()
+        model.repository.recordUse(setOf(command.name))
+        runCurrent()
+        model.realtimeChanged(resync = true)
+        service.commandRead = { throw networkError() }
+        model.searchVisibilityChanged(false)
+        completeAndRun(search, emptyList())
+        advance(6_001)
+        assertEquals(previous, commands)
+        assertTrue(service.usageWrites.isEmpty())
+        assertEquals(4, service.commandReads)
+
+        service.commandRead = { listOf(command) }
+        model.repository.recordUse(setOf(command.name))
+        runCurrent()
+        assertEquals(listOf(listOf(command.id)), service.usageWrites)
+    }
+
+    @Test
     fun aSendStillNeedsCurrentCommandIdsAfterThePickerCloses() = workflowTest {
         val old = CompletableDeferred<List<ComposerWorkflow>>()
         val command = catalogList.single().command

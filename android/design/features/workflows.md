@@ -15,7 +15,10 @@ Search loads the full catalog. Chat reuses that request and can show cached
 commands while it waits. When a send is accepted during a search, wait for
 that search before recording recent use, even if chat started loading first.
 If search closes before the result arrives, chat can fetch just the command
-fields it needs. Only command fields and confirmed recent IDs are cached on disk.
+fields it needs. After a workflow creation or reconnect, confirm the current
+command IDs before recording recent use, even if the picker was closed.
+If that read fails, keep the displayed choices and skip recording that send.
+Only command fields and confirmed recent IDs are cached on disk.
 
 When a chat creates a workflow, refresh the open catalog and that chat's
 active command suggestions. Preserve the [current query and visible order](composer.md#slash-workflow-suggestions).
