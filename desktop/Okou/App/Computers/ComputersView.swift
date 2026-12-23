@@ -433,15 +433,6 @@ struct ComputersView: View {
       }
       if showDesktop {
         preview(computer, viewer: viewer)
-      } else if computer.shared {
-        ContentUnavailableView(
-          "Shared with you", systemImage: "person.2",
-          description: Text(
-            viewer == nil
-              ? "Availability is checked when you connect."
-              : "Resource data isn’t available for this shared computer.")
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
       } else if !reachable {
         if directory.loading && presence == nil {
           ProgressView("Checking status…").frame(maxWidth: .infinity, maxHeight: .infinity)
