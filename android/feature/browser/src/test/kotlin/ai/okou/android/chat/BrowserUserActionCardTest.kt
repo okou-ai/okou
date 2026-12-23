@@ -10,6 +10,7 @@ import ai.okou.android.chat.BrowserUserActionOption as SelectOption
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
+import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -52,8 +53,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
+import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -79,6 +79,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
@@ -804,10 +805,36 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private fun withApi(block: (BrowserUserActionTestFixture) -> Unit) =
-        BrowserUserActionTestFixture().use(block)
+    private inner class CardScope : Closeable {
+        private val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.Main.immediate)
+        var actionModel: BrowserUserActionModel? = null
 
-    private fun renderCard(
+        override fun close() {
+            try {
+                compose.runOnUiThread { actionModel?.clear() }
+            } finally {
+                job.cancel()
+                compose.waitUntil("browser card cancellation to complete", 5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    job.isCompleted
+                }
+            }
+        }
+    }
+
+    private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit) {
+        use { api ->
+            CardScope().use { owner ->
+                compose.activityRule.scenario.use { owner.block(api) }
+            }
+        }
+    }
+
+    private fun withApi(block: CardScope.(BrowserUserActionTestFixture) -> Unit) =
+        BrowserUserActionTestFixture().useForCard(block)
+
+    private fun CardScope.renderCard(
         api: BrowserUserActionTestFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         showOverlay: () -> Boolean = { true },
@@ -834,19 +861,6 @@ class BrowserUserActionCardTest {
             compose.waitForIdle()
             latch.count == 0L
         }
-
-    private fun ownedScope(beforeCancel: () -> Unit = {}): CoroutineScope {
-        val job = SupervisorJob()
-        compose.activity.lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_DESTROY) {
-                    beforeCancel()
-                    job.cancel()
-                }
-            },
-        )
-        return CoroutineScope(job + Dispatchers.Main.immediate)
-    }
 
     private fun emitThreadChange(changes: MutableSharedFlow<ChatChanges>) {
         assertTrue(
@@ -917,16 +931,14 @@ class BrowserUserActionCardTest {
     private fun BrowserUserActionTestFixture.assertNoApply() =
         assertTrue(requests.none { it.path.orEmpty().endsWith("/apply") })
 
-    private fun render(
+    private fun CardScope.render(
         api: BrowserUserActionTestFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         showOverlay: () -> Boolean = { true },
         content: @Composable (BrowserUserActionModel) -> Unit,
     ) {
-        var clear: () -> Unit = {}
-        val scope = ownedScope { clear() }
         val model = BrowserUserActionModel(api.service, api.continuation, {}, { throw it }, scope)
-        clear = model::clear
+        actionModel = model
         scope.launch { changes.collect(model::onChatChanges) }
         compose.setContent {
             OkouTheme(dark = dark.value) {
@@ -951,7 +963,7 @@ class BrowserUserActionCardTest {
 
     @Test
     fun browserAppliesAndRetriesFailedContinuationWithSameIdempotentId() {
-        BrowserHttpFixture().use { fixture ->
+        BrowserHttpFixture().useForCard { fixture ->
             val approvals = AtomicInteger()
             val approved = AtomicBoolean()
             val attempts = AtomicInteger()
@@ -1011,7 +1023,7 @@ class BrowserUserActionCardTest {
 
     @Test
     fun browserChecksTheAuthoritativeChatAndCancellationDoesNotSubmit() {
-        BrowserHttpFixture().use { fixture ->
+        BrowserHttpFixture().useForCard { fixture ->
             val writes = AtomicInteger()
             fixture.commandResponse = { request ->
                 when {
@@ -1044,7 +1056,7 @@ class BrowserUserActionCardTest {
 
     @Test
     fun failedBrowserReadRecoversOnForegroundAndReusesAllowForAFailedSubmission() {
-        BrowserHttpFixture().use { fixture ->
+        BrowserHttpFixture().useForCard { fixture ->
             val reads = AtomicInteger()
             val writes = AtomicInteger()
             val approved = AtomicBoolean()
@@ -1092,7 +1104,7 @@ class BrowserUserActionCardTest {
 
     @Test
     fun browserResyncRecoversAnUnreadRequestAndOffersOnlyContinueAfterExternalApproval() {
-        BrowserHttpFixture().use { fixture ->
+        BrowserHttpFixture().useForCard { fixture ->
             val readable = AtomicBoolean()
             val approved = AtomicBoolean()
             val writes = AtomicInteger()
@@ -1141,7 +1153,7 @@ class BrowserUserActionCardTest {
 
     @Test
     fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts() {
-        BrowserHttpFixture().use { fixture ->
+        BrowserHttpFixture().useForCard { fixture ->
             val continuation = FakeBrowserContinuation()
             fixture.commandResponse = { request ->
                 if (request.path == "/api/browser/authorization-requests/$browserToken") {
@@ -1163,13 +1175,12 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private fun renderAuthorization(
+    private fun CardScope.renderAuthorization(
         fixture: BrowserHttpFixture,
         requests: List<BrowserAuthorizationTarget>,
         continuation: ConversationActionContinuation = FakeBrowserContinuation(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
     ) {
-        val scope = ownedScope()
         val model = BrowserAuthorizationModel(fixture.authorizations, continuation, {}, {}, scope)
         scope.launch { invalidations.collect(model::onChatChanges) }
         compose.setContent {

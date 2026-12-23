@@ -31,6 +31,7 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
+import ai.okou.android.withViewModel
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
@@ -58,17 +59,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -298,15 +295,11 @@ internal class PackageOpenConfirmationTest {
 
     @Test
     fun mailPartPreviewRoutesApkAttachmentThroughConfirmationPrompt() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val service =
             testMailDraftService(
                 delete = {},
                 downloadPart = { _, _, file, _ -> file.writeBytes("mail-apk".toByteArray()) },
             )
-        val store = ViewModelStore()
-        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
-        val model = MailDraftModel(service, switches, { throw it }, scope)
         val attachment =
             MailDraftAttachment(
                 filename = "ci-build.apk",
@@ -314,7 +307,7 @@ internal class PackageOpenConfirmationTest {
                 size = 8L,
                 partId = "att-apk",
             )
-        try {
+        withMailDraft(service) { model ->
             compose.setContent {
                 OkouTheme(dark = false) {
                     CompositionLocalProvider(LocalDestinationInteractive provides true) {
@@ -367,15 +360,11 @@ internal class PackageOpenConfirmationTest {
             assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
             assertEquals(uri, view.clipData?.getItemAt(0)?.uri)
             assertEquals("ci-build.apk", view.clipData?.description?.label)
-        } finally {
-            scope.cancel()
-            compose.runOnIdle { store.clear() }
         }
     }
 
     @Test
     fun mailPartPreviewOpenWithStagesCopyThatSurvivesSheetDismissal() {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var downloadedFile: File? = null
         val service =
             testMailDraftService(
@@ -385,9 +374,6 @@ internal class PackageOpenConfirmationTest {
                     file.writeBytes("mail-staged-bytes".toByteArray())
                 },
             )
-        val store = ViewModelStore()
-        val switches = WorkspaceFeatureSwitches({ emptySet() }).also { store.put("switches", it) }
-        val model = MailDraftModel(service, switches, { throw it }, scope)
         val attachment =
             MailDraftAttachment(
                 filename = "brief.docx",
@@ -396,7 +382,7 @@ internal class PackageOpenConfirmationTest {
                 partId = "att-docx",
             )
         val visible = mutableStateOf(true)
-        try {
+        withMailDraft(service) { model ->
             compose.setContent {
                 OkouTheme(dark = false) {
                     CompositionLocalProvider(LocalDestinationInteractive provides true) {
@@ -434,9 +420,6 @@ internal class PackageOpenConfirmationTest {
                     it.readBytes()
                 }
             assertEquals("mail-staged-bytes", bytes.decodeToString())
-        } finally {
-            scope.cancel()
-            compose.runOnIdle { store.clear() }
         }
     }
 
@@ -889,6 +872,13 @@ internal class PackageOpenConfirmationTest {
         }
     }
 
+    private fun withMailDraft(service: MailDraftService, block: (MailDraftModel) -> Unit) {
+        compose.withViewModel("mail switches", { WorkspaceFeatureSwitches({ emptySet() }) }) {
+            switches ->
+            block(MailDraftModel(service, switches, { throw it }, switches.viewModelScope))
+        }
+    }
+
     private fun withArtifactCatalog(
         onPath: (ChatListApiFixture, String?) -> MockResponse?,
         block: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
@@ -897,14 +887,12 @@ internal class PackageOpenConfirmationTest {
             val fixture = ArtifactApiFixture(api)
             fixture.install()
             api.interceptCommand { request -> onPath(api, request.requestUrl?.encodedPath) }
-            val owners = ViewModelStore()
-            val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
-            owners.put("catalog", model)
-            try {
+            compose.withViewModel(
+                "artifact catalog",
+                { ArtifactCatalogModel(api.service.artifacts) { throw it } },
+            ) { model ->
                 model.setActive(true, showCatalog = false)
                 block(fixture, model)
-            } finally {
-                owners.clear()
             }
         }
     }

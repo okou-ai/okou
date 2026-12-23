@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
@@ -11,7 +10,6 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.hasAny
 import ai.okou.android.node
@@ -133,13 +131,6 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             ),
         )
 
-    private fun renderCard(
-        service: ConnectorService,
-        block: ConversationActionBlock.Connector,
-        dark: Boolean = false,
-        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
-    ) = compose.renderConnectorActionCard(service, block, dark = dark, send = send)
-
     private fun recordSends(
         sent: CopyOnWriteArrayList<SendRequestVariant1>,
     ): (SendRequestVariant1) -> AcceptedInput = {
@@ -151,15 +142,15 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun customConnectManualCardRendersValidPngIconAndSubmitsRequiredFields() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        withCustomServer(
+        compose.withConnectorServer(
             customApi(
                 authMode = "manual",
                 iconDataUrl = VALID_ICON,
                 fieldsJson =
                     """[{"key":"api_token","label":"API Token","description":"From your dashboard","kind":"secret","required":true},{"key":"base_url","label":"Base URL","kind":"variable","required":false}]""",
             ),
-        ) { service ->
-            compose.renderConnectorConversation(service, send = recordSends(sent)) {
+        ) {
+            renderConversation(send = recordSends(sent)) {
                 val link =
                     "/connectors/_crm/connect?threadId=$threadId&callbackPrompt=Continue%20with%20CRM"
                 HistoryMarkdown(
@@ -190,7 +181,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     @Test
     fun customReconnectCardShowsMonogramConfiguredHintAndSubmitsMissingField() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        withCustomServer(
+        compose.withConnectorServer(
             customApi(
                 authMode = "manual",
                 iconDataUrl = null,
@@ -201,9 +192,8 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                 missingRequiredFields = listOf("api_token"),
                 configuredFieldKeys = listOf("base_url"),
             ),
-        ) { service ->
+        ) {
             renderCard(
-                service,
                 reconnectBlock("Resume reconnect", "Resume%20reconnect"),
                 send = recordSends(sent),
             )
@@ -225,8 +215,8 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
-        withCustomServer(customApi(authMode = "manual", failListStatus = 500)) { service ->
-            renderCard(service, reconnectBlock())
+        compose.withConnectorServer(customApi(authMode = "manual", failListStatus = 500)) {
+            renderCard(reconnectBlock())
             val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
             waitAny(hasText(failedText))
             assertFalse(hasAny(hasText(customId, substring = true)))
@@ -236,8 +226,8 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
-        withCustomServer(customApi(authMode = "none", fieldsJson = "[]")) { service ->
-            renderCard(service, connectBlock())
+        compose.withConnectorServer(customApi(authMode = "none", fieldsJson = "[]")) {
+            renderCard(connectBlock())
             waitAny(connectButton)
             node(connectButton).performClick()
 
@@ -251,11 +241,10 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     @Test
     fun oauthCustomConnectorShowsBrowserActionsAndCompletesOnCheck() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        withCustomServer(
+        compose.withConnectorServer(
             customApi(authMode = "oauth", fieldsJson = "[]", oauthStartResult = "authorization"),
-        ) { service ->
+        ) {
             renderCard(
-                service,
                 connectBlock("Continue OAuth", "Continue%20OAuth"),
                 send = recordSends(sent),
             )
@@ -279,7 +268,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun customMemberApprovalRendersPngIconAndMonogramFallbackAndApproves() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        withCustomServer(
+        compose.withConnectorServer(
             customApi(
                 authMode = "manual",
                 iconDataUrl = VALID_ICON,
@@ -287,7 +276,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                 initialConnected = true,
                 initialAccountExists = true,
             ),
-        ) { service ->
+        ) {
             val firstBlock =
                 approvalBlock(
                     customId,
@@ -302,7 +291,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                     "30000000-0000-4000-8000-000000000052",
                     "Proceed with broken icon CRM",
                 )
-            compose.renderConnectorConversation(service, send = recordSends(sent)) {
+            renderConversation(send = recordSends(sent)) {
                 Column {
                     ConnectorConversationCard(firstBlock, "msg-1", Modifier)
                     ConnectorConversationCard(secondBlock, "msg-2", Modifier)
@@ -328,18 +317,18 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun integrationManagedCustomReconnectRendersUnavailableActionCard() {
-        withCustomServer(
+        compose.withConnectorServer(
             customApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
-        ) { service ->
-            renderCard(service, reconnectBlock())
+        ) {
+            renderCard(reconnectBlock())
             waitAny(hasText("Action unavailable"))
         }
     }
 
     @Test
     fun cancellingManualSheetClearsSecretInputOnReopen() {
-        withCustomServer(customApi(authMode = "manual")) { service ->
-            renderCard(service, connectBlock())
+        compose.withConnectorServer(customApi(authMode = "manual")) {
+            renderCard(connectBlock())
             waitAny(connectButton)
             node(connectButton).performClick()
 
@@ -358,8 +347,8 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
     fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() {
-        withCustomServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) { service ->
-            renderCard(service, connectBlock(), dark = true)
+        compose.withConnectorServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) {
+            renderCard(connectBlock(), dark = true)
             waitAny(connectButton)
             node(connectButton).performClick()
 
@@ -373,15 +362,15 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun unhealthyCustomReconnectShowsDistinctEmailAndReauthorizationRequired() {
-        withCustomServer(
+        compose.withConnectorServer(
             customApi(
                 authMode = "manual",
                 initialConnected = false,
                 initialAccountExists = true,
                 externalEmail = "crm@example.com",
             ),
-        ) { service ->
-            renderCard(service, reconnectBlock())
+        ) {
+            renderCard(reconnectBlock())
             waitAny(hasText("Reauthorization required"))
             text("Team CRM").assertIsDisplayed()
             text("crm@example.com").assertIsDisplayed()
@@ -474,7 +463,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun unhealthyBuiltinAuthorizationShowsDistinctEmailAndReauthorizationRequired() {
-        ConnectorApiFixture().use { fixture ->
+        compose.withConnectorApi { fixture ->
             fixture.expiredExactAccountId = CONNECTOR_CALENDAR_PRIMARY
             val block =
                 ConversationActionBlock.Connector(
@@ -488,7 +477,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                         ),
                     ),
                 )
-            compose.renderConnectorActionCard(fixture.service, block)
+            renderCard(block)
             waitAny(hasText("Reauthorization required"))
             text("工作日历").assertIsDisplayed()
             text("calendar@example.com").assertIsDisplayed()
@@ -507,7 +496,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
 
     @Test
     fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() {
-        ConnectorApiFixture().use { fixture ->
+        compose.withConnectorApi { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val block =
                 ConversationActionBlock.Connector(
@@ -518,7 +507,7 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
                         ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, null),
                     ),
                 )
-            compose.renderConnectorActionCard(fixture.service, block, invalidations = changes)
+            renderCard(block, invalidations = changes)
             waitAny(hasText("Connected"))
             val gate = CountDownLatch(1)
             fixture.accountsReplyGate = gate
@@ -534,11 +523,6 @@ internal class CustomConnectorConversationCardTest : ComposeRuleFixture {
             }
         }
     }
-
-    private fun withCustomServer(
-        apiFixture: CustomConnectorTestApi,
-        verify: (ConnectorService) -> Unit,
-    ) = withMockConnectorService({ it.dispatcher = apiFixture }) { _, service -> verify(service) }
 
     private fun customApi(
         authMode: String,
