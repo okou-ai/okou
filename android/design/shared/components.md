@@ -120,8 +120,12 @@ or override is recorded here or in
   pane, end-aligned in two panes). Status badges use `bodySmall` with a `7dp`
   dot (`5dp` gap): `Primary` for enabled/running/connected, `OnSurfaceVariant`
   for paused/completed, `Error` for actionable account errors. Use Material 3
-  `PrimaryTabRow` for equal-width primary tabs with `Primary` indicator and
-  default arrow-key navigation.
+  primary tabs with equal widths and a `Primary` indicator. If the widest
+  label needs more than its share, let the row scroll horizontally. Cap each
+  tab at the viewport width and let longer labels wrap. Keep the selected tab
+  visible when the window or text size changes. Left and Right move focus
+  and selection in visual order, wrapping at either end. Home and End select
+  and focus the first and last tabs in reading order.
 
 ### Inline text actions
 
