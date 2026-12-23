@@ -151,11 +151,11 @@ async def test_streamed_api_allow_injects_runner_preview_bypass_before_body(
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         method="POST",
         path="/api/chat/events",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
         ),
     )
@@ -163,7 +163,7 @@ async def test_streamed_api_allow_injects_runner_preview_bypass_before_body(
 
     with mitm_ctx(
         registry_path=str(reg_path),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         mitm_addon.requestheaders(flow)
 
@@ -178,11 +178,11 @@ async def test_bounded_unsafe_platform_path_does_not_prebind_before_request_deni
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         method="POST",
         path="/api/ordinary/../test/example",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("Content-Length", "4"),
         ),
     )
@@ -190,7 +190,7 @@ async def test_bounded_unsafe_platform_path_does_not_prebind_before_request_deni
 
     with mitm_ctx(
         registry_path=str(reg_path),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         mitm_addon.requestheaders(flow)
 
@@ -214,11 +214,11 @@ async def test_streamed_unsafe_platform_path_does_not_start_stream_before_reques
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         method="POST",
         path="/api/ordinary/%2e%2e/test/example",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
         ),
     )
@@ -226,7 +226,7 @@ async def test_streamed_unsafe_platform_path_does_not_start_stream_before_reques
 
     with mitm_ctx(
         registry_path=str(reg_path),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         mitm_addon.requestheaders(flow)
 
@@ -250,13 +250,13 @@ async def test_streamed_wrong_scheme_does_not_receive_runner_preview_bypass(
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         scheme="http",
         port=443,
         method="POST",
         path="/api/chat/events",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai:443"),
+            ("Host", "preview-api.test:443"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
         ),
     )
@@ -264,7 +264,7 @@ async def test_streamed_wrong_scheme_does_not_receive_runner_preview_bypass(
 
     with mitm_ctx(
         registry_path=str(reg_path),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         mitm_addon.requestheaders(flow)
 
@@ -286,11 +286,11 @@ async def test_cached_api_allow_revalidates_scheme_before_final_bypass_injection
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         method="POST",
         path="/api/chat/events",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("Content-Length", str(STREAM_BUFFER_LIMIT + 1)),
         ),
     )
@@ -298,7 +298,7 @@ async def test_cached_api_allow_revalidates_scheme_before_final_bypass_injection
 
     with mitm_ctx(
         registry_path=str(reg_path),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         mitm_addon.requestheaders(flow)
 

@@ -300,7 +300,7 @@ class AuthenticatedWebActivityTest {
             compose.waitUntil(5_000) { opener != null }
             val resolved = checkNotNull(opener)
             assertEquals(0, app.supportChecks.get())
-            assertFalse(resolved.canOpen("https://pr-42-app.vm6.ai/browsers/thread-1".toHttpUrl()))
+            assertFalse(resolved.canOpen("https://pr-42-app.vm7.ai/browsers/thread-1".toHttpUrl()))
             assertEquals(0, app.supportChecks.get())
 
             assertTrue(resolved.canOpen(destination))

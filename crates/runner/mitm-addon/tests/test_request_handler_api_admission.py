@@ -156,14 +156,14 @@ async def test_platform_api_auto_allow_injects_runner_preview_bypass(
 ):
     flow = real_flow(
         with_response=False,
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         path="/api/chat-threads/thread-id/metadata",
     )
     monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
 
     with mitm_ctx(
         registry_path=str(registry_file),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         await mitm_addon.request(flow)
 
@@ -188,14 +188,14 @@ async def test_platform_api_unsafe_paths_fail_closed_before_binding_or_bypass(
 ):
     flow = real_flow(
         with_response=False,
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         path=path,
     )
     monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
 
     with mitm_ctx(
         registry_path=str(registry_file),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         await mitm_addon.request(flow)
 
@@ -216,10 +216,10 @@ async def test_platform_api_unsafe_browser_path_does_not_fall_through_to_browser
 ):
     flow = real_flow(
         with_response=False,
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         path="/api/ordinary/../test/example",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("User-Agent", "Mozilla/5.0 Chrome/151.0.0.0 Safari/537.36"),
         ),
     )
@@ -227,7 +227,7 @@ async def test_platform_api_unsafe_browser_path_does_not_fall_through_to_browser
 
     with mitm_ctx(
         registry_path=str(registry_file),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         await mitm_addon.request(flow)
 
@@ -244,14 +244,14 @@ async def test_platform_api_safe_repeated_separator_path_remains_auto_allowed(
 ):
     flow = real_flow(
         with_response=False,
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         path="/api//test/example",
     )
     monkeypatch.setattr(platform_api, "VERCEL_BYPASS", "preview-secret")
 
     with mitm_ctx(
         registry_path=str(registry_file),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         await mitm_addon.request(flow)
 
@@ -270,7 +270,7 @@ async def test_non_api_request_does_not_receive_runner_preview_bypass(
 
     with mitm_ctx(
         registry_path=str(registry_file),
-        api_url="https://preview-api.vm6.ai",
+        api_url="https://preview-api.test",
     ):
         await mitm_addon.request(flow)
 
@@ -815,15 +815,15 @@ async def test_platform_mcp_connector_auth_injects_runner_preview_bypass(
     headers,
     monkeypatch,
 ):
-    api_origin = "https://preview-api.vm6.ai"
+    api_origin = "https://preview-api.test"
     reg_path = _write_platform_mcp_registry(tmp_path, api_origin=api_origin)
     flow = real_flow(
         with_response=False,
-        host="preview-api.vm6.ai",
+        host="preview-api.test",
         method="POST",
         path="/mcp",
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("X-Okou-Connector-Intent", _PLATFORM_MCP_CUSTOM_CONNECTOR_ID),
         ),
     )

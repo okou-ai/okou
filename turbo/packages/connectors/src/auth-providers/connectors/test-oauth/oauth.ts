@@ -49,25 +49,12 @@ export function resolveTestOAuthProviderUrl(
   return `${base}${path}`;
 }
 
-function apiPreviewAliasFromWebUrl(url: string): string {
-  const absoluteUrl = URL.canParse(url) ? url : `https://${url}`;
-  const normalized = absoluteUrl.replace(/\/$/, "");
-  const parsed = new URL(normalized);
-  if (!parsed.hostname.endsWith(".vm6.ai")) {
-    return normalized;
-  }
-  if (!parsed.hostname.includes("-www.")) {
-    return normalized;
-  }
-  parsed.hostname = parsed.hostname.replace("-www.", "-api.");
-  return parsed.toString().replace(/\/$/, "");
-}
-
 function runtimeBaseUrl(): string {
   const urls = [process.env.OKOU_API_BACKEND_URL, process.env.APP_URL];
   for (const url of urls) {
     if (url && !url.includes("{pr}")) {
-      return apiPreviewAliasFromWebUrl(url);
+      const absoluteUrl = URL.canParse(url) ? url : `https://${url}`;
+      return absoluteUrl.replace(/\/$/, "");
     }
   }
   if (

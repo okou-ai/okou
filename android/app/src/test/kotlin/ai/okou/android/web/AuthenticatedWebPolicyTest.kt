@@ -141,7 +141,7 @@ class AuthenticatedWebPolicyTest {
                 "https://app.okou.ai/sign-up",
                 "https://app.okou.ai/browsers/thread-1?__clerk_status=session_transfer_failed",
                 "https://clerk.okou.ai/v1/transfer",
-                "https://pr-123-app.vm6.ai/browsers/thread-1",
+                "https://pr-123-app.vm7.ai/browsers/thread-1",
             )
             .forEach { assertFalse(policy.isAllowedDestination(it.toHttpUrl())) }
     }

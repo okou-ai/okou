@@ -6,8 +6,6 @@ function isTrustedApiHost(hostname: string): boolean {
   return (
     hostname === "api.okou.ai" ||
     okouApiWorkerPreviewJobRef(hostname) !== null ||
-    hostname === "api.vm6.ai" ||
-    hostname.endsWith("-api.vm6.ai") ||
     hostname === "api.vm7.ai" ||
     hostname.endsWith("-api.vm7.ai")
   );
