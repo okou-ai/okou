@@ -21,7 +21,7 @@ export function serverUnreadAt$(threadId: string) {
     if (timestamp === undefined) {
       return undefined;
     }
-    const markedAt = get(optimisticReadMarks$).get(threadId);
+    const markedAt = get(optimisticReadMarks$).get(threadId)?.at;
     return markedAt === undefined || Date.parse(timestamp) > markedAt
       ? timestamp
       : undefined;
@@ -44,7 +44,7 @@ export const sidebarUnreadThreadIds$ = computed(
     );
     const ids = new Set<string>();
     for (const [threadId, timestamp] of Object.entries(unreadAt)) {
-      const markedAt = marks.get(threadId);
+      const markedAt = marks.get(threadId)?.at;
       const thread = threads.get(threadId);
       const project = thread?.projectId
         ? projects.get(thread.projectId)

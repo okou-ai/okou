@@ -41,7 +41,6 @@ import {
   type EditorDocumentSnapshot,
 } from "../okou-page/user-message-document-codec.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
-import { beginThreadCreation$ } from "./chat-thread-creation.ts";
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
@@ -268,19 +267,16 @@ const mintNewThreadSubmission$ = command(
   ): void => {
     signal.throwIfAborted();
     const { modelSelection, userMessage } = submission;
-    if (submission.waitForCreation) {
-      set(beginThreadCreation$, identity.threadId);
-    }
-    set(
-      appendOptimisticChatEvent$,
-      createOptimisticChatEventEntry(
+    set(appendOptimisticChatEvent$, {
+      awaitingCreation: submission.waitForCreation,
+      ...createOptimisticChatEventEntry(
         createNewThreadOptimisticEventEntry({
           threadId: identity.threadId,
           clientEventId: identity.clientEventId,
           userMessage,
         }),
       ),
-    );
+    });
     L.debug("optimistic thread minted", {
       threadId: identity.threadId,
     });

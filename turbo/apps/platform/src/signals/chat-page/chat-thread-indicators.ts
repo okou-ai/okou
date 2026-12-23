@@ -9,6 +9,7 @@ import {
   clearOptimisticReadMark$,
   optimisticReadMarks$,
   recordOptimisticReadMark$,
+  reconcileReadMarks$,
 } from "./optimistic-chat-thread-read-marks.ts";
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
@@ -32,9 +33,11 @@ const reloadChatThreadIndicators$ = command(({ set }) => {
 const refreshChatThreadIndicators$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
+    const before = get(optimisticReadMarks$);
     set(reloadChatThreadIndicators$);
-    await get(chatThreadIndicators$);
+    const indicators = await get(chatThreadIndicators$);
     signal.throwIfAborted();
+    set(reconcileReadMarks$, before, indicators.unreadAt);
   },
 );
 

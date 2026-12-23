@@ -701,112 +701,125 @@ test("realtime thread waits for message acceptance before starting the next draf
   });
 });
 
-test("a new chat ignores its own save notification and a delayed older revision but picks up the next phone edit", async () => {
-  const sync = {
-    epoch: 0,
-    revision: 1,
-    ydoc: "initial",
-    signature: "1".repeat(64),
-  };
-  const saved = context.mocks.deferred<void>();
-  const receipt = { epoch: 0, revision: 2, signature: "2".repeat(64) };
-  const creating = context.mocks.deferred<string>();
-  const confirm = context.mocks.deferred<void>();
-  const reads: string[] = [];
-  createChatRunFixtures(context).installRunChat({
-    selectedModel: "claude-sonnet-5",
-  });
-  installChatListRunModels(context);
-  installChatListStream(context, { caseId: 771, snapshot: [] });
-  context.mocks.api(composerDraftContract.get, ({ respond }) => {
-    return respond(200, {
-      ...textContinuityDraft("Start the conversation"),
-      sync,
-    });
-  });
-  context.mocks.api(composerDraftContract.sync, ({ respond }) => {
-    return respond(200, {
-      sync: { ...sync, epoch: 1, revision: 2, ydoc: "AAA=" },
-      refresh: false,
-    });
-  });
-  context.mocks.api(
-    chatThreadsContract.create,
-    async ({ body, respond, withSignal }) => {
-      const id = body.clientThreadId!;
-      creating.resolve(id);
-      await withSignal(confirm.promise);
-      return respond(201, {
-        id,
-        title: null,
-        createdAt: "2026-11-23T00:00:00Z",
-        selectedModel: body.model ?? "claude-sonnet-5",
-        serviceTier: null,
-      });
-    },
-  );
-  let current = { ...textContinuityDraft("First draft from phone"), sync };
-  context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
-    reads.push(params.id);
-    return respond(200, current);
-  });
-  context.mocks.api(chatThreadDraftContract.sync, ({ params, respond }) => {
-    current = {
-      ...textContinuityDraft("Web edit"),
-      sync: { ...receipt, ydoc: "web" },
+test.each([false, true])(
+  "a new chat waits for creation, ignores its own save and applies the next phone edit (retry %s)",
+  async (retry) => {
+    const sync = {
+      epoch: 0,
+      revision: 1,
+      ydoc: "initial",
+      signature: "1".repeat(64),
     };
-    context.mocks.ably.trigger("draftChanged:" + params.id, receipt);
-    saved.resolve();
-    return respond(200, { sync: current.sync, refresh: false });
-  });
-  await setupPage({
-    context,
-    path: "/",
-    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
-  });
-  const editor = await findComposerEditor();
-  await waitFor(() => {
-    expect(editor).toHaveTextContent("Start the conversation");
-  });
-  click(await findEnabledButton("Send"));
-  const id = await creating.promise;
-  await waitFor(() => {
-    expect(location.pathname).toBe("/chats/" + id);
-  });
-  await screen.findByText("Start the conversation");
-  expect(reads).toStrictEqual([]);
-  const subscription = context.mocks.ably.deferSubscribeOnChannel(
-    "user-org:test-user-123:org_default",
-    "draftChanged:" + id,
-  );
-  confirm.resolve();
-  await subscription.started;
-  expect(reads).toStrictEqual([]);
-  subscription.attach();
-  const next = await findComposerEditor();
-  await waitFor(() => {
-    expect(next).toHaveTextContent("First draft from phone");
-  });
-  expect(reads).toStrictEqual([id]);
-  await fill(next, "Web edit");
-  await saved.promise;
-  const topic = "draftChanged:" + id;
-  context.mocks.ably.trigger(topic, {
-    epoch: 0,
-    revision: 1,
-    signature: sync.signature,
-  });
-  const update = { epoch: 0, revision: 3, signature: "3".repeat(64) };
-  current = {
-    ...textContinuityDraft("Updated on phone"),
-    sync: { ...update, ydoc: "second" },
-  };
-  context.mocks.ably.trigger(topic, update);
-  await waitFor(() => {
-    expect(next).toHaveTextContent("Updated on phone");
-  });
-  expect(reads).toStrictEqual([id, id]);
-});
+    const saved = context.mocks.deferred<void>();
+    const receipt = { epoch: 0, revision: 2, signature: "2".repeat(64) };
+    const creating = context.mocks.deferred<string>();
+    const confirm = context.mocks.deferred<void>();
+    const reads: string[] = [];
+    createChatRunFixtures(context).installRunChat({
+      selectedModel: "claude-sonnet-5",
+    });
+    installChatListRunModels(context);
+    installChatListStream(context, { caseId: 771, snapshot: [] });
+    context.mocks.api(composerDraftContract.get, ({ respond }) => {
+      return respond(200, {
+        ...textContinuityDraft("Start the conversation"),
+        sync,
+      });
+    });
+    context.mocks.api(composerDraftContract.sync, ({ respond }) => {
+      return respond(200, {
+        sync: { ...sync, epoch: 1, revision: 2, ydoc: "AAA=" },
+        refresh: false,
+      });
+    });
+    context.mocks.api(
+      chatThreadsContract.create,
+      async ({ body, respond, withSignal }) => {
+        const id = body.clientThreadId!;
+        if (!creating.settled()) {
+          creating.resolve(id);
+          if (retry) {
+            return respond(400, {
+              error: { code: "BAD_REQUEST", message: "Creation failed" },
+            });
+          }
+        }
+        await withSignal(confirm.promise);
+        return respond(201, {
+          id,
+          title: null,
+          createdAt: "2026-11-23T00:00:00Z",
+          selectedModel: body.model ?? "claude-sonnet-5",
+          serviceTier: null,
+        });
+      },
+    );
+    let current = { ...textContinuityDraft("First draft from phone"), sync };
+    context.mocks.api(chatThreadDraftContract.get, ({ params, respond }) => {
+      reads.push(params.id);
+      return respond(200, current);
+    });
+    context.mocks.api(chatThreadDraftContract.sync, ({ params, respond }) => {
+      current = {
+        ...textContinuityDraft("Web edit"),
+        sync: { ...receipt, ydoc: "web" },
+      };
+      context.mocks.ably.trigger("draftChanged:" + params.id, receipt);
+      saved.resolve();
+      return respond(200, { sync: current.sync, refresh: false });
+    });
+    await setupPage({
+      context,
+      path: "/",
+      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: true },
+    });
+    const editor = await findComposerEditor();
+    await waitFor(() => {
+      expect(editor).toHaveTextContent("Start the conversation");
+    });
+    click(await findEnabledButton("Send"));
+    const id = await creating.promise;
+    await waitFor(() => {
+      expect(location.pathname).toBe("/chats/" + id);
+    });
+    await screen.findByText("Start the conversation");
+    expect(reads).toStrictEqual([]);
+    const subscription = context.mocks.ably.deferSubscribeOnChannel(
+      "user-org:test-user-123:org_default",
+      "draftChanged:" + id,
+    );
+    if (retry) {
+      click(await findEnabledButton("Retry sending message"));
+    }
+    confirm.resolve();
+    await subscription.started;
+    expect(reads).toStrictEqual([]);
+    subscription.attach();
+    const next = await findComposerEditor();
+    await waitFor(() => {
+      expect(next).toHaveTextContent("First draft from phone");
+    });
+    expect(reads).toStrictEqual([id]);
+    await fill(next, "Web edit");
+    await saved.promise;
+    const topic = "draftChanged:" + id;
+    context.mocks.ably.trigger(topic, {
+      epoch: 0,
+      revision: 1,
+      signature: sync.signature,
+    });
+    const update = { epoch: 0, revision: 3, signature: "3".repeat(64) };
+    current = {
+      ...textContinuityDraft("Updated on phone"),
+      sync: { ...update, ydoc: "second" },
+    };
+    context.mocks.ably.trigger(topic, update);
+    await waitFor(() => {
+      expect(next).toHaveTextContent("Updated on phone");
+    });
+    expect(reads).toStrictEqual([id, id]);
+  },
+);
 
 test("a draft notification before the save receipt still applies a concurrent deletion at the same revision", async () => {
   const initial = {
