@@ -571,6 +571,7 @@ function isChatTopic(topic: string): boolean {
     topic === "workspacesChanged" ||
     topic === "remoteDevicesChanged" ||
     topic === "agentSuggestionsChanged" ||
+    topic === "chatRunFinished" ||
     topic === "chatIndicatorsChanged" ||
     topic === "chatThreadReadCursorUpdated" ||
     topic === "threadListChanged" ||

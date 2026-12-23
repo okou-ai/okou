@@ -157,7 +157,7 @@ const panelReader$ = state<Reader | null>(null);
 export const gitPanelReader$ = computed((get) => {
   return get(panelReader$);
 });
-export const hasGitConsumers$ = computed((get) => {
+const hasGitConsumers$ = computed((get) => {
   return get(summaries$).size > 0 || !!get(panelReader$);
 });
 
@@ -276,37 +276,26 @@ export const setupGitPanel$ = command(
 );
 
 export const reloadThreadGit$ = command(
-  async ({ get, set }, threadIds: Iterable<string>, signal: AbortSignal) => {
+  async ({ get, set }, threadId: string, signal: AbortSignal) => {
     const workspace = get(boundWorkspace$);
     if (!workspace || !get(hasGitConsumers$)) {
       return;
     }
-    const projects = get(workspace.threadProjects$);
-    const keys = new Set<string>();
-    for (const threadId of threadIds) {
-      const project = projects.get(threadId);
-      if (project) {
-        keys.add(folderKey(project));
-      }
+    const project = get(workspace.threadProjects$).get(threadId);
+    if (!project) {
+      return;
     }
+    const key = folderKey(project);
     const panel = get(panelReader$);
-    if (panel && keys.has(folderKey(panel.folder))) {
+    if (panel && key === folderKey(panel.folder)) {
       set(panel.reload$);
     }
-    const next = new Map(get(summaries$));
-    const reads: Promise<void>[] = [];
-    for (const key of keys) {
-      const current = next.get(key);
-      if (!current) {
-        continue;
-      }
+    const summaries = get(summaries$);
+    const current = summaries.get(key);
+    if (current) {
       const row = { ...current };
-      next.set(key, row);
-      reads.push(set(readSummary$, key, row, signal));
+      set(summaries$, new Map(summaries).set(key, row));
+      await set(readSummary$, key, row, signal);
     }
-    if (reads.length) {
-      set(summaries$, next);
-    }
-    await Promise.all(reads);
   },
 );
