@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1029.1](https://github.com/okou-ai/okou/compare/core-v8.1029.0...core-v8.1029.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **app:** gate panel persistence across page navigation behind a beta switch ([#59056](https://github.com/okou-ai/okou/issues/59056)) ([abefb2e](https://github.com/okou-ai/okou/commit/abefb2e1165e6cd9b5d295ecc87cead0853867e2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.1
+
 ## [8.1029.0](https://github.com/okou-ai/okou/compare/core-v8.1028.0...core-v8.1029.0) (2026-12-23)
 
 

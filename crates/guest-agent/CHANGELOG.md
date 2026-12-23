@@ -1,5 +1,7 @@
 # Changelog
 
+## [0.146.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.0...guest-agent-v0.146.1) (2026-12-23)
+
 ## [0.146.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.145.0...guest-agent-v0.146.0) (2026-12-23)
 
 

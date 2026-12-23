@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.129.2](https://github.com/okou-ai/okou/compare/ios-v0.129.1...ios-v0.129.2) (2026-12-23)
+
+
+### CI
+
+* **ios:** reuse verified queue tests for metadata-only releases ([#59060](https://github.com/okou-ai/okou/issues/59060)) ([b8b0a68](https://github.com/okou-ai/okou/commit/b8b0a68bc5253e8b52d383ce20b08d329d722e99))
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
 ## [0.129.1](https://github.com/okou-ai/okou/compare/ios-v0.129.0...ios-v0.129.1) (2026-12-23)
 
 

@@ -14,6 +14,39 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1353.0](https://github.com/okou-ai/okou/compare/app-v0.1352.0...app-v0.1353.0) (2026-12-23)
+
+
+### Features
+
+* **app:** clarify git status and file review in the project sidebar ([#59050](https://github.com/okou-ai/okou/issues/59050)) ([648a8ae](https://github.com/okou-ai/okou/commit/648a8aebc20aeac087e0b4d5561d57fb4a770091))
+* **app:** play visible christmas studio covers from matching first frames ([#59028](https://github.com/okou-ai/okou/issues/59028)) ([dd260dd](https://github.com/okou-ai/okou/commit/dd260dd19615c3c40935e8a0943369deb5ada61f))
+* **app:** warm chat history when a thread becomes active ([#59003](https://github.com/okou-ai/okou/issues/59003)) ([d9608d5](https://github.com/okou-ai/okou/commit/d9608d5b87ce1ab17e6a0e06c498d25ee615b7bc))
+
+
+### Bug Fixes
+
+* **app:** coordinate navigation and menu actions with their originating surfaces ([#58972](https://github.com/okou-ai/okou/issues/58972)) ([50b3aec](https://github.com/okou-ai/okou/commit/50b3aecadbac4b9c80d8e08b03a5d73b6dd36355))
+* **app:** gate panel persistence across page navigation behind a beta switch ([#59056](https://github.com/okou-ai/okou/issues/59056)) ([abefb2e](https://github.com/okou-ai/okou/commit/abefb2e1165e6cd9b5d295ecc87cead0853867e2))
+* **app:** keep mail batch previews and review snapshots with their owners ([#58961](https://github.com/okou-ai/okou/issues/58961)) ([d60dec4](https://github.com/okou-ai/okou/commit/d60dec405b4a3500f973870c0644e9922b75b696))
+* **app:** release desktop tunnels and artifact library data on session replacement ([#58974](https://github.com/okou-ai/okou/issues/58974)) ([c035b96](https://github.com/okou-ai/okou/commit/c035b966fde6318d18dc88b67bce24c9e158951c))
+* keep the selected git preview visible during refresh ([#59041](https://github.com/okou-ai/okou/issues/59041)) ([f2c1434](https://github.com/okou-ai/okou/commit/f2c143443335a27913bfdec4097f3521b1f9b370))
+
+
+### Refactoring
+
+* **api:** return actual host kinds in remote device directories ([#59009](https://github.com/okou-ai/okou/issues/59009)) ([1788b50](https://github.com/okou-ai/okou/commit/1788b50f1092d35d6ef9ba37b002e96d32056943))
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.1
+    * @okouai/core bumped to 8.1029.1
+    * @okouai/ui bumped to 1.34.1
+
 ## [0.1352.0](https://github.com/okou-ai/okou/compare/app-v0.1351.0...app-v0.1352.0) (2026-12-23)
 
 
