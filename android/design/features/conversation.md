@@ -573,7 +573,8 @@ the full-page empty state when no rules deliver here.
 
 - Reopen an annotated message with its original cached. Check loading,
   failure, retry, restored preview, keyboard focus and export. Swipe to
-  a file with a failed thumbnail, then return to the restored tile. Beside a
+  a file with a failed thumbnail, then return to the restored tile. Also
+  verify recovery after opening an animated image and an SVG. Beside a
   one-run Gmail file, open a same-name upload and verify paging skips the
   restricted file.
 

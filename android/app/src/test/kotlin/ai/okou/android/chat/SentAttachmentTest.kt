@@ -55,6 +55,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 private fun sentFileEvent(parts: String, id: String = "input", seq: Long = 1) =
     testHistoryEvent(
@@ -143,9 +144,10 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     private fun withFiles(
         beforeResponse: () -> Unit = {},
         missingCover: Boolean = false,
+        contentType: String = "image/png",
+        bytes: ByteArray = png,
         test: ComposeTestModels.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
     ) {
-        val bytes = png
         ChatListApiFixture().use { api ->
             api.interceptCommand { request ->
                 val url = checkNotNull(request.requestUrl)
@@ -157,7 +159,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                         if ((id != marked.id && id != "neighbor") || denied.get())
                             MockResponse().setResponseCode(404)
                         else {
-                            val signed = api.server.url("/files/$id.png?X-Amz-Signature=s1")
+                            val signed = api.server.url("/files/$id?X-Amz-Signature=s1")
                             val cover =
                                 if (
                                     missingCover &&
@@ -172,10 +174,10 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                         }
                     }
                     "/files/missing.png" -> MockResponse().setResponseCode(404)
-                    "/files/neighbor.png",
-                    "/files/marked.png" ->
+                    "/files/neighbor",
+                    "/files/marked" ->
                         MockResponse()
-                            .setHeader("Content-Type", "image/png")
+                            .setHeader("Content-Type", contentType)
                             .setBody(Buffer().write(bytes))
                     else -> null
                 }
@@ -327,6 +329,37 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             desc("Try again").assertDoesNotExist()
             assertEquals(listOf(copy.id), requests.drop(beforeBack.size))
             assertEquals(setOf("neighbor", copy.id), requests.toSet())
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun openingAnimatedGifRepairsItsFailedThumbnail() =
+        checkThumbnailRecovery("loop.gif", "image/gif", testAnimatedGifBytes())
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun openingSvgRepairsItsFailedThumbnail() =
+        checkThumbnailRecovery(
+            "diagram.svg",
+            "image/svg+xml",
+            """<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36"><rect width="48" height="36" fill="blue"/></svg>"""
+                .toByteArray(),
+        )
+
+    private fun checkThumbnailRecovery(name: String, type: String, bytes: ByteArray) =
+        withFiles(missingCover = true, contentType = type, bytes = bytes) { _, model ->
+            val file =
+                """{"type":"file","fileId":"${marked.id}","filenameSnapshot":"$name","contentType":"$type"}"""
+            showGallery(model, file, wide = false)
+            waitDesc("Try again")
+            desc(name).performClick()
+            waitExists(hasTestTag("artifact_image_transform"), useUnmergedTree = true)
+            val beforeBack = requests.size
+            compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
+            desc("Try again").assertDoesNotExist()
+            assertEquals(listOf(marked.id), requests.drop(beforeBack))
+            assertEquals(setOf(marked.id), requests.toSet())
         }
 
     @Test
