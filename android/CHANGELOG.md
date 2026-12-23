@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.200.0](https://github.com/okou-ai/okou/compare/android-v0.199.1...android-v0.200.0) (2026-12-23)
+
+
+### Features
+
+* **android:** wire embedded node host jni bridge, kotlin bindings and session runtime ([#58702](https://github.com/okou-ai/okou/issues/58702)) ([7ceb446](https://github.com/okou-ai/okou/commit/7ceb446b52ab541a2d1aea3e0422f057803b6ca8))
+
+
+### Bug Fixes
+
+* **android:** share workflow commands across search, detail and chat ([#58724](https://github.com/okou-ai/okou/issues/58724)) ([94884af](https://github.com/okou-ai/okou/commit/94884afa229e93e6e71552651bce0d756db1d034))
+
+
+### Performance Improvements
+
+* **android:** stabilize ci versioncode and cache r8 outputs in r2 ([#58801](https://github.com/okou-ai/okou/issues/58801)) ([483f7eb](https://github.com/okou-ai/okou/commit/483f7ebe459bf541093fbce7e06ce5dbebeedd82))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.199.1](https://github.com/okou-ai/okou/compare/android-v0.199.0...android-v0.199.1) (2026-12-23)
 
 
