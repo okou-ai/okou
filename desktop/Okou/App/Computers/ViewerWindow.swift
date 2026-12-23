@@ -8,7 +8,7 @@ final class ViewerWindow: NSWindowController, NSWindowDelegate {
   let session: ViewerSession
   var onClose: (() -> Void)?
 
-  init(computer: RemoteComputer, client: ComputerClient, control: Bool) {
+  init(computer: RemoteComputer, client: ComputerClient, control: Bool, mode: ViewerSession.Mode) {
     session = ViewerSession(computer: computer, client: client)
     let window = NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 1120, height: 690),
@@ -21,18 +21,19 @@ final class ViewerWindow: NSWindowController, NSWindowDelegate {
     window.acceptsMouseMovedEvents = true
     window.delegate = self
     window.contentView = NSHostingView(
-      rootView: ViewerView(session: session) { [weak self] in
-        self?.close()
-      })
+      rootView: ViewerView(session: session) { [weak window] in window?.toggleFullScreen(nil) })
     window.contentMinSize = NSSize(width: 720, height: 420)
     window.center()
-    session.start(control: control)
+    session.start(mode, control: control)
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
-  func windowDidBecomeKey(_ notification: Notification) { session.surface?.focus() }
+  func windowDidBecomeKey(_ notification: Notification) {
+    session.surface?.focus()
+    session.console?.focus()
+  }
   func windowDidResignKey(_ notification: Notification) { session.surface?.suspend() }
   func windowWillClose(_ notification: Notification) {
     session.stop()
@@ -42,10 +43,18 @@ final class ViewerWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor @Observable
 final class ViewerSession {
+  enum Mode { case desktop, terminal }
+  private(set) var mode = Mode.desktop
+  private(set) var quality = DesktopQuality.fullHD
+  private(set) var terminal: RemoteTerminal?
+  private(set) var console: TerminalConsole?
+  let performance = ViewerPerformance()
+  var viewport = DesktopViewport()
+  var hand = false
   let computer: RemoteComputer
   private let client: ComputerClient
   private(set) var input: ComputerInput?
-  private(set) var error: String?
+  var error: String?
   var captureUnavailable = false
   @ObservationIgnored weak var surface: RemoteSurface?
   @ObservationIgnored weak var preview: VideoSurface?
@@ -58,13 +67,32 @@ final class ViewerSession {
     self.client = client
   }
 
-  func start(control: Bool) {
+  func chooseQuality(_ value: DesktopQuality) {
+    guard value != quality else { return }
+    quality = value
+    start(.desktop)
+  }
+
+  func start(_ mode: Mode, control: Bool = false) {
     stop()
+    self.mode = mode
     error = nil
-    task = Task { [weak self, client, computer] in
+    let network: @MainActor @Sendable (ComputerNetwork) -> Void = { [weak self] sample in
+      guard let self, !Task.isCancelled else { return }
+      self.performance.record(sample, video: self.input?.hasVideo == true)
+    }
+    task = Task { [weak self, client, computer, quality] in
       do {
+        if mode == .terminal {
+          try await client.terminal(computer, network: network) { [weak self] terminal in
+            try Task.checkCancellation()
+            self?.console = TerminalConsole(terminal: terminal)
+            self?.terminal = terminal
+          }
+          return
+        }
         try await client.view(
-          computer, control: control,
+          computer, control: control, quality: quality, network: network,
           connected: { [weak self] input in
             try Task.checkCancellation()
             self?.input = input
@@ -89,6 +117,7 @@ final class ViewerSession {
   }
 
   private func display(_ data: Data, codec: Int, key: Bool) async throws {
+    try Task.checkCancellation()
     guard let input, !input.selecting else { return }
     let image: ComputerVideoDecoder.Picture
     do {
@@ -99,7 +128,7 @@ final class ViewerSession {
     try Task.checkCancellation()
     guard !input.selecting else { return }
     last = image
-    try surface?.show(image)
+    if try surface?.video.show(image) == true { performance.presented() }
     try preview?.show(image)
   }
 
@@ -109,116 +138,20 @@ final class ViewerSession {
     surface?.suspend()
     input?.close()
     input = nil
+    terminal?.close()
+    terminal = nil
+    console = nil
+    performance.reset()
     clearVideo()
   }
 
   private func clearVideo() {
     last = nil
     decoder = ComputerVideoDecoder()
-    surface?.clear()
+    viewport = DesktopViewport()
+    hand = false
+    surface?.video.clear()
     preview?.clear()
-  }
-}
-
-private struct ViewerView: View {
-  let session: ViewerSession
-  let disconnect: () -> Void
-  @AppStorage("viewer.shortcutTarget") private var target: ViewerShortcutRouting.Target = .remote
-  @AppStorage("viewer.sendAppSwitch") private var sendTab = true
-  @AppStorage("viewer.sendSpotlight") private var sendSpace = true
-
-  var body: some View {
-    let input = session.input
-    let controlling = input?.controlling == true
-    let shortcuts = ViewerShortcutRouting(target: target, sendTab: sendTab, sendSpace: sendSpace)
-    let unavailable = controlling && shortcuts.requiresCapture && session.captureUnavailable
-    VStack(spacing: 0) {
-      HStack(spacing: 12) {
-        Button(controlling ? "Stop control" : "Take control") {
-          input?.control(!controlling)
-          session.surface?.focus()
-        }.disabled(input?.hasVideo != true)
-        Menu {
-          Picker("System shortcuts", selection: $target) {
-            Text("This Mac").tag(ViewerShortcutRouting.Target.local)
-            Text("Remote computer").tag(ViewerShortcutRouting.Target.remote)
-          }.pickerStyle(.inline)
-          Divider()
-          if unavailable {
-            Text("Shortcut forwarding is unavailable")
-          } else if !controlling && shortcuts.requiresCapture {
-            Text("Shortcuts stay on this Mac until you take control")
-          } else {
-            Text(shortcutSummary(shortcuts))
-          }
-        } label: {
-          Label(
-            target == .remote ? "Shortcuts · Remote" : "Shortcuts · This Mac",
-            systemImage: "keyboard"
-          )
-          .labelStyle(.titleAndIcon)
-        }.fixedSize()
-        Spacer()
-        if let displays = input?.displays, displays.showChoices {
-          Menu("Displays") {
-            ForEach(Array(displays.displays.enumerated()), id: \.element.id) { index, monitor in
-              Button {
-                input?.select(monitor.id)
-              } label: {
-                let label = "Display \(index + 1) · \(monitor.width) × \(monitor.height)"
-                if monitor.id == displays.active {
-                  Label(label, systemImage: "checkmark")
-                } else {
-                  Text(label)
-                }
-              }
-            }
-          }.fixedSize().disabled(input?.selecting == true)
-        }
-        Button("Disconnect", action: disconnect)
-      }.padding(12)
-      ZStack {
-        Color.black
-        RemoteCanvas(session: session, controlling: controlling, shortcuts: shortcuts)
-        if let error = session.error {
-          VStack(spacing: 16) {
-            Text(error)
-            Button("Reconnect in view-only mode") { session.start(control: false) }
-          }.foregroundStyle(.white)
-        } else if input?.displays?.active == 0, input?.selecting != true {
-          Text("Display unavailable. Select another display.").foregroundStyle(.white)
-        } else if input?.hasVideo != true {
-          ProgressView(input == nil ? "Connecting…" : "Waiting for screen…")
-            .colorScheme(.dark)
-        }
-      }
-      HStack {
-        if input?.hasVideo == true {
-          Label(
-            controlling ? "Controlling" : "View only",
-            systemImage: controlling ? "cursorarrow" : "eye")
-          Spacer()
-          if unavailable {
-            Text("System shortcuts stay on this Mac. Check Accessibility permission for Okou.")
-          } else if controlling {
-            Text("Press Esc to stop control")
-          }
-        } else {
-          Text(session.computer.name).lineLimit(1)
-        }
-      }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).frame(height: 30)
-    }
-  }
-
-  private func shortcutSummary(_ shortcuts: ViewerShortcutRouting) -> String {
-    switch (shortcuts.sendTab, shortcuts.sendSpace) {
-    case (true, true): "Send ⌘ Tab and ⌘ Space while controlling"
-    case (true, false): "Send ⌘ Tab only · Keep ⌘ Space on this Mac"
-    case (false, true): "Send ⌘ Space only · Keep ⌘ Tab on this Mac"
-    case (false, false):
-      target == .remote
-        ? "Both shortcuts are local exceptions" : "Keep ⌘ Tab and ⌘ Space on this Mac"
-    }
   }
 }
 
@@ -236,10 +169,13 @@ class VideoSurface: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ picture: ComputerVideoDecoder.Picture) throws {
+  @discardableResult
+  func show(_ picture: ComputerVideoDecoder.Picture) throws -> Bool {
     let renderer = video.sampleBufferRenderer
     if renderer.requiresFlushToResumeDecoding { renderer.flush() }
-    if renderer.isReadyForMoreMediaData { renderer.enqueue(try picture.sample()) }
+    guard renderer.isReadyForMoreMediaData else { return false }
+    renderer.enqueue(try picture.sample())
+    return true
   }
 
   func clear() { video.sampleBufferRenderer.flush(removingDisplayedImage: true) }
@@ -250,13 +186,13 @@ struct VideoPreview: NSViewRepresentable {
   func makeNSView(context: Context) -> VideoSurface {
     let view = VideoSurface(frame: .zero)
     session.preview = view
-    if let picture = session.last { try? view.show(picture) }
+    if let picture = session.last { _ = try? view.show(picture) }
     return view
   }
   func updateNSView(_ nsView: VideoSurface, context: Context) {}
 }
 
-private struct RemoteCanvas: NSViewRepresentable {
+struct RemoteCanvas: NSViewRepresentable {
   let session: ViewerSession
   let controlling: Bool
   let shortcuts: ViewerShortcutRouting
@@ -265,12 +201,14 @@ private struct RemoteCanvas: NSViewRepresentable {
     let view = RemoteSurface(frame: .zero)
     view.session = session
     session.surface = view
-    if let picture = session.last { try? view.show(picture) }
+    if let picture = session.last { _ = try? view.video.show(picture) }
     return view
   }
 
   func updateNSView(_ view: RemoteSurface, context: Context) {
-    view.updateCapture(controlling: controlling, shortcuts: shortcuts)
+    view.viewport = session.viewport
+    view.needsLayout = true
+    view.updateCapture(controlling: controlling, hand: session.hand, shortcuts: shortcuts)
   }
 
   static func dismantleNSView(_ view: RemoteSurface, coordinator: ()) { view.suspend() }

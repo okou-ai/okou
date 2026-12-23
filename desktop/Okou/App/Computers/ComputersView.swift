@@ -60,13 +60,14 @@ final class ComputersModel: ObservableObject {
     }
   }
 
-  func open(_ computer: RemoteComputer, client: ComputerClient, control: Bool) {
+  func open(_ computer: RemoteComputer, client: ComputerClient, control: Bool, mode: ViewerSession.Mode) {
     if let viewer, viewer.session.computer.connection.id == computer.connection.id {
+      if viewer.session.mode != mode { viewer.session.start(mode, control: control) }
       viewer.showWindow(nil)
       return
     }
     viewer?.close()
-    let window = ViewerWindow(computer: computer, client: client, control: control)
+    let window = ViewerWindow(computer: computer, client: client, control: control, mode: mode)
     window.onClose = { [weak self] in self?.viewer = nil }
     viewer = window
     window.showWindow(nil)
@@ -86,6 +87,7 @@ struct ComputersView: View {
   private struct Replacement: Identifiable {
     let computer: RemoteComputer
     let control: Bool
+    let mode: ViewerSession.Mode
     var id: String { computer.connection.id }
   }
 
@@ -134,13 +136,14 @@ struct ComputersView: View {
     .alert(item: $replacement) { request in
       Alert(
         title: Text("Switch to \(request.computer.name)?"),
-        message: Text("This will close your current remote desktop window."),
+        message: Text("This will close your current connection. Terminal sessions keep running."),
         primaryButton: .default(Text("Switch computer")) {
           guard let client = model.computerClient,
             let current = directory.computers.first(where: { $0.connection.id == request.id }),
-            canView(current)
+            current.reachable(directory.presence[current.connection.id]),
+            request.mode == .desktop ? current.supportsDesktop : current.supportsTerminal
           else { return }
-          directory.open(current, client: client, control: request.control)
+          directory.open(current, client: client, control: request.control, mode: request.mode)
         }, secondaryButton: .cancel())
     }
   }
@@ -334,9 +337,10 @@ struct ComputersView: View {
 
   @ViewBuilder private func quickActions(_ computer: RemoteComputer) -> some View {
     if computer.reachable(directory.presence[computer.connection.id]) {
-      if let url = computer.terminalURL(platform: model.configuration.platformUrl) {
-        Link(destination: url) { Image(systemName: "terminal") }
-          .help("Open Terminal in your browser").accessibilityLabel("Terminal")
+      if computer.supportsTerminal {
+        Button { open(computer, control: false, mode: .terminal) } label: {
+          Image(systemName: "terminal")
+        }.buttonStyle(.borderless).help("Terminal").accessibilityLabel("Terminal")
       }
       if computer.supportsDesktop {
         Button {
@@ -374,12 +378,12 @@ struct ComputersView: View {
     computer.supportsDesktop && computer.reachable(directory.presence[computer.connection.id])
   }
 
-  private func open(_ computer: RemoteComputer, control: Bool) {
+  private func open(_ computer: RemoteComputer, control: Bool, mode: ViewerSession.Mode = .desktop) {
     guard let client = model.computerClient else { return }
     if directory.viewer != nil && viewer(for: computer) == nil {
-      replacement = Replacement(computer: computer, control: control)
+      replacement = Replacement(computer: computer, control: control, mode: mode)
     } else {
-      directory.open(computer, client: client, control: control)
+      directory.open(computer, client: client, control: control, mode: mode)
     }
   }
 
@@ -387,7 +391,7 @@ struct ComputersView: View {
     let presence = directory.presence[computer.connection.id]
     let viewer = viewer(for: computer)
     let reachable = computer.reachable(presence)
-    let showDesktop = desktop && (canView(computer) || viewer != nil)
+    let showDesktop = desktop && (canView(computer) || viewer?.session.mode == .desktop)
     return VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 10) {
         VStack(alignment: .leading, spacing: 6) {
@@ -420,12 +424,12 @@ struct ComputersView: View {
       VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 8) {
           tab("Dashboard", symbol: "waveform.path.ecg", selected: !showDesktop) { desktop = false }
-          if reachable, let url = computer.terminalURL(platform: model.configuration.platformUrl) {
-            Link(destination: url) {
-              Label("Terminal ↗", systemImage: "terminal")
-            }.buttonStyle(.borderless).help("Open Terminal in your browser")
+          if reachable, computer.supportsTerminal {
+            Button { open(computer, control: false, mode: .terminal) } label: {
+              Label("Terminal", systemImage: "terminal")
+            }.buttonStyle(.borderless)
           }
-          if canView(computer) || viewer != nil {
+          if canView(computer) || viewer?.session.mode == .desktop {
             tab("Desktop", symbol: "display", selected: showDesktop) { desktop = true }
           }
         }
@@ -468,6 +472,8 @@ struct ComputersView: View {
         if let input = viewer?.session.input, input.hasVideo {
           Label(
             input.controlling ? "Controlling desktop" : "Viewing desktop", systemImage: "display")
+        } else if viewer?.session.mode == .terminal {
+          Text("Terminal window open")
         } else if let viewer {
           Text(viewer.session.error ?? "Connecting…").lineLimit(1)
         } else if computer.supportsDesktop {
@@ -501,7 +507,7 @@ struct ComputersView: View {
       } else {
         VStack(spacing: 14) {
           Image(systemName: "display").font(.system(size: 56, weight: .light))
-          if let viewer {
+          if let viewer, viewer.session.mode == .desktop {
             Text(viewer.session.error ?? "Connecting…")
           } else {
             Button("Preview screen") { open(computer, control: false) }
