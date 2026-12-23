@@ -2161,7 +2161,6 @@
         "description": "¿Puedo revisar Gmail para detectar devoluciones?",
         "enable": "Detectar devoluciones",
         "enabled": "Buscaré devoluciones en la próxima comprobación programada.",
-        "later": "Ahora no",
         "unconfirmed": "No pude confirmar el acceso a {{email}}. El correo ya se ha enviado."
       },
       "bounceAll_one": "Devuelto para {{count}} destinatario",

@@ -2119,7 +2119,6 @@
         "description": "Gmail에서 반송 여부를 확인해도 될까요?",
         "enable": "반송 확인 켜기",
         "enabled": "다음 예정된 확인부터 반송 여부를 살펴볼게요.",
-        "later": "나중에",
         "unconfirmed": "{{email}} 접근 권한을 확인할 수 없어요. 메일은 이미 전송됐어요."
       },
       "bounceAll_other": "수신자 {{count}}명 모두 반송됨",

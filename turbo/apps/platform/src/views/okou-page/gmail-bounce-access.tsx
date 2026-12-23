@@ -1,8 +1,7 @@
 import { useLoadableSet } from "ccstate-react/experimental";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { Button, IconButton, cn } from "@okouai/ui";
-import { X } from "lucide-react";
+import { Button, cn } from "@okouai/ui";
 import type { MailDraftSignals } from "../../signals/chat-page/mail-draft.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -15,12 +14,11 @@ export function GmailBounceAccessCard({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const { offer$, dismiss$, connect$ } = signals.bounceAccess;
+  const { offer$, connect$ } = signals.bounceAccess;
   const offer = useLoadable(offer$);
   const [loading, connect] = useLoadableSet(connect$);
   const busy = loading.state === "loading";
   const page = useGet(pageSignal$);
-  const dismiss = useSet(dismiss$);
   if (offer.state !== "hasData" || !offer.data) {
     return null;
   }
@@ -49,36 +47,20 @@ export function GmailBounceAccessCard({
           )}
         </p>
       </div>
-      <div className="ml-auto flex items-center gap-1">
-        <Button
-          type="button"
-          size="xs"
-          variant="neutral"
-          className="text-xs"
-          pending={busy}
-          onClick={() => {
-            detach(connect(page), Reason.DomCallback);
-          }}
-        >
-          {t(($) => {
-            return $.chat.mail.bounceAccess.enable;
-          })}
-        </Button>
-        <IconButton
-          type="button"
-          className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-          aria-label={t(($) => {
-            return $.chat.mail.bounceAccess.later;
-          })}
-          showTooltip
-          disabled={busy}
-          onClick={() => {
-            return dismiss();
-          }}
-        >
-          <X size={16} aria-hidden />
-        </IconButton>
-      </div>
+      <Button
+        type="button"
+        size="xs"
+        variant="neutral"
+        className="ml-auto shrink-0 text-xs"
+        pending={busy}
+        onClick={() => {
+          detach(connect(page), Reason.DomCallback);
+        }}
+      >
+        {t(($) => {
+          return $.chat.mail.bounceAccess.enable;
+        })}
+      </Button>
     </div>
   );
 }

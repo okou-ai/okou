@@ -648,18 +648,27 @@ test("a connected Gmail mailbox needs no bounce prompt after sending", async () 
   expect(sends).toHaveLength(1);
 });
 
-test("the bounce controls stay inside the sent card and dismiss without opening the email", async () => {
-  const { panel, opened, sends } = await sendForBounceCheck("add");
+test("the sent card offers only the bounce action alongside the email and hides it after authorization", async () => {
+  const { panel, opened, popup, auth, complete, sends } =
+    await sendForBounceCheck("add");
   await within(panel).findByText(enableBounceChecks);
+  expect(within(panel).queryByLabelText("Not now")).toBeNull();
   expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
   await closeMail(panel);
   const card = await screen.findByTestId("mail-draft-card-shell");
-  await within(card).findByText(enableBounceChecks);
+  const enable = await within(card).findByText(enableBounceChecks);
   expect(within(card).getByText(/planner@example\.com/u)).toBeInTheDocument();
-  click(labelledButton("Not now", card));
+  expect(queryAllByRoleFast("button", card)).toHaveLength(2);
+  click(enable);
+  await waitFor(() => {
+    return expect(popup.location.href).toBe(auth);
+  });
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
-  expect(screen.queryByText(enableBounceChecks)).toBeNull();
-  expect(opened.calls).toHaveLength(0);
+  complete();
+  await waitFor(() => {
+    return expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  });
+  expect(opened.calls).toHaveLength(1);
   expect(sends).toHaveLength(1);
   expect(mailCard("Open sent email: After sending")).toBeDefined();
 });

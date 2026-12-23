@@ -2161,7 +2161,6 @@
         "description": "Puis-je vérifier les rejets dans Gmail ?",
         "enable": "Détecter les rejets",
         "enabled": "Je vérifierai les rejets lors du prochain contrôle prévu.",
-        "later": "Pas maintenant",
         "unconfirmed": "Je n’ai pas pu confirmer l’accès à {{email}}. Votre e-mail est déjà parti."
       },
       "bounceAll_one": "Non remis à {{count}} destinataire",

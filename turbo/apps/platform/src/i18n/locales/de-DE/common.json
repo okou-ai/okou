@@ -2134,7 +2134,6 @@
         "description": "Darf ich in Gmail nach Rückläufern sehen?",
         "enable": "Zustellfehler prüfen",
         "enabled": "Ab der nächsten Prüfung achte ich auf Zustellfehler.",
-        "later": "Jetzt nicht",
         "unconfirmed": "Ich konnte den Zugriff auf {{email}} nicht bestätigen. Die E-Mail wurde bereits gesendet."
       },
       "bounceAll_one": "{{count}} Empfänger unzustellbar",

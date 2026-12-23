@@ -42,9 +42,9 @@ export function createGmailBounceAccess(
   limitReads: LimitFunction,
 ) {
   const params = { mailDraftId };
-  const dismissed$ = state(false);
+  const accessConfirmed$ = state(false);
   const offer$ = computed(async (get) => {
-    if (get(dismissed$)) {
+    if (get(accessConfirmed$)) {
       return null;
     }
     const sentMessageId = pendingSentMessage(await get(draft$));
@@ -153,15 +153,12 @@ export function createGmailBounceAccess(
       );
       return;
     }
-    set(dismissed$, true);
+    set(accessConfirmed$, true);
     toast.success(
       i18n.t(($) => {
         return $.chat.mail.bounceAccess.enabled;
       }),
     );
   });
-  const dismiss$ = command(({ set }) => {
-    set(dismissed$, true);
-  });
-  return { offer$, connect$, dismiss$ };
+  return { offer$, connect$ };
 }

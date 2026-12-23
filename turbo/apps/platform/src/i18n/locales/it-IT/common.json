@@ -2161,7 +2161,6 @@
         "description": "Posso controllare in Gmail se l’email torna indietro?",
         "enable": "Verifica mancato recapito",
         "enabled": "Verificherò il mancato recapito dal prossimo controllo programmato.",
-        "later": "Non ora",
         "unconfirmed": "Non ho potuto confermare l’accesso a {{email}}. L’email è già stata inviata."
       },
       "bounceAll_one": "Respinta per {{count}} destinatario",
