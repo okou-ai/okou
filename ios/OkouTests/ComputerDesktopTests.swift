@@ -326,20 +326,29 @@ final class ComputerDesktopTests: XCTestCase {
     viewport.addSubview(canvas)
     canvas.dimensions = CGSize(width: 1600, height: 800)
     canvas.layoutIfNeeded()
-    XCTAssertEqual(canvas.video.frame, viewport.bounds)
+    let lowerTouch = CGPoint(x: 400, y: 300)
+    let upperTouch = CGPoint(x: 400, y: 100)
+    let lowerTarget = CGPoint(x: 0.5, y: 0.75)
+    XCTAssertEqual(canvas.geometry.point(lowerTouch), lowerTarget)
+    XCTAssertNotNil(canvas.video.hitTest(lowerTouch))
 
     canvas.frame.size.height = 200
     canvas.layoutIfNeeded()
-    XCTAssertEqual(canvas.video.frame, CGRect(x: 200, y: 0, width: 400, height: 200))
-    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 400, y: 100)), CGPoint(x: 0.5, y: 0.5))
-    XCTAssertNil(canvas.geometry.point(CGPoint(x: 400, y: 300)))
+    XCTAssertEqual(canvas.geometry.point(upperTouch), CGPoint(x: 0.5, y: 0.5))
+    XCTAssertNotNil(canvas.video.hitTest(upperTouch))
+    XCTAssertNil(canvas.geometry.point(lowerTouch))
+    XCTAssertNil(canvas.video.hitTest(lowerTouch))
+    let margin = CGPoint(x: 100, y: 100)
+    XCTAssertNil(canvas.geometry.point(margin))
+    XCTAssertNil(canvas.video.hitTest(margin))
 
     canvas.frame = viewport.bounds
     canvas.layoutIfNeeded()
-    XCTAssertEqual(canvas.video.frame, viewport.bounds)
+    XCTAssertEqual(canvas.geometry.point(lowerTouch), lowerTarget)
+    XCTAssertNotNil(canvas.video.hitTest(lowerTouch))
     canvas.frame = .zero
     canvas.layoutIfNeeded()
-    XCTAssertEqual(canvas.video.frame, viewport.bounds, "PiP keeps the last nonempty video size")
+    XCTAssertNotNil(canvas.video.hitTest(lowerTouch), "PiP keeps the last usable picture")
   }
 
   func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {

@@ -369,9 +369,7 @@ final class ElicitationCardTests: XCTestCase {
         $0.answers.append(body)
         $0.callback = callback
       }
-      if dropAnswerResponse {
-        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Busy"}}"#)
-      }
+      if dropAnswerResponse { throw URLError(.networkConnectionLost) }
       return ChatHTTPResponse(body: callback)
     }
   }
@@ -455,7 +453,8 @@ final class ElicitationCardTests: XCTestCase {
       commands: ChatCommands(client: client, sync: sync), sync: sync, graph: graph,
       persistedEventIDs: Computed { try $0(events) },
       didFail: { error in
-        if member?.dropAnswerResponse == true, (error as? APIClientError)?.statusCode == 503 {
+        if member?.dropAnswerResponse == true, (error as? URLError)?.code == .networkConnectionLost
+        {
           return
         }
         guard case ChatError.sendUncertain = error else { return XCTFail("\(error)") }

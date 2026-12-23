@@ -111,7 +111,8 @@ final class ConversationProjectionTests: XCTestCase {
       rows: [try row(1, type: "input.prompt", text: "Queued question", runID: nil)],
       send: { request in
         try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
-        return ChatHTTPResponse(body: #"{"threadId":"\#(ConversationHistoryFixture.threadID)"}"#)
+        return ChatHTTPResponse(
+          status: 201, body: #"{"threadId":"\#(ConversationHistoryFixture.threadID)"}"#)
       })
     let conversation = fixture.conversation()
     defer { conversation.close() }
@@ -145,7 +146,7 @@ final class ConversationProjectionTests: XCTestCase {
         try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
         let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
         if body["revokesEventId"] == rejected, shouldReject.withLock({ $0 }) {
-          return ChatHTTPResponse(status: 400, body: #"{"error":{"message":"Recall rejected"}}"#)
+          return ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Recall rejected")
         }
         return try ChatHTTPResponse(
           status: 201, json: ["threadId": ConversationHistoryFixture.threadID])
@@ -188,10 +189,10 @@ final class ConversationProjectionTests: XCTestCase {
         try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
         let body = try JSONDecoder().decode([String: String].self, from: chatRequestBody(request))
         if body["revokesEventId"] != nil {
-          return ChatHTTPResponse(status: 408, body: #"{"error":{"message":"Timeout"}}"#)
+          throw URLError(.timedOut)
         }
         if rejectInterrupt.withLock({ $0 }) {
-          return ChatHTTPResponse(status: 400, body: #"{"error":{"message":"Stop rejected"}}"#)
+          return ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Stop rejected")
         }
         return try ChatHTTPResponse(
           status: 201, json: ["threadId": ConversationHistoryFixture.threadID])
@@ -236,7 +237,7 @@ final class ConversationProjectionTests: XCTestCase {
       send: { request in
         try requireChatEventTarget(request, threadID: ConversationHistoryFixture.threadID)
         if expired.withLock({ $0 }) {
-          return ChatHTTPResponse(status: 401, body: #"{"error":{"message":"Sign in again"}}"#)
+          return ChatHTTPResponse(status: 401, errorCode: "UNAUTHORIZED", message: "Sign in again")
         }
         return try ChatHTTPResponse(
           status: 201, json: ["threadId": ConversationHistoryFixture.threadID])

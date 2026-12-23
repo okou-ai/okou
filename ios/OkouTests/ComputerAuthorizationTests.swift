@@ -282,10 +282,9 @@ private final class ComputerAuthorizationFixture: Sendable {
           return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
         }
         if path == threadPath + "/metadata" {
-          return ChatHTTPResponse(
-            body:
-              "{\"id\":\"\(Self.threadID)\",\"computerUseHostId\":\(kind == .browser ? "null" : "\"\(Self.hostID)\""),\"cloudBrowserEnabled\":\(kind == .browser)}"
-          )
+          return ChatHTTPResponse.threadMetadata(
+            id: Self.threadID, computerUseHostID: kind == .browser ? nil : Self.hostID,
+            cloudBrowserEnabled: kind == .browser)
         }
         if path == threadPath + "/event-snapshot" {
           return missingHistorySnapshot()

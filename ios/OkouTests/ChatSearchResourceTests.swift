@@ -85,7 +85,7 @@ final class ChatSearchResourceTests: XCTestCase {
           return $0
         }
         return current == 1
-          ? ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try later\"}}")
+          ? ChatHTTPResponse(status: 400, errorCode: "BAD_REQUEST", message: "Invalid search")
           : searchResponse(content: "Recovered")
       }
     }
@@ -96,7 +96,7 @@ final class ChatSearchResourceTests: XCTestCase {
     search.updateQuery("empty")
     let empty = try await search.stateStore.get(search.messagesValue).value
     XCTAssertTrue(empty.isEmpty)
-    for (keyword, status) in [("denied", 403), ("retry", 503)] {
+    for (keyword, status) in [("denied", 403), ("retry", 400)] {
       search.updateQuery(keyword)
       do {
         _ = try await search.stateStore.get(search.messagesValue).value

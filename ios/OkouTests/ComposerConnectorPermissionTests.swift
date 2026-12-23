@@ -370,6 +370,14 @@ final class PermissionEditorFixture: Sendable {
   static let catalog =
     #"{"connectors":[{"slug":"gmail","label":"Gmail","description":"Email and calendar for your work","category":"communication-collaboration","authMethods":[{"id":"oauth","label":"Google","grantKind":"oauth","manualFields":[],"startOptions":[]}],"permissionSummary":{"hasPermissions":true}}],"totalConnectorCount":1,"categoryConnectorCounts":{"communication-collaboration":1}}"#
 
-  static let metadata =
-    #"{"permissions":{"connectorSlug":"gmail","label":"Gmail","permissions":[{"name":"mail.read","description":"Read your mail"},{"name":"mail.send","description":"Send email from your account"},{"name":"calendar.list","description":"List calendar events"}],"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"},"categories":{"categories":{"mail.read":"Mail","mail.send":"Mail","calendar.list":"Calendar"},"displayOrder":["Mail","Calendar"]}}}"#
+  static let metadata = """
+    {"permissions":{"connectorSlug":"gmail","label":"Gmail","permissionCount":3,
+     "icon":{"url":"https://icons.example.invalid/gmail.svg","invertInDarkMode":false},
+     "permissions":[{"name":"mail.read","description":"Read your mail"},
+                    {"name":"mail.send","description":"Send email from your account"},
+                    {"name":"calendar.list","description":"List calendar events"}],
+     "defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"},
+     "categories":{"categories":{"mail.read":"Mail","mail.send":"Mail","calendar.list":"Calendar"},
+                   "displayOrder":["Mail","Calendar"]}}}
+    """
 }
