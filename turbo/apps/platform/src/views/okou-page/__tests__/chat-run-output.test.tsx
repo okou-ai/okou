@@ -186,6 +186,30 @@ test("chat-session-output-stream-004 the same authorization card survives added 
   });
   await expect(card()).resolves.toBe(request);
 });
+
+test("the table export menu stays open when the streamed reply finishes", async () => {
+  const api = await conversation();
+  const report =
+    "| Service | Status |\n| --- | --- |\n| Checkout | Healthy |\n\nAll clear.";
+  api.chunk(report);
+  await screen.findByText("All clear.");
+  await screen.findByText("Thinking...");
+  const cell = screen.getByText("Checkout", { selector: "td" });
+  await click(await findFastControl("button", "Export"));
+  const excel = await screen.findByText("Export Excel", {
+    selector: '[role="menuitem"]',
+  });
+
+  api.persist(report);
+  api.finish();
+  await waitFor(() => {
+    expect(api.subscribed()).toBeFalsy();
+    expect(screen.queryByText("Thinking...")).toBeNull();
+  });
+  expect(screen.getByText("Checkout", { selector: "td" })).toBe(cell);
+  expect(excel).toBeVisible();
+});
+
 test("chat-session-output-stream-006 closing a Markdown link presents authorization during the active run", async () => {
   const api = await conversation();
   api.chunk("[Review access](" + url);
