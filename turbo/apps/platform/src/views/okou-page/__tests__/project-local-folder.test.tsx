@@ -799,9 +799,10 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     projectId: local.id,
   });
   mockChatLifecycle(context, { threadId: thread.id });
+  const fileResponse = context.mocks.deferred<void>();
   const node = mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
-    fs({ path, query }) {
+    async fs({ path, query }) {
       if (query.get("path") === local.path) {
         if (path === "/v1/fs/git/summary") {
           return {
@@ -829,6 +830,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
             };
           }
           if (path === "/v1/fs/git/file") {
+            await fileResponse.promise;
             return { status: 200, body: { text: "newLine" } };
           }
         }
@@ -858,6 +860,8 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   expect(selection.get("pnl_gitView")).toBe("diff");
   click(await findFastControl("button", "File"));
   expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
+  expect(screen.queryByText(/-oldLine/)).toBeNull();
+  fileResponse.resolve();
   await screen.findByText("newLine");
   const divider = await screen.findByRole("separator", {
     name: "Resize changed files list",
@@ -995,7 +999,7 @@ test("refreshes one summary for the threads that start and finish together in a 
   ]);
 });
 
-test("visible message sync refreshes the open project and reads only the selected file", async () => {
+test("message sync keeps the selected diff visible until the refreshed patch arrives", async () => {
   showProjectRows();
   const local = {
     ...project("Search"),
@@ -1003,11 +1007,12 @@ test("visible message sync refreshes the open project and reads only the selecte
     path: HOME + "/dev/search",
   };
   const thread = chatListThread(909, "Find matches", { projectId: local.id });
+  const refreshedPatch = context.mocks.deferred<void>();
   let updated = false;
   const requests: string[] = [];
   mockTunnelNode(context, {
     nodeId: CONNECTION_ID,
-    fs({ path, query }) {
+    async fs({ path, query }) {
       requests.push(path);
       const files = [{ path: "index.ts", xy: ".M" }];
       if (updated) {
@@ -1024,6 +1029,9 @@ test("visible message sync refreshes the open project and reads only the selecte
         return { status: 200, body: { branch, oid: null, files } };
       }
       if (path === "/v1/fs/git/diff" && query.get("file") === "index.ts") {
+        if (updated) {
+          await refreshedPatch.promise;
+        }
         return {
           status: 200,
           body: {
@@ -1084,6 +1092,8 @@ test("visible message sync refreshes the open project and reads only the selecte
   await screen.findByText("Find the new match");
   await summary.findByText("Files · 2");
   await findFastControl("button", /other\.ts/);
+  expect(screen.getByText("+firstEdit")).toBeInTheDocument();
+  refreshedPatch.resolve();
   await screen.findByText("+afterSync");
   expect(requests).not.toContain("/v1/fs/git/file");
 });

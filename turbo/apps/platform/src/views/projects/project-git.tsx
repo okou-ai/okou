@@ -1,7 +1,7 @@
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import { Button, cn } from "@okouai/ui";
-import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLastLoadable, useSet } from "ccstate-react";
 import { GitBranch, GitCommitHorizontal, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -362,7 +362,6 @@ export function ProjectGitPanel({
 }
 function FileDetail({ choice }: { choice: FileChoice }) {
   const { t } = useTranslation();
-  const result = useLoadable(gitDetail$);
   const select = useSet(selectGitFile$);
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-border">
@@ -396,24 +395,31 @@ function FileDetail({ choice }: { choice: FileChoice }) {
           );
         })}
       </div>
-      <div
-        aria-busy={result.state === "loading"}
-        className="min-h-0 flex-1 overflow-auto text-xs"
-        key={JSON.stringify(choice)}
-      >
-        {result.state === "loading" ? null : result.state === "hasError" ||
-          !result.data ? (
-          <p className="p-4">
-            {t(($) => {
-              return $.projectGit.noPreview;
-            })}
-          </p>
-        ) : choice.raw ? (
-          <pre className="p-3">{result.data.text}</pre>
-        ) : (
-          <Patch text={result.data.text} hunks={result.data.hunks} />
-        )}
-      </div>
+      <FilePreview key={JSON.stringify(choice)} raw={choice.raw} />
+    </div>
+  );
+}
+
+function FilePreview({ raw }: { raw: boolean }) {
+  const { t } = useTranslation();
+  const result = useLastLoadable(gitDetail$);
+  return (
+    <div
+      aria-busy={result.state === "loading"}
+      className="min-h-0 flex-1 overflow-auto text-xs"
+    >
+      {result.state === "loading" ? null : result.state === "hasError" ||
+        !result.data ? (
+        <p className="p-4">
+          {t(($) => {
+            return $.projectGit.noPreview;
+          })}
+        </p>
+      ) : raw ? (
+        <pre className="p-3">{result.data.text}</pre>
+      ) : (
+        <Patch text={result.data.text} hunks={result.data.hunks} />
+      )}
     </div>
   );
 }
