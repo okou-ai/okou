@@ -205,7 +205,6 @@ function allowedCorsOrigin(origin: string | null): string | null {
   }
   if (
     isSubdomainOf(hostname, "okou.ai") ||
-    isSubdomainOf(hostname, "vm6.ai") ||
     isSubdomainOf(hostname, "omby.ai")
   ) {
     return normalizedOrigin;

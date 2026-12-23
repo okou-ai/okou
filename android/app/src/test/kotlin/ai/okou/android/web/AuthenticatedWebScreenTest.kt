@@ -791,7 +791,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
     fun mismatchedOriginCardFallsBackToCustomTabs() {
-        val previewUrl = "https://pr-42-app.vm6.ai/browsers/$CHAT_PERSONAL"
+        val previewUrl = "https://pr-42-app.vm7.ai/browsers/$CHAT_PERSONAL"
         renderBrowserSessionCard(originalUrl = previewUrl)
         tag("browser-session-card").performClick()
         assertEquals(previewUrl, shadowOf(compose.activity).nextStartedActivity.dataString)

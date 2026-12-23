@@ -868,7 +868,7 @@ assert.equal(
 assert.equal(abortedCopperBodyCancelled, true);
 
 const previewCopperCallback = await worker.fetch(
-  new Request("https://pr-25304-app.vm6.ai/connectors/copper/callback", {
+  new Request("https://pr-25304-app.omby.ai/connectors/copper/callback", {
     method: "POST",
     body: new globalThis.URLSearchParams({ code: "code", state: "state" }),
   }),
@@ -877,7 +877,7 @@ const previewCopperCallback = await worker.fetch(
 assert.equal(previewCopperCallback.status, 303);
 assert.equal(
   new URL(previewCopperCallback.headers.get("location")).origin,
-  "https://pr-25304-app.vm6.ai",
+  "https://pr-25304-app.omby.ai",
 );
 
 const posthogCallbackPost = await worker.fetch(

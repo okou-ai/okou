@@ -151,18 +151,18 @@ run_wait_for_run() {
     fi
 }
 
-export E2E_API_URL="https://pr-27981-api.vm6.ai/"
+export E2E_API_URL="https://okou-api-preview-pr-27981.vm0.workers.dev/"
 export E2E_API_TOKEN="sensitive-api-token"
 export VERCEL_AUTOMATION_BYPASS_SECRET="sensitive-bypass-secret"
 payload='{"secret":"sensitive-request-payload"}'
 
 MOCK_CURL_MODE=failure
-MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/chat/events?cursor=sensitive-query-value"
+MOCK_CURL_EXPECTED_URL="https://okou-api-preview-pr-27981.vm0.workers.dev/api/chat/events?cursor=sensitive-query-value"
 run_request "/api/chat/events?cursor=sensitive-query-value" -X POST -d "$payload"
 assert_status 22
 assert_file_equals $'{"error":"rate limited"}\n' "$stdout_file"
 assert_file_equals \
-    $'curl: (22) The requested URL returned error: 429\nrunner_api_curl failed: url=https://pr-27981-api.vm6.ai/api/chat/events curl_status=22\n' \
+    $'curl: (22) The requested URL returned error: 429\nrunner_api_curl failed: url=https://okou-api-preview-pr-27981.vm0.workers.dev/api/chat/events curl_status=22\n' \
     "$stderr_file"
 assert_file_excludes "$stderr_file" "$E2E_API_TOKEN"
 assert_file_excludes "$stderr_file" "$VERCEL_AUTOMATION_BYPASS_SECRET"
@@ -174,13 +174,13 @@ assert_file_excludes "$stderr_file" "sensitive-query-value"
 # on GET /api/runs/:id/context after 30s while the API answered 200 in 30-44s.
 MOCK_CURL_EXPECTED_CONNECT_TIMEOUT=5
 MOCK_CURL_EXPECTED_MAX_TIME=5
-MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/runs/run-1/context"
+MOCK_CURL_EXPECTED_URL="https://okou-api-preview-pr-27981.vm0.workers.dev/api/runs/run-1/context"
 stall_stderr=$'curl: (28) Operation timed out with 0 bytes received\n'
-retry_stderr=$'runner_api_curl retrying https://pr-27981-api.vm6.ai/api/runs/run-1/context after timeout (attempt 1 of 2)\n'
+retry_stderr=$'runner_api_curl retrying https://okou-api-preview-pr-27981.vm0.workers.dev/api/runs/run-1/context after timeout (attempt 1 of 2)\n'
 
 # Polling helpers merge transport streams before parsing. A recovered timeout
 # must therefore be quiet so the successful response remains one JSON value.
-MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/chat-threads/thread-1/event-rows?sinceSeqId=0&limit=50"
+MOCK_CURL_EXPECTED_URL="https://okou-api-preview-pr-27981.vm0.workers.dev/api/chat-threads/thread-1/event-rows?sinceSeqId=0&limit=50"
 MOCK_CURL_MODE=no-response-then-success
 MOCK_CURL_RETRY_SUCCESS_BODY='{"rows":[{"id":"ev-1","seqId":1,"eventType":"run.completed","runId":"run-1"}]}'
 reset_curl_attempts
@@ -193,14 +193,14 @@ jq -e '.id == "run-1" and .status == "completed"' "$stdout_file" \
     >/dev/null || fail "poll response was not one completed-run JSON document"
 
 MOCK_CURL_MODE=no-response
-MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/runs/run-1/context"
+MOCK_CURL_EXPECTED_URL="https://okou-api-preview-pr-27981.vm0.workers.dev/api/runs/run-1/context"
 reset_curl_attempts
 run_request "/api/runs/run-1/context"
 assert_status 28
 assert_curl_attempts 2
 assert_file_equals '' "$stdout_file"
 assert_file_equals \
-    "${stall_stderr}${retry_stderr}${stall_stderr}"$'runner_api_curl failed: url=https://pr-27981-api.vm6.ai/api/runs/run-1/context curl_status=28\nrunner_api_curl timed out waiting for a complete response from https://pr-27981-api.vm6.ai/api/runs/run-1/context with a 5s per-attempt deadline across 2 attempt(s). The API may still complete the request.\n' \
+    "${stall_stderr}${retry_stderr}${stall_stderr}"$'runner_api_curl failed: url=https://okou-api-preview-pr-27981.vm0.workers.dev/api/runs/run-1/context curl_status=28\nrunner_api_curl timed out waiting for a complete response from https://okou-api-preview-pr-27981.vm0.workers.dev/api/runs/run-1/context with a 5s per-attempt deadline across 2 attempt(s). The API may still complete the request.\n' \
     "$stderr_file"
 assert_file_excludes "$stderr_file" "$E2E_API_TOKEN"
 assert_file_excludes "$stderr_file" "$VERCEL_AUTOMATION_BYPASS_SECRET"
@@ -208,7 +208,7 @@ assert_file_excludes "$stderr_file" "$VERCEL_AUTOMATION_BYPASS_SECRET"
 # A write may already have been applied by the API, so it is never repeated.
 MOCK_CURL_EXPECTED_CONNECT_TIMEOUT=10
 MOCK_CURL_EXPECTED_MAX_TIME=30
-MOCK_CURL_EXPECTED_URL="https://pr-27981-api.vm6.ai/api/chat/events"
+MOCK_CURL_EXPECTED_URL="https://okou-api-preview-pr-27981.vm0.workers.dev/api/chat/events"
 
 MOCK_CURL_MODE=no-response
 reset_curl_attempts

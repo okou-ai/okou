@@ -66,9 +66,6 @@ export function allowedCorsOrigin(origin: string | undefined): string | null {
     if (hostname === "localhost") {
       return normalizedOrigin;
     }
-    if (hostname.endsWith(".vm6.ai")) {
-      return normalizedOrigin;
-    }
     if (hostname.endsWith(".vm7.ai")) {
       return normalizedOrigin;
     }

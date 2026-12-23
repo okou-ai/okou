@@ -185,7 +185,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "https://staging-www.example.test/connectors/github/connect",
                 "https://app.okou.ai/connectors/github/connect",
                 "https://pr-42-app.vm7.ai/connectors/github/connect",
-                "https://pr-42-platform.vm6.ai/connectors/github/connect",
+                "https://pr-42-platform.vm7.ai/connectors/github/connect",
                 "/connectors/github/connect",
             )) {
             assertNotNull(url, TrustedPlatformUrls.parseTrustedPlatformUrl(url, web, api))

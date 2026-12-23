@@ -36,7 +36,6 @@ object TrustedPlatformUrls {
     private val serviceHostPattern = Regex("(^|-)(platform|app|www|api)\\.")
     private val appHostPattern = Regex("(^|-)app\\.")
     private val serviceTargets = listOf("api", "www", "app", "platform")
-    private val previewDomains = listOf("vm6.ai", "vm7.ai")
 
     val relativePrefixes =
         listOf(
@@ -114,10 +113,7 @@ object TrustedPlatformUrls {
     fun isTrustedPlatformHostname(hostname: String): Boolean {
         val normalized = hostname.lowercase(Locale.ROOT)
         if (normalized == "app.okou.ai") return true
-        return previewDomains.any { domain ->
-            (normalized == domain || normalized.endsWith(".$domain")) &&
-                serviceHostPattern.containsMatchIn(normalized)
-        }
+        return normalized.endsWith(".vm7.ai") && serviceHostPattern.containsMatchIn(normalized)
     }
 
     fun isTrustedPlatformOrigin(
@@ -166,10 +162,8 @@ object TrustedPlatformUrls {
         return url.isHttps &&
             url.port == 443 &&
             (normalizedHost == "app.okou.ai" ||
-                previewDomains.any { domain ->
-                    (normalizedHost == domain || normalizedHost.endsWith(".$domain")) &&
-                        appHostPattern.containsMatchIn(normalizedHost)
-                })
+                (normalizedHost.endsWith(".vm7.ai") &&
+                    appHostPattern.containsMatchIn(normalizedHost)))
     }
 
     fun isProductionOrigin(webOrigin: String = defaultWebOrigin): Boolean {

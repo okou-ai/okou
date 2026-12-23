@@ -393,13 +393,13 @@ def test_server_connect_does_not_prebind_platform_connector_auth(tmp_path, mitm_
 def test_server_connect_does_not_bind_connected_api_edge_from_sni_only(registry_file, mitm_ctx):
     data = _data(
         client_ip="10.200.0.1",
-        sni="pr-test-api.vm6.ai",
+        sni="pr-test-api.test",
         address=("76.76.21.164", 443),
         server_peername=("76.76.21.164", 443),
         server_connected=True,
     )
 
-    with mitm_ctx(registry_path=str(registry_file), api_url="https://pr-test-api.vm6.ai"):
+    with mitm_ctx(registry_path=str(registry_file), api_url="https://pr-test-api.test"):
         mitm_addon.server_connect(data)
 
     assert data.server.address == ("76.76.21.164", 443)
