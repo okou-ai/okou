@@ -30,9 +30,8 @@ import {
   X,
 } from "lucide-react";
 
-import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import type { ReactNode } from "react";
-import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+import { MarkdownEventBody } from "../components/markdown.tsx";
 import { useTranslation } from "react-i18next";
 import { Link } from "../router/link.tsx";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
@@ -615,14 +614,14 @@ function FilePreview({ raw }: { raw: boolean }) {
           />
         </div>
       ) : result.data.tree ? (
-        <div data-git-preview="">
-          <style>{result.data.css}</style>
-          {toJsxRuntime(result.data.tree, { Fragment, jsx, jsxs })}
-        </div>
-      ) : result.data.text ? (
-        <pre className="whitespace-pre-wrap p-3 wrap-anywhere">
-          <code>{result.data.text}</code>
-        </pre>
+        <MarkdownEventBody
+          tree={result.data.tree}
+          mediaPreview={false}
+          className={cn(
+            "[&_pre]:rounded-none! [&_pre]:border-0! [&_pre]:bg-transparent! [&_pre]:text-xs!",
+            raw && "[&_code]:whitespace-pre-wrap! [&_code]:wrap-anywhere!",
+          )}
+        />
       ) : (
         <p role="status" className="p-3 text-muted-foreground">
           {raw

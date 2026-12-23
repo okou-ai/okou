@@ -984,8 +984,9 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     "node-ticket-2",
   ]);
   click(await findFastControl("button", /find\.ts/));
-  await screen.findByText("oldLine");
-  expect(screen.getByText("newLine")).toBeInTheDocument();
+  await expect(screen.findByRole("code")).resolves.toHaveTextContent(
+    "@@ -1 +1 @@ -oldLine +newLine",
+  );
   const selection = new URLSearchParams(location.search);
   expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
   expect(selection.get("pnl_gitKind")).toBe("unstaged");
@@ -994,11 +995,9 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
   expect(screen.queryByText(/oldLine/)).toBeNull();
   fileResponse.resolve();
-  await waitFor(() => {
-    expect(screen.getByRole("code")).toHaveTextContent(
-      "const newLine = '<span>safe</span>';",
-    );
-  });
+  const source = await screen.findByRole("code");
+  expect(source).toHaveTextContent("const newLine = '<span>safe</span>';");
+  expect(within(source).getByText("const")).toBeInTheDocument();
   const divider = await screen.findByRole("separator", {
     name: "Resize changed files list",
   });

@@ -13,32 +13,7 @@ const ROLLDOWN_RUNTIME_FILE_PATTERN = /^assets\/rolldown-runtime-[^/]+\.js$/u;
 const MERMAID_LITE_MODULE_PATH =
   "/packages/mermaid-lite/dist/mermaid.esm.min.mjs";
 
-const GIT_PREVIEW = "@pierre/diffs";
-const LAZY_PACKAGES = ["katex", "ghostty-web", GIT_PREVIEW] as const;
-// The preview loads its tokenizer, themes and individual grammars on demand.
-// Keep these dependencies out of the five eager vendor groups.
-const PREVIEW_PACKAGES = [
-  "@pierre",
-  "@shikijs",
-  "shiki",
-  "lru_map",
-  "oniguruma-parser",
-  "oniguruma-to-es",
-  "regex",
-  "regex-recursion",
-  "regex-utilities",
-  "ccount",
-  "character-entities-html4",
-  "hast-util-to-html",
-  "stringify-entities",
-] as const;
-
-function isPreviewModule(id: string) {
-  const normalized = normalizeModuleId(id);
-  return PREVIEW_PACKAGES.some((name) => {
-    return belongsToPackage(normalized, name);
-  });
-}
+const LAZY_PACKAGES = ["katex", "ghostty-web"] as const;
 
 function belongsToPackage(normalizedId: string, name: string): boolean {
   return normalizedId.includes(`/node_modules/${name}/`);
@@ -52,7 +27,6 @@ export function isVendorModule(moduleId: string): boolean {
   return (
     (VENDOR_MODULE_PATTERN.test(moduleId) ||
       moduleId === "\u0000vite/preload-helper.js") &&
-    !isPreviewModule(normalized) &&
     !LAZY_PACKAGES.some((name) => {
       return belongsToPackage(normalized, name);
     })
@@ -67,7 +41,6 @@ const FORBIDDEN_BUNDLED_PACKAGES = [
   "@solana",
   "@wallet-standard",
   ...LAZY_PACKAGES,
-  ...PREVIEW_PACKAGES,
   "recharts",
   "rehype-katex",
   "remark-math",
@@ -392,79 +365,6 @@ export function applicationBundleViolations(
   return violations;
 }
 
-function gitPreviewDependencies(
-  appChunk: GeneratedChunk | undefined,
-  lazy: readonly GeneratedChunk[],
-) {
-  // Only allow extra chunks reachable through the preview runtime. Eager
-  // chunks and the other lazy entries cannot import individual grammars.
-  const previewFiles = new Set<string>();
-  const previewChunks = new Map<string, GeneratedChunk>();
-  for (const chunk of lazy) {
-    if (chunk.moduleIds?.some(isPreviewModule)) {
-      previewChunks.set(chunk.fileName, chunk);
-    }
-  }
-  const previewEntry = appChunk?.dynamicImports?.find((file) => {
-    return previewChunks.has(file);
-  });
-  if (previewEntry) {
-    previewFiles.add(previewEntry);
-    for (const file of previewFiles) {
-      const chunk = previewChunks.get(file);
-      for (const dependency of [
-        ...(chunk?.imports ?? []),
-        ...(chunk?.dynamicImports ?? []),
-      ]) {
-        if (previewChunks.has(dependency)) {
-          previewFiles.add(dependency);
-        }
-      }
-    }
-    previewFiles.delete(previewEntry);
-  }
-  return previewFiles;
-}
-
-function lazyChunkViolations(
-  lazy: readonly GeneratedChunk[],
-  lazyByFile: ReadonlyMap<string, string>,
-  allowedEagerStaticImports: ReadonlySet<string>,
-  previewFiles: ReadonlySet<string>,
-) {
-  const violations: string[] = [];
-  const previewImports = new Set([
-    ...allowedEagerStaticImports,
-    ...previewFiles,
-  ]);
-  for (const chunk of lazy) {
-    const name = lazyByFile.get(chunk.fileName) ?? GIT_PREVIEW;
-    const preview = name === GIT_PREVIEW;
-    violations.push(
-      ...chunkViolations(
-        chunk,
-        preview ? previewImports : allowedEagerStaticImports,
-        preview ? new Set([name, ...PREVIEW_PACKAGES]) : new Set([name]),
-        preview ? previewFiles : new Set(),
-      ),
-    );
-    const unrelated = (chunk.moduleIds ?? []).filter((id) => {
-      return (
-        !(preview
-          ? isPreviewModule(id)
-          : belongsToPackage(normalizeModuleId(id), name)) &&
-        !isVirtualModule(id)
-      );
-    });
-    if (unrelated.length > 0) {
-      violations.push(
-        `${chunk.fileName}: unexpected modules in the configured lazy chunk: ${unrelated.join(", ")}`,
-      );
-    }
-  }
-  return violations;
-}
-
 function eagerApplicationBundleViolations(
   javaScriptOutputs: readonly GeneratedOutput[],
   vendorChunkCount: number,
@@ -482,13 +382,9 @@ function eagerApplicationBundleViolations(
   const appChunks = applicationChunks.filter((chunk) => {
     return chunk.isEntry === true;
   });
+  const lazyChunks = applicationChunks.filter(isLazyApplicationChunk);
   const appChunk = appChunks[0];
-  const lazy = applicationChunks.filter(isLazyApplicationChunk);
-  const previewFiles = gitPreviewDependencies(appChunk, lazy);
-  const lazyChunks = lazy.filter((chunk) => {
-    return !previewFiles.has(chunk.fileName);
-  });
-  const lazyByFile = new Map<string, string>();
+  const lazyByFile = new Map<string, { chunk: GeneratedChunk; name: string }>();
   for (const name of LAZY_PACKAGES) {
     const chunk = lazyChunks.find((item) => {
       return item.moduleIds?.some((id) => {
@@ -496,13 +392,12 @@ function eagerApplicationBundleViolations(
       });
     });
     if (chunk) {
-      lazyByFile.set(chunk.fileName, name);
+      lazyByFile.set(chunk.fileName, { chunk, name });
     }
   }
   const runtimeChunk = runtimeChunks[0];
   const invalidLayout = [
-    javaScriptOutputs.length !==
-      vendorChunkCount + 2 + LAZY_PACKAGES.length + previewFiles.size,
+    javaScriptOutputs.length !== vendorChunkCount + 2 + LAZY_PACKAGES.length,
     appChunks.length !== 1,
     vendorChunks.length !== vendorChunkCount,
     lazyChunks.length !== LAZY_PACKAGES.length,
@@ -549,14 +444,21 @@ function eagerApplicationBundleViolations(
       `${appChunk.fileName}: expected dynamic imports for ${[...lazyByFile.keys()].join(", ")}`,
     );
   }
-  violations.push(
-    ...lazyChunkViolations(
-      lazy,
-      lazyByFile,
-      allowedEagerStaticImports,
-      previewFiles,
-    ),
-  );
+  for (const { chunk, name } of lazyByFile.values()) {
+    violations.push(
+      ...chunkViolations(chunk, allowedEagerStaticImports, new Set([name])),
+    );
+    const unrelated = (chunk.moduleIds ?? []).filter((id) => {
+      return (
+        !belongsToPackage(normalizeModuleId(id), name) && !isVirtualModule(id)
+      );
+    });
+    if (unrelated.length > 0) {
+      violations.push(
+        `${chunk.fileName}: unexpected modules in the configured lazy chunk: ${unrelated.join(", ")}`,
+      );
+    }
+  }
   for (const chunk of [appChunk, runtimeChunk]) {
     const misplacedNodeModules = (chunk.moduleIds ?? []).filter(isNodeModule);
     if (misplacedNodeModules.length > 0) {
