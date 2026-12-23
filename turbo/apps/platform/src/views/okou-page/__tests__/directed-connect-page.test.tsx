@@ -128,17 +128,17 @@ test("a denied opener write lets the member continue the same Wati authorization
   accounts(() => {
     return saved;
   });
-  const attempt = crypto.randomUUID();
-  const authorizationUrl = "https://wati.example.test/authorize";
-  const starts: string[] = [];
+  const firstAttempt = crypto.randomUUID();
+  let nextAttempt = firstAttempt;
   context.mocks.api(
     builtinConnectorAutomaticContract.start,
     ({ params, respond }) => {
-      starts.push(params.connectorSlug);
+      const oauthAttemptId = nextAttempt;
+      nextAttempt = crypto.randomUUID();
       return respond(200, {
         result: "authorization",
-        authorizationUrl,
-        oauthAttemptId: attempt,
+        authorizationUrl: `https://${params.connectorSlug}.example.test/authorize?state=${oauthAttemptId}`,
+        oauthAttemptId,
       });
     },
   );
@@ -152,7 +152,9 @@ test("a denied opener write lets the member continue the same Wati authorization
   expect(denied.location.href).toBe("about:blank");
   click(getConnectorAction("button", "Open Wati", dialog));
   await waitFor(() => {
-    expect(provider.location.href).toBe(authorizationUrl);
+    expect(provider.location.href).toBe(
+      `https://wati-mcp.example.test/authorize?state=${firstAttempt}`,
+    );
     expect(
       context.mocks.ably.hasSubscription("connector:changed"),
     ).toBeTruthy();
@@ -163,12 +165,13 @@ test("a denied opener write lets the member continue the same Wati authorization
     { authMethod: "automatic" },
   );
   saved.push(account);
-  completions.set(attempt, account.id);
+  completions.set(firstAttempt, account.id);
   context.mocks.ably.trigger("connector:changed", {
     connectorSlug: connector.slug,
   });
-  await screen.findByText("Wati connected");
-  expect(starts).toStrictEqual(["wati-mcp"]);
+  await expect(
+    screen.findByText("Wati connected"),
+  ).resolves.toBeInTheDocument();
   expect(
     telemetry.reports.filter((item) => {
       return item.type === "exception";
