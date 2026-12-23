@@ -2109,6 +2109,7 @@
       }
     },
     "mail": {
+      "attachmentsFailed": "Impossibile caricare gli allegati. Riprova o apri il messaggio in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} respinta",
         "bouncedCount_many": "{{count}} respinte",
@@ -2174,6 +2175,8 @@
       "bounceShowLess": "Mostra meno",
       "cc": "cc",
       "closeDetails": "Chiudi i dettagli dell'e-mail",
+      "connectAndContinue": "Collega e continua",
+      "connectForAttachments": "Collega Gmail per {{email}} per vedere gli allegati. L’account resterà collegato.",
       "deleted": "Questa bozza è stata eliminata.",
       "deletedEmail": "E-mail eliminata: {{subject}}",
       "details": "Dettagli e-mail",
@@ -2186,6 +2189,7 @@
       "gmailTrashDescription": "Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.",
       "gmailTrashed": "Spostata nel cestino",
       "gmailTrashUnknown": "Controlla in Gmail se la bozza è nel cestino. Non riprovare.",
+      "loadAttachments": "Carica allegati",
       "loadFailed": "Impossibile caricare la bozza",
       "loadingDetails": "Caricamento dei dettagli dell'e-mail",
       "manager": {
@@ -2224,6 +2228,7 @@
         "title": "Email"
       },
       "needReconnect": "È necessario riconnettersi",
+      "noAttachments": "Nessun allegato",
       "noMessage": "(Nessun messaggio)",
       "noRecipient": "Nessun destinatario",
       "noSubject": "(Nessun oggetto)",

@@ -2109,6 +2109,7 @@
       }
     },
     "mail": {
+      "attachmentsFailed": "Não foi possível carregar os anexos. Tente novamente ou abra a mensagem no Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} devolvido",
         "bouncedCount_many": "{{count}} devolvidos",
@@ -2174,6 +2175,8 @@
       "bounceShowLess": "Ver menos",
       "cc": "cc",
       "closeDetails": "Fechar detalhes do e-mail",
+      "connectAndContinue": "Conectar e continuar",
+      "connectForAttachments": "Conecte o Gmail de {{email}} para ver os anexos. A conta continuará conectada.",
       "deleted": "Este rascunho foi excluído.",
       "deletedEmail": "E-mail excluído: {{subject}}",
       "details": "Detalhes do e-mail",
@@ -2186,6 +2189,7 @@
       "gmailTrashDescription": "O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.",
       "gmailTrashed": "Movido para a lixeira",
       "gmailTrashUnknown": "Confira no Gmail se o rascunho está na lixeira. Não tente novamente.",
+      "loadAttachments": "Carregar anexos",
       "loadFailed": "Não foi possível carregar o rascunho",
       "loadingDetails": "Carregando detalhes do e-mail",
       "manager": {
@@ -2224,6 +2228,7 @@
         "title": "E-mails"
       },
       "needReconnect": "Precisa reconectar",
+      "noAttachments": "Nenhum anexo",
       "noMessage": "(Sem mensagem)",
       "noRecipient": "Sem destinatário",
       "noSubject": "(Sem assunto)",

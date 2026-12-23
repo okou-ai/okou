@@ -2091,6 +2091,7 @@
       }
     },
     "mail": {
+      "attachmentsFailed": "Anhänge konnten nicht geladen werden. Versuche es erneut oder öffne die Nachricht in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} unzustellbar",
         "bouncedCount_other": "{{count}} unzustellbar",
@@ -2145,6 +2146,8 @@
       "bounceShowLess": "Weniger anzeigen",
       "cc": "CC",
       "closeDetails": "E-Mail-Details schließen",
+      "connectAndContinue": "Verbinden und fortfahren",
+      "connectForAttachments": "Verbinde Gmail für {{email}}, um Anhänge anzusehen. Das Konto bleibt verbunden.",
       "deleted": "Dieser Entwurf wurde gelöscht.",
       "deletedEmail": "Gelöschte E-Mail: {{subject}}",
       "details": "E-Mail-Details",
@@ -2157,6 +2160,7 @@
       "gmailTrashDescription": "Google fragt vor dem Verschieben jedes Gmail-Entwurfs in den Papierkorb nach. Andere ausgewählte Entwürfe werden gelöscht.",
       "gmailTrashed": "In den Papierkorb verschoben",
       "gmailTrashUnknown": "Prüfe in Gmail, ob der Entwurf im Papierkorb ist. Nicht erneut versuchen.",
+      "loadAttachments": "Anhänge laden",
       "loadFailed": "Entwurf konnte nicht geladen werden",
       "loadingDetails": "E-Mail-Details werden geladen",
       "manager": {
@@ -2195,6 +2199,7 @@
         "title": "E-Mails"
       },
       "needReconnect": "Erneute Verbindung erforderlich",
+      "noAttachments": "Keine Anhänge",
       "noMessage": "(Keine Nachricht)",
       "noRecipient": "Kein Empfänger",
       "noSubject": "(Kein Betreff)",

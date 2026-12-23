@@ -2091,6 +2091,7 @@
       }
     },
     "mail": {
+      "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} bounced",
         "bouncedCount_other": "{{count}} bounced",
@@ -2145,6 +2146,8 @@
       "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
+      "connectAndContinue": "Connect and continue",
+      "connectForAttachments": "Connect Gmail for {{email}} to view attachments. The account will stay connected.",
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",
@@ -2157,6 +2160,7 @@
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
       "gmailTrashed": "Moved to Trash",
       "gmailTrashUnknown": "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+      "loadAttachments": "Load attachments",
       "loadFailed": "Couldn’t load draft",
       "loadingDetails": "Loading email details",
       "manager": {
@@ -2195,6 +2199,7 @@
         "title": "Emails"
       },
       "needReconnect": "Need reconnect",
+      "noAttachments": "No attachments",
       "noMessage": "(No message)",
       "noRecipient": "No recipient",
       "noSubject": "(No subject)",
