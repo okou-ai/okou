@@ -299,26 +299,17 @@ internal class ChatComposerOwner(
         if (!current(op)) throw CancellationException("Composer connection retired")
     }
 
-    private fun publishDrafts(journal: ComposerJournal?, markers: Map<String, SavedDraftMarker>) {
-        if (journal != null) {
-            replace(journal, savedDraftMarkers = markers)
-            return
-        }
-        // A remote clear can release a submission without changing the already empty editor.
-        val state = mutable.value
-        mutable.value =
-            state.copy(
-                savedDraftMarkers = markers,
-                submittedDraftKeys =
-                    draftSynchronizer.submittedDraftKeys(checkNotNull(state.journal)),
-            )
+    private fun publishDrafts(journal: ComposerJournal?, flags: ThreadDraftFlags) {
+        // A read or a late save receipt can change just the marker, with nothing to persist.
+        if (journal == null) mutable.value = mutable.value.copy(draftFlags = flags)
+        else replace(journal, draftFlags = flags)
     }
 
     private fun replace(
         journal: ComposerJournal,
         receiptMessages: Map<String, ComposerMessagePreview> = mutable.value.receiptMessages,
         debounce: Boolean = false,
-        savedDraftMarkers: Map<String, SavedDraftMarker> = mutable.value.savedDraftMarkers,
+        draftFlags: ThreadDraftFlags = draftSynchronizer.listDraftFlags(journal),
     ) {
         val ticket = ++revision
         val value =
@@ -327,19 +318,10 @@ internal class ChatComposerOwner(
             else journal
         val pending = store.persist(identity, value.withoutProcessPending(), debounce)
         val state = mutable.value
-        // Typing changes only drafts. Pending events and server refreshes can change ownership.
-        val submitted =
-            if (
-                value.entries === state.journal?.entries &&
-                    savedDraftMarkers === state.savedDraftMarkers
-            )
-                state.submittedDraftKeys
-            else draftSynchronizer.submittedDraftKeys(value)
         mutable.value =
             state.copy(
                 journal = value,
-                savedDraftMarkers = savedDraftMarkers,
-                submittedDraftKeys = submitted,
+                draftFlags = draftFlags,
                 persistence = ComposerPersistence.Pending,
                 receiptMessages = receiptMessages,
                 readingAttachmentKeys = readingKeys(),
@@ -451,6 +433,7 @@ internal class ChatComposerOwner(
             mutable.value =
                 mutable.value.copy(
                     journal = journal,
+                    draftFlags = draftSynchronizer.listDraftFlags(journal),
                     readingAttachmentKeys = readingKeys(),
                     openingActions = emptyList(),
                     persistence =

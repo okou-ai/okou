@@ -5778,15 +5778,9 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListModelTestFixture() 
 
 internal class ChatListRefreshModelTest : ChatListModelTestFixture() {
     private fun ChatListModel.markersAfter(clear: SavedDraftMarker): Set<String> {
-        val key = "thread:$CHAT_PERSONAL"
-        val composer =
-            ComposerState(
-                journal = ComposerJournal(drafts = mapOf(key to EditableComposerDraft())),
-                savedDraftMarkers = mapOf(key to clear),
-            )
         return draftThreadIdsFromFlags(
             state.threads.confirmedDraftIds(),
-            composer.listDraftFlags(),
+            ThreadDraftFlags(saved = mapOf(CHAT_PERSONAL to clear)),
             state.draftListReadOrder,
         )
     }

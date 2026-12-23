@@ -1546,38 +1546,74 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         }
 
     @Test
-    fun forwardedDraftReplacingASubmittedMessageKeepsItsOwnMarker() = check { service, _, create ->
-        service.drafts[existingRemote] = plainDraftDocument("Original")
-        val model = openModel(create)
-        val delivery = service.holdDelivery()
-        runStep { model.send(existing) }
-        val other = setOf(CHAT_IN_PROJECT)
-        assertEquals(other, model.markers())
-
-        val forwarded =
+    fun forwardedDraftReplacingASubmittedMessageKeepsItsOwnMarker() =
+        checkReadOnlyReplacement(
             plainDraftDocument(
                 "Web",
                 structuredParts = listOf(textDraftPart("Web"), forwardedChatSource()),
+            ),
+        )
+
+    @Test
+    fun computerWithChromeProfileKeepsItsMarkerWhenAnOlderSendSucceeds() =
+        checkReadOnlyReplacement(profileDraft(inQuote = false))
+
+    @Test
+    fun chromeProfileInAQuoteKeepsItsMarkerThroughRejectionAndRetry() =
+        checkReadOnlyReplacement(profileDraft(inQuote = true), retry = true)
+
+    private fun profileDraft(inQuote: Boolean): JsonObject {
+        val computer =
+            """{"type":"text","text":"@Work Mac","remoteDeviceId":"$CHAT_PERSONAL",
+                "chromeProfiles":[{"profileId":"$CHAT_EVENT","name":"Work"}]}"""
+        val part =
+            if (inQuote)
+                """{"type":"feedback","quote":"Try","eventId":"$CHAT_EVENT","note":[$computer]}"""
+            else computer
+        return Json.parseToJsonElement(
+                """{"draftUserMessage":{"version":1,"parts":[$part]},"draftAttachments":null}""",
             )
-        service.drafts[existingRemote] = forwarded
-        runStep { model.draftChanged(CHAT_PERSONAL) }
-        assertEquals(ComposerSync.Unsupported, model.sync())
-        assertEquals("", model.entry().text)
-        assertEquals(marked, model.markers(other))
-
-        delivery.complete(Unit)
-        advanceUntilIdle()
-        assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
-        assertEquals(marked, model.markers())
-        assertEquals(forwarded, service.drafts[existingRemote])
-        assertTrue(service.saves.isEmpty())
-
-        // A later list deletion wins even before the editor can refresh.
-        service.drafts[existingRemote] = plainDraftDocument("")
-        assertEquals(other, model.markers(other, SavedDraftMarker.currentOrder()))
-        runStep { model.draftChanged(CHAT_PERSONAL) }
-        assertEquals(other, model.markers())
+            .jsonObject
     }
+
+    private fun checkReadOnlyReplacement(replacement: JsonObject, retry: Boolean = false) =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            if (retry) service.failFirstWrite({ httpError(422) })
+            val delivery = service.holdDelivery()
+            runStep { model.send(existing) }
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(other, model.markers())
+
+            service.drafts[existingRemote] = replacement
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            assertEquals("", model.entry().text)
+            assertEquals(marked, model.markers(other))
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            delivery.complete(Unit)
+            advanceUntilIdle()
+            if (retry) {
+                val rejected = checkNotNull(model.entry().receipt)
+                assertEquals(Disposition.Rejected, rejected.disposition)
+                assertEquals(marked, model.markers(other))
+                model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+                assertEquals(marked, model.markers(other))
+                advanceUntilIdle()
+            }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(marked, model.markers(other))
+            assertEquals(replacement, service.drafts[existingRemote])
+            assertTrue(service.saves.isEmpty())
+
+            // A later list deletion wins even before the editor can refresh.
+            service.drafts[existingRemote] = plainDraftDocument("")
+            assertEquals(other, model.markers(other, SavedDraftMarker.currentOrder()))
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers())
+        }
 
     @Test
     fun followUpHasItsOwnMarkerDuringAndAfterSend() = check { service, _, create ->

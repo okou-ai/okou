@@ -179,13 +179,16 @@ Back, and returns.
   text and quotes added while local drafts load. If sending is rejected,
   show the saved draft marker in both single- and two-pane layouts
   and in the Status and Chats widget. Selecting a chat does not change its
-  marker. Keep local edits visible and use the latest confirmed draft or list
-  result when another device changes the draft. Persist locally and sync
+  marker. A local edit shows the marker, deliberately clearing the draft
+  hides it, and an unchanged editor follows the latest confirmed draft or
+  list result. A send only hides the draft it submitted. Persist locally and sync
   text, inline references, editable quotes, uploaded files, and voice clips
   silently with bounded retry. Pause sync and leave the server draft untouched
   if Android cannot edit any part of it, including unknown attachment details
-  or malformed references in the body or quote notes. Keep the marker for
-  such a draft even if it replaces a message still being sent. An empty list
+  or malformed references in the body or quote notes. A saved message with
+  nonempty parts keeps its marker even when the editor cannot restore it,
+  such as a computer with Chrome profiles in the body or a quote note.
+  This also applies when it replaces a message still being sent. An empty list
   of parts in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
   and the number of copies. Each copy remains independently removable.

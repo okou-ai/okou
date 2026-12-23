@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -26,7 +27,7 @@ internal class ServerDraftSynchronizer(
     private val store: ComposerJournalStore,
     private val identity: WorkspaceIdentity,
     private val state: StateFlow<ComposerState>,
-    private val publish: (ComposerJournal?, Map<String, SavedDraftMarker>) -> Unit,
+    private val publish: (ComposerJournal?, ThreadDraftFlags) -> Unit,
     private val syncStatus: (String, ComposerSync) -> Unit,
     private val restoreCompatibleDraft: (ComposerTarget) -> Unit,
     private val discardAttachment: (String) -> Unit,
@@ -34,7 +35,16 @@ internal class ServerDraftSynchronizer(
 ) {
     class Suggestion(val key: String, val option: String, val draft: ComposerDraft)
 
-    private class DraftRead(val order: Long, val document: ComposerDraft)
+    private class DraftRead(val order: Long, val document: ComposerDraft) {
+        // Match the server's hasDraft rule even for parts this editor cannot restore.
+        fun marker(readOnly: Boolean): SavedDraftMarker? {
+            val message = document["draftUserMessage"]
+            if (message == JsonNull) return SavedDraftMarker(hasContent = false, order = order)
+            val parts = (message as? JsonObject)?.get("parts") as? JsonArray
+            if (parts.isNullOrEmpty()) return null
+            return SavedDraftMarker(hasContent = true, order = order, readOnly = readOnly)
+        }
+    }
 
     private class DraftWork(
         val connection: ChatComposerOwner.Connection,
@@ -68,25 +78,29 @@ internal class ServerDraftSynchronizer(
             resumed ?: DraftSyncSession()
         }
 
-    // A send can outlive the draft it submitted. Snapshot ownership with the editor state.
-    fun submittedDraftKeys(journal: ComposerJournal): Set<String> = buildSet {
-        for ((key, entry) in journal.entries) {
-            val eventId = entry.pending?.eventId ?: continue
-            if (sessions[key]?.isSubmitting(eventId) == true) add(key)
+    // Resolve ownership here, while the pending event and its draft session are in sync.
+    fun listDraftFlags(
+        journal: ComposerJournal,
+        saved: Map<String, SavedDraftMarker> = state.value.draftFlags.saved,
+    ) =
+        threadDraftFlags(journal.drafts, saved) { key ->
+            val eventId = journal.entries[key]?.pending?.eventId
+            eventId != null && sessions[key]?.isSubmitting(eventId) == true
         }
-    }
 
     private fun DraftWork.current() = connection.current() && draftWork[target.key] === this
 
     private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =
         if (target.threadId == null) workspaceSend else entries[target.key]?.pending
 
-    private fun ServerDraftTarget.savedMarkers(
-        marker: SavedDraftMarker,
-    ): Map<String, SavedDraftMarker> {
-        val markers = state.value.savedDraftMarkers
-        if (threadId == null) return markers
-        return markers + (key to marker)
+    private fun ServerDraftTarget.publishDraft(
+        changed: ComposerJournal?,
+        marker: SavedDraftMarker?,
+    ) {
+        val saved = state.value.draftFlags.saved
+        val id = threadId
+        val markers = if (id == null || marker == null) saved else saved + (id to marker)
+        publish(changed, listDraftFlags(changed ?: checkNotNull(state.value.journal), markers))
     }
 
     // Reserve the same worker as an ordinary refresh. The caller waits for the draft and
@@ -128,12 +142,7 @@ internal class ServerDraftSynchronizer(
             session(target.key).read(local, read.document, pending?.eventId, suggestion?.draft)
         if (updated == null) {
             if (suggestion != null) return false
-            // Replacing a draft with a forwarded message need not change the list flag.
-            if (target.threadId != null && !read.document.messageParts().isNullOrEmpty()) {
-                val marker =
-                    SavedDraftMarker(hasContent = true, order = read.order, readOnly = true)
-                publish(null, target.savedMarkers(marker))
-            }
+            target.publishDraft(null, read.marker(readOnly = true))
             syncStatus(target.key, ComposerSync.Unsupported)
             return false
         }
@@ -151,9 +160,7 @@ internal class ServerDraftSynchronizer(
                                 ))
                 journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries)
             }
-        // An empty server draft can supersede an older list without creating a journal entry.
-        val hasDraft = read.document.getValue("draftUserMessage") != JsonNull
-        publish(changed, target.savedMarkers(SavedDraftMarker(hasDraft, read.order)))
+        target.publishDraft(changed, read.marker(readOnly = false))
         if (changed != null)
             (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
         if (
@@ -266,15 +273,14 @@ internal class ServerDraftSynchronizer(
         val changed =
             if (updated == latest) null
             else journal.copy(drafts = journal.drafts + (target.key to updated))
-        val markers =
+        val marker =
             if (receipt?.refresh == true) {
                 // The server can return a different epoch without applying this write.
                 // Keep the optimistic reset behind any list read started during the request.
                 refresh = true
-                if (pendingReset != null) target.savedMarkers(pendingReset)
-                else state.value.savedDraftMarkers
-            } else target.savedMarkers(SavedDraftMarker(!reset && draft.hasContent))
-        publish(changed, markers)
+                pendingReset
+            } else SavedDraftMarker(!reset && draft.hasContent)
+        target.publishDraft(changed, marker)
         return true
     }
 

@@ -260,7 +260,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val saved =
             saving.copy(
                 synchronization = mapOf(added to ComposerSync.Saved, cleared to ComposerSync.Saved),
-                savedDraftMarkers = mapOf(cleared to clear),
+                draftFlags = ThreadDraftFlags(saved = mapOf(marked.id to clear)),
             )
         assertTrue(after { composer.value = saved }.isEmpty())
         val addition = SavedDraftMarker(hasContent = true)
@@ -269,7 +269,12 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             after {
                 listReadOrder.longValue = clear.order
                 composer.value =
-                    saved.copy(savedDraftMarkers = mapOf(cleared to clear, added to addition))
+                    saved.copy(
+                        draftFlags =
+                            ThreadDraftFlags(
+                                saved = mapOf(marked.id to clear, chat.id to addition),
+                            ),
+                    )
             },
         )
         assertEquals(confirmed, after { listReadOrder.longValue = addition.order })

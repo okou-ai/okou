@@ -326,16 +326,16 @@ internal class SavedDraftMarker(
 }
 
 internal data class ThreadDraftFlags(
-    val overrides: Map<String, Boolean>,
-    val saved: Map<String, SavedDraftMarker>,
+    // Per thread, true shows a draft, false hides it, and absence follows the latest confirmation.
+    val overrides: Map<String, Boolean> = emptyMap(),
+    val saved: Map<String, SavedDraftMarker> = emptyMap(),
 )
 
 private fun String.draftThreadId(): String? =
     if (startsWith("thread:")) removePrefix("thread:") else null
 
 internal fun ComposerState.listDraftFlags(): ThreadDraftFlags {
-    if (journal != null)
-        return threadDraftFlags(journal.drafts, submittedDraftKeys, savedDraftMarkers)
+    if (journal != null) return draftFlags
 
     // The editor accepts input before local restore. The last edit wins, but a queued
     // quote remains content even if the plain text is cleared.
@@ -353,22 +353,25 @@ internal fun ComposerState.listDraftFlags(): ThreadDraftFlags {
             is OpeningComposerAction.BeginNew -> Unit
         }
     }
-    return ThreadDraftFlags(overrides, savedDraftMarkers)
+    return ThreadDraftFlags(overrides)
 }
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
-    submittedDraftKeys: Set<String> = emptySet(),
     savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
+    isSubmitting: (String) -> Boolean = { false },
 ): ThreadDraftFlags {
     val overrides = mutableMapOf<String, Boolean>()
     for ((key, draft) in localDrafts) {
-        if (!draft.needsSave && key !in submittedDraftKeys) continue
+        if (!draft.needsSave && !isSubmitting(key)) continue
         val id = key.draftThreadId() ?: continue
-        val hasContent = draft.hasContent
-        // An empty editor cannot clear a separate draft that Android cannot edit.
-        if (!hasContent && savedMarkers[key]?.readOnly == true) continue
-        overrides[id] = hasContent
+        overrides[id] =
+            when {
+                draft.hasContent -> true
+                // An empty editor cannot clear a separate, read-only draft.
+                savedMarkers[id]?.readOnly == true -> continue
+                else -> false
+            }
     }
     return ThreadDraftFlags(overrides, savedMarkers)
 }
@@ -382,9 +385,8 @@ internal fun draftThreadIdsFromFlags(
     listReadOrder: Long = 0,
 ): Set<String> = buildSet {
     addAll(confirmedIds)
-    for ((key, saved) in flags.saved) {
+    for ((id, saved) in flags.saved) {
         if (saved.order <= listReadOrder) continue
-        val id = key.removePrefix("thread:")
         if (saved.hasContent) add(id) else remove(id)
     }
     // Edits and submitted drafts take precedence over both sources of confirmed state.
