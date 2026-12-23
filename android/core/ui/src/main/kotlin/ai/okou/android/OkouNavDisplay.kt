@@ -860,18 +860,15 @@ fun <T : Any> OkouNavDisplay(
         previousScene.routeKey()?.let { layerState.routesBySceneKey[previousSceneKey] = it }
     }
 
-    val backEnabled =
-        onBack != null &&
-            previousSceneKey != null &&
-            previousSceneKey != currentSceneKey &&
-            rememberDestinationResumed()
-    // Disabling a handler only affects new gestures. Replace its registration when either active
-    // scene changes or the page loses RESUMED so an in-progress drag is retired cleanly.
+    val hasBackTarget =
+        onBack != null && previousSceneKey != null && previousSceneKey != currentSceneKey
+    val backEnabled = hasBackTarget && rememberDestinationResumed()
+    // Re-registering on resume would put this handler ahead of a still-mounted nested screen.
     val backRegistration =
         remember(
-            currentSceneKey.takeIf { backEnabled },
-            previousSceneKey.takeIf { backEnabled },
-            backVisitKey.takeIf { backEnabled },
+            currentSceneKey.takeIf { hasBackTarget },
+            previousSceneKey.takeIf { hasBackTarget },
+            backVisitKey.takeIf { hasBackTarget },
         ) {
             Any()
         }
@@ -884,7 +881,7 @@ fun <T : Any> OkouNavDisplay(
         }
     val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
     val previousTransition =
-        remember(rawNavigationEventState, dispatcher) {
+        remember(rawNavigationEventState, dispatcher, backEnabled) {
             if (!backEnabled) null else dispatcher?.transitionState?.value
         }
 
@@ -901,7 +898,9 @@ fun <T : Any> OkouNavDisplay(
     val seekBackEvent = rawBackEvent?.takeIf { it.swipeEdge != NavigationEvent.EDGE_NONE }
     val backEvent = if (seekPreview) seekBackEvent else null
 
-    key(backRegistration) {
+    // Disabling only prevents new gestures. Dispose the handler to cancel an active drag.
+    val retireGesture = !backEnabled && rawBackEvent != null
+    key(backRegistration, retireGesture) {
         NavigationBackHandler(
             state = rawNavigationEventState,
             isBackEnabled = backEnabled,

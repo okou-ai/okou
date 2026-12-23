@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
+import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertColorClose
 import ai.okou.android.dispatchImeInsets
@@ -20,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import com.clerk.api.Clerk
 import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
@@ -131,14 +133,17 @@ class NativeAccountProfileTest {
 
     @Test
     fun securityAndManageAccountUseTheFullHeightAndBackRestoresCompactActions() {
+        val lifecycle = mutableStateOf(Lifecycle.State.RESUMED)
         compose.setContent {
             OkouTheme {
                 Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
-                    OkouNavDisplay(
-                        backStack = listOf("settings", "account"),
-                        onBack = { error("Back left the profile") },
-                    ) { page ->
-                        if (page == "account") NativeAccountProfile {}
+                    ScopedEntryLifecycleOwner(lifecycle.value) {
+                        OkouNavDisplay(
+                            backStack = listOf("settings", "account"),
+                            onBack = { error("Back left the profile") },
+                        ) { page ->
+                            if (page == "account") NativeAccountProfile {}
+                        }
                     }
                 }
             }
@@ -158,6 +163,10 @@ class NativeAccountProfileTest {
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsNotDisplayed()
         compose.onNode(lastDevice).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { lifecycle.value = Lifecycle.State.STARTED }
+        compose.runOnIdle { lifecycle.value = Lifecycle.State.RESUMED }
+        assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        compose.onNode(lastDevice).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
 

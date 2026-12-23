@@ -190,7 +190,8 @@ ID is absent).
 - Verify profile entry and focus restoration from both account rows, including
   Back during entry. Check that the email belongs to the current user.
 - On a tall phone, check profile colors and section spacing. Open Security
-  with a long list of active devices, scroll to the last device and go back.
+  with a long list of active devices, scroll to the last device, pause and
+  resume the app, then use system Back to return to the account overview.
   Check that both Security and Manage account extend to the bottom safe edge
   and that returning restores the compact overview.
 - With a wrapping name and multiple accounts, reach the last action in short
