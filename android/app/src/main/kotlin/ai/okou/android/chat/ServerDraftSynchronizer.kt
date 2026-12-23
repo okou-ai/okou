@@ -203,11 +203,12 @@ internal class ServerDraftSynchronizer(
                         val draft = journal.drafts[target.key] ?: break
                         val write =
                             session.write(draft, journal.pendingFor(target) != null) ?: break
-                        val attachments = draft.attachments.mapNotNull { it.reference }
-                        if (
-                            attachments.size != draft.attachments.size ||
-                                draft.attachments.voiceOverLimit
-                        ) {
+                        // A signed reset has no files. These belong to the follow-up.
+                        val files =
+                            if (write == DraftSyncSession.Write.Reset) emptyList()
+                            else draft.attachments
+                        val attachments = files.mapNotNull { it.reference }
+                        if (attachments.size != files.size || files.voiceOverLimit) {
                             syncStatus(target.key, ComposerSync.Idle)
                             return@launch
                         }

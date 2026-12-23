@@ -1414,8 +1414,12 @@ See [Draft persistence](design/features/composer.md#draft-persistence).
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted
 draft. A signed reset precedes saving any follow-up against the returned
-snapshot. Retrying the same input can still clear the original signed version
-after a refresh, but a local edit or a different remote version detaches it.
+snapshot. A pending or failed attachment delays only the follow-up save.
+Retrying the same input can still clear the original signed version after a
+refresh, but a local edit or a different remote version detaches it. Without
+a signed version, Android compares the message parts and uploaded files with
+the last successful read or PATCH in memory. A changed document cancels
+the old clear. Identical unversioned writes cannot be distinguished.
 If the server draft contains forwarded runs, annotations or other parts the
 ordinary composer cannot edit, Android pauses sync for that draft to avoid
 a partial overwrite.

@@ -171,6 +171,26 @@ internal open class StubContentProvider : ContentProvider() {
     ) = 0
 }
 
+internal fun failingInputStream(message: String = "The file is unreadable"): InputStream =
+    object : InputStream() {
+        override fun read(): Int = throw IOException(message)
+    }
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    content: String = "notes",
+    authority: String = "test-attachment",
+): Uri = registerAttachment(name, content.byteInputStream(), authority)
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    stream: InputStream,
+    authority: String = "test-attachment",
+): Uri =
+    Uri.parse("content://$authority/$name").also {
+        shadowOf(contentResolver).registerInputStream(it, stream)
+    }
+
 internal abstract class ChatComposerModelTestFixture {
     @get:Rule val temporary = TemporaryFolder()
     protected val app: TestOkouApplication
@@ -184,26 +204,6 @@ internal abstract class ChatComposerModelTestFixture {
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
         ShadowContentResolver.registerProviderInternal(authority, provider)
     }
-
-    protected fun failingInputStream(message: String = "The file is unreadable"): InputStream =
-        object : InputStream() {
-            override fun read(): Int = throw IOException(message)
-        }
-
-    protected fun ComposerJournalStore.registerAttachment(
-        name: String,
-        content: String = "notes",
-        authority: String = "test-attachment",
-    ): Uri = registerAttachment(name, content.byteInputStream(), authority)
-
-    protected fun ComposerJournalStore.registerAttachment(
-        name: String,
-        stream: InputStream,
-        authority: String = "test-attachment",
-    ): Uri =
-        Uri.parse("content://$authority/$name").also {
-            shadowOf(contentResolver).registerInputStream(it, stream)
-        }
 
     // Simulate an immediate picker result through the same draft binding as the system picker.
     protected fun ChatComposerModel.addAttachments(

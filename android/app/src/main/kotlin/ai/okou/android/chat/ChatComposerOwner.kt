@@ -667,7 +667,7 @@ internal class ChatComposerOwner(
                         textGaps = content.textGaps,
                         sync = original.syncForEdit(local.takeUnless { keepRemote }),
                     )
-                draftSynchronizer.session(key).readable = true
+                draftSynchronizer.session(key).loaded(original)
                 replace(
                     journal.copy(
                         drafts = journal.drafts + (key to merged),

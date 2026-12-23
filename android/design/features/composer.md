@@ -363,7 +363,10 @@ rejected, access-lost, or process exit.
   reply sent before the first draft loads leaves that unseen draft intact.
   Retrying a rejected message can clear the same saved version after reopening
   it. Keep any local edits and any newer draft from another device, even when
-  its text matches the original.
+  its text matches the original. For drafts without version information,
+  compare the full message, including reference identities and attachments.
+  A failed or unfinished attachment on the next message delays saving that
+  message while the previous signed draft can still be cleared.
 - **Acceptance:** Remove spinner immediately and merge seamlessly when history
   syncs.
 

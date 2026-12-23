@@ -8,14 +8,20 @@ internal class DraftSyncSession {
     private data class Submission(val eventId: String, val localRevision: Long)
 
     private var submission: Submission? = null
+    private var patchBase: ComposerDraft? = null
     var readable = false
+
+    fun loaded(document: ComposerDraft) {
+        readable = true
+        patchBase = document.takeUnless { it["sync"] is JsonObject }
+    }
 
     // A restored signed snapshot can identify a submission before the first refresh finishes.
     // Without one, only a successful read establishes that this target uses PATCH.
     private fun protocol(draft: EditableComposerDraft) =
         when {
             draft.sync != null -> Protocol.Signed
-            readable -> Protocol.Patch
+            patchBase != null -> Protocol.Patch
             else -> Protocol.Unread
         }
 
@@ -45,12 +51,17 @@ internal class DraftSyncSession {
         document: ComposerDraft,
         pendingEventId: String?,
     ): EditableComposerDraft {
-        readable = true
         val snapshot = document["sync"] as? JsonObject
-
-        // A repeated GET of the submitted version may restore it after rejection. A different
-        // version belongs to a different draft, even when the message looks identical.
-        val sameBase = local.sync == snapshot
+        // PATCH has no version. Compare the last acknowledged body, including bindings and
+        // uploads. messageParts normalizes computer mentions projected as text by the read API.
+        val sameBase =
+            if (snapshot != null) local.sync == snapshot
+            else
+                patchBase?.let {
+                    it["draftAttachments"] == document["draftAttachments"] &&
+                        it.messageParts() == document.messageParts()
+                } == true
+        loaded(document)
         if (!sameBase) submission = null
         if (local.dirty) {
             return local.copy(
@@ -60,7 +71,6 @@ internal class DraftSyncSession {
         }
         if (sameBase && local.resetAfterSend) return local
         if (pendingEventId != null && submission?.eventId == pendingEventId) return local
-        if (snapshot == null) submission = null
         return local.copy(resetAfterSend = false).refreshed(remote, snapshot)
     }
 
@@ -118,6 +128,7 @@ internal class DraftSyncSession {
         snapshot: JsonObject?,
     ): EditableComposerDraft {
         if (snapshot == null) {
+            patchBase = sent.draftDocument()
             return if (current == sent) current.copy(dirty = false, resetAfterSend = false)
             else current
         }
