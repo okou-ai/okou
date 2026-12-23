@@ -80,6 +80,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -879,9 +880,9 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
                     "provider_insufficient_credits",
                 )) {
                 compose.runOnIdle { renderedReason.value = reason }
-                val cta = text("Open Model accounts").assertIsDisplayed()
+                val cta = text("Open Subscriptions").assertIsDisplayed()
                 if (reason != "provider_insufficient_credits")
-                    text("Reconnect or update your account in Model accounts, then try again.")
+                    text("Reconnect or update your account in Subscriptions, then try again.")
                         .assertIsDisplayed()
                 assertTextsAbsent(
                     "Loading recovery options…",
@@ -898,7 +899,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
                 renderedFailureId.value = "historical-failure-id"
             }
             text("Reconnect your model account").assertIsDisplayed()
-            text("Open Model accounts").assertDoesNotExist()
+            text("Open Subscriptions").assertDoesNotExist()
         }
     }
 
@@ -932,8 +933,8 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
                 )
                 compose.runOnIdle { harness.composer.edit(harness.target, "Preserve draft") }
                 assertScrolledTextDisplayed(errorText)
-                val continueButton = assertScrolledTextDisplayed("Continue").assertIsEnabled()
-                assertTextsAbsent("Reset usage and continue", "Open Model accounts", "Retry")
+                val continueButton = assertScrolledTextDisplayed("Try again").assertIsEnabled()
+                assertTextsAbsent("Reset usage and continue", "Open Subscriptions", "Continue")
 
                 continueButton.performClick()
                 waitIdle("Continuation sent for $providerName") { harness.remote.inputs.size == 1 }
@@ -972,11 +973,11 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
                 RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
             }
             harness.awaitReady("Built-in output.error settled", builtInFailureId)
-            text("Built-in legacy error").assertIsDisplayed()
+            compose.onNodeWithText("Built-in legacy error").assertIsDisplayed()
             assertTextsAbsent(
                 "Continue",
-                "Retry",
-                "Open Model accounts",
+                "Try again",
+                "Open Subscriptions",
                 "Loading recovery options…",
             )
 
@@ -1000,11 +1001,11 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
             harness.awaitReady("Newer run.failed settled", runFailedId)
             assertScrolledTextDisplayed("Built-in legacy error")
             assertScrolledTextDisplayed("The model response timed out")
-            assertScrolledTextDisplayed("Retry").assertIsEnabled()
-            text("Continue").assertDoesNotExist()
+            assertScrolledTextDisplayed("Try again").assertIsEnabled()
+            compose.onNodeWithText("Continue").assertDoesNotExist()
 
             // Latest standalone output.error classified as FailureKind.Settings surfaces
-            // Open Model accounts alongside the legacy error text.
+            // Open Subscriptions alongside the legacy error text.
             val thirdRunId = UUID.randomUUID().toString()
             val settingsErrorId = UUID.randomUUID().toString()
             harness.remote.set(
@@ -1021,7 +1022,7 @@ internal class ConversationTurnFeedbackTest : ComposeRuleFixture {
             harness.awaitReady("Settings output.error settled", settingsErrorId)
             assertScrolledTextDisplayed("No model provider is available for this run")
             assertTextsAbsent("Loading recovery options…", "Retry")
-            assertScrolledTextDisplayed("Open Model accounts").performClick()
+            assertScrolledTextDisplayed("Open Subscriptions").performClick()
             compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
         }
     }

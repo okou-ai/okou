@@ -508,7 +508,7 @@ class NotificationTapRoutingTest {
         withMainController { activity, sendNewIntent ->
             waitForNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            compose.onNodeWithText("Display mode").assertIsDisplayed()
+            compose.onNodeWithText("Appearance").performScrollTo().assertIsDisplayed()
 
             // Deliver warm onNewIntent targeting org-b and newly created THREAD_B.
             sendNewIntent(
@@ -522,7 +522,7 @@ class NotificationTapRoutingTest {
             auth.state.value =
                 previous.copy(session = checkNotNull(previous.session).copy(workspaceId = "org-b"))
             waitForText("Fresh reply in B", substring = true)
-            compose.onNodeWithText("Display mode").assertDoesNotExist()
+            compose.onNodeWithText("Appearance").assertDoesNotExist()
             waitUntilIdle { readyWorkspaceId(activity) == "org-b" }
         }
     }

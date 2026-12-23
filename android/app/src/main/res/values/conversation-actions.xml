@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">Reset Codex usage</string>
-    <string name="conversation_reset_reconnect">Reconnect this Codex account to reset usage.</string>
-    <string name="conversation_reset_unsupported">Usage resets are unavailable for this account.</string>
+    <string name="conversation_reset_title">Reset subscription usage</string>
+    <string name="conversation_reset_reconnect">Reconnect this subscription in Settings before resetting usage.</string>
+    <string name="conversation_reset_unsupported">This subscription does not support usage resets.</string>
     <string name="conversation_reset_credits_unknown">Reset credit balance is unavailable.</string>
-    <string name="conversation_reset_no_credit">There are no reset credits available.</string>
-    <string name="conversation_reset_applying">Resetting Codex usage…</string>
-    <string name="conversation_reset_done">Codex usage reset</string>
-    <string name="conversation_reset_nothing">There was no usage to reset.</string>
-    <string name="conversation_reset_already_redeemed">This reset request has already been redeemed.</string>
+    <string name="conversation_reset_no_credit">No reset credits remaining.</string>
+    <string name="conversation_reset_applying">Resetting usage…</string>
+    <string name="conversation_reset_done">Subscription usage window reset.</string>
+    <string name="conversation_reset_nothing">Nothing to reset right now.</string>
+    <string name="conversation_reset_already_redeemed">This reset link was already redeemed.</string>
     <string name="options_action_select_option">Option</string>
     <string name="options_action_confirmed">Selection submitted</string>
     <string name="options_action_read_failed">Couldn’t check this request. You can still submit.</string>

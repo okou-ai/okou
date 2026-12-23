@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -55,19 +56,27 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -88,7 +97,9 @@ import org.robolectric.annotation.GraphicsMode
 internal class SettingsChoiceListTest : ComposeRuleFixture {
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     private val restoration = StateRestorationTester(compose)
+
     private val windowWidth = mutableIntStateOf(360)
+
     private val windowHeight = mutableIntStateOf(480)
 
     @Test
@@ -121,19 +132,22 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
             }
         }
 
-        val choiceRow = tag("choice")
-        val settingsRow = tag("setting")
-        val baselineChoice = choiceRow.bounds()
-        val baselineSettings = settingsRow.bounds()
+        val choiceRow = compose.onNodeWithTag("choice")
+        val settingsRow = compose.onNodeWithTag("setting")
+        val baselineChoice = choiceRow.getUnclippedBoundsInRoot()
+        val baselineSettings = settingsRow.getUnclippedBoundsInRoot()
         assertEquals(56.dp, baselineChoice.bottom - baselineChoice.top)
         assertEquals(72.dp, baselineSettings.bottom - baselineSettings.top)
 
         compose.runOnIdle { fontScale.floatValue = 2f }
-        val choiceBounds = choiceRow.bounds()
-        val settingsBounds = settingsRow.bounds()
-        val choiceLabel = text(choice, useUnmergedTree = true).bounds()
-        val title = text(setting, useUnmergedTree = true).bounds()
-        val description = text(supporting, useUnmergedTree = true).bounds()
+        val choiceBounds = choiceRow.getUnclippedBoundsInRoot()
+        val settingsBounds = settingsRow.getUnclippedBoundsInRoot()
+        val choiceLabel =
+            compose.onNodeWithText(choice, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val title =
+            compose.onNodeWithText(setting, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val description =
+            compose.onNodeWithText(supporting, useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(choiceBounds.bottom - choiceBounds.top > 56.dp)
         assertTrue(settingsBounds.bottom - settingsBounds.top > 72.dp)
         assertEquals(16.dp, choiceLabel.left - choiceBounds.left)
@@ -279,9 +293,11 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
                 dismiss = {},
             )
         }
-        val firstRow = node(hasText(first.label) and isSelectable())
-        val secondRow = node(hasText(second.label) and isSelectable())
-        firstRow.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
+        val firstRow = compose.onNode(hasText(first.label) and isSelectable())
+        val secondRow = compose.onNode(hasText(second.label) and isSelectable())
+        compose.onNodeWithTag("chat-model-list").assertIsFocused().press(Key.Enter)
+        firstRow.assertIsSelected().assertIsFocused()
+        firstRow.press(Key.DirectionDown)
         secondRow.assertIsFocused().assertIsNotSelected()
 
         compose.runOnIdle { windowWidth.intValue = 900 }
@@ -300,10 +316,8 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
         compose.runOnIdle { assertEquals(emptyList<String?>(), submissions) }
 
         firstRow.press(Key.DirectionUp)
-        node(hasText("Okou") and isSelectable())
-            .assertIsFocused()
-            .assertIsNotSelected()
-            .press(Key.Enter)
+        val auto = compose.onNode(hasText("Okou") and isSelectable()).assertIsFocused()
+        auto.assertIsNotSelected().press(Key.Enter)
         compose.runOnIdle { assertEquals(listOf<String?>(null), submissions) }
     }
 
@@ -494,27 +508,38 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
                 DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null)
             }
         withTouchModeDisabled {
-            compose.setOkouContent {
-                if (open.value) {
-                    ModelPickerSheet(
-                        title = "Model",
-                        choices = choices,
-                        selectedId = selected.value,
-                        effort = null,
-                        fast = false,
-                        select = { selected.value = it },
-                        selectEffort = {},
-                        selectFast = {},
-                        dismiss = { open.value = false },
-                    )
+            compose.setContent {
+                OkouTheme {
+                    if (open.value) {
+                        ModelPickerSheet(
+                            title = "Model",
+                            choices = choices,
+                            selectedId = selected.value,
+                            effort = null,
+                            fast = false,
+                            select = { selected.value = it },
+                            selectEffort = {},
+                            selectFast = {},
+                            dismiss = { open.value = false },
+                        )
+                    }
                 }
             }
-            val back = desc("Back")
+            val back = compose.onNodeWithContentDescription("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
-            text("Model 12").assertIsSelected().assertIsDisplayed()
-            text("Model").assertIsDisplayed()
-            back.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            tag("model-picker").assertDoesNotExist()
+            compose.onNodeWithTag("chat-model-list").performClick()
+            compose
+                .onNode(hasText("Model 12") and isSelectable())
+                .assertIsSelected()
+                .assertIsDisplayed()
+            compose.onNodeWithText("Chat models").assertIsDisplayed()
+            back.performClick()
+            compose.onNodeWithTag("chat-model-list").assertTextContains("Model 12")
+            back
+                .performSemanticsAction(SemanticsActions.RequestFocus)
+                .assertIsFocused()
+                .performKeyInput { pressKey(Key.Enter) }
+            compose.onNodeWithTag("model-picker").assertDoesNotExist()
         }
     }
 
@@ -523,14 +548,13 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactModelSaveFeedbackLeavesShortChoicesAvailable() =
         showModelSaveFeedback { label, fail ->
-            val row = text(label).assertIsDisplayed()
-            val rowBounds = row.bounds()
-            row.performTouchInput { click() }.assertIsSelected()
-            val notice = text(fail(true)).assertIsDisplayed()
-            row.assertIsNotSelected()
-            assertEquals(rowBounds, row.bounds())
-            val noticeBounds = notice.bounds()
-            row.performTouchInput { click() }.assertIsSelected()
+            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            val rowBounds = row.getUnclippedBoundsInRoot()
+            pickModel(label)
+            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            row.assertTextContains("Okou")
+            assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+            val noticeBounds = notice.getUnclippedBoundsInRoot()
             assertTrue(
                 "Notice $noticeBounds covers the model row $rowBounds",
                 noticeBounds.top >= rowBounds.bottom,
@@ -542,19 +566,20 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun phoneModelSaveFeedbackKeepsSheetBoundsAndScrollsShortChoicesClear() =
         showModelSaveFeedback { label, fail ->
-            val picker = tag("model-picker")
-            val initialPickerBounds = picker.bounds()
-            val row = text(label).assertIsDisplayed()
-            row.performTouchInput { click() }.assertIsSelected()
-            val notice = text(fail(true)).assertIsDisplayed()
-            assertEquals(initialPickerBounds, picker.bounds())
-            row.assertIsNotSelected()
-            row.performScrollTo().assertIsDisplayed()
+            val picker = compose.onNodeWithTag("model-picker")
+            val initialPickerBounds = picker.getUnclippedBoundsInRoot()
+            val row = compose.onNodeWithTag("chat-model-list").assertIsDisplayed()
+            pickModel(label)
+            val notice = compose.onNodeWithText(fail(true)).assertIsDisplayed()
+            assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
+            row.assertTextContains("Okou")
+            val noticeBounds = notice.getUnclippedBoundsInRoot()
+            val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(
-                "Notice ${notice.bounds()} still covers ${row.bounds()}",
-                row.bounds().bottom <= notice.bounds().top,
+                "Notice $noticeBounds covers $rowBounds",
+                noticeBounds.bottom <= rowBounds.top || rowBounds.bottom <= noticeBounds.top,
             )
-            row.performTouchInput { click() }.assertIsSelected()
+            pickModel(label)
         }
 
     @Test
@@ -564,18 +589,15 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
         var dismissed = false
         showModelSaveFeedback(dismiss = { dismissed = true }) { label, fail ->
             val failure = fail(false)
-            val back = desc("Back").assertIsDisplayed()
-            val backBounds = back.bounds()
-            val row = text(label)
-            row.performScrollTo()
-                .assertIsDisplayed()
-                .performTouchInput { click() }
-                .assertIsSelected()
-            val notice = text(failure)
+            val back = compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+            val backBounds = back.getUnclippedBoundsInRoot()
+            compose.onNodeWithTag("chat-model-list").performScrollTo()
+            pickModel(label)
+            val notice = compose.onNodeWithText(failure)
             notice.performScrollTo().assertIsDisplayed()
             assertTrue(
-                "Notice ${notice.bounds()} covers Back $backBounds",
-                notice.bounds().top >= backBounds.bottom,
+                "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
+                notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
             )
             back.performTouchInput { click() }
             compose.runOnIdle { assertTrue(dismissed) }
@@ -588,62 +610,56 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
         val step = mutableIntStateOf(0)
         var dismissedStep = -1
         val editor = ProjectCreationEditor(restoreFocus = false)
-        compose.setOkouContent {
-            when (step.intValue) {
-                0 ->
-                    CreateProjectSheet(
-                        editor = editor,
-                        phase = null,
-                        create = {},
-                        dismiss = { dismissedStep = 0 },
-                        useNameOnly = true,
-                    )
-                1 ->
-                    PersonalInstructionsSettings(
-                        model = null,
-                        dismiss = { dismissedStep = 1 },
-                    )
-                2 ->
-                    FirstInputDestinationSheet(
-                        projects =
-                            listOf(
-                                ConfirmedProject(
-                                    id = "p-1",
-                                    name = "Roadmap",
-                                    createdAt = "2026-01-01T00:00:00Z",
-                                    updatedAt = "2026-01-01T00:00:00Z",
+        compose.setContent {
+            OkouTheme {
+                when (step.intValue) {
+                    0 ->
+                        PersonalInstructionsSettings(
+                            model = null,
+                            dismiss = { dismissedStep = 0 },
+                        )
+                    1 ->
+                        FirstInputDestinationSheet(
+                            projects =
+                                listOf(
+                                    ConfirmedProject(
+                                        id = "p-1",
+                                        name = "Roadmap",
+                                        createdAt = "2026-01-01T00:00:00Z",
+                                        updatedAt = "2026-01-01T00:00:00Z",
+                                    ),
                                 ),
-                            ),
-                        selected = DraftSendDestination(),
-                        dismiss = { dismissedStep = 2 },
-                        select = {},
-                        nameProject = {},
-                    )
-                3 ->
-                    ConversationQueueModal(
-                        entries = emptyList(),
-                        controls = null,
-                        snackbar = null,
-                        position = rememberLazyListState(),
-                        onDismiss = { dismissedStep = 3 },
-                    )
-                4 ->
-                    SettingsSheet(
-                        title = "Google Calendar",
-                        onDismiss = { dismissedStep = 4 },
-                        pinActions = true,
-                        fullScreenInShortWindow = true,
-                    ) {}
+                            selected = DraftSendDestination(),
+                            dismiss = { dismissedStep = 1 },
+                            select = {},
+                            nameProject = {},
+                        )
+                    2 ->
+                        ConversationQueueModal(
+                            entries = emptyList(),
+                            controls = null,
+                            snackbar = null,
+                            position = rememberLazyListState(),
+                            onDismiss = { dismissedStep = 2 },
+                        )
+                    3 ->
+                        SettingsSheet(
+                            title = "Google Calendar",
+                            onDismiss = { dismissedStep = 3 },
+                            pinActions = true,
+                            fullScreenInShortWindow = true,
+                        ) {}
+                }
             }
         }
 
-        for (current in 0..4) {
+        for (current in 0..3) {
             compose.runOnIdle {
                 dismissedStep = -1
                 step.intValue = current
             }
-            tag("compact-panel-top-app-bar").assertIsDisplayed()
-            val back = desc("Back")
+            compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
+            val back = compose.onNodeWithContentDescription("Back")
             back.assertWidthIsEqualTo(48.dp).assertHeightIsEqualTo(48.dp).assertIsDisplayed()
             back.performClick()
             compose.runOnIdle { assertEquals(current, dismissedStep) }
@@ -778,6 +794,16 @@ internal class SettingsChoiceListTest : ComposeRuleFixture {
     private fun open() = text("Settings entry").focus(assertSuccess = false).press(Key.Enter)
 
     private fun option(index: Int) = node(hasText("Option $index") and isSelectable())
+
+    /** Opens the model list and picks [label], which returns to the form that names it. */
+    private fun pickModel(label: String) {
+        compose.onNodeWithTag("chat-model-list").performTouchInput { click() }
+        val _ =
+            compose.onNode(hasText(label) and isSelectable()).performScrollTo().performTouchInput {
+                click()
+            }
+        val _ = compose.onNodeWithTag("chat-model-list").assertTextContains(label)
+    }
 
     private fun readNoticePair() =
         PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed) to

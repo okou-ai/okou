@@ -5,11 +5,20 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouSkeletonLine
 import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouAvatarSize
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -20,6 +29,7 @@ import ai.okou.android.settingsRowClickable
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,7 +46,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryScrollableTabRow
@@ -58,6 +67,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -212,6 +222,7 @@ internal fun CreditUsageContent(
         role = Role.RadioButton,
         label = { stringResource(it.labelRes) },
         modifier = Modifier.fillMaxWidth(),
+        ground = LocalOkouColors.current.groupedBackground,
         onSelect = onSelectRange,
     )
 
@@ -277,17 +288,22 @@ private fun CreditUsageTabBar(
                 maxOf(viewportWidth / tabs.size, labelWidth).coerceAtMost(viewportWidth).toDp()
             }
         val tabScroll = remember(viewportWidth, tabWidth) { ScrollState(0) }
+        // Material tabs keep their mechanics; the look follows iOS: no band of its own on the
+        // grouped ground, and the selection in ink, since amber is only for a primary commit.
         PrimaryScrollableTabRow(
             selectedTabIndex = current.ordinal,
             scrollState = tabScroll,
-            containerColor = colors.background,
+            containerColor = Color.Transparent,
+            contentColor = colors.onSurface,
             edgePadding = 0.dp,
             minTabWidth = tabWidth,
             indicator = {
                 TabRowDefaults.PrimaryIndicator(
                     Modifier.tabIndicatorOffset(current.ordinal, matchContentSize = true),
                     width = Dp.Unspecified,
-                    shape = RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp),
+                    color = colors.onSurface,
+                    shape =
+                        RoundedCornerShape(topStart = OkouSpace.three, topEnd = OkouSpace.three),
                 )
             },
         ) {
@@ -316,6 +332,7 @@ private fun CreditUsageTabBar(
                                 true
                             },
                     text = { Text(labels[index]) },
+                    selectedContentColor = colors.onSurface,
                     unselectedContentColor = colors.onSurfaceVariant,
                 )
             }
@@ -345,7 +362,7 @@ private fun MyCreditUsageBody(
             CreditUsageSkeleton(visible = showSkeleton)
         }
         page.rows.isEmpty() -> {
-            CreditUsageEmptyCard(
+            CreditUsageEmptyState(
                 title =
                     stringResource(
                         if (range == ModelUsageRange.BillingPeriod) {
@@ -374,11 +391,12 @@ private fun MyCreditUsageBody(
 
             SettingsGroup {
                 CreditUsageSummaryHeader(totalCredits = page.totalCredits, countLabel = countText)
-                HorizontalDivider()
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 page.rows.forEachIndexed { index, row ->
                     val rowKey = row.threadId ?: "unavailable"
                     key(rowKey) {
-                        if (index > 0) HorizontalDivider()
+                        if (index > 0)
+                            SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
                         val segments =
                             remember(row.breakdown) {
                                 buildCreditUsageDisplaySegments(row.breakdown)
@@ -419,22 +437,23 @@ private fun MyCreditUsageBody(
                     }
                 }
                 if (loadingMore) {
-                    HorizontalDivider()
+                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
                     val loadingLabel = stringResource(R.string.settings_credit_usage_loading_more)
                     Box(
                         Modifier.fillMaxWidth().padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         OkouCircularProgressIndicator(
-                            Modifier.size(20.dp).semantics {
+                            Modifier.size(OkouIconSize.standard).semantics {
                                 contentDescription = loadingLabel
                                 liveRegion = LiveRegionMode.Polite
                             },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             strokeWidth = 2.dp,
                         )
                     }
                 } else if (loadMoreFailed) {
-                    HorizontalDivider()
+                    SettingsDivider(startInset = OkouListDefaults.DividerInset)
                     Text(
                         stringResource(UiR.string.okou_load_more_failed),
                         modifier =
@@ -472,13 +491,13 @@ private fun TeamCreditUsageBody(
             CreditUsageSkeleton(visible = showSkeleton)
         }
         range == ModelUsageRange.BillingPeriod && snapshot.period == null -> {
-            CreditUsageEmptyCard(
+            CreditUsageEmptyState(
                 title = stringResource(R.string.settings_credit_usage_no_billing_period_title),
                 body = stringResource(R.string.settings_credit_usage_no_billing_period_body),
             )
         }
         snapshot.members.isEmpty() -> {
-            CreditUsageEmptyCard(
+            CreditUsageEmptyState(
                 title =
                     stringResource(
                         if (range == ModelUsageRange.BillingPeriod) {
@@ -509,10 +528,11 @@ private fun TeamCreditUsageBody(
 
             SettingsGroup {
                 CreditUsageSummaryHeader(totalCredits = totalCredits, countLabel = countText)
-                HorizontalDivider()
+                SettingsDivider(startInset = OkouListDefaults.DividerInset)
                 snapshot.members.forEachIndexed { index, member ->
                     key(member.userId) {
-                        if (index > 0) HorizontalDivider()
+                        if (index > 0)
+                            SettingsDivider(startInset = OkouListDefaults.DividerInsetWithAccount)
                         val profile = profilesById[member.userId]
                         val displayName =
                             profile?.let(::formatMemberDisplayName)
@@ -640,16 +660,18 @@ private fun CreditUsageRow(
                 email = subtitle.orEmpty(),
             )
         } else {
+            val tileShape = RoundedCornerShape(percent = 27)
             Box(
-                Modifier.size(40.dp)
-                    .background(colors.surfaceContainerHigh, RoundedCornerShape(12.dp))
+                Modifier.size(OkouAvatarSize.account)
+                    .background(LocalOkouColors.current.tokens.stateHover, tileShape)
+                    .border(OkouSpace.hairline, colors.outlineVariant, tileShape)
                     .clearAndSetSemantics {},
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painterResource(UiR.drawable.okou_ic_chat_bubble),
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(OkouIconSize.standard),
                     tint = colors.onSurfaceVariant,
                 )
             }
@@ -715,21 +737,19 @@ private fun CreditUsageRelativeBar(
 ) {
     if (credits <= 0.0 || maxCredits <= 0.0 || segments.isEmpty()) return
     val dark = LocalOkouDarkMode.current
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val trackColor = LocalOkouColors.current.tokens.nestedFill
     val fraction = (credits / maxCredits).toFloat().coerceIn(0.02f, 1f)
     val segmentTotal = segments.sumOf { it.credits }
     if (segmentTotal <= 0.0) return
 
     Box(
         Modifier.fillMaxWidth()
-            .height(6.dp)
-            .clip(RoundedCornerShape(999.dp))
+            .height(OkouControl.meterHeight)
+            .clip(CircleShape)
             .background(trackColor)
             .clearAndSetSemantics {},
     ) {
-        Row(
-            Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(RoundedCornerShape(999.dp)),
-        ) {
+        Row(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(CircleShape)) {
             segments.forEach { segment ->
                 Box(
                     Modifier.weight((segment.credits / segmentTotal).toFloat().coerceAtLeast(0.01f))
@@ -742,29 +762,8 @@ private fun CreditUsageRelativeBar(
 }
 
 @Composable
-private fun CreditUsageEmptyCard(title: String, body: String) {
-    val colors = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    SettingsGroup {
-        Column(
-            Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                title,
-                modifier = Modifier.fillMaxWidth(),
-                style = typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = colors.onSurface,
-            )
-            Text(
-                body,
-                modifier = Modifier.fillMaxWidth(),
-                style = typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
-        }
-    }
+private fun CreditUsageEmptyState(title: String, body: String) {
+    SettingsEmptyState(icon = UiR.drawable.okou_ic_history, title = title, description = body)
 }
 
 @Composable
@@ -814,32 +813,39 @@ private fun CreditUsageBreakdownSheet(
         LaunchedEffect(detail.key) {
             if (inputMode.inputMode == InputMode.Keyboard) titleFocus.requestFocus()
         }
-        if (detail.subtitle != null) {
-            Text(
-                detail.subtitle,
-                modifier = Modifier.fillMaxWidth(),
-                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = colors.onSurfaceVariant,
-            )
-        }
-        SettingsDetailRow(
-            stringResource(UiR.string.okou_total_credits),
-            formatBalance(detail.totalCredits),
-        )
-        detail.segments.forEach { segment ->
-            HorizontalDivider(color = colors.outlineVariant)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CreditBreakdownRow(
-                    dotColor = creditUsageKindColor(segment.kind, dark),
-                    label = stringResource(segment.kind.labelRes),
-                    value = formatBalance(segment.credits),
-                    isHeading = true,
+        if (detail.subtitle != null) SettingsSheetDescription(detail.subtitle)
+        SettingsGroup {
+            SettingsCardBlock {
+                SettingsDetailRow(
+                    stringResource(UiR.string.okou_total_credits),
+                    formatBalance(detail.totalCredits),
                 )
-                segment.rows.forEach { row ->
-                    SettingsDetailRow(
-                        label = resolveCreditUsageDisplayLabel(row.label),
-                        value = formatBalance(row.credits),
+            }
+        }
+        // One card per kind of use, under the kind and its total.
+        detail.segments.forEach { segment ->
+            Column(
+                Modifier.padding(top = OkouSpace.sm),
+                verticalArrangement = Arrangement.spacedBy(OkouListDefaults.HeaderSpacing),
+            ) {
+                Box(Modifier.padding(horizontal = OkouListDefaults.RowEdge)) {
+                    CreditBreakdownRow(
+                        dotColor = creditUsageKindColor(segment.kind, dark),
+                        label = stringResource(segment.kind.labelRes),
+                        value = formatBalance(segment.credits),
+                        isHeading = true,
                     )
+                }
+                SettingsGroup {
+                    segment.rows.forEachIndexed { index, row ->
+                        if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                        SettingsCardBlock {
+                            SettingsDetailRow(
+                                label = resolveCreditUsageDisplayLabel(row.label),
+                                value = formatBalance(row.credits),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -849,38 +855,65 @@ private fun CreditUsageBreakdownSheet(
 @Composable
 private fun CreditUsageSkeleton(visible: Boolean) {
     val loadingLabel = stringResource(R.string.settings_refreshing_credit_usage)
+    val typography = MaterialTheme.typography
     val semantics =
         if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
     SettingsGroup {
         Column(
             Modifier.fillMaxWidth().alpha(if (visible) 1f else 0f).then(semantics),
         ) {
+            // The summary's three lines and its legend, then the rows' own graphic, lines and bar.
             Column(
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OkouSkeletonBlock(Modifier.width(96.dp).height(12.dp), cornerRadius = 6.dp)
-                OkouSkeletonBlock(Modifier.width(128.dp).height(24.dp))
-                OkouSkeletonBlock(Modifier.width(84.dp).height(12.dp), cornerRadius = 6.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OkouSkeletonLine(
+                        typography.labelMedium.lineHeight,
+                        barModifier = Modifier.width(96.dp),
+                    )
+                    OkouSkeletonLine(
+                        typography.headlineSmall.lineHeight,
+                        barModifier = Modifier.width(128.dp),
+                    )
+                    OkouSkeletonLine(
+                        typography.bodyMedium.lineHeight,
+                        barModifier = Modifier.width(84.dp),
+                    )
+                }
+                OkouSkeletonLine(
+                    typography.bodySmall.lineHeight,
+                    barModifier = Modifier.fillMaxWidth(0.8f),
+                )
             }
-            repeat(3) {
-                HorizontalDivider()
+            repeat(3) { index ->
+                SettingsDivider(
+                    startInset =
+                        if (index == 0) OkouListDefaults.DividerInset
+                        else OkouListDefaults.DividerInsetWithAccount,
+                )
                 Row(
-                    Modifier.fillMaxWidth().padding(16.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    OkouSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
+                    OkouSkeletonBlock(Modifier.size(OkouAvatarSize.account), cornerRadius = 11.dp)
                     Column(
                         Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            OkouSkeletonLine(
+                                typography.bodyLarge.lineHeight,
+                                barModifier = Modifier.fillMaxWidth(0.7f),
+                            )
+                            OkouSkeletonLine(
+                                typography.bodySmall.lineHeight,
+                                barModifier = Modifier.fillMaxWidth(0.4f),
+                            )
+                        }
                         OkouSkeletonBlock(
-                            Modifier.fillMaxWidth(0.7f).height(14.dp),
-                            cornerRadius = 7.dp,
-                        )
-                        OkouSkeletonBlock(
-                            Modifier.fillMaxWidth(0.45f).height(6.dp),
+                            Modifier.fillMaxWidth().height(OkouControl.meterHeight),
                             cornerRadius = 3.dp,
                         )
                     }

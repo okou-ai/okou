@@ -8,9 +8,11 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.ModelPickerContent
+import ai.okou.android.settings.ModelPickerPage
 import ai.okou.android.settingsRowClickable
 import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.ComposerOptionsPresentation
@@ -42,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +76,8 @@ private sealed interface ChatOptionsSheetPage {
     data object Workflow : ChatOptionsSheetPage
 
     data object Model : ChatOptionsSheetPage
+
+    data object ModelList : ChatOptionsSheetPage
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -213,7 +218,9 @@ internal fun ChatConnectorOptionsButton(
     if (page == ComposerOptionsPage.Workflow && workflowCatalog == null) return
 
     val showingWorkflow = page == ComposerOptionsPage.Workflow
-    val showingModel = page == ComposerOptionsPage.Model && modelPicker != null
+    val focusedModel = rememberSettingsChoiceFocus()
+    val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
+    val showingModel = showingModels || page == ComposerOptionsPage.Model && modelPicker != null
     val showingSubpage = showingWorkflow || showingModel
 
     fun close() {
@@ -235,6 +242,8 @@ internal fun ChatConnectorOptionsButton(
             return
         }
         when (page) {
+            ComposerOptionsPage.ModelList ->
+                presentation = current.copy(page = ComposerOptionsPage.Model)
             ComposerOptionsPage.Workflow,
             ComposerOptionsPage.Model -> {
                 restoreEntry = page
@@ -255,12 +264,14 @@ internal fun ChatConnectorOptionsButton(
     val title =
         when {
             showingWorkflow -> stringResource(R.string.composer_workflow_title)
-            showingModel -> stringResource(R.string.chat_options_model)
+            showingModels -> stringResource(SettingsR.string.settings_model_list)
+            showingModel -> stringResource(R.string.composer_model_settings)
             else -> stringResource(R.string.chat_options_title)
         }
     val currentSheetPage =
         when {
             showingWorkflow -> ChatOptionsSheetPage.Workflow
+            showingModels -> ChatOptionsSheetPage.ModelList
             showingModel -> ChatOptionsSheetPage.Model
             else -> ChatOptionsSheetPage.Options
         }
@@ -279,8 +290,21 @@ internal fun ChatConnectorOptionsButton(
                             )
                     },
                 )
-            ChatOptionsSheetPage.Model ->
+            ChatOptionsSheetPage.Model,
+            ChatOptionsSheetPage.ModelList ->
                 ChatOptionsModelPage(
+                    page =
+                        if (entryPage == ChatOptionsSheetPage.ModelList) ModelPickerPage.Models
+                        else ModelPickerPage.Settings,
+                    openPage = {
+                        presentation =
+                            presentation.copy(
+                                page =
+                                    if (it == ModelPickerPage.Models) ComposerOptionsPage.ModelList
+                                    else ComposerOptionsPage.Model,
+                            )
+                    },
+                    focusedModel = focusedModel,
                     composer = composer,
                     target = target,
                     picker = modelPicker,
@@ -320,6 +344,7 @@ internal fun ChatConnectorOptionsButton(
                 ChatOptionsSheetPage.Options -> ComposerOptionsPage.Options.name
                 ChatOptionsSheetPage.Workflow -> ComposerOptionsPage.Workflow.name
                 ChatOptionsSheetPage.Model -> ComposerOptionsPage.Model.name
+                ChatOptionsSheetPage.ModelList -> ComposerOptionsPage.ModelList.name
             }
         },
         pageDepth = { entryPage ->
@@ -327,6 +352,7 @@ internal fun ChatConnectorOptionsButton(
                 ChatOptionsSheetPage.Options -> 0
                 ChatOptionsSheetPage.Workflow,
                 ChatOptionsSheetPage.Model -> 1
+                ChatOptionsSheetPage.ModelList -> 2
             }
         },
         title = title,
@@ -336,7 +362,8 @@ internal fun ChatConnectorOptionsButton(
             when (entryPage) {
                 ChatOptionsSheetPage.Options -> optionsScroll
                 ChatOptionsSheetPage.Workflow,
-                ChatOptionsSheetPage.Model -> null
+                ChatOptionsSheetPage.Model,
+                ChatOptionsSheetPage.ModelList -> null
             }
         },
         animateSize = true,
@@ -363,6 +390,9 @@ private fun ChatOptionsWorkflowPage(
 
 @Composable
 private fun ChatOptionsModelPage(
+    page: ModelPickerPage,
+    openPage: (ModelPickerPage) -> Unit,
+    focusedModel: MutableState<String?>,
     composer: ChatComposerModel,
     target: ComposerTarget,
     picker: ChatModelPickerState?,
@@ -377,6 +407,8 @@ private fun ChatOptionsModelPage(
     val modelChoices = picker.choices
     val selection = picker.selection
     ModelPickerContent(
+        page = page,
+        openPage = openPage,
         choices = modelChoices,
         selectedId = selectedId,
         selectionKnown = picker.selectionKnown,
@@ -442,7 +474,7 @@ private fun ChatOptionsModelPage(
                     )
             }
         },
-        focusedModel = rememberSettingsChoiceFocus(),
+        focusedModel = focusedModel,
         backFocus = backFocus,
         catalogUnavailable = catalogUnavailable,
         catalogReadStartedAt = modelState.catalogReadStartedAt,

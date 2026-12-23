@@ -373,7 +373,8 @@ abstract class UpdateRootTestFixture {
 class UpdateRootTest : UpdateRootTestFixture() {
     @Test
     fun optionalDiscoveryLeavesTheRestoringRootInPlaceAcrossRecreation() {
-        val restoring = compose.onNodeWithText(app.getString(UiR.string.app_name))
+        val restoring =
+            compose.onNodeWithContentDescription(app.getString(R.string.auth_restoring_session))
         val startupBounds = restoring.displayedBounds()
         assertFalse(app.updates.state.value.required)
         completeCheck()
@@ -1111,7 +1112,11 @@ class RequiredUpdateRootTest : UpdateRootTestFixture() {
         try {
             compose.activityRule.scenario.onActivity { locales.applicationLocales = applied }
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText(compose.activity.getString(UiR.string.app_name)).assertExists()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.auth_restoring_session),
+                )
+                .assertExists()
             app.fixture.response = UpdateInfo("99.0.0", updateRelease("99.0.0"))
             gate.complete(Unit)
             waitForState { it.required }

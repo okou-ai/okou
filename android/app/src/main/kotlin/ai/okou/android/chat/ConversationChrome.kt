@@ -5,7 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.entryTitleStyle
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
@@ -41,6 +40,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -233,7 +233,10 @@ internal fun NewConversationWelcome(modifier: Modifier = Modifier) {
             Text(
                 stringResource(R.string.conversation_welcome),
                 textAlign = textAlignment,
-                style = entryTitleStyle(short),
+                style =
+                    (if (short) MaterialTheme.typography.titleLarge
+                        else MaterialTheme.typography.headlineMedium)
+                        .copy(fontWeight = FontWeight.SemiBold),
             )
             Text(
                 stringResource(R.string.conversation_welcome_detail),

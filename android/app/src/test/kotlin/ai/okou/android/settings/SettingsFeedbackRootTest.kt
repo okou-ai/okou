@@ -18,9 +18,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -40,9 +42,13 @@ internal val testAccountProfile: @Composable (onDismiss: () -> Unit) -> Unit = {
 
 class SettingsFeedbackApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
+
     internal val settings = SettingsApiFixture(transport)
+
     internal val failAccounts = AtomicBoolean(false)
+
     internal val fixtureReady = CountDownLatch(1)
+
     override val accountProfile = testAccountProfile
 
     override fun onCreate() {
@@ -156,16 +162,14 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = compose.withKeyboardInput {
+    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = withKeyboard {
         try {
             openSettings()
-            awaitIdle("Workspace ready before pausing the clock") { sessionReady() != null }
-            val row = text("Account and security").performScrollTo()
+            val row = text("Open source licenses").performScrollTo()
             row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             compose.mainClock.autoAdvance = false
             row.performKeyInput { pressKey(Key.Enter) }
             compose.mainClock.advanceTimeBy(128)
-            text("Close profile").assertExists()
             pressBack()
             compose.mainClock.autoAdvance = true
             row.assertIsFocused()
@@ -218,7 +222,7 @@ class SettingsFeedbackRootTest {
             val auth = app.authentication as TestAuthentication
             auth.state.value = testAuthenticationState("user-b", "session-b", workspace = null)
         }
-        awaitShown("Choose your workspace")
+        awaitShown("Choose a workspace")
         absent("Close profile", "Account and security")
     }
 
@@ -247,7 +251,7 @@ class SettingsFeedbackRootTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 started.count == 0L
             }
-            openSection("Model accounts")
+            openSection("Subscriptions")
             awaitClick("Connect account")
             awaitShown("ChatGPT", "Claude")
             absent("Google AI")
@@ -266,7 +270,7 @@ class SettingsFeedbackRootTest {
     @Test
     fun accountRemovedWhileAwayClosesItsDisconnectConfirmationOnRefresh() {
         openSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         val more = hasContentDescription("More actions for ChatGPT, work@example.com")
         awaitNode(more)
         compose.onNode(more).performScrollTo().performClick()
@@ -333,7 +337,7 @@ class SettingsFeedbackRootTest {
             }
         }
         openSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         awaitClick("Connect account")
         awaitShown("ChatGPT", "Claude")
         absent("Google AI")
@@ -366,7 +370,7 @@ class SettingsFeedbackRootTest {
         awaitShown("Disconnect Claude account?")
         assertTrue(linked.get())
         compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
-        await("No model accounts connected")
+        await("No subscriptions connected")
         assertFalse(linked.get())
         awaitIdle("The failed catalog refresh keeps the last confirmed model") {
             val current = models.state.value
@@ -426,13 +430,14 @@ class SettingsFeedbackRootTest {
                 else -> previous(request)
             }
         }
-        val retry = hasText("Retry", ignoreCase = false)
+        val retry = hasText("Try again", ignoreCase = false)
         try {
             openRecoveryFailure("unsupported_model", selectedModel = "auto")
-            await("Change model")
+            await("Switch model")
             compose.onNode(retry).assertDoesNotExist()
-            text("Change model").performClick()
+            text("Switch model").performClick()
             tag("model-picker").assertIsDisplayed()
+            tag("chat-model-list").performClick()
             awaitClick("Replacement model")
             compose.waitUntil("Model selection request started", 10_000) { saving.count == 0L }
             compose
@@ -478,7 +483,7 @@ class SettingsFeedbackRootTest {
     @Test
     fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
         openSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         val account = "work@example.com"
         await(account)
         val settings = settingsModel()
@@ -495,14 +500,14 @@ class SettingsFeedbackRootTest {
         compose.mainClock.advanceTimeBy(5_000)
         absent(rejected, refresh)
         clickBack()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         awaitShown(refresh)
         compose.mainClock.advanceTimeBy(5_000)
         absent(refresh)
         shown(account)
         clickBack()
         app.failAccounts.set(false)
-        openSection("Model accounts")
+        openSection("Subscriptions")
         shown(account)
         absent(refresh)
     }
@@ -513,7 +518,7 @@ class SettingsFeedbackRootTest {
         app.settings.onlyGoogleAi = true
         compose.withKeyboardInput {
             openRecoveryFailure("reconnect_required")
-            await("Open Model accounts")
+            await("Open Subscriptions")
             val settingsModel = settingsModel()
             compose.waitUntil("Conversation debug switch read settles", 10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -522,25 +527,25 @@ class SettingsFeedbackRootTest {
             }
             val readsBefore = app.settings.featureSwitchReads.get()
             tag("message_input").performTextInput("Draft to preserve")
-            text("Open Model accounts").performClick()
+            text("Open Subscriptions").performClick()
             await("google-personal@example.com")
-            absent("No model accounts connected")
+            absent("No subscriptions connected")
             shown("Google AI")
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
             clickBack()
-            val openAction = text("Open Model accounts").assertIsDisplayed().assertIsNotFocused()
+            val openAction = text("Open Subscriptions").assertIsDisplayed().assertIsNotFocused()
             shown("Draft to preserve")
             absent("Default model")
             openAction.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             openAction.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
             await("google-personal@example.com")
             pressBack()
-            awaitNode(hasText("Open Model accounts") and isFocused())
+            awaitNode(hasText("Open Subscriptions") and isFocused())
             shown("Draft to preserve")
             clickBack()
             awaitNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            openSection("Model accounts")
+            openSection("Subscriptions")
             await("google-personal@example.com")
             clickBack()
             shown("Default model")
@@ -602,9 +607,10 @@ class SettingsFeedbackRootTest {
         await("google-personal@example.com")
         absent("google-work@example.com")
         compose.openChatListSettings()
-        openSection("Model accounts")
+        openSection("Subscriptions")
         await("google-work@example.com")
-        text("google-work@example.com").assertIsEnabled().performClick()
+        // One card per account puts the second Google AI account below the fold.
+        text("google-work@example.com").performScrollTo().assertIsEnabled().performClick()
         awaitIdle("Google AI account switch confirmed") {
             app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
         }
@@ -756,5 +762,16 @@ class SettingsFeedbackRootTest {
         await("Build commit")
         activate("Feature switches")
         await("futureFeature")
+    }
+
+    private fun withKeyboard(exercise: () -> Unit) {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            exercise()
+        } finally {
+            inst.resetInTouchMode()
+        }
     }
 }

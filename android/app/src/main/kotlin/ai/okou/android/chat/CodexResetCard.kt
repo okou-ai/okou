@@ -4,6 +4,8 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.R
 import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
+import ai.okou.android.designsystem.components.content.OkouApprovalSection
 import ai.okou.android.settings.SubscriptionResetOutcome
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -71,58 +73,86 @@ internal fun CodexResetCard(
                 }
             Phase.Unavailable -> null
         }
-    ConversationActionCard(
-        R.string.conversation_reset_title,
-        modifier,
-        testTag = "conversation_codex_reset",
-    ) {
-        if (account?.isCodex == true) {
-            CodexResetInformation(account)
-        } else if (account == null && refreshing) {
-            ConversationActionSkeleton(request, "conversation_reset_skeleton")
+    val note = status?.let {
+        ActionStatusNote(
+            it,
+            tone =
+                when (it) {
+                    R.string.conversation_reset_reconnect,
+                    R.string.recovery_no_credit -> ConversationNoteTone.Error
+                    R.string.conversation_reset_done -> ConversationNoteTone.Success
+                    else -> ConversationNoteTone.Muted
+                },
+        )
+    }
+    val action =
+        when {
+            entry.phase == Phase.Applying ->
+                if (entry.retryingApply) R.string.recovery_reset_retry
+                else R.string.recovery_reset_title
+            canReset ||
+                (refreshing || entry.phase == Phase.ReadFailed) && account?.canReset() == true ->
+                R.string.recovery_reset_title
+            entry.phase == Phase.RetryApply -> R.string.recovery_reset_retry
+            else -> null
         }
-        status?.let {
-            ConversationActionNote(
-                stringResource(it),
-                error =
-                    status == R.string.conversation_reset_reconnect ||
-                        status == R.string.recovery_no_credit,
-                announced = true,
-            )
-        }
-        val action =
+    val applying = entry.phase == Phase.Applying
+    val pendingLabel =
+        stringResource(
+            if (action == R.string.recovery_reset_retry) R.string.recovery_checking_reset
+            else R.string.conversation_reset_applying,
+        )
+    val loading = account == null && refreshing
+    val title = stringResource(R.string.conversation_reset_title)
+    ConversationApprovalCard(
+        title = title,
+        icon = UiR.drawable.okou_ic_update,
+        subtitle = account?.visibleLabel(),
+        status =
             when {
-                entry.phase == Phase.Applying ->
-                    if (entry.retryingApply) R.string.recovery_reset_retry
-                    else R.string.recovery_reset_title
-                canReset ||
-                    (refreshing || entry.phase == Phase.ReadFailed) &&
-                        account?.canReset() == true -> R.string.recovery_reset_title
-                entry.phase == Phase.RetryApply -> R.string.recovery_reset_retry
-                else -> null
-            }
-        if (action != null) {
-            val applying = entry.phase == Phase.Applying
-            val idleLabel = stringResource(action)
-            val pendingLabel =
-                stringResource(
-                    if (action == R.string.recovery_reset_retry) R.string.recovery_checking_reset
-                    else R.string.conversation_reset_applying,
-                )
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = if (applying) pendingLabel else idleLabel,
-                    onClick = {
-                        if (entry.phase == Phase.RetryApply) model.retryReset(request)
-                        else if (canReset)
-                            focus.open(ConversationCardOverlay.Reset(request, account))
-                    },
-                    modifier = Modifier.focusRequester(focus.requester),
-                    enabled = canReset || entry.phase == Phase.RetryApply,
-                    layoutLabels = listOf(idleLabel, pendingLabel),
-                    pending = applying,
-                )
-            }
+                applying -> pendingLabel
+                note != null -> stringResource(note.labelRes)
+                loading -> stringResource(UiR.string.conversation_approval_loading)
+                else -> stringResource(UiR.string.conversation_approval_waiting)
+            },
+        testTag = "conversation_codex_reset",
+        modifier = modifier,
+        focusRequester = focus.requester,
+        enabled = !loading,
+    ) { close ->
+        ConversationApprovalSheet(
+            title = title,
+            onDismiss = close,
+            footer = {
+                if (action == null) {
+                    ConversationApprovalDone(close)
+                    return@ConversationApprovalSheet
+                }
+                val idleLabel = stringResource(action)
+                ConversationApprovalActions {
+                    OkouActionButton(
+                        label = if (applying) pendingLabel else idleLabel,
+                        onClick = {
+                            if (entry.phase == Phase.RetryApply) model.retryReset(request)
+                            else if (canReset) {
+                                // Spending a credit is confirmed in the conversation's dialog.
+                                close()
+                                focus.open(ConversationCardOverlay.Reset(request, account))
+                            }
+                        },
+                        enabled = canReset || entry.phase == Phase.RetryApply,
+                        layoutLabels = listOf(idleLabel, pendingLabel),
+                        pending = applying,
+                    )
+                }
+            },
+        ) {
+            note?.let { ConversationApprovalStatus(it) }
+            val facts = if (account?.isCodex == true) codexResetFacts(account) else emptyList()
+            if (facts.isNotEmpty())
+                OkouApprovalSection {
+                    for (fact in facts) OkouApprovalDetailRow(fact.label, fact.value)
+                }
         }
     }
 }

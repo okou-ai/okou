@@ -208,6 +208,8 @@ data class SessionUiState(
     val checkingWorkspace: Boolean = false,
     val entryFailure: SessionEntryFailure? = null,
     val entryReadFailed: Boolean = false,
+    // An unavailable page whose read is still being tried again.
+    val retrying: Boolean = false,
     // An in-place check can retire its work while the entry page stays open.
     val entryPageGeneration: Long = generation,
     val workspaceSwitch: WorkspaceSwitch? = null,
@@ -1385,6 +1387,7 @@ class SessionModel(
                             stage = SessionStage.Unavailable,
                             working = false,
                             entryReadFailed = true,
+                            retrying = true,
                         ),
                     )
                 }
@@ -2004,6 +2007,7 @@ class SessionModel(
                         mutable.value.copy(
                             stage = SessionStage.Unavailable,
                             working = retryable,
+                            retrying = retryable,
                         ),
                     )
                     retryable

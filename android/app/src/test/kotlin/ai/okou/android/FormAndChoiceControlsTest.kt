@@ -115,6 +115,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -469,8 +470,9 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
 
             fun assertStatusStyle(label: String) {
                 val style = text(label, useUnmergedTree = true).textLayoutResult().layoutInput.style
-                assertEquals(OkouTypography.bodyMedium.fontSize, style.fontSize)
-                assertEquals(OkouTypography.bodyMedium.lineHeight, style.lineHeight)
+                // The plan is a quiet caption capsule under the email.
+                assertEquals(OkouTypography.labelMedium.fontSize, style.fontSize)
+                assertEquals(OkouTypography.labelMedium.lineHeight, style.lineHeight)
                 assertEquals(FontWeight.Normal, style.fontWeight)
             }
 
@@ -486,19 +488,40 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             val standbyPixels = standbyRow.pixels()
             activePixels.assertPixel(activePixels.width / 2, 8, colors.surfaceContainerLow)
             standbyPixels.assertPixel(standbyPixels.width / 2, 8, colors.surfaceContainerLow)
+            // No selection fill: the active row keeps the card's ground across its whole width
+            // (sampling the ground, since the check's antialiased edge passes through that grey).
             activePixels.assertPixel(4, activePixels.height / 2, colors.surfaceContainerLow)
             activePixels.assertHasColor(colors.primary)
+            // The standby row has no check: no primary in its trailing slot. (The email is in the
+            // text colour, which equals the ink primary, so only the slot is sampled.)
+            val checkSlot = (standbyPixels.width - 40 until standbyPixels.width)
+            assertFalse(
+                checkSlot.any { x ->
+                    (0 until standbyPixels.height).any { y ->
+                        val actual = standbyPixels[x, y]
+                        abs(colors.primary.red - actual.red) <= COLOR_TOLERANCE &&
+                            abs(colors.primary.green - actual.green) <= COLOR_TOLERANCE &&
+                            abs(colors.primary.blue - actual.blue) <= COLOR_TOLERANCE
+                    }
+                },
+            )
             assertEquals(1, text(activeEmail, useUnmergedTree = true).textLayoutResult().lineCount)
             val activeEmailBounds = text(activeEmail, useUnmergedTree = true).bounds()
-            val quotaBounds =
-                compose.onAllNodesWithText("Quota temporarily unavailable")[0].bounds()
+            val quotaBounds = compose.onAllNodesWithText("Usage unavailable")[0].bounds()
             assertEquals(activeEmailBounds.left, quotaBounds.left)
             assertTrue(quotaBounds.top >= activeRow.bounds().bottom)
 
-            text("expired@example.test")
-                .assertIsNotEnabled()
-                .assertTextEquals("expired@example.test", "Reconnect required")
-            assertStatusStyle("Reconnect required")
+            val expiredRow =
+                text("expired@example.test")
+                    .assertIsNotEnabled()
+                    .assertTextEquals("expired@example.test")
+            // iOS: an expired sign-in has no usage to show; one red body row under the account
+            // says what to do and carries Reconnect.
+            val reconnectStatus = text("Reconnect required", useUnmergedTree = true)
+            val reconnectStyle = reconnectStatus.textLayoutResult().layoutInput.style
+            assertEquals(OkouTypography.bodyLarge.fontSize, reconnectStyle.fontSize)
+            assertEquals(colors.error, textColor("Reconnect required"))
+            assertTrue(reconnectStatus.bounds().top >= expiredRow.bounds().bottom)
             text("Reconnect").assertIsEnabled()
 
             standbyRow.focus(assertSuccess = false).assertIsFocused()
@@ -570,7 +593,8 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
             text("active-expired@example.test")
                 .assertRadioButton(selected = true)
                 .assertIsNotEnabled()
-                .assertTextEquals("active-expired@example.test", "Pro", "Reconnect required")
+                .assertTextEquals("active-expired@example.test", "Pro")
+            text("Reconnect required").assertIsDisplayed()
             text("Reconnect").assertIsDisplayed().assertIsEnabled()
         }
 

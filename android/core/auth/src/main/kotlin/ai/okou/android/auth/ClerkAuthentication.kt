@@ -68,7 +68,18 @@ class ClerkAuthentication(
 
     override val account =
         Clerk.userFlow.map { user ->
-            user?.primaryEmailAddress?.emailAddress?.let { NativeAccount(user.id, it) }
+            user?.primaryEmailAddress?.emailAddress?.let { email ->
+                NativeAccount(
+                    userId = user.id,
+                    email = email,
+                    name =
+                        listOfNotNull(user.firstName, user.lastName).joinToString(" ").ifBlank {
+                            null
+                        },
+                    uploadedImageUrl = user.imageUrl.takeIf { user.hasImage },
+                    firstName = user.firstName,
+                )
+            }
         }
 
     override val state =

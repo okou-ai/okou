@@ -8,7 +8,7 @@
     <string name="controls_stop_failed">Impossible d’arrêter la tâche.</string>
     <string name="settings">Paramètres</string>
     <string name="auth_preparing_workspace">Préparation de votre espace de travail…</string>
-    <string name="auth_choose_workspace">Choisissez votre espace de travail</string>
+    <string name="auth_choose_workspace">Choisir un espace de travail</string>
     <string name="auth_no_workspace">Aucun espace de travail accessible pour le moment</string>
     <string name="auth_no_workspace_detail">Demandez l’accès à votre administrateur ou vérifiez à nouveau après avoir reçu une invitation.</string>
     <string name="auth_access_removed">Cet espace de travail n’est plus accessible</string>
@@ -24,8 +24,6 @@
     <string name="auth_switch_workspace_pending">Changement d’espace de travail…</string>
     <string name="auth_switch_workspace_failed">Impossible de passer à cet espace de travail.</string>
     <string name="auth_default_workspace_name">Mon espace de travail</string>
-    <string name="auth_invitations_section">Invitations en attente</string>
-    <string name="auth_workspaces_section">Espaces de travail</string>
     <string name="auth_join_workspace">Rejoindre</string>
     <string name="auth_join_workspace_pending">Accès à l’espace de travail…</string>
     <string name="auth_join_workspace_failed">Impossible de rejoindre cet espace de travail.</string>
@@ -42,7 +40,7 @@
     <string name="composer_project_destination">%1$s. Envoyer à %2$s</string>
     <string name="composer_retry">Réessayer le même message</string>
     <string name="updates_open_settings">Ouvrir les paramètres</string>
-    <string name="settings_sign_out_title">Se déconnecter\u202F?</string>
+    <string name="settings_sign_out_title">Se déconnecter d’Okou ?</string>
     <string name="settings_sign_out_body">Seul le compte actuel sera déconnecté sur cet appareil. Les brouillons restent associés à ce compte.</string>
     <string name="composer_skip_attachments_title">Ignorer les pièces jointes non importées ?</string>
     <string name="composer_skip_attachments_edit">Revenir à la modification</string>
@@ -110,4 +108,15 @@
     <string name="elicitation_skipped">Question ignorée</string>
     <string name="authenticated_web_loading">Chargement de la page…</string>
     <string name="authenticated_web_load_failed">Impossible de charger la page</string>
+    <string name="auth_restoring_session">Restauration de votre session…</string>
+    <string name="auth_choose_workspace_detail">Continuez avec l’un de vos espaces de travail.</string>
+    <string name="auth_unavailable_detail">Nouvelle tentative automatique en cours. Vérifiez votre connexion.</string>
+    <string name="auth_join_workspace_named">Rejoindre %1$s</string>
+    <string name="settings_contact_support">Contacter l’assistance</string>
+    <string name="settings_security_privacy">Sécurité et confidentialité</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_open_web">Ouvrir Okou sur le Web</string>
+    <string name="settings_signed_in">Connecté</string>
+    <string name="settings_workspace">Espace de travail</string>
+    <string name="composer_model_settings">Paramètres du modèle</string>
 </resources>

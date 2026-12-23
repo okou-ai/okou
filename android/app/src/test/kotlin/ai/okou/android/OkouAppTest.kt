@@ -613,9 +613,9 @@ internal class OkouAppTest : ComposeRuleFixture {
     fun compactSettingsShowTheValueBelowTheTitle() {
         render()
         compose.openChatListSettings()
-        text("Display mode").performScrollTo().assertIsDisplayed()
-        val title = text("Display mode", useUnmergedTree = true)
-        val value = text("Follow system", useUnmergedTree = true)
+        text("Appearance").performScrollTo().assertIsDisplayed()
+        val title = text("Appearance", useUnmergedTree = true)
+        val value = text("System", useUnmergedTree = true)
         assertTrue(value.assertIsDisplayed().bounds().top >= title.bounds().bottom)
     }
 
@@ -631,7 +631,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         assertProjectFilterMenu()
         text("Archived").performClick()
         compose.openChatListSettings()
-        text("Display mode").assertExists()
+        text("Appearance").assertExists()
         desc("Back").performClick()
         tag("chat_filter_heading_row").assertIsDisplayed().assertHeightIsEqualTo(56.dp)
         tag("chat_filter_heading_icon")
@@ -736,7 +736,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         val notice = text(str(SettingsR.string.settings_appearance_sync_failed))
         assertDisplayed(notice, text("Dark"))
         compose.runOnIdle { fail = false }
-        text("Display mode").performClick()
+        text("Appearance").performClick()
         node(isSelectable() and hasText("Dark")).assertIsSelected()
         node(isSelectable() and hasText("Light")).performSemanticsAction(SemanticsActions.OnClick)
         text("Light").assertIsDisplayed()
@@ -804,7 +804,7 @@ internal class OkouAppTest : ComposeRuleFixture {
                     advanceFrame()
                     compose.waitForIdle()
                     advance(450)
-                    assertDisplayed(node(hasText("Okou") and isSelectable()), notice)
+                    assertDisplayed(tag("chat-model-list"), notice)
 
                     advance(2_100)
                     notice.assertDoesNotExist()
@@ -824,7 +824,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         selectAppearance("Dark")
         text("Dark").assertIsDisplayed()
         compose.runOnIdle { assertNotEquals(light, background) }
-        selectAppearance("Follow system")
+        selectAppearance("System")
         compose.runOnIdle { assertEquals(light, background) }
         compose.runOnIdle {
             deviceConfiguration.value =
@@ -834,15 +834,15 @@ internal class OkouAppTest : ComposeRuleFixture {
                             Configuration.UI_MODE_NIGHT_YES
                 }
         }
-        text("Follow system").assertIsDisplayed()
+        text("System").assertIsDisplayed()
         compose.runOnIdle { assertNotEquals(light, background) }
         selectAppearance("Light")
         compose.runOnIdle { assertEquals(light, background) }
-        selectAppearance("Follow system")
+        selectAppearance("System")
         compose.runOnIdle { assertNotEquals(light, background) }
     }
 
-    private fun selectAppearance(mode: String, row: String = "Display mode") {
+    private fun selectAppearance(mode: String, row: String = "Appearance") {
         text(row).performScrollTo().performClick()
         node(isSelectable() and hasText(mode))
             .performScrollTo()
@@ -858,7 +858,7 @@ internal class OkouAppTest : ComposeRuleFixture {
         tag("workspace_new_chat").assertExists()
         tag("conversation").assertDoesNotExist()
         compose.openChatListSettings()
-        text("Follow system").assertExists()
+        text("System").assertExists()
         desc("Back").performClick()
         tag("workspace_new_chat").assertExists()
         compose.runOnIdle {
@@ -1020,9 +1020,8 @@ internal class OkouAppTest : ComposeRuleFixture {
             }
         render(fontScale = 2f, chatService = chatService)
         compose.openChatListSettings(settings = "Einstellungen")
-        selectAppearance("Dunkel", row = "Anzeigemodus")
+        selectAppearance("Dunkel", row = "Aussehen")
         text("Dunkel").assertIsDisplayed()
-        text("Region").performScrollTo().assertIsDisplayed()
         text("Zeitzone").performScrollTo().assertIsDisplayed().assertIsEnabled()
         desc("Zurück").assertIsDisplayed().performClick()
         desc("Chats").assertIsDisplayed()

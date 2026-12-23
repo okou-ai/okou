@@ -2005,10 +2005,10 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             tag("conversation").performScrollToNode(hasText("Native history", substring = true))
             text("Native history", substring = true).assertExists()
             compose.openChatListSettings()
-            text("Display mode").assertExists()
+            text("Appearance").assertExists()
             release.countDown()
             waitIdle { chats.warming.state.value.phase == ChatReadPhase.Failed }
-            text("Display mode").assertExists()
+            text("Appearance").assertExists()
             clickBack()
             tag("conversation").performScrollToNode(hasText("Native history", substring = true))
             text("Native history", substring = true).assertExists()
@@ -2097,7 +2097,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
                 advance(160)
                 waitOne(hasContentDescription(loadingLabel), 5_000)
                 compose.openChatListSettings()
-                text("Display mode").assertExists()
+                text("Appearance").assertExists()
                 gate.countDown()
                 val chats = readySession().chats
                 val model = chats.history
@@ -2179,7 +2179,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         scrollListTo(hasText("Personal chat"))
         text("Personal chat").assertExists()
         compose.openChatListSettings()
-        text("Display mode").assertExists()
+        text("Appearance").assertExists()
     }
 
     @Test
@@ -2270,7 +2270,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         assertTrue(descriptors.get() >= 2)
         clickBack()
         compose.openChatListSettings()
-        text("Display mode").assertExists()
+        text("Appearance").assertExists()
     }
 
     @Test
@@ -2330,7 +2330,7 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
         text("Workspace B").assertExists()
         node(hasText("Workspace A") and isSelectable()).assertIsSelected().performClick()
         compose.openChatListSettings()
-        text("Display mode").assertExists()
+        text("Appearance").assertExists()
         chatApp.responseGate.countDown()
         clickBack()
         awaitListAndNames()

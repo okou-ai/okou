@@ -456,7 +456,9 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         val search = tag("workspace_search_entry")
         onIdle { app.membershipsResponse = CompletableDeferred() }
         awaitCachedRow()
-        assertActive(avatar, filter, settingsEntry, tag("chat_$CHAT_PERSONAL"))
+        assertActive(filter, settingsEntry, tag("chat_$CHAT_PERSONAL"))
+        // The switcher has no workspace to list until the memberships are read.
+        avatar.assertIsDisplayed().assertIsNotEnabled()
         val searchBounds = search.bounds()
         val avatarBounds = avatar.bounds()
         val list = tag("chat_list")
@@ -472,12 +474,12 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         val newProject = text("New Project").assertIsEnabled()
         text("Inbox").performClick()
         settingsEntry.performClick()
-        assertNotEnabled(text("Display mode"), text("Language"), text("Time zone"))
+        assertNotEnabled(text("Appearance"), text("Language"), text("Time zone"))
         val creditBalance = text("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.bounds()
         val preparing = text(str(R.string.auth_preparing_workspace)).assertIsDisplayed()
         text("Workspace A").assertDoesNotExist()
-        text("Model accounts").assertIsEnabled()
+        text("Subscriptions").assertIsEnabled()
         assertExists(text("English"), text("UTC", substring = true))
         waitAny(hasText("Dark"))
         text("Daydream").assertExists()
@@ -511,12 +513,12 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         preparing.assertDoesNotExist()
         assertEquals(creditBounds, creditBalance.bounds())
         assertEquals(accountGap, account.bounds().top - timezone.bounds().bottom)
-        assertEnabled(text("Display mode"), creditBalance, text("Model accounts"))
+        assertEnabled(text("Appearance"), creditBalance, text("Subscriptions"))
         assertMissing(
             text(str(UiR.string.settings_tools)),
             text(str(SettingsR.string.settings_built_in_tools)),
         )
-        text("Follow system").assertExists()
+        text("System").assertExists()
     }
 
     @Test
@@ -582,7 +584,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UncachedWorkspaceApplication::class)
     fun aFastChatListReadShowsTheEmptyStateWithoutASkeleton() {
-        val skeleton = desc("Loading chats…")
+        val skeleton = text("Loading chats…")
         compose.runWithManualClock {
             // Start the measurement at the list's first frame.
             val list = compose.onAllNodes(hasTestTag("chat_list"))
@@ -612,10 +614,9 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = StaleCachedWorkspaceApplication::class)
-    fun staleCacheShowsSyncProgressWhileAuthorizationIsPending() {
+    fun staleCacheStaysQuietWhileAuthorizationIsPending() {
         awaitCachedRow()
-        desc(str(R.string.chat_syncing)).assertIsDisplayed()
-        desc("Loading chats…").assertDoesNotExist()
+        assertMissing(text("Loading chats…"), tag("chat_list_feedback"))
         check(!app.listRequested.isCompleted)
     }
 

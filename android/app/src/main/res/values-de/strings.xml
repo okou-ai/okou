@@ -24,8 +24,6 @@
     <string name="auth_switch_workspace_pending">Arbeitsbereich wird gewechselt…</string>
     <string name="auth_switch_workspace_failed">Zu diesem Arbeitsbereich konnte nicht gewechselt werden.</string>
     <string name="auth_default_workspace_name">Mein Arbeitsbereich</string>
-    <string name="auth_invitations_section">Ausstehende Einladungen</string>
-    <string name="auth_workspaces_section">Arbeitsbereiche</string>
     <string name="auth_join_workspace">Beitreten</string>
     <string name="auth_join_workspace_pending">Arbeitsbereich wird beigetreten…</string>
     <string name="auth_join_workspace_failed">Diesem Arbeitsbereich konnte nicht beigetreten werden.</string>
@@ -42,7 +40,7 @@
     <string name="composer_project_destination">%1$s. Senden an %2$s</string>
     <string name="composer_retry">Dieselbe Nachricht erneut senden</string>
     <string name="updates_open_settings">Einstellungen öffnen</string>
-    <string name="settings_sign_out_title">Abmelden?</string>
+    <string name="settings_sign_out_title">Von Okou abmelden?</string>
     <string name="settings_sign_out_body">Du meldest dich auf diesem Gerät nur vom aktuellen Konto ab. Entwürfe bleiben bei diesem Konto.</string>
     <string name="composer_skip_attachments_title">Nicht hochgeladene Anhänge überspringen?</string>
     <string name="composer_skip_attachments_edit">Weiter bearbeiten</string>
@@ -109,4 +107,15 @@
     <string name="elicitation_skipped">Übersprungen</string>
     <string name="authenticated_web_loading">Seite wird geladen…</string>
     <string name="authenticated_web_load_failed">Seite konnte nicht geladen werden</string>
+    <string name="auth_restoring_session">Ihre Sitzung wird wiederhergestellt…</string>
+    <string name="auth_choose_workspace_detail">Fahren Sie mit einem Ihrer Arbeitsbereiche fort.</string>
+    <string name="auth_unavailable_detail">Es wird automatisch erneut versucht. Prüfen Sie Ihre Verbindung.</string>
+    <string name="auth_join_workspace_named">%1$s beitreten</string>
+    <string name="settings_contact_support">Support kontaktieren</string>
+    <string name="settings_security_privacy">Sicherheit &amp; Datenschutz</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_open_web">Okou im Web öffnen</string>
+    <string name="settings_signed_in">Angemeldet</string>
+    <string name="settings_workspace">Arbeitsbereich</string>
+    <string name="composer_model_settings">Modelleinstellungen</string>
 </resources>

@@ -7,8 +7,10 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouOutlinedSecureTextField
-import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsRow
@@ -18,6 +20,8 @@ import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouRowLeading
+import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.feature.settings.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +33,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -46,7 +51,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -61,24 +65,30 @@ internal fun ConnectAccountPicker(
         enabled = enabled,
         content = { dismiss ->
             SettingsSheet(title, dismiss) {
-                ModelAccountProvider.entries.filter(state::canAdd).forEach { provider ->
-                    SettingsChoiceRow(
-                        label = stringResource(provider.title),
-                        selected = false,
-                        selectable = false,
-                        enabled = enabled,
-                        leading = {
-                            Icon(
-                                painterResource(modelAccountProviderIcon(provider)),
-                                null,
-                                Modifier.size(24.dp),
-                            )
-                        },
-                        onClick = {
-                            dismiss()
-                            connect(provider)
-                        },
-                    )
+                SettingsGroup {
+                    ModelAccountProvider.entries.filter(state::canAdd).forEachIndexed {
+                        index,
+                        provider ->
+                        if (index > 0) SettingsDivider()
+                        SettingsRow(
+                            stringResource(provider.title),
+                            leading = {
+                                OkouRowLeading {
+                                    Icon(
+                                        painterResource(modelAccountProviderIcon(provider)),
+                                        null,
+                                        Modifier.size(OkouIconSize.providerMark),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                dismiss()
+                                connect(provider)
+                            },
+                            enabled = enabled,
+                            showChevron = false,
+                        )
+                    }
                 }
             }
         },
@@ -134,14 +144,17 @@ internal fun AccountMenu(
                     expanded = expanded,
                     items =
                         listOf(
+                            // iOS draws the account menu's actions with their Lucide marks.
                             WorkspaceMenuItem(
                                 stringResource(UiR.string.okou_action_reconnect),
+                                icon = UiR.drawable.okou_ic_update,
                             ) {
                                 dismiss()
                                 reconnect()
                             },
                             WorkspaceMenuItem(
                                 stringResource(R.string.settings_account_disconnect),
+                                icon = UiR.drawable.okou_ic_log_out,
                                 destructive = true,
                             ) {
                                 dismiss()
@@ -153,9 +166,14 @@ internal fun AccountMenu(
             },
         ) { modifier, open ->
             IconButton(onClick = open, modifier = modifier, enabled = enabled) {
+                // iOS draws the account's ellipsis in supporting grey, behind the account's name.
                 Icon(
-                    painterResource(UiR.drawable.okou_ic_more_horiz),
+                    painterResource(UiR.drawable.okou_ic_more_vert),
                     stringResource(R.string.settings_account_more, provider, name),
+                    Modifier.size(OkouIconSize.standard),
+                    tint =
+                        if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
+                        else LocalContentColor.current,
                 )
             }
         }
@@ -291,10 +309,16 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        OkouCircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        // iOS `OkouLoadingRow`: a small muted spinner and what is loading.
+                        OkouCircularProgressIndicator(
+                            Modifier.size(OkouIconSize.standard),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            strokeWidth = 2.dp,
+                        )
                         Text(
                             stringResource(R.string.settings_account_starting),
                             style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 session.verificationCode != null -> {
@@ -307,7 +331,7 @@ private fun LinkAccountSheet(link: AccountPrompt.Link, access: ModelAccountAcces
                             session.verificationCode,
                             style =
                                 MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = FontFamily.Monospace,
+                                    fontFamily = OkouMonoFontFamily,
                                 ),
                         )
                     }

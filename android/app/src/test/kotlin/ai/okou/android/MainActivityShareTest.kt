@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -203,11 +204,11 @@ internal class MainActivityShareTest : ComposeRuleFixture {
             val initialSession = scenario.sessionModel()
             waitMainNode(hasContentDescription("Settings"), 5_000)
             desc("Settings").performClick()
-            text("Display mode").assertExists()
+            text("Appearance").assertExists()
 
             submitShare("Shared while in Settings")
             waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
-            text("Display mode").assertDoesNotExist()
+            text("Appearance").assertDoesNotExist()
             assertSame(initialSession, scenario.sessionModel())
         }
     }
@@ -304,7 +305,7 @@ internal class MainActivityShareTest : ComposeRuleFixture {
             submitShare("First", listOf(uri))
             scenario.awaitReadyAttachment()
             desc("Switch workspace", substring = true).performClick()
-            text("Switch workspace").assertIsDisplayed()
+            waitMainNode(hasTestTag("workspace_popup"), 5_000)
             val composer = checkNotNull(scenario.readyComposer())
             scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -50,13 +51,17 @@ class UnverifiedColdStartEntryApplication : PendingWorkspaceApplication() {
 
 class UnscopedSettingsColdStartApplication : PendingWorkspaceApplication() {
     override val selectedAccess = MembershipAccess("org-a", "org:member", permissions = null)
+
     override val seedChats = false
+
     override val accountProfile = testAccountProfile
 }
 
 class ColdStartInstructionsApplication : PendingWorkspaceApplication() {
     override val seedChats = false
+
     val instructionsRequested = CompletableDeferred<Unit>()
+
     val instructionsResponse = CompletableDeferred<PersonalInstructions>()
 
     override fun createWorkspaceSession(
@@ -144,8 +149,11 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         tag("artifact_catalog").assertIsDisplayed()
         awaitSkeleton("artifact_row_skeleton")
         back()
-        desc("Switch workspace", substring = true).assertIsEnabled().performClick()
-        text("Switch workspace").assertIsDisplayed()
+        // Nothing to list yet, so the switcher waits for the workspaces.
+        val switcher = desc("Switch workspace", substring = true).assertIsNotEnabled()
+        completeWorkspace()
+        switcher.assertIsEnabled().performClick()
+        tag("workspace_popup").assertIsDisplayed()
     }
 
     @Test
@@ -185,9 +193,9 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
         desc("Settings").performClick()
-        text(str(SettingsR.string.instructions_title)).performClick()
-        val skeleton = desc(str(SettingsR.string.instructions_loading))
-        advance(ContentReadFeedbackDelayMillis + 48)
+        text(label(SettingsR.string.instructions_title)).performScrollTo().performClick()
+        val skeleton = desc(label(SettingsR.string.instructions_loading))
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
 
         compose.runWithManualClock {
@@ -198,13 +206,13 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             // Render the handoff without advancing through a fresh skeleton delay.
             repeat(6) {
                 shadowOf(Looper.getMainLooper()).idle()
-                advanceFrame()
+                compose.mainClock.advanceTimeByFrame()
             }
             compose.waitUntil(10_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 instructionsApp.instructionsRequested.isCompleted
             }
-            advanceFrame()
+            compose.mainClock.advanceTimeByFrame()
             skeleton.assertIsDisplayed()
         }
 
@@ -219,7 +227,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 ),
             )
         }
-        waitTag("instructions_editor")
+        compose.waitUntilExactlyOneExists(hasTestTag("instructions_editor"), 10_000)
         tag("instructions_editor").assertTextContains("Saved instructions")
         skeleton.assertDoesNotExist()
     }
@@ -457,4 +465,6 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val activity = compose.activity
         compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
     }
+
+    private fun label(id: Int) = str(id)
 }

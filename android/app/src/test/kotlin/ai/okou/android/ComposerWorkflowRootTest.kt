@@ -24,8 +24,11 @@ import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 private const val POPUP_TAG = "composer-workflow-popup"
+
 private const val SEARCH_TAG = "composer-workflow-search"
+
 private const val OPTIONS_BTN = "chat-options-button"
+
 private const val OPTIONS_WF = "chat-options-workflows"
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,8 +40,11 @@ private const val OPTIONS_WF = "chat-options-workflows"
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private val mentionPopup = hasTestTag("composer-mention-popup")
+
     private val mentionSearch = hasTestTag("composer-mention-search")
+
     private val mentionResearch = hasContentDescription("Research, Project")
+
     private val mentionPersonal = hasContentDescription("Personal chat, chat")
 
     private fun shown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
@@ -232,40 +238,23 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 }
                 input.assertTextContains("/review-changes ").assertIsFocused()
                 input.performTextInput("Keep this text")
-                val start = "/review-changes Keep ".length
-                input.performTextInputSelection(TextRange(start + "this".length, start))
-                tag(OPTIONS_BTN).performClick()
-                tag(OPTIONS_WF).performClick()
-                val query = tag(SEARCH_TAG)
-                query.performClick().assertIsFocused().performTextInput("release")
-                shown("/release-check")
-                text("/daily-digest").assertDoesNotExist()
-                compose
-                    .onNodeWithContentDescription("Clear search")
-                    .assertWidthIsEqualTo(40.dp)
-                    .assertHeightIsEqualTo(40.dp)
-                    .assertTouchWidthIsEqualTo(48.dp)
-                    .assertTouchHeightIsEqualTo(48.dp)
-                    .performClick()
-                query.assertIsFocused()
-                shown("Recently used")
-                query.performTextInput("daily")
+                input.performTextInput(" /daily")
                 await("/daily-digest")
                 text("/daily-digest").assertIsDisplayed().performClick()
                 input
-                    .assertTextContains("/review-changes Keep this /daily-digest text")
+                    .assertTextContains("/review-changes Keep this text /daily-digest ")
                     .assertIsFocused()
                 assertTrue(app.fixture.inputs.isEmpty())
             }
         }
 
     @Test
-    @Config(qualifiers = "en-rUS-w600dp-h320dp")
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun workflowCanBeSelectedWithLittleSpaceAboveTheKeyboard() {
         val _ = startWorkflows()
         val input = openChat()
-        tag(OPTIONS_BTN).performClick()
-        tag(OPTIONS_WF).performScrollTo().performClick()
+        input.performClick().performTextInput("/")
+        awaitNode(hasTestTag(SEARCH_TAG))
         val search = tag(SEARCH_TAG)
         awaitRecentLoaded()
         // Grouped rows require a new query after the initial read completes.
@@ -343,7 +332,9 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
             input.performClick().assertIsFocused()
-            dispatchImeInset(200) { compose.activity.window.decorView }
+            // 190 dp above the keyboard leaves the capsule composer too little room for the inline
+            // picker, so the slash picker opens full screen.
+            dispatchImeInset(190) { compose.activity.window.decorView }
             input.performTextInput("Run /rel")
             val search = inDialog(hasTestTag(SEARCH_TAG))
             awaitNode(search)
@@ -358,46 +349,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             awaitNode(convFeedback)
             compose.onNode(convFeedback).assertIsDisplayed()
             input.assertTextContains("Run /rel").assertIsFocused()
-        }
-    }
-
-    @Test
-    fun workflowBackReturnsToChatOptionsInSameWindowAndDismissClosesToEditor() {
-        val _ = startWorkflows()
-        compose.withKeyboardInput {
-            val input = openChat(personal = true)
-            input.performClick().assertIsFocused().performTextInput("Draft note")
-            input.performTextInputSelection(TextRange(5))
-            tag(OPTIONS_BTN).performClick()
-            awaitNode(hasTestTag(OPTIONS_WF))
-            val dialog = latestDialog()
-            tag(OPTIONS_WF).performClick()
-            awaitNode(hasTestTag(SEARCH_TAG))
-            assertSame(dialog, latestDialog())
-            compose
-                .onNode(
-                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("connector-sheet")),
-                )
-                .performClick()
-            compose.waitUntil(8_000) {
-                compose
-                    .onAllNodes(hasTestTag(OPTIONS_WF) and isFocused())
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            tag(OPTIONS_WF).assertIsDisplayed().assertIsFocused()
-            assertSame(dialog, latestDialog())
-            tag(OPTIONS_WF).performClick()
-            awaitNode(hasTestTag(SEARCH_TAG))
-            compose
-                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
-                .performSemanticsAction(SemanticsActions.Dismiss)
-            compose.waitUntil(8_000) {
-                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-            }
-            absentTags(SEARCH_TAG, OPTIONS_WF)
-            input.assertTextContains("Draft note").assertIsFocused()
-            assertEquals(TextRange(5), input.selectionRange())
         }
     }
 
@@ -554,16 +505,13 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
 
-            val selector = hasTestTag("chat-model-selector")
-            val auto = selector and hasContentDescription("Model, Okou")
-            waitExists(
-                selector and hasContentDescription("Model, GPT 5.6 Sol") and isEnabled(),
-                8_000,
-            )
-            node(selector).performClick()
+            val auto = modelMark("Okou")
+            input.performClick()
+            waitExists(modelMark("GPT 5.6 Sol") and isEnabled(), 8_000)
+            tag("chat-model-selector").performClick()
             val picker = hasTestTag("model-picker")
             waitExists(picker, 8_000)
-            node(hasText("Okou") and hasAnyAncestor(picker)).performClick()
+            chooseModel("Okou")
             clickPickerBack()
             waitGone(picker, 8_000)
             node(auto).assertIsEnabled()
@@ -575,7 +523,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             send.assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
-            messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
+            assertSlowSendShown(pending.eventId)
             node(auto).assertIsNotEnabled()
             desc(app.getString(R.string.voice_record)).assertIsDisplayed().assertIsEnabled()
             input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
@@ -591,13 +539,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             messageText(pending.eventId, first).assertIsDisplayed()
             // Keep the accepted chat's submitted override visible and disabled until list sync.
             node(auto).assertIsDisplayed().assertIsNotEnabled()
-            tag(OPTIONS_BTN).performClick()
-            val row = hasTestTag("chat-options-model")
-            waitExists(row, 8_000)
-            node(row).assertIsDisplayed().assertIsNotEnabled().assertTextContains("Okou")
-            node(row and hasText("GPT 5.6 Sol")).assertDoesNotExist()
-            dismissSheet()
-            waitGone(row, 8_000)
             input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
             send.assertIsNotEnabled()
             input.performTextReplacement(updated)
@@ -616,11 +557,52 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
     }
 
+    @Test
+    fun workflowBackReturnsToChatOptionsInSameWindowAndDismissClosesToEditor() {
+        val _ = startWorkflows()
+        compose.withKeyboardInput {
+            val input = openChat(personal = true)
+            input.performClick().assertIsFocused().performTextInput("Draft note")
+            input.performTextInputSelection(TextRange(5))
+            tag(OPTIONS_BTN).performClick()
+            awaitNode(hasTestTag(OPTIONS_WF))
+            val dialog = latestDialog()
+            tag(OPTIONS_WF).performClick()
+            awaitNode(hasTestTag(SEARCH_TAG))
+            assertSame(dialog, latestDialog())
+            compose
+                .onNode(
+                    hasContentDescription("Back") and hasAnyAncestor(hasTestTag("connector-sheet")),
+                )
+                .performClick()
+            compose.waitUntil(8_000) {
+                compose
+                    .onAllNodes(hasTestTag(OPTIONS_WF) and isFocused())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+            }
+            tag(OPTIONS_WF).assertIsDisplayed().assertIsFocused()
+            assertSame(dialog, latestDialog())
+            tag(OPTIONS_WF).performClick()
+            awaitNode(hasTestTag(SEARCH_TAG))
+            compose
+                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+                .performSemanticsAction(SemanticsActions.Dismiss)
+            compose.waitUntil(8_000) {
+                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
+            }
+            absentTags(SEARCH_TAG, OPTIONS_WF)
+            input.assertTextContains("Draft note").assertIsFocused()
+            assertEquals(TextRange(5), input.selectionRange())
+        }
+    }
+
     private fun verifyVisibleMention(dark: Boolean) {
         val input = openMentionComposer()
         input.performClick().performTextInput("@rese")
         waitExists(mentionResearch, 8_000)
-        node(mentionResearch).assertIsDisplayed().assertHeightIsAtLeast(56.dp)
+        // iOS suggestion rows: a body line with 8 dp above and below, never under the 48 dp target.
+        node(mentionResearch).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         node(mentionResearch).performClick()
         input.assertIsDisplayed().assertTextContains("@Research ")
         val text = input.textLayoutResult().layoutInput.text

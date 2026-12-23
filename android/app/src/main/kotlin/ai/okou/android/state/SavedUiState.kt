@@ -356,6 +356,7 @@ internal enum class ComposerOptionsPage {
     Closed,
     Options,
     Model,
+    ModelList,
     Workflow,
 }
 
@@ -382,7 +383,8 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                 },
                 restore = { values ->
                     ComposerOptionsPresentation(
-                        ComposerOptionsPage.valueOf(values[0] as String),
+                        ComposerOptionsPage.entries.firstOrNull { it.name == values[0] }
+                            ?: ComposerOptionsPage.Closed,
                         values[1] as Boolean,
                         values[2] as Boolean,
                         values.getOrNull(3) == true,

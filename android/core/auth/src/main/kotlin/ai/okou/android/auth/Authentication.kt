@@ -5,7 +5,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 
-data class NativeAccount(val userId: String, val email: String)
+data class NativeAccount(
+    val userId: String,
+    val email: String,
+    val name: String? = null,
+    /** The photo the person uploaded; null while the account only has a generated picture. */
+    val uploadedImageUrl: String? = null,
+    val firstName: String? = null,
+)
 
 data class NativeSession(
     val userId: String,

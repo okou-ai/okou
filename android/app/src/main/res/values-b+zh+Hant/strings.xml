@@ -24,8 +24,6 @@
     <string name="auth_switch_workspace_pending">正在切換工作區…</string>
     <string name="auth_switch_workspace_failed">暫時無法切換到此工作區</string>
     <string name="auth_default_workspace_name">我的工作區</string>
-    <string name="auth_invitations_section">待接受的邀請</string>
-    <string name="auth_workspaces_section">工作區</string>
     <string name="auth_join_workspace">加入</string>
     <string name="auth_join_workspace_pending">正在加入工作區…</string>
     <string name="auth_join_workspace_failed">暫時無法加入此工作區。</string>
@@ -42,7 +40,7 @@
     <string name="composer_project_destination">%1$s。傳送到 %2$s</string>
     <string name="composer_retry">重試傳送同一則訊息</string>
     <string name="updates_open_settings">前往設定</string>
-    <string name="settings_sign_out_title">登出？</string>
+    <string name="settings_sign_out_title">要登出 Okou 嗎？</string>
     <string name="settings_sign_out_body">只會登出這部裝置上的目前帳號。草稿會保留在此帳號下。</string>
     <string name="composer_skip_attachments_title">略過未上傳的附件？</string>
     <string name="composer_skip_attachments_edit">返回編輯</string>
@@ -108,4 +106,15 @@
     <string name="elicitation_skipped">已略過</string>
     <string name="authenticated_web_loading">正在載入頁面…</string>
     <string name="authenticated_web_load_failed">無法載入頁面</string>
+    <string name="auth_restoring_session">正在還原工作階段…</string>
+    <string name="auth_choose_workspace_detail">選擇一個工作區以繼續。</string>
+    <string name="auth_unavailable_detail">正在自動重試。請檢查網路連線。</string>
+    <string name="auth_join_workspace_named">加入 %1$s</string>
+    <string name="settings_contact_support">聯絡客服</string>
+    <string name="settings_security_privacy">安全性與隱私權</string>
+    <string name="settings_version">版本</string>
+    <string name="settings_open_web">在網頁版開啟 Okou</string>
+    <string name="settings_signed_in">已登入</string>
+    <string name="settings_workspace">工作區</string>
+    <string name="composer_model_settings">模型設定</string>
 </resources>

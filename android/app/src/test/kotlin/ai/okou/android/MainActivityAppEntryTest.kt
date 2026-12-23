@@ -43,6 +43,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -316,11 +317,11 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
         withMainController { _, sendNewIntent ->
             waitMainNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            text("Display mode").assertIsDisplayed()
+            text("Appearance").performScrollTo().assertIsDisplayed()
 
             sendNewIntent(entryIntent(AppEntryAction.Search))
             waitMainTag("chat_search_query")
-            text("Display mode").assertDoesNotExist()
+            text("Appearance").assertDoesNotExist()
             assertNull(app.appEntries.pending.value)
         }
     }
@@ -339,7 +340,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
             waitMainNode(hasContentDescription("Settings"))
             waitMainIdle(5_000) { widgetStore.latest?.workspaceId == "org-a" }
             compose.openChatListSettings()
-            text("Display mode").assertIsDisplayed()
+            text("Appearance").performScrollTo().assertIsDisplayed()
 
             sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
             waitMainIdle(5_000) { sdkWorkspace.value == "org-b" }
@@ -348,7 +349,7 @@ internal class MainActivityAppEntryTest : ComposeRuleFixture {
                 previous.copy(session = checkNotNull(previous.session).copy(workspaceId = "org-b"))
 
             waitMainText("Answer in B", substring = true)
-            text("Display mode").assertDoesNotExist()
+            text("Appearance").assertDoesNotExist()
             waitMainIdle(5_000) {
                 readyWorkspaceId(activity) == "org-b" &&
                     widgetStore.clearCount >= 1 &&

@@ -8,7 +8,7 @@
     <string name="controls_stop_failed">No se pudo detener la tarea.</string>
     <string name="settings">Ajustes</string>
     <string name="auth_preparing_workspace">Preparando tu espacio de trabajo…</string>
-    <string name="auth_choose_workspace">Elige tu espacio de trabajo</string>
+    <string name="auth_choose_workspace">Elige un espacio de trabajo</string>
     <string name="auth_no_workspace">Aún no hay espacios de trabajo accesibles</string>
     <string name="auth_no_workspace_detail">Pide acceso a tu administrador o vuelve a comprobarlo cuando recibas una invitación.</string>
     <string name="auth_access_removed">Ya no puedes acceder a este espacio de trabajo</string>
@@ -24,8 +24,6 @@
     <string name="auth_switch_workspace_pending">Cambiando de espacio de trabajo…</string>
     <string name="auth_switch_workspace_failed">No se pudo cambiar a este espacio de trabajo.</string>
     <string name="auth_default_workspace_name">Mi espacio de trabajo</string>
-    <string name="auth_invitations_section">Invitaciones pendientes</string>
-    <string name="auth_workspaces_section">Espacios de trabajo</string>
     <string name="auth_join_workspace">Unirse</string>
     <string name="auth_join_workspace_pending">Uniéndose al espacio de trabajo…</string>
     <string name="auth_join_workspace_failed">No se pudo unir a este espacio de trabajo.</string>
@@ -42,7 +40,7 @@
     <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
     <string name="composer_retry">Reintentar el mismo mensaje</string>
     <string name="updates_open_settings">Abrir Ajustes</string>
-    <string name="settings_sign_out_title">¿Cerrar sesión?</string>
+    <string name="settings_sign_out_title">¿Cerrar sesión en Okou?</string>
     <string name="settings_sign_out_body">Solo se cerrará la sesión de la cuenta actual en este dispositivo. Los borradores se conservan en esta cuenta.</string>
     <string name="composer_skip_attachments_title">¿Omitir los archivos adjuntos que no se subieron?</string>
     <string name="composer_skip_attachments_edit">Volver a editar</string>
@@ -110,4 +108,15 @@
     <string name="elicitation_skipped">Omitida</string>
     <string name="authenticated_web_loading">Cargando página…</string>
     <string name="authenticated_web_load_failed">No se pudo cargar la página</string>
+    <string name="auth_restoring_session">Restaurando tu sesión…</string>
+    <string name="auth_choose_workspace_detail">Continúa con uno de tus espacios de trabajo.</string>
+    <string name="auth_unavailable_detail">Se está reintentando automáticamente. Comprueba tu conexión.</string>
+    <string name="auth_join_workspace_named">Unirse a %1$s</string>
+    <string name="settings_contact_support">Contactar con soporte</string>
+    <string name="settings_security_privacy">Seguridad y privacidad</string>
+    <string name="settings_version">Versión</string>
+    <string name="settings_open_web">Abrir Okou en la web</string>
+    <string name="settings_signed_in">Sesión iniciada</string>
+    <string name="settings_workspace">Espacio de trabajo</string>
+    <string name="composer_model_settings">Configuración del modelo</string>
 </resources>

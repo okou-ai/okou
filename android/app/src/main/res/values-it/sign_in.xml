@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_welcome">Ti diamo il benvenuto su Okou</string>
+    <string name="sign_in_subtitle">Accedi o crea il tuo account.</string>
+    <string name="sign_in_continue_with">Continua con %1$s</string>
+    <string name="sign_in_or">o</string>
+    <string name="sign_in_email">Indirizzo email</string>
+    <string name="sign_in_continue">Continua</string>
+    <string name="sign_in_wait">Attendi…</string>
+    <string name="sign_in_legal">Continuando, accetti i</string>
+    <string name="sign_in_terms">Termini di servizio</string>
+    <string name="sign_in_and">e</string>
+    <string name="sign_in_privacy">Informativa sulla privacy</string>
+    <string name="sign_in_code_title">Controlla la tua email</string>
+    <string name="sign_in_code_detail">Inserisci il codice di verifica che abbiamo inviato a %1$s.</string>
+    <string name="sign_in_password_title">Inserisci la password</string>
+    <string name="sign_in_profile_title">Qualcosa su di te</string>
+    <string name="sign_in_profile_detail">Completa i dati del tuo account per continuare.</string>
+    <string name="sign_in_more_title">Ancora un passaggio</string>
+    <string name="sign_in_more_detail">Il tuo account richiede un ulteriore passaggio di verifica. Continua per terminare in sicurezza.</string>
+    <string name="sign_in_more_action">Continua in sicurezza</string>
+    <string name="sign_in_change_email">Cambia email</string>
+    <string name="sign_in_code">Codice di verifica</string>
+    <string name="sign_in_code_hint">Codice a 6 cifre</string>
+    <string name="sign_in_verify">Verifica e continua</string>
+    <string name="sign_in_use_password">Usa la password invece del codice</string>
+    <string name="sign_in_resend">Invia di nuovo il codice</string>
+    <string name="sign_in_resend_in">Invia di nuovo il codice tra %1$d s</string>
+    <string name="sign_in_password">Password</string>
+    <string name="sign_in_log_in">Accedi</string>
+    <string name="sign_in_password_help">Password dimenticata o vuoi usare un altro metodo?</string>
+    <string name="sign_in_first_name">Nome</string>
+    <string name="sign_in_last_name">Cognome</string>
+    <string name="sign_in_username">Nome utente</string>
+    <string name="sign_in_create_password">Crea una password</string>
+    <string name="sign_in_agree">Accetto i Termini di servizio e l\'Informativa sulla privacy</string>
+    <string name="sign_in_failed">Accesso non completato. Riprova.</string>
+</resources>

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,19 +53,31 @@ class MainActivityTest {
         assertEquals(
             1,
             compose
-                .onNodeWithText(email, useUnmergedTree = true)
+                .onAllNodesWithText(email, useUnmergedTree = true)[0]
                 .performScrollTo()
                 .assertIsDisplayed()
                 .textLayoutResult()
                 .lineCount,
         )
+        // Sign out is on the Settings home page, in the destructive colour, as on iOS.
+        compose.onNodeWithText("Appearance").assertExists()
         val signOut = compose.onNodeWithText("Sign out")
         signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
-        signOut.assertIsFocused().performClick()
-        compose.onNodeWithText("Sign out?").assertIsDisplayed()
+        signOut.assertIsFocused()
+        val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
+        assertEquals(
+            destructive,
+            compose
+                .onNodeWithText("Sign out", useUnmergedTree = true)
+                .textLayoutResult()
+                .layoutInput
+                .style
+                .color,
+        )
+        signOut.performClick()
+        compose.onNodeWithText("Sign out of Okou?").assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         signOut.assertIsFocused()
-        compose.onNodeWithText("Display mode").assertExists()
         compose.runOnIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 
@@ -84,7 +97,7 @@ class MainActivityTest {
         compose.onNodeWithText("Sign out").performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
         compose.onNode(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
-        compose.waitUntilExactlyOneExists(hasText("Choose your workspace"), 5_000)
+        compose.waitUntilExactlyOneExists(hasText("Choose a workspace"), 5_000)
         compose.onNodeWithText("Account and security").assertDoesNotExist()
         compose.onNodeWithText(app.getString(R.string.auth_signing_out)).assertDoesNotExist()
         assertEquals(other.session, auth.state.value.session)
@@ -135,9 +148,9 @@ class MainActivityTest {
             compose.waitUntilExactlyOneExists(hasText(failed), 5_000)
             compose.onNodeWithText(failed).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Account and security").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText(email).assertIsDisplayed()
-            compose.onNodeWithText("Sign out?").assertDoesNotExist()
-            compose.onNodeWithText("Display mode").assertExists()
+            compose.onAllNodesWithText(email)[0].assertExists()
+            compose.onNodeWithText("Sign out of Okou?").assertDoesNotExist()
+            compose.onNodeWithText("Appearance").assertExists()
         } finally {
             response.complete(Unit)
         }

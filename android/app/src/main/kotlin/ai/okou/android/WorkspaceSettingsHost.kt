@@ -18,6 +18,7 @@ import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
@@ -98,6 +99,8 @@ internal fun WorkspaceSettingsTopBar(
         },
         noBackTitleStartInset = if (state.listWidth == 344) 40.dp else 32.dp,
         actions = { settingsActions(destination) },
+        showDivider = false,
+        containerColor = LocalOkouColors.current.groupedBackground,
     )
 }
 
@@ -133,7 +136,8 @@ internal fun WorkspaceSettingsScreenHost(
             SettingsDestination.DeveloperOptions -> state.chrome.developerOptionsPosition
             else -> rememberScrollState()
         }
-    Column(Modifier.fillMaxSize()) {
+    // Settings is a grouped page, as the iOS settings sheet: white cards on the grouped ground.
+    Column(Modifier.fillMaxSize().pageGround(LocalOkouColors.current.groupedBackground)) {
         WorkspaceSettingsTopBar(
             destination = destination,
             licenseName = selectedLicense?.name,

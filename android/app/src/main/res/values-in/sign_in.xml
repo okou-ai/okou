@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_welcome">Selamat datang di Okou</string>
+    <string name="sign_in_subtitle">Masuk atau buat akun Anda.</string>
+    <string name="sign_in_continue_with">Lanjutkan dengan %1$s</string>
+    <string name="sign_in_or">atau</string>
+    <string name="sign_in_email">Alamat email</string>
+    <string name="sign_in_continue">Lanjutkan</string>
+    <string name="sign_in_wait">Mohon tunggu…</string>
+    <string name="sign_in_legal">Dengan melanjutkan, Anda menyetujui</string>
+    <string name="sign_in_terms">Ketentuan Layanan</string>
+    <string name="sign_in_and">dan</string>
+    <string name="sign_in_privacy">Kebijakan Privasi</string>
+    <string name="sign_in_code_title">Periksa email Anda</string>
+    <string name="sign_in_code_detail">Masukkan kode verifikasi yang kami kirim ke %1$s.</string>
+    <string name="sign_in_password_title">Masukkan kata sandi Anda</string>
+    <string name="sign_in_profile_title">Sedikit tentang Anda</string>
+    <string name="sign_in_profile_detail">Lengkapi detail akun Anda untuk melanjutkan.</string>
+    <string name="sign_in_more_title">Satu langkah lagi</string>
+    <string name="sign_in_more_detail">Akun Anda memerlukan langkah verifikasi tambahan. Lanjutkan untuk menyelesaikan dengan aman.</string>
+    <string name="sign_in_more_action">Lanjutkan dengan aman</string>
+    <string name="sign_in_change_email">Ubah email</string>
+    <string name="sign_in_code">Kode verifikasi</string>
+    <string name="sign_in_code_hint">Kode 6 digit</string>
+    <string name="sign_in_verify">Verifikasi dan lanjutkan</string>
+    <string name="sign_in_use_password">Gunakan kata sandi sebagai gantinya</string>
+    <string name="sign_in_resend">Kirim ulang kode</string>
+    <string name="sign_in_resend_in">Kirim ulang kode dalam %1$d dtk</string>
+    <string name="sign_in_password">Kata sandi</string>
+    <string name="sign_in_log_in">Masuk</string>
+    <string name="sign_in_password_help">Lupa kata sandi atau ingin pakai metode lain?</string>
+    <string name="sign_in_first_name">Nama depan</string>
+    <string name="sign_in_last_name">Nama belakang</string>
+    <string name="sign_in_username">Nama pengguna</string>
+    <string name="sign_in_create_password">Buat kata sandi</string>
+    <string name="sign_in_agree">Saya menyetujui Ketentuan Layanan dan Kebijakan Privasi</string>
+    <string name="sign_in_failed">Proses masuk belum selesai. Coba lagi.</string>
+</resources>

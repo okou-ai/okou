@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Web boot mark: gray-200, and its texture in gray-400. -->
+    <color name="okou_loading_ink">#CFCCCB</color>
+    <color name="okou_loading_mark_0">#00F0ECEA</color>
+    <color name="okou_loading_mark_7">#13F0ECEA</color>
+    <color name="okou_loading_mark_26">#42F0ECEA</color>
+    <color name="okou_loading_mark_50">#80F0ECEA</color>
+    <color name="okou_loading_mark_74">#BDF0ECEA</color>
+    <color name="okou_loading_mark_93">#ECF0ECEA</color>
+    <color name="okou_loading_mark_100">#FFF0ECEA</color>
+</resources>

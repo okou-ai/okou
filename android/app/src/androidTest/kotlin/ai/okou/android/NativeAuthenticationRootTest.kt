@@ -17,7 +17,7 @@ class NativeAuthenticationRootTest {
             val scenario = ActivityScenario.launch(MainActivity::class.java)
             onCleanup { scenario.close() }
             fun verify() {
-                text(UiR.string.app_name)
+                desc(UiR.string.app_name)
                 assertFalse(device.hasObject(chatListRegion(app)))
                 assertFalse(device.hasObject(app.pkgText(R.string.settings)))
             }

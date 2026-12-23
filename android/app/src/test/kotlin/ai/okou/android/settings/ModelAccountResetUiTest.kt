@@ -12,6 +12,7 @@ import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
@@ -56,6 +57,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -86,6 +88,7 @@ class ModelAccountResetUiTest {
     @get:Rule val temporary = TemporaryFolder()
 
     private val fixedNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
+
     private val futureExpiry = "2025-12-08T12:00:00Z"
 
     private sealed interface HostRoute {
@@ -308,11 +311,11 @@ class ModelAccountResetUiTest {
 
         val inlineMeta = textBounds("Resets available")
         val inlineAction = textBounds("Reset usage")
-        val shortQuota = compose.onNodeWithContentDescription("5-hour quota")
-        val weeklyQuota = compose.onNodeWithContentDescription("Weekly quota")
+        val shortQuota = compose.onNodeWithText("5-hour limit")
+        val weeklyQuota = compose.onNodeWithText("Weekly limit")
         assertTrue(
-            shortQuota.getUnclippedBoundsInRoot().right <=
-                weeklyQuota.getUnclippedBoundsInRoot().left,
+            shortQuota.getUnclippedBoundsInRoot().bottom <=
+                weeklyQuota.getUnclippedBoundsInRoot().top,
         )
         assertTrue(inlineAction.top >= inlineMeta.bottom)
         assertTrue(inlineAction.bottom - inlineAction.top >= 48.dp)
@@ -325,17 +328,16 @@ class ModelAccountResetUiTest {
         val plan = textBounds("Pro", unmerged = true)
         val short = shortQuota.getUnclippedBoundsInRoot()
         val weekly = weeklyQuota.getUnclippedBoundsInRoot()
-        val shortLabel = textBounds("5-hour quota")
-        val weeklyLabel = textBounds("Weekly quota")
+        val shortLabel = textBounds("5-hour limit")
+        val weeklyLabel = textBounds("Weekly limit")
         val credits = textBounds("ChatGPT credits", substring = true, displayed = true)
         val stackedMeta = textBounds("Resets available")
         val stackedExpiry = textBounds("Expires", substring = true)
         val stackedAction = textBounds("Reset usage", displayed = true)
         assertTrue(email.bottom <= plan.top)
-        assertTrue(plan.left >= email.left && plan.right <= short.right)
+        assertTrue(plan.left >= email.left)
         assertEquals(email.left, short.left)
         assertEquals(short.left, weekly.left)
-        assertEquals(short.right, weekly.right)
         assertTrue(shortLabel.bottom <= weeklyLabel.top)
         assertTrue(weeklyLabel.bottom <= credits.top)
         assertTrue(stackedExpiry.top >= stackedMeta.bottom)
@@ -350,7 +352,6 @@ class ModelAccountResetUiTest {
         shortQuota.assertDoesNotExist()
         val singleQuota = weeklyQuota.getUnclippedBoundsInRoot()
         assertEquals(dualQuota.left, singleQuota.left)
-        assertEquals(dualQuota.right, singleQuota.right)
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -666,7 +667,7 @@ class ModelAccountResetUiTest {
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
         assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertPlanBelowName()
         assertPlacement("Inline override", "Inline", stacked = false)
         compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
 
@@ -674,14 +675,14 @@ class ModelAccountResetUiTest {
         assertPlacement("Language", "English", stacked = false)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = false)
         assertPlacement("App updates", "Up to date", stacked = false)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertPlanBelowName()
         assertPlacement("Stacked override", "Below", stacked = true)
 
         compose.runOnIdle { fontScale.floatValue = 1.31f }
         assertPlacement("Language", "English", stacked = true)
         assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
         assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertPlanBelowName()
     }
 
     @Test
@@ -1011,13 +1012,21 @@ class ModelAccountResetUiTest {
         }
     }
 
-    private fun assertPlacement(title: String, value: String, stacked: Boolean) {
+    private fun assertPlanBelowName() =
+        assertPlacement("test@example.com", "Plus", stacked = true, valueInset = OkouSpace.six)
+
+    private fun assertPlacement(
+        title: String,
+        value: String,
+        stacked: Boolean,
+        valueInset: Dp = 0.dp,
+    ) {
         val titleBounds =
             compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
         val valueBounds =
             compose.onNodeWithText(value, useUnmergedTree = true).getUnclippedBoundsInRoot()
         if (stacked) {
-            assertEquals(titleBounds.left, valueBounds.left)
+            assertEquals(titleBounds.left + valueInset, valueBounds.left)
             assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
         } else {
             assertTrue("$value belongs beside $title", valueBounds.left >= titleBounds.right)
