@@ -87,19 +87,19 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
         openHistory()
         tag("conversation").performScrollToIndex(6)
         compose.waitForIdle()
-        val newest = tag("message_${rowIds.last()}")
+        // The newest row joins the lazy layout late. Track a row that is visible
+        // throughout the jump, even when the user bubble height changes.
+        val anchor = tag("message_${rowIds[rowIds.size / 2]}").assertIsDisplayed()
         val tops = mutableListOf<Float>()
         compose.runWithManualClock {
             tag("conversation_jump").performClick()
             repeat(24) {
                 compose.mainClock.advanceTimeByFrame()
-                val laidOut = hasTestTag("message_${rowIds.last()}")
-                if (compose.onAllNodes(laidOut).fetchSemanticsNodes().isNotEmpty())
-                    tops += newest.top()
+                tops += anchor.top()
             }
         }
-        newest.assertIsDisplayed()
-        assertTrue("the newest row slides into place: $tops", tops.distinct().size > 5)
+        tag("message_${rowIds.last()}").assertIsDisplayed()
+        assertTrue("the transcript slides into place: $tops", tops.distinct().size > 5)
         assertEquals(tops.sortedDescending(), tops)
     }
 
