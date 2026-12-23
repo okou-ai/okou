@@ -1485,6 +1485,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
     @Test
     fun rejectedSendKeepsTheMarkerUntilRetrySubmitsThatDraftAgain() = check { service, _, create ->
         service.drafts[existingRemote] = plainDraftDocument("Original")
+        val beforeRead = SavedDraftMarker.currentOrder()
         val model = openModel(create)
         service.failFirstWrite({ httpError(422) })
         runStep { model.send(existing) }
@@ -1492,11 +1493,33 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         assertEquals(Disposition.Rejected, rejected.disposition)
         assertEquals(marked, model.markers())
         assertEquals(marked, model.markers(selectedChatId = CHAT_PERSONAL))
+        // A draft from another device can load before the chat list has its marker.
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(marked, model.markers(other, beforeRead))
+        assertEquals(marked, model.markers(other, beforeRead, CHAT_PERSONAL))
         model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
-        assertEquals(setOf(CHAT_IN_PROJECT), model.markers())
-        assertEquals(setOf(CHAT_IN_PROJECT), model.markers(selectedChatId = CHAT_PERSONAL))
+        assertEquals(other, model.markers())
+        assertEquals(other, model.markers(selectedChatId = CHAT_PERSONAL))
         advanceUntilIdle()
         assertEquals("", service.draftText())
+    }
+
+    @Test
+    fun aSlowDraftReadCannotUndoANewerListUpdateAfterRejection() = check { service, _, create ->
+        val read = service.gate()
+        service.draftRead = {
+            read.await()
+            plainDraftDocument("Before remote deletion")
+        }
+        val model = openModel(create)
+        val newerList = SavedDraftMarker.currentOrder()
+        runStep { read.complete(Unit) }
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers(other, newerList))
+        assertEquals(other, model.markers(other, newerList, CHAT_PERSONAL))
     }
 
     @Test

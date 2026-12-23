@@ -18,6 +18,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.encodeToJsonElement
@@ -35,6 +36,8 @@ internal class ServerDraftSynchronizer(
     private val report: (ChatComposerOwner.Connection, Exception) -> Unit,
 ) {
     class Suggestion(val key: String, val option: String, val draft: ComposerDraft)
+
+    private class DraftRead(val order: Long, val document: ComposerDraft)
 
     private class DraftWork(
         val connection: ChatComposerOwner.Connection,
@@ -73,10 +76,12 @@ internal class ServerDraftSynchronizer(
     private fun ComposerJournal.pendingFor(target: ServerDraftTarget) =
         if (target.threadId == null) workspaceSend else entries[target.key]?.pending
 
-    private fun ServerDraftTarget.savedMarkers(hasContent: Boolean): Map<String, SavedDraftMarker> {
+    private fun ServerDraftTarget.savedMarkers(
+        marker: SavedDraftMarker,
+    ): Map<String, SavedDraftMarker> {
         val markers = state.value.savedDraftMarkers
         if (threadId == null) return markers
-        return markers + (key to SavedDraftMarker(hasContent))
+        return markers + (key to marker)
     }
 
     // Reserve the same worker as an ordinary refresh. The caller waits for the draft and
@@ -94,9 +99,9 @@ internal class ServerDraftSynchronizer(
         work.job = coroutineContext.job
         draftWork[key] = work
         try {
-            val document = work.fetch()
+            val read = work.fetch()
             checkDestination()
-            if (!applyRead(target, document, suggestion)) throw ApiFailure.IncompatibleResponse()
+            if (!applyRead(target, read, suggestion)) throw ApiFailure.IncompatibleResponse()
         } catch (error: Exception) {
             // A failed preset must not swallow a concurrent edit or refresh.
             work.refresh = work.syncRequested
@@ -108,40 +113,40 @@ internal class ServerDraftSynchronizer(
 
     private fun applyRead(
         target: ServerDraftTarget,
-        document: ComposerDraft,
+        read: DraftRead,
         suggestion: Suggestion? = null,
     ): Boolean {
         val journal = state.value.journal ?: return false
         val local = journal.drafts[target.key] ?: EditableComposerDraft()
         val pending = journal.pendingFor(target)
-        val updated = session(target.key).read(local, document, pending?.eventId, suggestion?.draft)
+        val updated =
+            session(target.key).read(local, read.document, pending?.eventId, suggestion?.draft)
         if (updated == null) {
             if (suggestion == null) syncStatus(target.key, ComposerSync.Unsupported)
             return false
         }
-        if (updated != local) {
-            val entries =
-                if (suggestion == null) journal.entries
-                else
-                    journal.entries +
-                        (suggestion.key to
-                            ComposerEntry(
-                                suggestionOption = suggestion.option,
-                                suggestionDraftThreadId = target.threadId,
-                            ))
-            // A read can confirm a lost PATCH or replace a previously saved draft.
-            val markers = state.value.savedDraftMarkers
-            val confirmsChange =
-                !updated.needsSave &&
-                    (local.needsSave ||
-                        (updated.hasContent != local.hasContent &&
-                            (target.key in markers || pending?.submitsDraft == true)))
-            publish(
-                journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries),
-                if (confirmsChange) target.savedMarkers(updated.hasContent) else markers,
-            )
-            (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
+        val changed =
+            if (updated == local) null
+            else {
+                val entries =
+                    if (suggestion == null) journal.entries
+                    else
+                        journal.entries +
+                            (suggestion.key to
+                                ComposerEntry(
+                                    suggestionOption = suggestion.option,
+                                    suggestionDraftThreadId = target.threadId,
+                                ))
+                journal.copy(drafts = journal.drafts + (target.key to updated), entries = entries)
+            }
+        if (changed != null || target.key in journal.drafts) {
+            // The validated document may already be ahead of the list. The editor can
+            // be empty during a send or contain a different follow-up.
+            val hasDraft = read.document.getValue("draftUserMessage") != JsonNull
+            publish(changed, target.savedMarkers(SavedDraftMarker(hasDraft, read.order)))
         }
+        if (changed != null)
+            (local.attachments - updated.attachments.toSet()).forEach { discardAttachment(it.key) }
         if (
             suggestion != null &&
                 state.value.synchronization[target.key] == ComposerSync.Unsupported
@@ -176,17 +181,18 @@ internal class ServerDraftSynchronizer(
         if (refresh && connection.current()) synchronize(connection, target, refresh = true)
     }
 
-    private suspend fun DraftWork.fetch(): ComposerDraft {
+    private suspend fun DraftWork.fetch(): DraftRead {
         session(target.key).readable = false
         while (true) {
             refresh = false
-            val document =
+            val read =
                 ChatDependencyRetry().read(isCurrent = { current() }) {
-                    connection.service.composerDraft(target)
+                    val order = SavedDraftMarker.nextOrder()
+                    DraftRead(order, connection.service.composerDraft(target))
                 }
             currentCoroutineContext().ensureActive()
             if (!current()) throw CancellationException("Draft connection retired")
-            if (!refresh) return document
+            if (!refresh) return read
         }
     }
 
@@ -253,7 +259,9 @@ internal class ServerDraftSynchronizer(
             else journal.copy(drafts = journal.drafts + (target.key to updated))
         publish(
             changed,
-            target.savedMarkers(write != DraftSyncSession.Write.Reset && draft.hasContent),
+            target.savedMarkers(
+                SavedDraftMarker(write != DraftSyncSession.Write.Reset && draft.hasContent),
+            ),
         )
         if (receipt?.refresh == true) refresh = true
         return true

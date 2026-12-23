@@ -310,12 +310,12 @@ internal fun JsonObject.isMessageSource(): Boolean =
 
 internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
-// A list read can finish after a draft write even though it started before the write.
-internal class SavedDraftMarker(val hasContent: Boolean) {
-    val order = sequence.incrementAndGet()
-
+// Compare reads when they start and writes when they are confirmed.
+internal class SavedDraftMarker(val hasContent: Boolean, val order: Long = nextOrder()) {
     companion object {
         private val sequence = AtomicLong()
+
+        fun nextOrder(): Long = sequence.incrementAndGet()
 
         fun currentOrder(): Long = sequence.get()
     }
