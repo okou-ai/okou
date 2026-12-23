@@ -45,8 +45,10 @@ export const setupHomeChatPage$ = command(
     set(setAgentPhoneConnectDialogOpen$, false);
     set(updatePage$, createElement(HomeChatPage), "chat");
 
-    await set(restorePanel$, true, signal);
-    signal.throwIfAborted();
+    if (get(searchParams$).has("panel")) {
+      await set(restorePanel$, true, signal);
+      signal.throwIfAborted();
+    }
     await set(hideAppSkeleton$, signal);
 
     set(

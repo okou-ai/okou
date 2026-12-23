@@ -298,7 +298,11 @@ test("chat-header-loading-008 each open chat pane opens the mail for its own thr
     within(empty).findByText("No emails yet"),
   ).resolves.toBeInTheDocument();
   click(queryButton("Close emails", empty)!);
-  await choose("Manage emails", second);
+  expect(second).not.toBeInTheDocument();
+  await user.keyboard("{Alt>}");
+  await user.click(await findLink(nextTitle));
+  await user.keyboard("{/Alt}");
+  await choose("Manage emails", await header(nextTitle));
   const inbox = await screen.findByRole("dialog", { name: "Emails" });
   await expect(
     within(inbox).findByText("Customs declaration receipt"),
