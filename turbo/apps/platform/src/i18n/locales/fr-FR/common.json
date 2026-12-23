@@ -1994,6 +1994,7 @@
         "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
         "title": "Photomaton de Noël"
       },
+      "cardPrompt": "Aidez-moi à personnaliser ce modèle de Noël. Demandez-moi d’abord ce que je veux changer. {{url}}",
       "cards": "Créer une carte",
       "fill": "Insérer un exemple",
       "fireworks": {

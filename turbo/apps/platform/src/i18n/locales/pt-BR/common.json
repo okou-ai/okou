@@ -1994,6 +1994,7 @@
         "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
         "title": "Cabine de fotos de Natal"
       },
+      "cardPrompt": "Ajude a personalizar este modelo de Natal. Antes de começar, pergunte o que quero mudar. {{url}}",
       "cards": "Criar cartão",
       "fill": "Usar exemplo",
       "fireworks": {

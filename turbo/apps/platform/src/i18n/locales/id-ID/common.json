@@ -1972,6 +1972,7 @@
         "sample": "Buat bilik foto pernikahan agar tamu bisa menulis pesan untuk pengantin dan mengunduh setrip foto bertanggal.",
         "title": "Bilik foto Natal"
       },
+      "cardPrompt": "Bantu saya menyesuaikan desain Natal ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "cards": "Buat kartu",
       "fill": "Isi contoh",
       "fireworks": {

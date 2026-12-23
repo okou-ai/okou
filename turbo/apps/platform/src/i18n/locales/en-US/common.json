@@ -1977,6 +1977,7 @@
         "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
         "title": "Christmas photo booth"
       },
+      "cardPrompt": "Help me customize this Christmas design: {{url}}\nAsk what I would like to change before creating it.",
       "cards": "Make a card",
       "fill": "Use example",
       "fireworks": {
