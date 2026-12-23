@@ -244,10 +244,10 @@ internal data class ComposerInlineContent(
 
     fun startsWithCommand(command: String): Boolean {
         val existing = text.trimStart()
-        val start = text.length - existing.length
-        return existing.startsWith(command) &&
-            (existing.length == command.length || existing[command.length].isWhitespace()) &&
-            !mentions.overlaps(start, start + command.length)
+        if (!existing.startsWith(command)) return false
+        val end = text.length - existing.length + command.length
+        // A label cannot supply the leading whitespace or the separator after the command.
+        return (end == text.length || text[end].isWhitespace()) && mentions.none { it.start <= end }
     }
 
     fun plainLineStart(prompt: String): Int? {

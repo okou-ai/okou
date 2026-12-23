@@ -159,7 +159,8 @@ suggestions. A `/` or `@` query immediately before a reference stops at the
 reference. Choosing a suggestion inserts a space before the reference and
 leaves the caret there, even if the saved title starts with a space.
 When inserting a workflow command or follow-up, only matching
-plain text counts as already inserted. Keep any same-label reference intact.
+plain text counts as already inserted. Spaces in a reference title do not
+separate a command from that reference. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
 refresh binds that text to a reference without changing the visible text,
 keep focus in the current editor and snap the caret or selection to the

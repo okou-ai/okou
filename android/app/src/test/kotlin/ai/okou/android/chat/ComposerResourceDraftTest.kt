@@ -11,6 +11,7 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -235,6 +236,22 @@ internal class ComposerResourceDraftTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun workflowPrefillAndSendRequirePlainWhitespaceAroundTheCommand() {
+        val command = textDraftPart("/review")
+        val title = artifact.replace("Report🚀", " Report")
+        val blank = deck.replace("Style", " ")
+        for (parts in listOf("$command,$title", "$blank,$command")) {
+            val draft = document(parts).restore()
+            assertFalse(draft.inlineContent.startsWithCommand("/review"))
+            assertTrue(sentWorkflowNames(wireMessage(draft.sendMessageParts())).isEmpty())
+        }
+
+        val separated = document("${textDraftPart(" /review ")},$title").restore()
+        assertTrue(separated.inlineContent.startsWithCommand("/review"))
+        assertEquals(setOf("review"), sentWorkflowNames(wireMessage(separated.sendMessageParts())))
     }
 
     @Test
