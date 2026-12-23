@@ -17,12 +17,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
 
 /** Serializes canonical draft reads and writes by target for the shared workspace composer. */
 internal class ServerDraftSynchronizer(
@@ -263,8 +260,7 @@ internal class ServerDraftSynchronizer(
         if (!current()) return false
         val journal = state.value.journal ?: return false
         val latest = journal.drafts[target.key] ?: return false
-        val snapshot = receipt?.let { Json.encodeToJsonElement(it.sync).jsonObject }
-        val updated = session.saved(latest, draft, write, snapshot)
+        val updated = session.saved(latest, draft, write, receipt)
         // Send can free the editor while a PATCH is in flight. Its receipt still confirms
         // the saved content even when the editor no longer needs a journal update.
         val changed =

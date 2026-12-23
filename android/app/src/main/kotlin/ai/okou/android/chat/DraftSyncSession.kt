@@ -1,7 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.api.generated.DraftReceipt
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 
 /** One per server draft, shared by Home and Project. Only the journal survives process death. */
 internal class DraftSyncSession {
@@ -178,15 +182,20 @@ internal class DraftSyncSession {
         current: EditableComposerDraft,
         sent: EditableComposerDraft,
         write: Write,
-        snapshot: JsonObject?,
+        receipt: DraftReceipt?,
     ): EditableComposerDraft {
         if (write is Write.Patch) {
             loaded(write.draft.draftDocument())
             return current.acknowledged(write)
         }
+        val confirmed = checkNotNull(receipt)
+        val snapshot = Json.encodeToJsonElement(confirmed.sync).jsonObject
+        // A refresh in another epoch returns the remote baseline without applying our write.
+        // Until the reread, no send or retry owns that unseen version.
+        val superseded = confirmed.refresh && snapshot["epoch"] != sent.sync?.get("epoch")
         val edited = current.revision != sent.revision
         return current.copy(
-            sync = checkNotNull(snapshot),
+            sync = snapshot.takeUnless { superseded },
             resetAfterSend = current.resetAfterSend && !sent.resetAfterSend,
             dirty = current.dirty && (edited || (sent.resetAfterSend && current.hasContent)),
         )

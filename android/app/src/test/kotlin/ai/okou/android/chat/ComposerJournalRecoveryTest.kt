@@ -887,7 +887,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
     @Test
     fun acceptedSendResetsTheOriginalThenSavesTheFollowUpAgainstTheReceipt() = check { f ->
         val initial = syncSnapshot(4)
-        val reset = syncSnapshot(5)
+        val reset = syncSnapshot(5, epoch = 2)
         f.api.drafts[path] = JsonObject(plainDraftDocument("Original") + ("sync" to initial))
         f.acceptSyncedDrafts(path) { reset }
         val model = f.openSynced()
@@ -1110,6 +1110,65 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         assertNull(restored.entry(target).pending)
         assertEquals(1, f.posts())
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
+    }
+
+    private suspend fun Fixture.sendDuringSupersededSave(reject: Boolean) {
+        val original = syncSnapshot(4)
+        val newer = syncSnapshot(7, epoch = 2)
+        api.drafts[path] = JsonObject(plainDraftDocument("") + ("sync" to original))
+        val saving = CompletableDeferred<Unit>()
+        val releaseSave = CountDownLatch(1)
+        api.chats.interceptCommandPath(path, "PUT") { request ->
+            api.requests += request
+            saving.complete(Unit)
+            check(releaseSave.await(15, TimeUnit.SECONDS))
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"sync":$newer,"refresh":true}""")
+        }
+        val model = open()
+        model.awaitSync()
+        model.edit(target, "Original")
+        try {
+            saving.await()
+            // Web sent the previous draft and started another before Android's save arrived.
+            api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
+            api.rejectSend = reject
+            model.send(target)
+            model.uiState.first { it.entry(target).receipt != null && target.key !in it.busy }
+        } finally {
+            releaseSave.countDown()
+        }
+
+        val refreshed = model.awaitSync(durable = true)
+        val receipt = checkNotNull(refreshed.entry(target).receipt)
+        if (reject) {
+            assertEquals(TextDisposition.Rejected, receipt.disposition)
+            api.rejectSend = false
+            model.retryRejectedSend(CHAT_PERSONAL, receipt.eventId)
+        }
+        val settled =
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
+                    it.draft(target)?.needsSave == false
+            }
+        assertEquals("From Web", settled.entry(target).text)
+        assertEquals(newer, settled.draft(target)?.sync)
+        assertEquals(
+            setOf(CHAT_PERSONAL),
+            draftThreadIdsFromFlags(emptySet(), settled.listDraftFlags()),
+        )
+        assertEquals(original, api.requests.single { it.method == "PUT" }.jsonBody()["sync"])
+    }
+
+    @Test
+    fun supersededAutosavePreservesTheNewWebDraftAfterAcceptance() = check { f ->
+        f.sendDuringSupersededSave(reject = false)
+    }
+
+    @Test
+    fun retryAfterASupersededAutosaveLeavesTheNewerDraftAlone() = check { f ->
+        f.sendDuringSupersededSave(reject = true)
     }
 
     @Test

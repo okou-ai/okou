@@ -484,7 +484,9 @@ rejected, access-lost, or process exit.
   If saving the next draft replaces a sent message's draft, keep that
   replacement until its own send succeeds or the user changes it.
   If the save response is lost, check which draft is on the server before
-  retrying or clearing it.
+  retrying or clearing it. If a late save response indicates that another
+  device already sent the draft, preserve that device's next draft through
+  acceptance or retry.
   If a newer refresh is pending, check it before clearing or saving.
   When sending a draft prepared by For You, a refresh of that draft still
   allows clearing it after acceptance or saving follow-up edits after
