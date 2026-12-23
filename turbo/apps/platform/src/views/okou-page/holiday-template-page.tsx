@@ -15,12 +15,12 @@ import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 
 const gesturePermissions = "camera 'src'; fullscreen 'src'";
 const studioSites = [
-  { slug: "train" },
-  { slug: "booth", iframeAllow: "camera 'src'" },
-  { slug: "together", iframeAllow: "clipboard-write 'src'" },
-  { slug: "aurora" },
   { slug: "tree", iframeAllow: gesturePermissions },
+  { slug: "train" },
   { slug: "fireworks", iframeAllow: gesturePermissions },
+  { slug: "booth", iframeAllow: "camera 'src'" },
+  { slug: "aurora" },
+  { slug: "together", iframeAllow: "clipboard-write 'src'" },
 ] as const;
 
 export function useHolidayTemplates() {
