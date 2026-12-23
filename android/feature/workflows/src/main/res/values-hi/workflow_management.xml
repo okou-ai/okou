@@ -13,6 +13,7 @@
     <string name="workflow_file_path">सापेक्ष पथ</string>
     <string name="workflow_content">फ़ाइल की सामग्री</string>
     <string name="workflow_file_limit">UTF-8 टेक्स्ट इस्तेमाल करें। अधिकतम 500 फ़ाइलें और कुल 5 MiB।</string>
+    <string name="workflow_file_failed">यह फ़ाइल नहीं जोड़ी जा सकी। 5 MiB तक की UTF-8 टेक्स्ट फ़ाइल चुनें या फिर कोशिश करें।</string>
     <string name="workflow_invalid_path">.. या खाली खंड के बिना सापेक्ष पथ दें। SKILL.md आरक्षित है।</string>
     <string name="workflow_file_segment_limit">हर नाम अधिकतम 255 बाइट का हो।</string>
     <string name="workflow_file_path_conflict">फ़ाइल और फ़ोल्डर का पथ अलग रखें।</string>

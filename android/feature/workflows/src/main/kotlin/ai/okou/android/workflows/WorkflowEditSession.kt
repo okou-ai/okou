@@ -67,7 +67,10 @@ internal sealed class WorkflowEditSession {
         private var baseline by mutableStateOf(initial)
         override val draft by
             derivedStateOf(structuralEqualityPolicy()) {
-                baseline.copy(path = path.text.toString(), text = content.text.toString())
+                val input = path.text
+                // The field hides surrounding whitespace, which would name a different file.
+                val target = if (baseline.original == null) input.trim() else input
+                baseline.copy(path = target.toString(), text = content.text.toString())
             }
 
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =

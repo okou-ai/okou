@@ -8,6 +8,7 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -87,13 +88,17 @@ internal fun WorkflowUpload(detail: WorkflowDetail, model: WorkflowModel, enable
                     },
                     WorkspaceMenuItem(stringResource(UiR.string.okou_action_choose_file)) {
                         choosing = false
-                        launcher.launch(arrayOf("*/*"))
+                        try {
+                            launcher.launch(arrayOf("*/*"))
+                        } catch (_: ActivityNotFoundException) {
+                            failed = true
+                        }
                     },
                 ),
             close = { choosing = false },
         )
     }
-    if (failed) WorkflowNotice(R.string.workflow_file_limit)
+    if (failed) WorkflowNotice(R.string.workflow_file_failed)
 }
 
 @Composable

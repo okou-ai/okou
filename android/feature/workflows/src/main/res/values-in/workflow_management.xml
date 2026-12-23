@@ -13,6 +13,7 @@
     <string name="workflow_file_path">Jalur relatif</string>
     <string name="workflow_content">Isi file</string>
     <string name="workflow_file_limit">Gunakan teks UTF-8. Maksimal 500 file dan total 5 MiB.</string>
+    <string name="workflow_file_failed">File tidak dapat ditambahkan. Pilih file teks UTF-8 hingga 5 MiB atau coba lagi.</string>
     <string name="workflow_invalid_path">Gunakan jalur relatif tanpa .. atau bagian kosong. SKILL.md dicadangkan.</string>
     <string name="workflow_file_segment_limit">Maksimal 255 byte per nama.</string>
     <string name="workflow_file_path_conflict">Jalur file dan folder harus berbeda.</string>

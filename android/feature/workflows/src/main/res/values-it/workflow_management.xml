@@ -13,6 +13,7 @@
     <string name="workflow_file_path">Percorso relativo</string>
     <string name="workflow_content">Contenuto del file</string>
     <string name="workflow_file_limit">Usa testo UTF-8. Fino a 500 file e 5 MiB in totale.</string>
+    <string name="workflow_file_failed">Impossibile aggiungere il file. Scegli un file di testo UTF-8 fino a 5 MiB o riprova.</string>
     <string name="workflow_invalid_path">Usa un percorso relativo senza .. o parti vuote. SKILL.md è riservato.</string>
     <string name="workflow_file_segment_limit">Massimo 255 byte per nome.</string>
     <string name="workflow_file_path_conflict">File e cartelle devono avere percorsi distinti.</string>

@@ -13,6 +13,7 @@
     <string name="workflow_file_path">Ruta relativa</string>
     <string name="workflow_content">Contenido del archivo</string>
     <string name="workflow_file_limit">Usa texto UTF-8. Hasta 500 archivos y 5 MiB en total.</string>
+    <string name="workflow_file_failed">No se pudo añadir el archivo. Elige un archivo de texto UTF-8 de hasta 5 MiB o inténtalo de nuevo.</string>
     <string name="workflow_invalid_path">Usa una ruta relativa sin .. ni partes vacías. SKILL.md está reservado.</string>
     <string name="workflow_file_segment_limit">Máximo 255 bytes por nombre.</string>
     <string name="workflow_file_path_conflict">Los archivos y las carpetas no pueden compartir ruta.</string>

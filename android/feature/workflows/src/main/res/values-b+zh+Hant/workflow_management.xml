@@ -13,6 +13,7 @@
     <string name="workflow_file_path">相對路徑</string>
     <string name="workflow_content">檔案內容</string>
     <string name="workflow_file_limit">僅支援 UTF-8 文字，最多 500 個檔案，合計不超過 5 MiB。</string>
+    <string name="workflow_file_failed">無法新增此檔案。請選擇不超過 5 MiB 的 UTF-8 文字檔案，或重試。</string>
     <string name="workflow_invalid_path">請使用相對路徑，不可含 .. 或空路徑段。根目錄的 SKILL.md 為保留檔案。</string>
     <string name="workflow_file_segment_limit">每段路徑最多 255 位元組。</string>
     <string name="workflow_file_path_conflict">檔案和資料夾不能使用同一路徑。</string>

@@ -13,6 +13,7 @@
     <string name="workflow_file_path">Relativer Pfad</string>
     <string name="workflow_content">Dateiinhalt</string>
     <string name="workflow_file_limit">UTF-8-Text, bis zu 500 Dateien und insgesamt 5 MiB.</string>
+    <string name="workflow_file_failed">Datei konnte nicht hinzugefügt werden. Wähle eine UTF-8-Textdatei bis 5 MiB oder versuche es erneut.</string>
     <string name="workflow_invalid_path">Relativen Pfad ohne .. oder leere Teile verwenden. SKILL.md ist reserviert.</string>
     <string name="workflow_file_segment_limit">Maximal 255 Byte pro Name.</string>
     <string name="workflow_file_path_conflict">Dateien und Ordner dürfen nicht denselben Pfad haben.</string>

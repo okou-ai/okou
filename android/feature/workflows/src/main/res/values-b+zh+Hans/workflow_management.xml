@@ -13,6 +13,7 @@
     <string name="workflow_file_path">相对路径</string>
     <string name="workflow_content">文件内容</string>
     <string name="workflow_file_limit">仅支持 UTF-8 文本，最多 500 个文件，合计不超过 5 MiB。</string>
+    <string name="workflow_file_failed">无法添加此文件。请选择不超过 5 MiB 的 UTF-8 文本文件，或重试。</string>
     <string name="workflow_invalid_path">请使用相对路径，不能含 .. 或空路径段。根目录的 SKILL.md 为保留文件。</string>
     <string name="workflow_file_segment_limit">每段路径最多 255 字节。</string>
     <string name="workflow_file_path_conflict">文件和文件夹不能使用同一路径。</string>

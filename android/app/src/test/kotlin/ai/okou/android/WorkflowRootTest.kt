@@ -5,7 +5,9 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
+import android.app.Activity
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -1512,6 +1514,50 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         awaitTag("workflow_detail_title")
         awaitNode(hasText(path) and isEnabled()).performScrollTo().performClick()
         desc("File content").assertTextContains("new")
+    }
+
+    @Test
+    fun importExplainsAMissingPickerOrUnreadableTextThenOpensTheChosenFile() {
+        openWorkflowDetail()
+        val failure = str(WorkflowsR.string.workflow_file_failed)
+        fun chooseFile() {
+            text("Add file").performScrollTo().performClick()
+            inMenu("Choose file").performClick()
+        }
+        fun pick(bytes: ByteArray) {
+            chooseFile()
+            val uri =
+                registerTestContentProvider(
+                    context = app,
+                    authority = "com.external.workflow",
+                    path = "notes",
+                    displayName = "notes.txt",
+                    mimeType = "text/plain",
+                    bytes = bytes,
+                    contentResolver = compose.activity.contentResolver,
+                )
+            val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
+            compose.activityRule.scenario.onActivity {
+                assertTrue(
+                    it.activityResultRegistry.dispatchResult(
+                        launch.requestCode,
+                        Activity.RESULT_OK,
+                        Intent().setData(uri),
+                    ),
+                )
+            }
+        }
+        withCheckedActivities(app) {
+            chooseFile()
+            awaitText(failure)
+        }
+        pick(byteArrayOf(-1))
+        awaitText(failure)
+        pick("Release steps".encodeToByteArray())
+        awaitNode(hasContentDescription("Relative path")).assertTextContains("notes.txt")
+        desc("File content").assertTextContains("Release steps")
+        tag("workflow_save").assertIsEnabled()
     }
 
     @Test

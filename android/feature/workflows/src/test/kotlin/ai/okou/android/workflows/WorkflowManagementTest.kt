@@ -615,6 +615,37 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun whitespaceAroundAnAddedPathStillRequiresReplacementConfirmation() = workflowTest {
+        val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
+        service.detail =
+            service.detail.copy(
+                files = listOf(WorkflowDetailFilesItem(existing.path, 3.0)),
+                fileContents = listOf(existing),
+            )
+        openWorkflow()
+        model.edit(WorkflowEdit.File("", "two"))
+        val editing = ui.editing as WorkflowEditSession.File
+        val reads = service.detailReads
+        for (input in listOf(" notes.txt", "notes.txt ", "notes.txt\n")) {
+            editing.path.edit { replace(0, length, input) }
+            val status = WorkflowEditStatus(ui, checkNotNull(ui.detail), editing.draft)
+            assertEquals(existing, status.replacement)
+            assertTrue(status.canSave)
+            saveAndRun(editing.draft)
+            assertFalse(ui.writing)
+        }
+        assertEquals(reads, service.detailReads)
+        model.save(editing.draft, replacing = existing)
+        model.state.first { !it.writing }
+        val sent = checkNotNull(service.workflowUpdates.single().files).single()
+        assertEquals(existing.path, sent.path)
+        assertEquals("two", sent.content)
+
+        val stored = WorkflowEdit.File("notes.txt ", "two", "one")
+        assertEquals(stored, WorkflowEditSession.File(stored).draft)
+    }
+
+    @Test
     fun matchingUploadNeedsNeitherSaveNorDiscardUntilThePathOrTextDiffers() = workflowTest {
         val existing = WorkflowDetailFileContentsItem("notes.txt", "one")
         service.detail =

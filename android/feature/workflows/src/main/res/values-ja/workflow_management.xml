@@ -13,6 +13,7 @@
     <string name="workflow_file_path">相対パス</string>
     <string name="workflow_content">ファイルの内容</string>
     <string name="workflow_file_limit">UTF-8 テキストのみ。最大 500 ファイル、合計 5 MiB まで。</string>
+    <string name="workflow_file_failed">このファイルを追加できませんでした。5 MiB 以下の UTF-8 テキストファイルを選ぶか、もう一度お試しください。</string>
     <string name="workflow_invalid_path">.. や空の要素を含まない相対パスを使用してください。SKILL.md は予約済みです。</string>
     <string name="workflow_file_segment_limit">各名前は 255 バイト以内にしてください。</string>
     <string name="workflow_file_path_conflict">ファイルとフォルダに同じパスは使えません。</string>

@@ -13,6 +13,7 @@
     <string name="workflow_file_path">상대 경로</string>
     <string name="workflow_content">파일 내용</string>
     <string name="workflow_file_limit">UTF-8 텍스트만 지원합니다. 최대 500개 파일, 총 5 MiB까지 가능합니다.</string>
+    <string name="workflow_file_failed">이 파일을 추가할 수 없습니다. 5 MiB 이하의 UTF-8 텍스트 파일을 선택하거나 다시 시도하세요.</string>
     <string name="workflow_invalid_path">.. 또는 빈 부분이 없는 상대 경로를 사용하세요. SKILL.md는 예약되어 있습니다.</string>
     <string name="workflow_file_segment_limit">각 이름은 255바이트 이내로 입력하세요.</string>
     <string name="workflow_file_path_conflict">파일과 폴더에 같은 경로를 사용할 수 없습니다.</string>

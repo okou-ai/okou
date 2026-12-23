@@ -624,6 +624,7 @@ internal fun WorkflowEditor(
                                     workflowValidation(
                                         256,
                                         stringResource(UiR.string.okou_field_required),
+                                        trim = true,
                                         invalidMessage =
                                             stringResource(
                                                 status.pathError ?: R.string.workflow_invalid_path,
