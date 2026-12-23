@@ -381,6 +381,32 @@ class StructuredUserMessageTest {
     }
 
     @Test
+    fun redactionWithoutACopyLeavesOnlyTheFilenameInPendingAndSentMessages() {
+        val marks =
+            """{"marks":[{"id":"cover","shape":"redact","rect":{"x":0.1,"y":0.2,"width":0.6,"height":0.3}}]}"""
+        val file = filePart("original", "plan.jpg", "image/jpeg", ""","annotations":$marks""")
+        val document = """{"version":1,"parts":[$file]}"""
+        val pending = pendingText("Review", "input", "sort", Json.decodeFromString(document))
+        val projected = optimisticMessage(pending.preview(sending = true))
+        val input = event(document)
+        val history =
+            projectHistory(
+                HistoryCheckpoint(
+                    CHAT_PERSONAL,
+                    listOf(input),
+                    HistoryCursor(input.id, input.seqId),
+                ),
+            )
+        for (row in listOf(projected, history.messages.single())) {
+            val block = row.blocks.single()
+            assertEquals("plan.jpg", block.title)
+            assertNull(block.displayAttachment)
+            assertTrue(block.unresolvedFile)
+        }
+        assertTrue(conversationShareRows(history).isEmpty())
+    }
+
+    @Test
     fun shareReusesTheFirstSelectedFilenameForEachPhysicalAttachment() {
         val original = filePart("photo", "first.png", "image/png")
         val first = message(eventParts(original, id = "first", seq = 1))

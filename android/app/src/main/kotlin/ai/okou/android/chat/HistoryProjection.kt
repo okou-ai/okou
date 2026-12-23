@@ -564,7 +564,7 @@ private fun JsonObject.fileBlock(): HistoryBlock {
         id.isNullOrBlank() ||
             name.isNullOrBlank() ||
             mime.isNullOrBlank() ||
-            ("annotatedFileId" in this &&
+            (("annotatedFileId" in this || "annotations" in this) &&
                 (annotatedId.isNullOrBlank() || annotatedId.equals(id, ignoreCase = true)))
     )
         return reference("filenameSnapshot").copy(unresolvedFile = true)

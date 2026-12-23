@@ -161,6 +161,9 @@ creates no transcript notice.
   Use this copy in the [attachment grid](composer.md#attachments), phone
   and detail-pane viewers, image details, sharing and permitted file actions.
   Keep the message's original filename in summaries.
+- If a file carries marks without a distinct copy ID, show only its filename
+  in pending and sent messages. Omit the image and file actions and exclude
+  the message from link sharing.
 - On failure, keep the tile in place with a `refresh` action labeled
   `Try again`. In the [image viewer](media-viewers.md#image-viewer), offer
   `Try again` with the failure message. Recheck access to the marked copy

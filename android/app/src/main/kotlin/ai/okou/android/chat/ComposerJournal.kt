@@ -64,7 +64,7 @@ data class PendingText(
                         is SendRequestVariant1UserMessagePartsItemVariant1,
                         is SendRequestVariant1UserMessagePartsItemVariant12 -> false
                         is SendRequestVariant1UserMessagePartsItemVariant9 ->
-                            it.annotatedFileId != null
+                            it.annotatedFileId != null || it.annotations != null
                         else -> true
                     }
                 }
