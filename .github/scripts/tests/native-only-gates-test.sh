@@ -334,7 +334,7 @@ for needed, play in [(True, True), (True, False), (False, False)]:
         'needs.detect.outputs.skip': 'false',
         'needs.detect.outputs.needed': str(needed).lower(),
         'needs.detect.outputs.play-needed': str(play).lower(),
-        'needs.detect.outputs.bypass-release-smoke': 'false',
+        'needs.detect.outputs.bypass-android-test': 'false',
         **{f'needs.{job}.result': 'success' if enabled else 'skipped' for job, enabled in selected.items()},
     }
     for job in validation_jobs:
@@ -358,28 +358,27 @@ for needed, play in [(True, True), (True, False), (False, False)]:
     for invalid in ['', 'unknown']:
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.needed': invalid}, False)
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.play-needed': invalid}, False)
-        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.bypass-release-smoke': invalid}, False)
+        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.bypass-android-test': invalid}, False)
 
 bypass_android = {
     'github.event_name': 'merge_group',
     'needs.detect.result': 'success',
     'needs.detect.outputs.skip': 'false',
     'needs.detect.outputs.needed': 'true',
-    'needs.detect.outputs.play-needed': 'false',
-    'needs.detect.outputs.bypass-release-smoke': 'true',
-    **{f'needs.{job}.result': 'success' for job in ['build', 'lint', 'build-test', 'node', 'instrumentation']},
-    'needs.release-smoke.result': 'skipped',
-    'needs.play-bundle.result': 'skipped',
+    'needs.detect.outputs.play-needed': 'true',
+    'needs.detect.outputs.bypass-android-test': 'true',
+    **{f'needs.{job}.result': 'skipped' for job in validation_jobs},
 }
-assert not condition(android['release-smoke'], bypass_android)
+for job in validation_jobs:
+    assert not condition(android[job], bypass_android), job
 gate(android, 'ci-gate-android', bypass_android, True)
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.play-needed': 'false'}, True)
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false'}, True)
 for event in ['pull_request', 'push', 'workflow_dispatch']:
     gate(android, 'ci-gate-android', bypass_android | {'github.event_name': event}, False)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false'}, False)
-for result in ['success', 'failure', 'cancelled']:
-    gate(android, 'ci-gate-android', bypass_android | {'needs.release-smoke.result': result}, False)
-for job in ['build', 'lint', 'build-test', 'node', 'instrumentation']:
-    for result in ['failure', 'cancelled', 'skipped']:
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false', 'needs.detect.outputs.play-needed': 'false'}, False)
+for job in validation_jobs:
+    for result in ['success', 'failure', 'cancelled']:
         gate(android, 'ci-gate-android', bypass_android | {f'needs.{job}.result': result}, False)
 
 print('native-only workflow selection and gates: ok')

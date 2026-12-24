@@ -14,17 +14,17 @@ case "${SCRIPTS_NEEDED:?SCRIPTS_NEEDED is required}:${SCRIPT_CHECKS_RESULT:?SCRI
     ;;
 esac
 
-if [[ "${IOS_BYPASS_BUILD_TEST:-false}" == true ]]; then
+if [[ "${IOS_BYPASS_TEST:-false}" == true ]]; then
   if [[ "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${IOS_RELEASE:?IOS_RELEASE is required}" != merge_group:true:false ||
         -n "${IOS_REUSED_TESTS:-}" ||
-        "${LINT_RESULT:-}:${PACKAGES_RESULT:-}:${BUILD_RESULT:-}:${MINI_RESULT:-}:${NATIVE_MINI_RESULT:-}:${PREVIEW_RESULT:-}" != success:success:skipped:skipped:skipped:skipped ]]; then
-    echo "::error::Invalid iOS build-test bypass: event=$EVENT_NAME, needed=${IOS_NEEDED:-missing}, release=$IOS_RELEASE, lint=${LINT_RESULT:-missing}, packages=${PACKAGES_RESULT:-missing}, build=${BUILD_RESULT:-missing}, mini=${MINI_RESULT:-missing}, native=${NATIVE_MINI_RESULT:-missing}, preview=${PREVIEW_RESULT:-missing}"
+        "${LINT_RESULT:-}:${PACKAGES_RESULT:-}:${BUILD_RESULT:-}:${MINI_RESULT:-}:${NATIVE_MINI_RESULT:-}:${PREVIEW_RESULT:-}" != skipped:skipped:skipped:skipped:skipped:skipped ]]; then
+    echo "::error::Invalid iOS test bypass: event=$EVENT_NAME, needed=${IOS_NEEDED:-missing}, release=$IOS_RELEASE, lint=${LINT_RESULT:-missing}, packages=${PACKAGES_RESULT:-missing}, build=${BUILD_RESULT:-missing}, mini=${MINI_RESULT:-missing}, native=${NATIVE_MINI_RESULT:-missing}, preview=${PREVIEW_RESULT:-missing}"
     exit 1
   fi
-  echo '::warning::CI_BYPASS_IOS_TEST is enabled; bypassed build-test in merge_group.'
+  echo '::warning::CI_BYPASS_IOS_TEST is enabled; bypassed iOS native checks (swiftlint, test-packages, build-test) in merge_group.'
   exit 0
-elif [[ "${IOS_BYPASS_BUILD_TEST:-false}" != false ]]; then
-  echo "::error::Invalid IOS_BYPASS_BUILD_TEST value: ${IOS_BYPASS_BUILD_TEST}"
+elif [[ "${IOS_BYPASS_TEST:-false}" != false ]]; then
+  echo "::error::Invalid IOS_BYPASS_TEST value: ${IOS_BYPASS_TEST}"
   exit 1
 fi
 

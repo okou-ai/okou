@@ -98,7 +98,7 @@ jobs:
       scripts-needed: ${{ steps.changes.outputs.scripts-needed }}
       release: ${{ steps.changes.outputs.release }}
       reused-tests: ${{ steps.evidence.outputs.reused }}
-      bypass-build-test: ${{ github.event_name == 'merge_group' && steps.changes.outputs.needed == 'true' && steps.changes.outputs.release == 'false' && (vars.CI_BYPASS_IOS_TEST == 'true' || vars.CI_BYPASS_IOS_TEST == '1') }}
+      bypass-ios-test: ${{ github.event_name == 'merge_group' && steps.changes.outputs.needed == 'true' && steps.changes.outputs.release == 'false' && (vars.CI_BYPASS_IOS_TEST == 'true' || vars.CI_BYPASS_IOS_TEST == '1') }}
       parallel-tests: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !(github.event_name == 'merge_group' && steps.changes.outputs.needed == 'true' && steps.changes.outputs.release == 'false' && (vars.CI_BYPASS_IOS_TEST == 'true' || vars.CI_BYPASS_IOS_TEST == '1')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -179,7 +179,9 @@ jobs:
     needs: [detect, select-native]
     # The full worker and verified release receipts both cover lint.
     if: >-
-      !cancelled() && needs.detect.outputs.reused-tests == '' && needs.detect.outputs.needed == 'true' &&
+      !cancelled() && needs.detect.outputs.reused-tests == '' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
+      needs.detect.outputs.needed == 'true' &&
       (needs.select-native.result == 'skipped' ||
        (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted'))
     runs-on: ubuntu-latest
@@ -228,6 +230,7 @@ jobs:
     needs: [detect, select-native]
     if: >-
       !cancelled() && needs.detect.outputs.reused-tests == '' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
       (needs.select-native.result == 'skipped' ||
        (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted')) &&
       needs.detect.outputs.needed == 'true' && github.event_name != 'push'
@@ -339,7 +342,7 @@ jobs:
     needs: [detect, select-native]
     if: >-
       !cancelled() && needs.detect.outputs.reused-tests == '' &&
-      needs.detect.outputs.bypass-build-test != 'true' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
       (needs.select-native.result == 'skipped' ||
        (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted')) &&
       needs.detect.outputs.needed == 'true' && github.event_name != 'push'
@@ -372,7 +375,7 @@ jobs:
     needs: detect
     if: >-
       !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.needed == 'true' &&
-      needs.detect.outputs.bypass-build-test != 'true' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
       vars.IOS_MINI_NATIVE == 'true' &&
       github.repository == 'okou-ai/okou' && github.event_name == 'merge_group' &&
       github.event.merge_group.base_ref == 'refs/heads/main' &&
@@ -457,7 +460,7 @@ jobs:
     needs: [detect, prepare-package-sources, select-simulator]
     # An ambiguous result after a grant must fail the gate, never retry tests.
     if: >-
-      !cancelled() && needs.detect.outputs.bypass-build-test != 'true' &&
+      !cancelled() && needs.detect.outputs.bypass-ios-test != 'true' &&
       needs.prepare-package-sources.result == 'success' &&
       (needs.select-simulator.result == 'skipped' ||
        (needs.select-simulator.result == 'success' && needs.select-simulator.outputs.route == 'hosted'))
@@ -707,7 +710,7 @@ jobs:
           NATIVE_MINI_RESULT: ${{ needs.build-native-mini.result }}
           PREVIEW_RESULT: ${{ needs.build-preview.result }}
           IOS_REUSED_TESTS: ${{ needs.detect.outputs.reused-tests }}
-          IOS_BYPASS_BUILD_TEST: ${{ needs.detect.outputs.bypass-build-test }}
+          IOS_BYPASS_TEST: ${{ needs.detect.outputs.bypass-ios-test }}
         run: bash ios/scripts/ci-gate.sh
 
       # A partial rerun can mix producer attempts. It still validates the PR
@@ -717,7 +720,7 @@ jobs:
         if: >-
           github.event_name == 'merge_group' && github.run_attempt == 1 &&
           needs.detect.outputs.needed == 'true' && needs.detect.outputs.release == 'false' &&
-          needs.detect.outputs.bypass-build-test != 'true'
+          needs.detect.outputs.bypass-ios-test != 'true'
         env:
           IOS_SIMULATOR_INPUTS: ${{ needs.build-native-mini.outputs.test-inputs || needs.build-test-mini.outputs.test-inputs || needs.build-test.outputs.test-inputs }}
           IOS_PACKAGE_INPUTS: ${{ needs.build-native-mini.outputs.test-inputs || needs.test-packages.outputs.test-inputs }}
