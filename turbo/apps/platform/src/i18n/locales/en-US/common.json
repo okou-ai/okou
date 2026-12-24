@@ -6928,9 +6928,6 @@
       "workflow": "Workflow",
       "workflows": "Workflows"
     },
-    "createDialog": {
-      "createWorkflow": "Create workflow"
-    },
     "detail": {
       "access": {
         "editorHelp": "Members can update content and files",
@@ -7059,7 +7056,6 @@
     "workspace": {
       "copyDescription": "Create your own private workflow in this workspace. Only your automations are copied.",
       "copyExists": "You already have a private workflow with this name. Open it to keep working.",
-      "createDescription": "Create a workflow with your personal Okou in this workspace.",
       "descriptionHelp": "Tell Okou when to use this workflow.",
       "makePrivateCopy": "Make private copy",
       "openPrivateCopy": "Open private copy",

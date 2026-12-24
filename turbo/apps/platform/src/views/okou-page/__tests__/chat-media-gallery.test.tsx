@@ -185,11 +185,14 @@ test("a failed neighbour can retry on selection without obscuring the active ima
 test("the gallery reuses a tall attachment preview while the selected image loads", async () => {
   await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
   const second = await findAction("button", "2 / 2 · 02");
+  loaded(getAction("button", "1 / 2 · 01").querySelector("img"), 128, 278);
   click(second);
   const selected = await screen.findByRole("img", { name: "02" });
   const frame = selected.closest("a");
   const placeholder = frame?.querySelector('img[aria-hidden="true"]');
   const thumbnail = second.querySelector("img");
+  loaded(thumbnail, 128, 1782);
+  expect(second).toHaveAttribute("aria-pressed", "true");
   expect(thumbnail).toHaveAttribute(
     "src",
     expect.stringContaining("width=128,height=2048,fit=scale-down"),
@@ -407,14 +410,16 @@ test("includes exactly 10% across the entire row and keeps long previews togethe
       `<img alt="A" src="${prefix}a.png" width="480" height="700">`,
       `![B](${prefix}b.png "480x770")`,
       `![C](${prefix}c.png "480x771")`,
+      `![Phone](${prefix}phone.png "1080x2160")`,
       `![D](${prefix}d.png "1080x15040")`,
-      `![E](${prefix}e.png "600x1800")`,
+      `![E](${prefix}e.png "1080x2400")`,
     ].join(" · "),
   );
   await screen.findByRole("img", { name: "A" });
   click(getAction("button", "2 / 2 · B"));
   await expect(screen.findByRole("img", { name: "B" })).resolves.toBeVisible();
   expect(screen.getByRole("img", { name: "C" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "Phone" })).toBeVisible();
   await expect(
     screen.findByRole("img", { name: "D" }),
   ).resolves.toHaveAttribute(

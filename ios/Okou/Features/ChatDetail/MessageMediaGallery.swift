@@ -3,6 +3,8 @@ import ChatData
 import ChatDomain
 import SwiftUI
 
+private let minimumGalleryRatio: CGFloat = 9.0 / 20
+
 extension MessageArtifactBody {
   struct MediaRow: Identifiable {
     let id: ChatArtifact.Source
@@ -19,7 +21,7 @@ extension MessageArtifactBody {
     var narrowest = CGFloat.infinity
     var widest: CGFloat = 0
     for item in items {
-      let ratio = item.ratio.map { min(8, max(9.0 / 16, $0)) } ?? OkouControl.coverAspect
+      let ratio = item.ratio.map { min(8, max(minimumGalleryRatio, $0)) } ?? OkouControl.coverAspect
       narrowest = min(narrowest, ratio)
       widest = max(widest, ratio)
       if rows.isEmpty || widest > narrowest * maximumHeightRatio
@@ -269,14 +271,15 @@ private struct GalleryPicture: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let tall = image.map { $0.size.width * 16 < $0.size.height * 9 } ?? false
+    let tall = image.map { $0.size.width < $0.size.height * minimumGalleryRatio } ?? false
     let crop = thumbnail || (item.ratio != nil && tall)
     let side = thumbnail ? OkouControl.largeHeight : nil
-    let background =
-      thumbnail || image == nil || item.ratio == nil ? OkouColor.stateHover : Color.clear
+    let alignment: Alignment = image != nil && item.resource.kind == .image ? .leading : .center
+    let unsizedVideo = item.ratio == nil && item.resource.kind == .video
+    let background = thumbnail || image == nil || unsizedVideo ? OkouColor.stateHover : Color.clear
     let outline = RoundedRectangle(cornerRadius: thumbnail ? OkouRadius.small : OkouRadius.chat)
     background.frame(width: side, height: side)
-      .overlay(alignment: crop ? .top : .center) {
+      .overlay(alignment: crop ? .top : alignment) {
         if let image {
           Image(uiImage: image).resizable().aspectRatio(contentMode: crop ? .fill : .fit)
             .clipShape(outline)

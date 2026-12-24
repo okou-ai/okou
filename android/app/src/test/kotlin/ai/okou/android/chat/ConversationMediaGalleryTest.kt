@@ -70,6 +70,29 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun tallPhoneScreenshotsFitAndLongerPagesStopAtTheSameHeight() {
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val source =
+                """
+                ![Phone](/artifacts/aaaaaaaaaa.png "1080x2160")
+                ![Page](/artifacts/bbbbbbbbbb.png "1080x15040")
+                ![Screen](/artifacts/cccccccccc.png "1080x2400")
+                """
+                    .trimIndent()
+            withGallery(api, { source }, width = { 117.dp }) {
+                waitDesc("Media thumbnails, 1 of 2")
+                val frame = SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected)
+                desc("Phone").assertHeightIsEqualTo(234.dp)
+                node(hasContentDescription("Page") and frame).assertHeightIsEqualTo(260.dp)
+                node(hasContentDescription("Screen") and isNotSelected()).performClick()
+                waitDesc("Media thumbnails, 2 of 2")
+                node(hasContentDescription("Screen") and frame).assertHeightIsEqualTo(260.dp)
+            }
+        }
+    }
+
+    @Test
     fun aTenPercentHeightDifferenceStaysTogetherButOneMorePixelSplitsTheRow() {
         ChatListApiFixture().use { api ->
             api.interceptCommand { MockResponse().setResponseCode(404) }

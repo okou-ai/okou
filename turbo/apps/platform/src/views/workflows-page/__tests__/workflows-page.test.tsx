@@ -50,6 +50,7 @@ import {
   RUN_THREAD_ID,
 } from "../../okou-page/__tests__/chat-run-test-fixtures.ts";
 import { salesWorkflow, serveWorkflows } from "./workflow-boundary.ts";
+import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../../signals/chat-page/workflow-prompt-action.ts";
 
 const context = testContext();
 
@@ -1306,11 +1307,20 @@ test("Creating a workspace workflow opens the member’s chat composer", async (
   directory();
   createChatRunFixtures(context).installRunChat();
   await setupPage({ context, path: "/workflows" });
-  click(await findAction("button", "Create in chat"));
-  const dialog = await screen.findByRole("dialog");
-  click(await findAction("button", "Create workflow", dialog));
-  await screen.findByLabelText("Message");
+  const create = await findAction("link", "Create in chat");
+  expect(create).toHaveAttribute(
+    "href",
+    "/?" +
+      new URLSearchParams({
+        prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+      }).toString(),
+  );
+  click(create);
+  const editor = await screen.findByLabelText("Message");
   expect(location.pathname).toBe("/");
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent(CREATE_WORKFLOW_WITH_CHAT_PROMPT);
+  });
 });
 
 test("workflows-page-056 a label edit can recover without replacing the saved label on rejection", async () => {
