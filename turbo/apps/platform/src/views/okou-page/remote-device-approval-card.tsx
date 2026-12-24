@@ -91,7 +91,7 @@ function RemoteDeviceApprovalActions({
 }) {
   const { t } = useTranslation();
   const duration = useGet(signals.duration$);
-  const select = useSet(signals.duration$);
+  const select = useSet(signals.selectDuration$);
   const status = useLastResolved(signals.status$);
   const choices = accessDurations(status?.device?.accessDurations);
   const actionClassName =
