@@ -80,12 +80,13 @@ class CaptureScenario {
                 when {
                     image == null -> MockResponse().setResponseCode(404)
                     path.startsWith("/api/artifact-references/") -> {
-                        val url = api.server.url("/sample/$name")
+                        val url = api.server.url("/inline-original/$name")
+                        val thumbnail = api.server.url("/inline-thumbnail/$name")
                         val fileId = "10000000-1000-4000-8000-00000000" + name.drop(6).take(4)
                         MockResponse()
                             .setHeader("Content-Type", "application/json")
                             .setBody(
-                                """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$name","contentType":"image/png","downloadAllowed":false,"target":{"kind":"file","id":"$fileId"},"previewImageUrl":"$url"}""",
+                                """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"$name","contentType":"image/png","downloadAllowed":false,"target":{"kind":"file","id":"$fileId"},"previewImageUrl":"$thumbnail"}""",
                             )
                     }
                     else ->
@@ -96,8 +97,9 @@ class CaptureScenario {
             }
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
                 val page = mutableStateOf(pages.first())
+                lateinit var catalog: ArtifactCatalogModel
                 scenario.onActivity { activity ->
-                    val catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
+                    catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
                     activity.viewModelStore.put("gallery", catalog)
                     activity.setContent {
                         OkouTheme {
@@ -134,9 +136,34 @@ class CaptureScenario {
                     scenario.onActivity { page.value = entry }
                     val title = entry.second.lineSequence().first().removePrefix("### ")
                     check(device.wait(Until.hasObject(By.textContains(title)), 10000)) { title }
+                    val count =
+                        when (entry.first) {
+                            "inline" -> 0
+                            "list" -> 4
+                            "gallery" -> 5
+                            "grid" -> 9
+                            else -> 1
+                        }
+                    val names =
+                        if (entry.first == "tall") listOf("sample0010.png")
+                        else samples.keys.take(count)
+                    val until = android.os.SystemClock.elapsedRealtime() + 10000
+                    var ready = false
+                    while (!ready && android.os.SystemClock.elapsedRealtime() < until) {
+                        scenario.onActivity {
+                            ready = names.all {
+                                catalog.inlineImages.thumbnail(CHAT_PERSONAL, "/artifacts/$it") !=
+                                    null
+                            }
+                        }
+                        if (!ready) android.os.SystemClock.sleep(80)
+                    }
                     instrumentation.waitForIdleSync()
                     device.waitForIdle(3000)
                     ScreenCapture.takeScreenshot(entry.first + ".png")
+                    check(ready) {
+                        "Images did not finish loading for ${entry.first}. Requests: ${api.server.requestCount}"
+                    }
                 }
             }
         }
