@@ -1484,7 +1484,7 @@ async function interruptSharedImageRecovery() {
   const initial = await nextImage(live, 1);
   live.time(140_000);
   const replacement = live.cdp.holdTargetFrames(primary.targetId);
-  await act(async () => {
+  await act(() => {
     live.cdp.disconnect({ code: 1006 }, 0);
   });
   live.time(142_000);
