@@ -2545,11 +2545,31 @@ ruby - \
   expected_target = "$" + "{{ needs.release-please.outputs.release_target }}"
   expected_tags = "$" + "{{ needs.release-please.outputs.release_tags }}"
   workflow_source = "$" + "{{ github.sha }}"
+  # The read-only iOS preparation jobs run while release-please queues.
+  # Only publication can use the confirmed target and it must match the build.
+  ios_candidate = "$" + "{{ needs.select-ios-archive.outputs.target }}"
+  ios_inputs = {"select-ios-archive" => workflow_source, "build-archive" => ios_candidate}
+  ios_inputs.each_key do |name|
+    job = release.fetch(name)
+    unless job.fetch("permissions") == {"contents" => "read"} && !job.key?("environment")
+      raise "#{name} must stay read-only outside production"
+    end
+    checkouts = job.fetch("steps").select { |step| step["uses"].to_s.start_with?("actions/checkout@") }
+    unless checkouts.length == 1 && checkouts.first.fetch("with").fetch("persist-credentials") == false
+      raise "#{name} must have one checkout without persisted credentials"
+    end
+  end
+  publisher = release.fetch("publish-archive")
+  unless publisher.fetch("env").fetch("RELEASE_TARGET") == expected_target &&
+      publisher.fetch("steps").first.fetch("env").fetch("SELECTED") == ios_candidate &&
+      publisher.fetch("steps").first.fetch("env").fetch("BUILT") == "$" + "{{ needs.build-archive.result }}"
+    raise "iOS archive publication must compare the selected build with the resolved release target"
+  end
   checkout_ref_exceptions = {
     "queue-production-deploy" => "main",
     "refresh-release-pull-request" => "main",
     "update-rollback-dashboard" => workflow_source,
-  }
+  }.merge(ios_inputs)
   release.each do |job_name, job|
     checkout_steps = job.fetch("steps", []).select do |step|
       step["uses"].to_s.start_with?("actions/checkout@")
