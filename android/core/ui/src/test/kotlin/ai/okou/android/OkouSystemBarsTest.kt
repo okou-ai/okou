@@ -5,6 +5,7 @@ import android.view.Window
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
@@ -19,6 +20,31 @@ import org.robolectric.annotation.Config
 class OkouSystemBarsTest : CoreUiActivityFixture() {
 
     @Test
+    fun okouThemeProvidesOnSurfaceContentColorWithoutSurfaceAndResetsWhenNested() {
+        var rootDarkContent = Color.Unspecified
+        var expectedDarkOnSurface = Color.Unspecified
+        var outerLightContent = Color.Unspecified
+        var nestedDarkContent = Color.Unspecified
+        compose.setContent {
+            OkouTheme(dark = true) {
+                rootDarkContent = LocalContentColor.current
+                expectedDarkOnSurface = MaterialTheme.colorScheme.onSurface
+            }
+            OkouTheme(dark = false) {
+                outerLightContent = LocalContentColor.current
+                OkouTheme(dark = true) { nestedDarkContent = LocalContentColor.current }
+            }
+        }
+
+        compose.runOnIdle {
+            assertEquals(expectedDarkOnSurface, rootDarkContent)
+            assertNotEquals(Color.Black, rootDarkContent)
+            assertEquals(expectedDarkOnSurface, nestedDarkContent)
+            assertNotEquals(outerLightContent, nestedDarkContent)
+        }
+    }
+
+    @Test
     fun phoneSheetWithoutWrappingSurfaceSyncsSystemBarsAndContentColor() {
         val dark = mutableStateOf(true)
         lateinit var modalWindow: Window
@@ -26,11 +52,14 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
         var expectedOnSurface = Color.Unspecified
         compose.setContent {
             OkouTheme(dark.value) {
-                SettingsSheet(title = "App updates", onDismiss = {}) {
-                    CaptureDialogWindow { modalWindow = it }
-                    observedContent = LocalContentColor.current
-                    expectedOnSurface = MaterialTheme.colorScheme.onSurface
-                    Text("Up to date")
+                // Verify SettingsModal never inherits outer LocalContentColor into sheet or bars.
+                CompositionLocalProvider(LocalContentColor provides Color.Black) {
+                    SettingsSheet(title = "App updates", onDismiss = {}) {
+                        CaptureDialogWindow { modalWindow = it }
+                        observedContent = LocalContentColor.current
+                        expectedOnSurface = MaterialTheme.colorScheme.onSurface
+                        Text("Up to date")
+                    }
                 }
             }
         }
