@@ -2249,6 +2249,7 @@
       "reconnectProvider": "Reconnect {{provider}}",
       "reconnectToAccess": "Reconnect {{provider}} to access email: {{subject}}",
       "refreshStatus": "Refresh status",
+      "reviewUnavailable": "This review is unavailable in this workspace.",
       "sendingDescription": "Sending could not be confirmed. Check Outlook before trying again.",
       "sentToast": "Email sent",
       "status": {
@@ -2259,6 +2260,7 @@
         "sending": "Sending",
         "sent": "Sent"
       },
+      "switchFailed": "Couldn’t switch workspaces. Try again.",
       "toRecipients": "To: {{recipients}}",
       "unavailable": "This email is no longer available."
     },

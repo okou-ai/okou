@@ -2233,6 +2233,7 @@
       "reconnectProvider": "重新连接 {{provider}}",
       "reconnectToAccess": "重新连接 {{provider}} 以访问邮件：{{subject}}",
       "refreshStatus": "刷新状态",
+      "reviewUnavailable": "当前工作区无法打开这条审核链接。",
       "sendingDescription": "无法确认是否已发送，请先在 Outlook 中核实。",
       "sentToast": "邮件已发送",
       "status": {
@@ -2243,6 +2244,7 @@
         "sending": "发送中",
         "sent": "已发送"
       },
+      "switchFailed": "无法切换工作区，请重试。",
       "toRecipients": "收件人：{{recipients}}",
       "unavailable": "这封邮件已不可用。"
     },

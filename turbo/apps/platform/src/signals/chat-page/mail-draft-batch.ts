@@ -383,7 +383,7 @@ function createBatchPreviewRef(
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.members$.result
 function createBatchSummarySignals(
   batchId: string,
-  registry: MailDraftCardSignalsRegistry,
+  reads$: Computed<MailReads>,
 ) {
   const batchReloadVersion$ = state(0);
   // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
@@ -399,7 +399,7 @@ function createBatchSummarySignals(
     if (!read) {
       throw new Error("Mail batch reads require application bootstrap");
     }
-    return read(get(registry.reads$), get(apiClient$), batchId);
+    return read(get(reads$), get(apiClient$), batchId);
   });
   const cardSummary$ = computed(async (get) => {
     const batch = await get(storedBatch$);
@@ -822,12 +822,13 @@ export function createMailDraftBatchSignals(
   batchId: string,
   threadId: string | undefined,
   registry: MailDraftCardSignalsRegistry,
+  summaryReads$ = registry.reads$,
 ): MailDraftBatchSignals {
   const url = mailDraftBatchRefUrl(window.location.origin, batchId);
   const originalUrl = url.href;
   const href = `${url.pathname}${url.search}`;
 
-  const summary = createBatchSummarySignals(batchId, registry);
+  const summary = createBatchSummarySignals(batchId, summaryReads$);
   const { rememberRows$, ...review } = createBatchReviewSignals(
     batchId,
     registry,

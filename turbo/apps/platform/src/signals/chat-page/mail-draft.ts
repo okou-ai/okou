@@ -21,6 +21,7 @@ import { object, string, unknown } from "zod";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
+import { mailReviewRecovery$ } from "../external/feature-switch.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createCardSignalsRegistry,
@@ -189,7 +190,10 @@ export interface MailDraftSignals extends MailDraftDescriptor {
 
 // The registry retains provider outcomes across history traversal. Bind its
 // reads separately so an old selection can never keep a request alive.
-function mailReads(signal?: AbortSignal) {
+function mailReads(signal?: AbortSignal, recoverAccess = false) {
+  const readStatuses: (200 | 403 | 404)[] = recoverAccess
+    ? [200, 403, 404]
+    : [200, 404];
   return {
     async draft(client: ApiClientFactory, mailDraftId: string) {
       signal?.throwIfAborted();
@@ -198,7 +202,7 @@ function mailReads(signal?: AbortSignal) {
           params: { mailDraftId },
           fetchOptions: { signal },
         }),
-        [200, 404],
+        readStatuses,
         signal,
         {
           expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
@@ -215,7 +219,7 @@ function mailReads(signal?: AbortSignal) {
           params: { batchId },
           fetchOptions: { signal: owner },
         }),
-        [200, 404],
+        readStatuses,
         owner,
       );
     },
@@ -257,6 +261,12 @@ function mailReads(signal?: AbortSignal) {
 }
 
 export type MailReads = ReturnType<typeof mailReads>;
+
+// Only standalone review links handle a denial like a missing resource.
+// Never surface the API error body or change how a chat or a write fails.
+export const standaloneMailReads$ = computed((get) => {
+  return mailReads(undefined, get(mailReviewRecovery$));
+});
 
 export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftDescriptor,
@@ -765,7 +775,7 @@ export function createMailDraftSignals(
       return approved;
     }
     const client = get(apiClient$);
-    const reads = reads$ ? get(reads$) : mailReads();
+    const reads = get(reads$ ?? standaloneMailReads$);
     return await limitReads(() => {
       return reads.draft(client, descriptor.mailDraftId);
     });

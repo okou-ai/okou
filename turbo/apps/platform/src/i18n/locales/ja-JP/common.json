@@ -2233,6 +2233,7 @@
       "reconnectProvider": "{{provider}} を再接続します",
       "reconnectToAccess": "{{provider}} を再接続してメールにアクセスします: {{subject}}",
       "refreshStatus": "状態を更新",
+      "reviewUnavailable": "このワークスペースではメールを確認できません。",
       "sendingDescription": "送信を確認できませんでした。再試行する前に Outlook をご確認ください。",
       "sentToast": "メールを送信しました",
       "status": {
@@ -2243,6 +2244,7 @@
         "sending": "送信中",
         "sent": "送信済み"
       },
+      "switchFailed": "ワークスペースを切り替えられませんでした。もう一度お試しください。",
       "toRecipients": "宛先: {{recipients}}",
       "unavailable": "このメールはもう利用できません。"
     },
