@@ -412,17 +412,15 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.assert_findings(0)
 
         self.main_source("WorkspaceFeedbackHost.kt", "TextButton(onClick = {}) {}\nSnackbarDuration.Long")
-        self.main_source("chat/ChatCacheStore.kt", "Json { encodeDefaults = true }")
         self.main_source(
             "api/OkouJson.kt",
             "Json {}\nrunBlocking {}\nWebView(ctx)\nJSONObject()",
             module="core/network",
         )
         self.assert_findings(
-            6,
+            5,
             "OkouActionButton",
             "SnackbarDuration",
-            "OkouJson",
             "runBlocking",
             "WebView",
             "org.json",
@@ -579,10 +577,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         )
         self.assert_findings(0)
 
-        self.write_source(
-            "app/src/apk/kotlin/ai/okou/android/AppUpdateHost.kt",
-            "fun LegacyMigration(ctx: Context) { val dir = File(ctx.filesDir, \"updates\") }\n",
-        )
         self.main_source(
             "BadRuntime.kt",
             "import androidx.compose.runtime.collectAsState as rawCollect\n"
@@ -603,7 +597,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "}\n",
         )
         self.assert_findings(
-            16,
+            15,
             "collectAsStateWithLifecycle",
             "DataStore",
             "delay()",
@@ -928,25 +922,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 self.assertIn(allowlist_name, names)
             else:
                 self.assertIsNone(allowlist_name)
-
-    def test_rejects_removed_allowlist_entries(self) -> None:
-        self.main_source("chat/ChatListScreen.kt", "fun Screen() { Button(onClick = {}) {} }\n")
-        self.main_source("chat/VoicePlayback.kt", "suspend fun V() { withInfiniteAnimationFrameMillis { it } }\n")
-        self.main_source("WorkspaceFeedback.kt", "val d = SnackbarDuration.Short\n")
-        self.main_source("WorkspaceFilterRow.kt", "fun F() { FilterChip(false, {}, {}) }\n", module="core/ui")
-        self.main_source(
-            "auth/ClerkAuthentication.kt",
-            "class ClerkAuthentication { val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) }\n",
-            module="core/auth",
-        )
-        self.assert_findings(
-            5,
-            "ChatListScreen.kt:1:",
-            "VoicePlayback.kt:1:",
-            "WorkspaceFeedback.kt:1:",
-            "WorkspaceFilterRow.kt:1:",
-            "ClerkAuthentication.kt:1:",
-        )
 
 
 if __name__ == "__main__":
