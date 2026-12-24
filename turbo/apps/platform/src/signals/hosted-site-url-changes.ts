@@ -1,20 +1,19 @@
 import { command, computed, state } from "ccstate";
 import { pageVersion$ } from "./page-signal.ts";
 
-// Confirmed renames belong to the current page, so all open preview surfaces
-// update together without retaining a cross-page URL cache.
-const changesState$ = computed((get) => {
-  get(pageVersion$);
-  return state<Readonly<Record<string, string>>>({});
-});
+type UrlChanges = Readonly<Record<string, string>>;
+const NO_CHANGES: UrlChanges = Object.freeze({});
+const pageChanges$ = state<{
+  readonly pageVersion: number;
+  readonly changes: UrlChanges;
+} | null>(null);
+
 export const hostedSiteUrlChanges$ = computed((get) => {
-  return get(get(changesState$));
+  const page = get(pageChanges$);
+  return page?.pageVersion === get(pageVersion$) ? page.changes : NO_CHANGES;
 });
 
-export function currentHostedSiteUrl(
-  url: string,
-  changes: Readonly<Record<string, string>>,
-): string {
+export function currentHostedSiteUrl(url: string, changes: UrlChanges): string {
   const parsed = new URL(url, location.origin);
   const target = changes[parsed.origin];
   if (!target) {
@@ -32,13 +31,16 @@ export const recordHostedSiteUrlChange$ = command(
     const previous = new URL(previousUrl).origin;
     const next = new URL(nextUrl).origin;
     const changes = get(hostedSiteUrlChanges$);
-    set(get(changesState$), {
-      ...Object.fromEntries(
-        Object.entries(changes).map(([source, target]) => {
-          return [source, target === previous ? next : target];
-        }),
-      ),
-      [previous]: next,
+    set(pageChanges$, {
+      pageVersion: get(pageVersion$),
+      changes: {
+        ...Object.fromEntries(
+          Object.entries(changes).map(([source, target]) => {
+            return [source, target === previous ? next : target];
+          }),
+        ),
+        [previous]: next,
+      },
     });
   },
 );

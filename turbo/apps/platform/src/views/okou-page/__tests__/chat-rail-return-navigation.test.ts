@@ -8,6 +8,11 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { attachment, serveReference } from "./attachment-preview-boundaries.ts";
+import {
+  artifactFile,
+  mockMessageArtifactDetails,
+} from "./chat-attachment-test-helpers.ts";
 import {
   chatListThread,
   sidebarThreadTitles,
@@ -106,6 +111,47 @@ test.each([
       selector: '[data-testid="chat-thread-header-title"]',
     }),
   ).toBe(keepPanel ? side : null);
+});
+
+test("switching chats keeps the pinned presentation running in the same frame", async () => {
+  const deck = attachment("release.html", "text/html");
+  serveReference(context, deck);
+  mockMessageArtifactDetails(context, () => {
+    return [
+      artifactFile(deck.filename, {
+        id: deck.id,
+        url: deck.path,
+        contentType: deck.contentType,
+        artifactKind: "presentation-html",
+      }),
+    ];
+  });
+  const query = new URLSearchParams({
+    pnl_type: "attachment",
+    pnl_threadId: release.id,
+    pnl_attachmentId: deck.path.replace("/artifacts/", "ref:"),
+  });
+  await openChatWorkspace(
+    [release, incident],
+    `/chats/${release.id}?${query}`,
+    true,
+  );
+  const presentation = await screen.findByTestId(
+    "presentation-artifact-viewport",
+  );
+  const frame = await within(presentation).findByTestId(
+    "artifact-sidebar-body-html",
+  );
+  expect(frame).toHaveAttribute("src", deck.url);
+
+  for (const title of ["Incident notes", "Release plan"]) {
+    click(await findFastControl("link", title));
+    await screen.findByText(title, {
+      selector: '[data-testid="chat-thread-header-title"]',
+    });
+    expect(screen.getByTestId("artifact-sidebar-body-html")).toBe(frame);
+    expect(frame).toHaveAttribute("src", deck.url);
+  }
 });
 
 test("leaving chat and returning from Workflows clears the panel by default", async () => {
