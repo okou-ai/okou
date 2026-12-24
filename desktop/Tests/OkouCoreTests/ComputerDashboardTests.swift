@@ -91,8 +91,8 @@ final class ComputerDashboardTests: XCTestCase {
           id: name, displayName: name, accessAllowed: false, accessExpiresAt: nil,
           connections: [
             .init(
-              supportsTerminal: terminal, supportsRemoteDesktop: desktop, id: id, kind: .desktop,
-              hostKind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil)
+              supportsTerminal: terminal, supportsRemoteDesktop: desktop, id: id,
+              kind: shared ? .standalone : .desktop, displayName: name, lastSeenAt: nil)
           ], sharedWithMe: shared, supportsResources: resources, supportsTunnelV3: true,
           serviceSessions: true),
         excluding: nil))

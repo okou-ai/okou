@@ -170,6 +170,7 @@ readonly COMPUTER_USE_COMMAND_NOTIFICATIONS_PATH=.github/rollback-floors/compute
 readonly THREAD_NODES_GA_API_PATH=.github/rollback-floors/thread-nodes-ga-api
 readonly SANDBOX_LEASE_INDEPENDENT_API_PATH=.github/rollback-floors/sandbox-lease-independent-api
 readonly API_TASK_RETIREMENT_PATH=.github/rollback-floors/api-task-retirement
+readonly REMOTE_DIRECTORY_API_PATH=.github/rollback-floors/remote-directory-kinds-api
 readonly THREAD_NODES_RUNNER_PATH=.github/rollback-floors/thread-nodes-runner
 readonly SANDBOX_NETWORK_API_PATH=.github/rollback-floors/sandbox-network-api
 readonly NODE_V3_CALLERS_RUNNER_PATH=.github/rollback-floors/node-v3-callers-runner
@@ -1842,6 +1843,16 @@ if ! api_task_floor=$(git show "origin/main:${API_TASK_RETIREMENT_PATH}") ||
 fi
 if ! git merge-base --is-ancestor "$api_task_floor" "$TARGET_COMMIT"; then
   fail "Rollback target predates API task retirement: ${api_task_floor}."
+fi
+
+# Current clients rely on kind alone to distinguish phones from computers (#59009).
+if ! remote_directory_api_floor=$(git show "origin/main:${REMOTE_DIRECTORY_API_PATH}") ||
+  [[ ! "$remote_directory_api_floor" =~ ^[0-9a-f]{40}$ ]] ||
+  ! git merge-base --is-ancestor "$remote_directory_api_floor" origin/main; then
+  fail "Cannot resolve the remote directory API floor on main."
+fi
+if ! git merge-base --is-ancestor "$remote_directory_api_floor" "$TARGET_COMMIT"; then
+  fail "Rollback target predates canonical remote directory kinds: ${remote_directory_api_floor}."
 fi
 
 # Installed hosts and draining Guests can keep sending v3 state and network

@@ -97,19 +97,11 @@ enum class RemoteDeviceDirectoryDevicesItemConnectionsItemKind {
 }
 
 @Serializable
-enum class RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind {
-    @SerialName("desktop") DESKTOP,
-    @SerialName("standalone") STANDALONE,
-    @SerialName("android") ANDROID,
-}
-
-@Serializable
 data class RemoteDeviceDirectoryDevicesItemConnectionsItem(
     val `supportsTerminal`: Boolean? = null,
     val `supportsRemoteDesktop`: Boolean? = null,
     val `id`: String,
     val `kind`: RemoteDeviceDirectoryDevicesItemConnectionsItemKind,
-    val `hostKind`: RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind? = null,
     val `displayName`: String,
     val `lastSeenAt`: String?,
 )

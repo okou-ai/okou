@@ -5,7 +5,6 @@ import ai.okou.android.api.generated.remotedevices.ComputerUseHostStatus
 import ai.okou.android.api.generated.remotedevices.ComputerUseHostStatusStatus
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItem
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemConnectionsItemKind
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicy
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
@@ -218,8 +217,7 @@ class CanonicalRemoteDeviceDirectoryService(
 
 internal val RemoteDeviceDirectoryDevicesItem.isAndroidHost: Boolean
     get() = connections.any {
-        it.kind == RemoteDeviceDirectoryDevicesItemConnectionsItemKind.ANDROID ||
-            it.hostKind == RemoteDeviceDirectoryDevicesItemConnectionsItemHostKind.ANDROID
+        it.kind == RemoteDeviceDirectoryDevicesItemConnectionsItemKind.ANDROID
     }
 
 private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =

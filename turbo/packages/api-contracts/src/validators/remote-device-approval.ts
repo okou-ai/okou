@@ -1,6 +1,6 @@
 import type {
+  RemoteDeviceWireItem,
   RemoteDirectoryDevice,
-  RemoteDirectoryReadItem,
   RemoteServicePolicy,
 } from "../contracts/remote-devices";
 import {
@@ -129,15 +129,11 @@ export function parseApprovalParams(params: URLSearchParams) {
 export function readDirectoryItem({
   resourcePolicy,
   unifiedAccess: _unifiedAccess,
-  connections,
   services,
   ...device
-}: RemoteDirectoryReadItem): RemoteDirectoryDevice {
+}: RemoteDeviceWireItem): RemoteDirectoryDevice {
   return {
     ...device,
-    connections: connections.map(({ kind, hostKind, ...connection }) => {
-      return { ...connection, kind: hostKind ?? kind };
-    }),
     services:
       resourcePolicy && services
         ? [...services, { service: "resources", ...resourcePolicy }]
