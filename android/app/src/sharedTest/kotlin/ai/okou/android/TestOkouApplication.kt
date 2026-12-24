@@ -262,6 +262,7 @@ open class TestOkouApplication : OkouApplication() {
         )
     }
     var chatService: WorkspaceSession? = null
+    var captureSearch: ai.okou.android.chat.WorkspaceFileSearch? = null
     protected var testChats: TestChatBackend = TestChatService()
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
@@ -342,6 +343,7 @@ open class TestOkouApplication : OkouApplication() {
             override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
             override val remoteDeviceDirectory = remoteDeviceDirectoryService
+            override val workspaceFileSearch = captureSearch
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =
