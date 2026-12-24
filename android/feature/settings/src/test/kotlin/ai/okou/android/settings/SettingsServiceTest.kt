@@ -10,12 +10,14 @@ import ai.okou.android.errorResponse
 import ai.okou.android.instructions.InstructionsDraft
 import ai.okou.android.jsonResponse
 import ai.okou.android.preferences.CachedMemberPreferences
+import ai.okou.android.preferences.DebugRunDuration
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.preferences.MemberTheme
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.builtins.ListSerializer
@@ -277,6 +279,36 @@ class SettingsServiceTest {
                 "POST /api/user-preferences/initialize",
                 "POST /api/user-preferences",
             )
+        }
+
+    @Test
+    fun debugRunDurationsSendOnlyTheSelectedWindowAndReadTheServerCutoff() =
+        withSettingsService { server, service, _ ->
+            val until = "2030-01-02T12:05:00.123Z"
+            val response =
+                USER_PREFERENCES_JSON.replace(
+                    "\"debugRunUntil\":null",
+                    "\"debugRunUntil\":\"$until\"",
+                )
+            val preferences = service.memberPreferences()
+            server.enqueueJson(response)
+            assertEquals(Instant.parse(until), preferences.preferences().debugRunUntil)
+            assertEquals("GET", server.requireRequest().method)
+            for (duration in DebugRunDuration.entries) {
+                server.enqueueJson(response)
+                val result =
+                    preferences.updatePreferences(
+                        MemberPreferencesUpdate(debugRunDuration = duration),
+                    )
+                val request = server.requireRequest()
+                assertEquals("POST", request.method)
+                assertEquals("/api/user-preferences", request.path)
+                assertEquals(
+                    """{"debugRunDuration":"${duration.label}"}""",
+                    request.body.readUtf8(),
+                )
+                assertEquals(Instant.parse(until), result.debugRunUntil)
+            }
         }
 
     @Test

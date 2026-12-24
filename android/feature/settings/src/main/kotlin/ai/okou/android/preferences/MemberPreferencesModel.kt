@@ -7,6 +7,7 @@ import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.canRetryUnexecutedWrite
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.settings.SettingsRefreshFailure
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -32,6 +33,7 @@ internal enum class PreferenceField(val retainsLocalValue: Boolean = false) {
     ColorTheme(retainsLocalValue = true),
     Locale,
     Timezone,
+    DebugRun,
 }
 
 internal class PreferenceSaveNotice(
@@ -40,7 +42,8 @@ internal class PreferenceSaveNotice(
 ) {
     val timezoneOnly =
         PreferenceField.Timezone in fields && fields.count { !it.retainsLocalValue } == 1
-    val rolledBack = fields.any { !it.retainsLocalValue }
+    val debugRunUnconfirmed = PreferenceField.DebugRun in fields
+    val rolledBack = fields.any { !it.retainsLocalValue && it != PreferenceField.DebugRun }
     val keptAppearance = fields.any { it.retainsLocalValue }
 
     fun without(field: PreferenceField): PreferenceSaveNotice? {
@@ -121,6 +124,12 @@ private fun PreferenceChange?.withKnownRepair(timezone: String?): PreferenceChan
     if (timezone == null) this
     else (this ?: PreferenceChange()).copy(timezoneToReconcile = timezone)
 
+sealed interface DebugRunRequest {
+    data object Refresh : DebugRunRequest
+
+    data class Enable(val duration: DebugRunDuration) : DebugRunRequest
+}
+
 data class MemberPreferencesState(
     val confirmed: MemberPreferences,
     val pending: PreferenceChange? = null,
@@ -129,9 +138,17 @@ data class MemberPreferencesState(
     val timezoneConfirmation: Long = 0,
     val localTheme: MemberTheme? = null,
     val localColorTheme: MemberColorTheme? = null,
+    val debugRunRequest: DebugRunRequest? = null,
+    val debugRunRefreshFailure: SettingsRefreshFailure? = null,
 ) {
+    val savingDebugRun: DebugRunDuration?
+        get() = (debugRunRequest as? DebugRunRequest.Enable)?.duration
+
     val busy: Boolean
-        get() = status == PreferenceStatus.Saving || status == PreferenceStatus.Refreshing
+        get() =
+            debugRunRequest != null ||
+                status == PreferenceStatus.Saving ||
+                status == PreferenceStatus.Refreshing
 
     val colorTheme: MemberColorTheme
         get() =
@@ -226,6 +243,7 @@ class MemberPreferencesModel(
     private var saveFailures = 0
     private var readFailures = 0
     private var readRequested = false
+    private var debugRunReadRequested = false
     private var repairRequested = false
     private var inFlightWrite: PreferenceChange? = null
     private var foreground = false
@@ -289,6 +307,91 @@ class MemberPreferencesModel(
         }
     }
 
+    internal fun refreshDebugRun() {
+        if (!current()) return
+        debugRunReadRequested = true
+        synchronize()
+    }
+
+    internal fun stopDebugRunRefresh() {
+        debugRunReadRequested = false
+        // Leaving the page cancels only the automatic read, never a tap or its readback.
+        if (mutable.value.debugRunRequest == DebugRunRequest.Refresh) request?.cancel()
+        mutable.value.debugRunRefreshFailure?.let(::dismissDebugRunRefreshFailure)
+    }
+
+    internal fun dismissDebugRunRefreshFailure(failure: SettingsRefreshFailure) {
+        val state = mutable.value
+        if (state.debugRunRefreshFailure === failure) {
+            mutable.value = state.copy(debugRunRefreshFailure = null)
+        }
+    }
+
+    // Each POST starts a new window. Only reads may wait for the shared request slot.
+    fun enableDebugRun(duration: DebugRunDuration) {
+        if (!current() || request != null || recovery != null) return
+        saveNotices.value = saveNotices.value.filterNot { it.debugRunUnconfirmed }
+        requestDebugRun(DebugRunRequest.Enable(duration))
+    }
+
+    // Serialize access to preferences without changing the outcome of an unrelated preference edit.
+    private fun requestDebugRun(action: DebugRunRequest) {
+        mutable.value = mutable.value.copy(debugRunRequest = action, debugRunRefreshFailure = null)
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                if (!current()) return@launch
+                when (action) {
+                    DebugRunRequest.Refresh -> {
+                        if (!syncDebugRun(null) && current()) {
+                            mutable.value =
+                                mutable.value.copy(
+                                    debugRunRefreshFailure = SettingsRefreshFailure(),
+                                )
+                        }
+                    }
+                    is DebugRunRequest.Enable -> {
+                        if (syncDebugRun(action.duration) || !current()) return@launch
+                        saveNotices.value += PreferenceSaveNotice(setOf(PreferenceField.DebugRun))
+                        // The single readback is part of this tap and also serves any queued
+                        // refresh.
+                        debugRunReadRequested = false
+                        syncDebugRun(null)
+                    }
+                }
+            }
+        request = job
+        // A page can leave before a scheduled automatic read starts.
+        job.invokeOnCompletion {
+            viewModelScope.launch {
+                mutable.value = mutable.value.copy(debugRunRequest = null)
+                finishRequest(job, continueSync = true)
+            }
+        }
+        job.start()
+    }
+
+    private suspend fun syncDebugRun(duration: DebugRunDuration?): Boolean {
+        try {
+            val response =
+                if (duration == null) service.preferences()
+                else service.updatePreferences(MemberPreferencesUpdate(debugRunDuration = duration))
+            currentCoroutineContext().ensureActive()
+            if (!current()) return false
+            val until = response.debugRunUntil
+            if (duration != null && until == null) throw ApiFailure.IncompatibleResponse()
+            // A full refresh during Settings could discard device-only appearance choices.
+            val state = mutable.value
+            mutable.value = state.copy(confirmed = state.confirmed.copy(debugRunUntil = until))
+            return true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (current()) onFailure(error)
+            return false
+        }
+    }
+
     private fun select(change: PreferenceChange, field: PreferenceField) {
         if (!current()) return
         saveNotices.value = saveNotices.value.mapNotNull { it.without(field) }
@@ -297,7 +400,12 @@ class MemberPreferencesModel(
             activeWrite != null &&
                 !activeWrite.isScheduleRepairOnly &&
                 change.includesAnyOf(activeWrite)
-        if (continuesSave && recovery != null) {
+        // Unrelated edits can join a requested schedule repair once the server confirms the zone.
+        val checkingTimezone = repairRequested && inFlightWrite == null && recovery == null
+        if (
+            (continuesSave && recovery != null) ||
+                (checkingTimezone && field != PreferenceField.Timezone)
+        ) {
             mutable.value = mutable.value.copy(pending = change)
             return
         }
@@ -383,7 +491,7 @@ class MemberPreferencesModel(
     private fun finishRequest(job: Job, continueSync: Boolean) {
         if (request !== job) return
         request = null
-        if (continueSync) synchronize()
+        if (continueSync || debugRunReadRequested) synchronize()
         scheduleRefresh()
     }
 
@@ -423,7 +531,13 @@ class MemberPreferencesModel(
                 initial.pending?.copy(timezoneToReconcile = null)?.takeUnless {
                     it == PreferenceChange()
                 }
-        if (change == null && !readRequested) return
+        if (change == null && !readRequested) {
+            if (debugRunReadRequested) {
+                debugRunReadRequested = false
+                requestDebugRun(DebugRunRequest.Refresh)
+            }
+            return
+        }
         refreshTimer?.cancel()
         refreshTimer = null
         readRequested = false

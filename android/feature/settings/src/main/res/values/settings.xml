@@ -194,7 +194,7 @@
     <string name="settings_proactive_loading">Loading proactive services</string>
     <string name="settings_proactive_needs_timezone">Choose a time zone to schedule delivery.</string>
     <string name="settings_proactive_read_failed">Couldn’t load this setting.</string>
-    <string name="settings_proactive_refresh_failed">Couldn’t refresh. Showing the last loaded setting.</string>
+    <string name="settings_refresh_failed">Couldn’t refresh. Showing the last loaded setting.</string>
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
     <string name="settings_morning_brief">Morning Brief</string>
@@ -227,6 +227,12 @@
     <string name="settings_notifications_unavailable_detail">Push notifications require Google Play services.</string>
     <string name="settings_developer_options" tools:ignore="UnusedResources">Developer options</string>
     <string name="settings_developer_build_commit">Build commit</string>
+    <string name="settings_debug_run_title">Run debug logs</string>
+    <string name="settings_debug_run_warning">For Okou engineers only. Enabling logs waives Zero Data Retention (ZDR). Every run you start in this workspace before the cutoff is logged in full across devices. Turning off Developer options won’t stop logging.</string>
+    <string name="settings_debug_run_reset">Each tap resets the cutoff.</string>
+    <string name="settings_debug_run_no_cutoff">No cutoff set</string>
+    <string name="settings_debug_run_cutoff">Cutoff time: %1$s</string>
+    <string name="settings_debug_run_save_failed">Couldn’t confirm the run debug log cutoff.</string>
     <string name="settings_push_diagnostics">Push diagnostics</string>
     <string name="settings_push_diagnostics_registration">Registration result</string>
     <string name="settings_push_diagnostics_receipt">Push handling</string>

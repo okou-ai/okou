@@ -13,7 +13,7 @@ recovery entries like Model accounts). If a refresh or workspace switch
 confirms debug access is disabled while inside Developer options or Feature
 switches, exit cleanly to Settings Overview and drop pending row focus.
 
-The `Developer options` child page displays three sections in order with no
+The `Developer options` child page displays four sections in order with no
 explanatory footer:
 
 1. **Build & Feature switches group:**
@@ -23,19 +23,49 @@ explanatory footer:
      [External links](../shared/layout-and-navigation.md#external-links).
    - `Feature switches` navigation row (no leading icon, standard chevron)
      opening the child [Feature switches](#feature-switches) page.
-2. **`Push diagnostics` group:** Uses the
+2. **[Run debug logs](#run-debug-logs)** for the current workspace member.
+3. **`Push diagnostics` group:** Uses the
    [shared read-only detail card](../shared/components.md#read-only-detail-cards)
    for Google Play services, app notification permission, and the chat-run
    notification channel (keeping labels visible while checking; refreshing
    local checks on entry and foreground return without triggering registration
    or sending pushes).
-3. **`Recent push records` group:** Shows `Registration result` and `Push
+4. **`Recent push records` group:** Shows `Registration result` and `Push
 handling` separated by a divider (`bodyLarge` title, `bodyMedium` localized
    time at the trailing edge in `trailingValue`, a step lighter than the title
    as iOS draws a row's value, and the outcome below, stacking under the shared
    rule; `No record` with no
    fabricated time when absent; preserving foreground skips and historical
    failures in `OnSurfaceVariant`; process-local and cleared on session change).
+
+## Run debug logs
+
+Place the privacy warning first in the `Run debug logs` group.
+
+> For Okou engineers only. Enabling logs waives Zero Data Retention (ZDR).
+> Every run you start in this workspace before the cutoff is logged in full
+> across devices. Turning off Developer options won’t stop logging.
+
+Show `Each tap resets the cutoff.` and wrapping outlined buttons for `1min`,
+`5min`, `1h`, `24h` and `7d`. Tapping even the same duration starts a new
+window from that tap. Refresh only the cutoff on entry and foreground return
+so other settings and device-local appearance choices stay undisturbed. Show the
+confirmed `Cutoff time` with date, seconds and zone in the member’s time
+zone, even after expiry. Use `No cutoff set` when none has been recorded.
+
+Keep the last confirmed value visible and disable the actions while waiting
+for workspace readiness or a preference request. Show progress in the tapped
+button. If the change is unconfirmed, show `Couldn’t confirm the run debug
+log cutoff.` and read back the cutoff without repeating the action.
+
+Show automatic refresh failures only on Developer options, keeping the last
+confirmed cutoff visible. Leaving the page clears that feedback and cancels
+pending automatic reads. Keep the tapped button pending through confirmation.
+The tap and its readback belong to the workspace and can finish after
+navigation or an Activity pause.
+
+Preserve pending preference edits and time zone schedule repairs during a
+logging request. Run due preference retries before a queued cutoff refresh.
 
 ## Feature switches
 
@@ -72,6 +102,12 @@ switches.`).
 
 - Verify debug-gated visibility, immediate exit to Settings Overview when debug
   access is turned off or revoked, and Build commit link handoff.
+- Verify that the warning precedes all five actions, repeated taps after a
+  completed save replace the cutoff, and a pending or uncertain save cannot
+  start a second window. Returning during a save must still pick up a later
+  cutoff set on another device. Check wrapping and access at large font sizes.
+- While a logging request is pending, retry a failed time zone schedule update
+  and change the theme. Both edits must complete if the zone is still current.
 - Verify Push diagnostics local refresh, Recent push records empty/populated
   stacking, and Feature switches search, maintainer filter, serialized toggle
   locking, failed-write recovery, and `Reset all` confirmation at `320dp` /

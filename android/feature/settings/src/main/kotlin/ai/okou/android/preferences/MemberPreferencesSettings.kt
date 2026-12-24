@@ -191,6 +191,8 @@ fun memberPreferenceSaveError(
     val notice = model.notices.collectAsStateWithLifecycle().value.firstOrNull() ?: return null
     return PaneFeedbackError(notice.order) {
         val message = buildList {
+            if (notice.debugRunUnconfirmed)
+                add(stringResource(R.string.settings_debug_run_save_failed))
             if (notice.rolledBack)
                 add(
                     stringResource(

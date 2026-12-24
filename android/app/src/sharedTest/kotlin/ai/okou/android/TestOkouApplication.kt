@@ -261,6 +261,7 @@ open class TestOkouApplication : OkouApplication() {
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
     var initialPreferences: MemberPreferences? = null
+    internal var beforePreferenceRead: () -> Unit = {}
     internal var preferenceWrite:
         suspend (MemberPreferencesUpdate, () -> MemberPreferences) -> MemberPreferences =
         { _, save ->
@@ -418,7 +419,10 @@ open class TestOkouApplication : OkouApplication() {
                 testOrganization(identity.workspaceId)
                     .copy(role = workspaceRole, computerLimit = workspaceComputerLimit)
 
-            override suspend fun preferences() = stored()
+            override suspend fun preferences(): MemberPreferences {
+                beforePreferenceRead()
+                return stored()
+            }
 
             override suspend fun updatePreferences(
                 update: MemberPreferencesUpdate,

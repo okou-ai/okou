@@ -734,7 +734,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             CompositionLocalProvider(LocalContext provides browser.launcher()) {
                 OkouTheme {
                     Box(Modifier.fillMaxSize()) {
-                        DeveloperOptionsPage(snackbar, commitSha = sampleSha)
+                        Column { DeveloperOptionsPage(snackbar, commitSha = sampleSha) }
                         WorkspaceFeedbackHost(snackbar, Modifier.align(Alignment.BottomCenter))
                     }
                 }
@@ -750,12 +750,12 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", application = TestOkouApplication::class)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun buildCommitShaWrapsWithoutClippingAt320dpAnd200PercentFontScale() {
+    fun developerOptionsWrapWithoutClippingAt320dpAnd200PercentFontScale() {
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 OkouTheme {
-                    Box(Modifier.width(320.dp)) {
+                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                         DeveloperOptionsPage(
                             remember { SnackbarHostState() },
                             commitSha = sampleSha,
@@ -778,6 +778,22 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})",
             shaLayout.hasVisualOverflow,
         )
+        text("1min").performScrollTo().assertIsDisplayed()
+        assertTrue(text("1min").bounds().bottom <= text("7d").bounds().top)
+        for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
+            text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            val node = text(label, useUnmergedTree = true).assertIsDisplayed()
+            val layout = node.textLayoutResult()
+            assertEquals(label, 1, layout.lineCount)
+            assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
+            // String semantics can rebuild a wider paragraph. Check the visible line itself.
+            val visible = node.fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                label,
+                layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f,
+            )
+            assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
+        }
     }
 
     private fun accountsState(vararg items: SubItem) =
