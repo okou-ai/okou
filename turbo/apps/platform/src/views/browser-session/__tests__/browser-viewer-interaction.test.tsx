@@ -1307,6 +1307,58 @@ test("Closing a new tab before its final target lookup fails keeps Example usabl
   expect(screen.queryByRole("alert")).toBeNull();
   expect(errors.reports).toStrictEqual([]);
 });
+test.each(["before", "during"])(
+  "Closing New tab %s the final refresh keeps input on Example",
+  async (timing) => {
+    const { remote, info, errors } = await holdNewTabInfo();
+    const close = remote.holdClose(created(remote).targetId);
+    const refresh =
+      timing === "during" ? remote.holdNextNative("getWindow") : null;
+    if (refresh) {
+      await info.release();
+      await refresh.received;
+    }
+    click(screen.getByLabelText("Close New tab"));
+    if (refresh) {
+      await refresh.release();
+    }
+    await close.received;
+    if (!refresh) {
+      await act(async () => {
+        await info.release();
+      });
+    }
+    await expectStreamingAt(home);
+    selected("Example");
+    await sendTo(remote, "main", "before close");
+    await act(async () => {
+      await close.release();
+    });
+    await expectStreamingAt(home);
+    selected("Example");
+    await sendTo(remote, "main", "after close");
+    expect(remote.targets).toStrictEqual([
+      primary,
+      { ...sibling, windowId: 0 },
+    ]);
+    expect(errors.reports).toStrictEqual([]);
+  },
+);
+test("A refused close during preparation cancels the switch to New tab", async () => {
+  const remote = await localPair();
+  const proof = await holdPreparedTabCheck(remote, newTabButton());
+  await proof.received;
+  remote.failNext("Target.closeTarget", "Close refused");
+  click(await screen.findByLabelText("Close New tab"));
+  await screen.findByText(/The browser action could not be completed/);
+  await act(async () => {
+    await proof.release();
+  });
+  await expectStreamingAt(home);
+  selected("Example");
+  await sendTo(remote, "main", "after refusal");
+  expect(created(remote).url).toBe("about:blank");
+});
 test("A current New tab failure reports the error and keeps the prepared blank", async () => {
   const { remote, info, errors } = await holdNewTabInfo();
   await info.reject("Target lookup failed");

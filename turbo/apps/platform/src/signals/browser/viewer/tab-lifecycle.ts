@@ -50,10 +50,15 @@ interface TabCreation {
   readonly selection: object;
 }
 
+interface PendingCreation {
+  readonly request: TabCreation;
+  readonly closeRequests: ReadonlySet<string>;
+}
+
 interface TabActions extends TabContext {
   readonly links$: Computed<TabDependencies>;
-  readonly creationOwner$: State<TabCreation | null>;
-  readonly currentCreation$: Computed<TabCreation | null>;
+  readonly creationOwner$: State<PendingCreation | null>;
+  readonly currentCreation$: Computed<PendingCreation | null>;
   readonly resetCreate$: ReturnType<typeof resetSignal>;
   readonly closingTargets$: State<ClosingTargets>;
   readonly tabs: ReturnType<typeof createWindowTabs>;
@@ -193,7 +198,11 @@ function createTabPublication(context: TabActions) {
       signal: AbortSignal,
     ): Promise<string> => {
       const assertCurrent = () => {
-        if (get(currentCreation$) !== creation) {
+        const current = get(currentCreation$);
+        if (
+          current?.request !== creation ||
+          current.closeRequests.has(createdId)
+        ) {
           throw cancelled();
         }
       };
@@ -274,7 +283,7 @@ function createCreationResumption(context: TabActions) {
   return command(
     async ({ get, set }, creation: TabCreation, signal: AbortSignal) => {
       signal.throwIfAborted();
-      if (get(currentCreation$) !== creation) {
+      if (get(currentCreation$)?.request !== creation) {
         return;
       }
       // A failed open can invalidate the previous page. Refresh on the
@@ -282,7 +291,7 @@ function createCreationResumption(context: TabActions) {
       const discovery = get(get(links$).discovery$)!;
       await set(discovery.refresh$, get(clientState$)!.signal);
       signal.throwIfAborted();
-      if (get(currentCreation$) === creation) {
+      if (get(currentCreation$)?.request === creation) {
         set(creationOwner$, null);
         await set(get(links$).restoreSelection$, signal);
       }
@@ -314,12 +323,15 @@ function createTabCreationGraph(context: TabActions) {
       const client = get(clientState$)!;
       const operation = set(resetCreate$, client.signal, signal);
       const creation = { selection: get(model.intent$).selection };
-      set(creationOwner$, creation);
+      set(creationOwner$, {
+        request: creation,
+        closeRequests: new Set<string>(),
+      });
       set(model.beginAddressCreation$, creation);
       using _creation = {
         [Symbol.dispose]: () => {
           set(model.cancelAddressCreation$, creation);
-          const deferred = get(creationOwner$) === creation;
+          const deferred = get(creationOwner$)?.request === creation;
           if (deferred) {
             set(creationOwner$, null);
           }
@@ -519,6 +531,15 @@ function createTabClosingGraph(context: TabActions) {
       if (!target) {
         throw cancelled();
       }
+      // A close can start and even be refused before New tab learns its ID.
+      // Record the user's choice before waiting for the window inventory.
+      const creation = get(context.creationOwner$);
+      if (creation) {
+        set(context.creationOwner$, {
+          ...creation,
+          closeRequests: new Set(creation.closeRequests).add(targetId),
+        });
+      }
       const assertCurrent = () => {
         set(assertAvailable$, checking);
         const current = get(model.inventoryState$).entries.get(targetId);
@@ -625,12 +646,12 @@ export function createTabLifecycle(
   const { model, clientState$, nativeState$, assertAvailable$, windowId } =
     context;
   const closingTargets$ = state<ClosingTargets>(new Map());
-  const creationOwner$ = state<TabCreation | null>(null);
+  const creationOwner$ = state<PendingCreation | null>(null);
   const currentCreation$ = computed((get) => {
     const creation = get(creationOwner$);
     return creation &&
       get(context.available$) &&
-      creation.selection === get(model.intent$).selection
+      creation.request.selection === get(model.intent$).selection
       ? creation
       : null;
   });
@@ -640,7 +661,7 @@ export function createTabLifecycle(
     if (creation) {
       set(resetCreate$);
       set(creationOwner$, null);
-      set(model.cancelAddressCreation$, creation);
+      set(model.cancelAddressCreation$, creation.request);
     }
   });
   const creation$ = computed((get) => {

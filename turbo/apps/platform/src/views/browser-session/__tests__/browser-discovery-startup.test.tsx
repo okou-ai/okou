@@ -253,9 +253,11 @@ test("Closing a new tab before selection returns input to First without an error
   const close = tab.cdp.holdClose("created-1");
   click(tab.close);
   await close.received;
-  const membership = await holdCreatedMembership(tab);
+  await tab.creation.release();
+  await expectStreamingAt(first.url);
+  selected(first.title);
+  await textTo(tab.cdp, first.targetId, "during close");
   await close.release();
-  await membership.release();
   await expectStreamingAt(first.url);
   selected(first.title);
   expect(screen.queryByRole("alert")).toBeNull();
