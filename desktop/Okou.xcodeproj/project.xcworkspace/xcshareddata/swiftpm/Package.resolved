@@ -2,11 +2,29 @@
   "originHash" : "77726129929be5e79d2c029b3418aef1efb4c11de002ef9ddce42b9ecbc41682",
   "pins" : [
     {
+      "identity" : "ably-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ably/ably-cocoa.git",
+      "state" : {
+        "revision" : "2130ba2b21699ad40206f8565657da4f55956c13",
+        "version" : "1.4.1"
+      }
+    },
+    {
       "identity" : "clerk-ios",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios.git",
       "state" : {
         "revision" : "15e0e7339ce2dd85d355197c49b7f91ba6f33358"
+      }
+    },
+    {
+      "identity" : "delta-codec-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/ably/delta-codec-cocoa",
+      "state" : {
+        "revision" : "d53eec08f9443c6160d941327a6f9d8bbb93cea2",
+        "version" : "1.3.5"
       }
     },
     {
@@ -25,6 +43,15 @@
       "state" : {
         "revision" : "acf74c66c945c029ccd3bc3901742a9a32329828",
         "version" : "2.2.2026121401"
+      }
+    },
+    {
+      "identity" : "msgpack-objective-c",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/rvi/msgpack-objective-C",
+      "state" : {
+        "revision" : "3e36b48e04ecd756cb927bd5f5b9bf6d45e475f9",
+        "version" : "0.4.0"
       }
     },
     {
