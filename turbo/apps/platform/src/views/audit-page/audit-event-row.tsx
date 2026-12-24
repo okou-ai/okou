@@ -8,14 +8,17 @@ import { nowDate } from "../../lib/time.ts";
 import type { AuditFormatters } from "../../signals/locale-formatters.ts";
 import { serviceLabel } from "../okou-page/remote-service-permissions.tsx";
 import { AuditEventDetail } from "./audit-event-detail.tsx";
-import { auditConnectionKindText, auditEventHeading } from "./audit-labels.ts";
+import {
+  auditConnectionKindText,
+  auditEventHeading,
+  auditEventResourceName,
+} from "./audit-labels.ts";
 import {
   AUDIT_ROW_CLASS,
   AUDIT_ROW_TRIGGER_CLASS,
   AuditOutcome,
   AuditResourceIcon,
   useAuditConnector,
-  useAuditResource,
 } from "./audit-shared.tsx";
 
 function deviceLabel(event: AuditEvent, fallback: string) {
@@ -69,10 +72,9 @@ function accessExpiry(event: AuditEvent): string | null {
  */
 function useAuditEventPresentation(event: AuditEvent) {
   const { t } = useTranslation();
-  const resource = useAuditResource(event);
   const connector = useAuditConnector(event);
+  const resource = auditEventResourceName(event, connector?.label);
   const heading = auditEventHeading(event);
-  const snapshot = event.details.displayName?.trim() || null;
   if (event.type === "remote_device") {
     return {
       title:
@@ -80,7 +82,7 @@ function useAuditEventPresentation(event: AuditEvent) {
           ? t(($) => {
               return $.settings.workspace.security.computerLimit;
             })
-          : deviceLabel(event, snapshot || resource.primary),
+          : deviceLabel(event, resource),
       heading,
       resource,
       context: event.connectionKind
@@ -90,7 +92,7 @@ function useAuditEventPresentation(event: AuditEvent) {
       grants: null,
     };
   }
-  const provider = resource.primary;
+  const snapshot = event.details.displayName?.trim() || null;
   const grants = event.details.permissions?.map((grant) => {
     const label = permissionName(
       connector?.permissions.find((item) => {
@@ -121,17 +123,17 @@ function useAuditEventPresentation(event: AuditEvent) {
               { total: grants.length },
             ),
       resource,
-      context: provider,
+      context: resource,
       account: snapshot,
       grants,
     };
   }
-  const title = snapshot || provider;
+  const title = snapshot || resource;
   return {
     title,
     heading,
     resource,
-    context: title === provider ? null : provider,
+    context: title === resource ? null : resource,
     account: null,
     grants: null,
   };
@@ -206,7 +208,7 @@ export function AuditEventRow({
       className={AUDIT_ROW_CLASS}
     >
       <Collapsible.Trigger className={AUDIT_ROW_TRIGGER_CLASS}>
-        <AuditResourceIcon event={event} name={summary.resource.primary} />
+        <AuditResourceIcon event={event} name={summary.resource} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             {/* A phone wraps the title rather than cutting a permission's name

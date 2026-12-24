@@ -25,17 +25,12 @@ import { useTranslation } from "react-i18next";
 import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
-import { resolveEventPrimaryResource } from "../../signals/audit-page/audit-page-model.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  auditActorText,
-  auditOutcomeText,
-  verificationLabel,
-} from "./audit-labels.ts";
+import { auditActorText, auditOutcomeText } from "./audit-labels.ts";
 
 async function awaitVoid(promise: Promise<unknown>): Promise<void> {
   await promise;
@@ -152,36 +147,6 @@ export function ViewConnectorsLink() {
       })}
     </Link>
   );
-}
-
-export function useAuditResource(event: AuditEvent): {
-  readonly primary: string;
-  readonly deleted: boolean;
-} {
-  const { t } = useTranslation();
-  const connector = useAuditConnector(event);
-  if (event.type === "security") {
-    return {
-      primary: verificationLabel(event.details.operation),
-      deleted: false,
-    };
-  }
-  const fromRecord = resolveEventPrimaryResource(
-    event,
-    t(($) => {
-      return $.auditHistory.fallbacks.connector;
-    }),
-    t(($) => {
-      return $.auditHistory.fallbacks.remoteDevice;
-    }),
-  );
-  // The catalog spells a built-in connector's name ("GitHub"); the record
-  // only has its slug.
-  const primary =
-    event.type === "connector" && !event.customConnectorId && connector?.label
-      ? connector.label
-      : fromRecord.name;
-  return { primary, deleted: fromRecord.deleted };
 }
 
 export function useAuditConnector(event: AuditEvent) {

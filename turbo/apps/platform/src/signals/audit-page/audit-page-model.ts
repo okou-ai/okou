@@ -8,6 +8,7 @@ import type {
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
 import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import { computerUseHostKindSchema } from "@okouai/api-contracts/validators/computer-use";
 import { uuid } from "zod";
 
 export type AuditTypeFilter = "all" | AuditType;
@@ -21,11 +22,25 @@ interface AuditResourceSelection {
   readonly value: string;
 }
 
-export interface AuditResourceOption extends AuditResourceSelection {
+interface DeviceOption {
+  readonly kind: "remote_device";
   readonly key: string;
-  readonly label: string;
-  readonly deleted: boolean;
+  readonly id: string;
+  readonly currentName: string | null;
+  readonly snapshot: {
+    readonly name: string;
+    readonly occurredAt: string;
+  } | null;
 }
+
+export type AuditResourceOption =
+  | DeviceOption
+  | {
+      readonly kind: "connector" | "custom_connector";
+      readonly key: string;
+      readonly label: string;
+      readonly deleted: boolean;
+    };
 
 export interface AuditFilters {
   readonly type: AuditTypeFilter;
@@ -186,120 +201,104 @@ export function formatConnectorSlug(slug: string): string {
     .join(" ");
 }
 
-interface ResolvedPrimaryResource {
-  readonly name: string;
-  readonly deleted: boolean;
-}
-
 function nonEmptyTrimmed(value: string | null | undefined): string | null {
-  const trimmed = value?.trim();
-  return trimmed && trimmed.length > 0 ? trimmed : null;
+  return value?.trim() || null;
 }
 
 function formatFallbackResource(prefix: string, id: string | null): string {
   return id ? `${prefix} ${formatShortId(id, 4)}` : prefix;
 }
 
-function resolveRemoteDeviceResource(
+export function auditConnectorName(
   event: AuditEvent,
-  snapshot: string | null,
-  fallbackDevice: string,
-): ResolvedPrimaryResource {
-  const name =
-    nonEmptyTrimmed(event.deviceName) ??
-    snapshot ??
-    formatFallbackResource(fallbackDevice, event.deviceId);
-  return {
-    name,
-    deleted: event.deviceId !== null && event.deviceName === null,
-  };
-}
-
-function resolveConnectorResource(
-  event: AuditEvent,
-  snapshot: string | null,
   fallbackConnector: string,
-): ResolvedPrimaryResource {
-  const slugLabel = event.connectorSlug
-    ? formatConnectorSlug(event.connectorSlug)
-    : null;
-  const name =
+): string {
+  return (
     nonEmptyTrimmed(event.customConnectorName) ??
-    slugLabel ??
-    snapshot ??
-    formatFallbackResource(fallbackConnector, event.customConnectorId);
-  return {
-    name,
-    deleted:
-      event.customConnectorId !== null && event.customConnectorName === null,
-  };
+    (event.connectorSlug ? formatConnectorSlug(event.connectorSlug) : null) ??
+    nonEmptyTrimmed(event.details.displayName) ??
+    formatFallbackResource(fallbackConnector, event.customConnectorId)
+  );
 }
 
-export function resolveEventPrimaryResource(
+export function isDeletedCustomConnector(event: AuditEvent): boolean {
+  return event.customConnectorId !== null && event.customConnectorName === null;
+}
+
+function observeDevice(
   event: AuditEvent,
-  fallbackConnector: string,
-  fallbackDevice: string,
-): ResolvedPrimaryResource {
-  const snapshot = nonEmptyTrimmed(event.details.displayName);
-  if (event.type === "remote_device") {
-    return resolveRemoteDeviceResource(event, snapshot, fallbackDevice);
+  id: string,
+  key: string,
+  previous: AuditResourceOption | undefined,
+): DeviceOption {
+  const device = previous?.kind === "remote_device" ? previous : undefined;
+  // Only host events look up a current name. Legacy events can still supply
+  // a saved name, but cannot invalidate a name from that lookup.
+  const lookedUp = computerUseHostKindSchema.options.some((kind) => {
+    return kind === event.connectionKind;
+  });
+  const currentName = lookedUp
+    ? nonEmptyTrimmed(event.deviceName)
+    : (device?.currentName ?? null);
+  let snapshot = device?.snapshot ?? null;
+  const name = nonEmptyTrimmed(event.details.displayName);
+  // Filters can return the same events in separate requests. The API sends
+  // UTC ISO timestamps and lists the newest event first within each page.
+  if (name && (!snapshot || event.occurredAt > snapshot.occurredAt)) {
+    snapshot = { name, occurredAt: event.occurredAt };
   }
-  return resolveConnectorResource(event, snapshot, fallbackConnector);
+  if (
+    device &&
+    currentName === device.currentName &&
+    snapshot === device.snapshot
+  ) {
+    return device;
+  }
+  return { kind: "remote_device", key, id, currentName, snapshot };
 }
 
 export function mergeObservedResources(
   existing: ReadonlyMap<string, AuditResourceOption>,
   events: readonly AuditEvent[],
   fallbackConnector: string,
-  fallbackDevice: string,
 ): ReadonlyMap<string, AuditResourceOption> {
   let next: Map<string, AuditResourceOption> | null = null;
-  const upsert = (option: AuditResourceOption) => {
-    const prev = (next ?? existing).get(option.key);
-    if (
-      prev &&
-      prev.label === option.label &&
-      prev.deleted === option.deleted
-    ) {
-      return;
-    }
-    next ??= new Map(existing);
-    next.set(option.key, option);
-  };
-
   for (const event of events) {
-    const resolved = resolveEventPrimaryResource(
-      event,
-      fallbackConnector,
-      fallbackDevice,
-    );
+    const options = next ?? existing;
     if (event.type === "remote_device" && event.deviceId) {
-      upsert({
-        key: encodeResourceKey("remote_device", event.deviceId),
-        kind: "remote_device",
-        value: event.deviceId,
-        label: resolved.name,
-        deleted: resolved.deleted,
-      });
-    } else if (event.customConnectorId) {
-      upsert({
-        key: encodeResourceKey("custom_connector", event.customConnectorId),
-        kind: "custom_connector",
-        value: event.customConnectorId,
-        label: resolved.name,
-        deleted: resolved.deleted,
-      });
-    } else if (event.connectorSlug) {
-      upsert({
-        key: encodeResourceKey("connector", event.connectorSlug),
-        kind: "connector",
-        value: event.connectorSlug,
-        label: resolved.name,
-        deleted: false,
-      });
+      const key = encodeResourceKey("remote_device", event.deviceId);
+      const previous = options.get(key);
+      const device = observeDevice(event, event.deviceId, key, previous);
+      if (device !== previous) {
+        next ??= new Map(existing);
+        next.set(key, device);
+      }
+      continue;
+    }
+    const connector = event.customConnectorId ?? event.connectorSlug;
+    if (connector) {
+      const kind = event.customConnectorId ? "custom_connector" : "connector";
+      const key = encodeResourceKey(kind, connector);
+      const previous = options.get(key);
+      const label = auditConnectorName(event, fallbackConnector);
+      const deleted = isDeletedCustomConnector(event);
+      if (
+        previous?.kind !== kind ||
+        previous.label !== label ||
+        previous.deleted !== deleted
+      ) {
+        next ??= new Map(existing);
+        next.set(key, { key, kind, label, deleted });
+      }
     }
   }
   return next ?? existing;
+}
+
+function resourceSortName(option: AuditResourceOption): string {
+  return option.kind === "remote_device"
+    ? (option.currentName ?? option.snapshot?.name ?? option.id)
+    : option.label;
 }
 
 export function combineResourceOptions(
@@ -313,9 +312,9 @@ export function combineResourceOptions(
     merged.set(key, {
       key,
       kind: "remote_device",
-      value: device.id,
-      label: device.displayName,
-      deleted: false,
+      id: device.id,
+      currentName: device.displayName,
+      snapshot: null,
     });
   }
   return [...merged.values()]
@@ -323,7 +322,7 @@ export function combineResourceOptions(
       return isResourceCompatibleWithType(option.key, type);
     })
     .sort((left, right) => {
-      return left.label.localeCompare(right.label);
+      return resourceSortName(left).localeCompare(resourceSortName(right));
     });
 }
 

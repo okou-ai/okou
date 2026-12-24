@@ -43,6 +43,7 @@ import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { SearchField } from "../okou-page/search-field.tsx";
 import {
+  auditDeviceFallback,
   auditFilterActionLabel,
   auditFilterResourceLabel,
   auditTimeRangeText,
@@ -71,7 +72,6 @@ function resolveSelectedResourceLabel(
   options: readonly AuditResourceOption[],
   allLabel: string,
   fallbackConnector: string,
-  fallbackDevice: string,
 ): string {
   if (resourceKey === "all") {
     return allLabel;
@@ -89,9 +89,9 @@ function resolveSelectedResourceLabel(
   if (parsed.kind === "connector") {
     return formatConnectorSlug(parsed.value);
   }
-  const prefix =
-    parsed.kind === "remote_device" ? fallbackDevice : fallbackConnector;
-  return `${prefix} ${formatShortId(parsed.value, 4)}`;
+  return parsed.kind === "remote_device"
+    ? auditDeviceFallback(parsed.value)
+    : `${fallbackConnector} ${formatShortId(parsed.value, 4)}`;
 }
 
 function TimeRangeSelect({ value }: { readonly value: AuditTimeRange }) {
@@ -201,9 +201,6 @@ function ResourceFilterSelect({
     allLabel,
     t(($) => {
       return $.auditHistory.fallbacks.connector;
-    }),
-    t(($) => {
-      return $.auditHistory.fallbacks.remoteDevice;
     }),
   );
 

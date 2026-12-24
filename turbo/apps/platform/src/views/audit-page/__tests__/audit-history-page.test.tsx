@@ -78,7 +78,7 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     customConnectorName: null,
     accountId: null,
     deviceId: DEVICE_MAC,
-    deviceName: "Yuma Mac",
+    deviceName: null,
     connectionId: CONN_SSH,
     connectionKind: "ssh",
     threadId: THREAD_DEPLOY,
@@ -131,7 +131,7 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
     customConnectorName: null,
     accountId: null,
     deviceId: DEVICE_MAC,
-    deviceName: "Yuma Mac",
+    deviceName: null,
     connectionId: null,
     connectionKind: null,
     threadId: THREAD_DEPLOY,
@@ -235,6 +235,17 @@ const SAMPLE_EVENTS: readonly AuditEvent[] = Object.freeze([
 function mockDevices() {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, { devices: [] });
+  });
+}
+
+function mockDeviceHistory(events: readonly AuditEvent[]) {
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    return respond(200, {
+      events: events.filter((event) => {
+        return !query.deviceId || event.deviceId === query.deviceId;
+      }),
+      nextCursor: null,
+    });
   });
 }
 
@@ -413,12 +424,12 @@ test("names the granted permissions and expands their details in place", async (
   expect(item.getByLabelText("Copy request ID")).toBeInTheDocument();
 });
 
-test("shows saved device names and kinds in rows and marks deleted devices in the filter", async () => {
+test("shows saved device names and kinds in rows and distinguishes historical devices in the filter", async () => {
   mockDevices();
   const phoneId = crypto.randomUUID();
-  const deletedMacId = crypto.randomUUID();
+  const historicalMacId = "30000000-0000-4000-8000-000000000013";
   const macName = "Yuma MacBook Pro 16-inch";
-  const events: AuditEvent[] = [
+  mockDeviceHistory([
     {
       ...SAMPLE_EVENTS[2],
       deviceId: phoneId,
@@ -450,29 +461,23 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
       return {
         ...SAMPLE_EVENTS[0],
         id: crypto.randomUUID(),
-        deviceId: deletedMacId,
+        deviceId: historicalMacId,
         deviceName: null,
         connectionId: connectionKind ? crypto.randomUUID() : null,
         connectionKind,
         details: { allowed: true, displayName: macName },
       };
     }),
-  ];
-  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
-    return respond(200, {
-      events: events.filter((event) => {
-        return !query.deviceId || event.deviceId === query.deviceId;
-      }),
-      nextCursor: null,
-    });
-  });
+  ]);
 
   const dialog = await openAccessHistory();
-  await findControl(
+  const phone = await findControl(
     "button",
     /^Pixel.*Device access approved · Android phone.*Review deployment/u,
     dialog,
   );
+  click(phone);
+  await findControl("link", "Manage device", eventItem(phone));
   getControl(
     "button",
     /^Build server.*Computer removed · Standalone node/u,
@@ -494,13 +499,142 @@ test("shows saved device names and kinds in rows and marks deleted devices in th
   });
   await user.click(filter);
   const options = within(await screen.findByRole("listbox"));
-  for (const name of ["Renamed phone", "Deleted · Build server", macName]) {
+  for (const name of ["Renamed phone", "3000…0012 · Build server", macName]) {
     expect(options.getByRole("option", { name })).toBeInTheDocument();
   }
-  // The trigger truncates long names, so the status must come first.
-  const deletedLabel = `Deleted · ${macName}`;
-  await user.click(options.getByRole("option", { name: deletedLabel }));
-  expect(filter).toHaveTextContent(deletedLabel);
+  const historicalLabel = `3000…0013 · ${macName}`;
+  await user.click(options.getByRole("option", { name: historicalLabel }));
+  expect(filter).toHaveTextContent(historicalLabel);
+});
+
+test("identifies shared and denied connections while the device directory loads", async () => {
+  const directory = context.mocks.deferred<void>();
+  context.mocks.api(remoteDevicesContract.list, async ({ respond }) => {
+    await directory.promise;
+    return respond(200, {
+      devices: [
+        {
+          id: DEVICE_BUILD,
+          displayName: "Shared Linux",
+          sharedWithMe: true,
+          accessAllowed: true,
+          accessExpiresAt: null,
+          connections: [
+            {
+              id: DEVICE_BUILD,
+              displayName: "Shared Linux",
+              kind: "standalone",
+              lastSeenAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  mockDeviceHistory([
+    {
+      ...SAMPLE_EVENTS[4],
+      action: "connection.accessed",
+      connectionId: DEVICE_BUILD,
+      connectionKind: "desktop",
+      details: { operation: "terminal", status: 200 },
+    },
+    {
+      ...SAMPLE_EVENTS[0],
+      action: "connection.accessed",
+      outcome: "denied",
+      connectionId: DEVICE_MAC,
+      connectionKind: "desktop",
+      details: { operation: "terminal", status: 404 },
+    },
+  ]);
+
+  const dialog = await openAccessHistory();
+  await findControl("button", /^3000…0011 · Remote device.*Denied/u, dialog);
+  const user = userEvent.setup();
+  const filter = within(dialog).getByRole("combobox", {
+    name: "Connector or device",
+  });
+  await user.click(filter);
+  await user.click(
+    await screen.findByRole("option", { name: "3000…0012 · Remote device" }),
+  );
+  expect(filter).toHaveTextContent(/^3000…0012 · Remote device$/u);
+  directory.resolve();
+  await waitFor(() => {
+    expect(filter).toHaveTextContent("Shared Linux");
+  });
+  click(await findControl("button", /^3000…0012 · Remote device/u, dialog));
+  await findControl("button", "Technical details", dialog);
+  expect(hasControl("link", "Manage device")).toBeFalsy();
+  await user.click(filter);
+  await expect(
+    screen.findByRole("option", { name: "3000…0011 · Remote device" }),
+  ).resolves.toBeInTheDocument();
+});
+
+test("keeps the latest saved device name as older events load and filters change", async () => {
+  context.mocks.data.org({ tier: "team" });
+  mockDevices();
+  const device = {
+    deviceId: DEVICE_BUILD,
+    connectionId: DEVICE_BUILD,
+    connectionKind: "standalone",
+    deviceName: null,
+  } as const;
+  const added: AuditEvent = {
+    ...SAMPLE_EVENTS[4],
+    ...device,
+    action: "connection.node_added",
+    details: { displayName: "Test server" },
+  };
+  const access: AuditEvent = {
+    ...SAMPLE_EVENTS[2],
+    ...device,
+    action: "connection.accessed",
+    details: { operation: "terminal", status: 200 },
+  };
+  const removed: AuditEvent = {
+    ...SAMPLE_EVENTS[0],
+    ...device,
+    action: "connection.node_removed",
+    details: { displayName: "Production server" },
+  };
+  context.mocks.api(auditEventsContract.list, ({ query, respond }) => {
+    if (query.before === access.id || query.action === added.action) {
+      return respond(200, { events: [added], nextCursor: null });
+    }
+    if (query.before === removed.id) {
+      return respond(200, { events: [access], nextCursor: access.id });
+    }
+    return respond(200, { events: [removed], nextCursor: removed.id });
+  });
+
+  const dialog = await openAccessHistory();
+  await findControl("button", /^Production server.*Computer removed/u, dialog);
+  const user = userEvent.setup();
+  const filter = within(dialog).getByRole("combobox", {
+    name: "Connector or device",
+  });
+  await user.click(filter);
+  await user.click(
+    await screen.findByRole("option", { name: /Production server/u }),
+  );
+  const action = within(dialog).getByRole("combobox", { name: "Event" });
+  await user.click(action);
+  await user.click(
+    await screen.findByRole("option", { name: "Computer added" }),
+  );
+  await findControl("button", /^Test server.*Computer added/u, dialog);
+  expect(filter).toHaveTextContent("Production server");
+  await user.click(action);
+  await user.click(await screen.findByRole("option", { name: "All events" }));
+  click(await findControl("button", "Load more", dialog));
+  await findControl("button", /Terminal · Standalone node/u, dialog);
+  expect(filter).toHaveTextContent("Production server");
+  click(getControl("button", "Load more", dialog));
+  await findControl("button", /^Test server.*Computer added/u, dialog);
+  expect(filter).toHaveTextContent("Production server");
 });
 
 test("names account and computer events by what they changed", async () => {
