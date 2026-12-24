@@ -263,7 +263,7 @@ is already in flight, hold the share until it settles, then open a fresh draft.
 ## Reply forks
 
 Opens the [shared adaptive
-panel](../shared/components.md#menus-panels-and-confirmation-dialogs) titled
+panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) titled
 `Fork chat` over the source conversation (`git-branch` + `Forked from
 <chat title>`, original Project if any, full-width shared composer with
 separate temporary draft/model/attachments/voice, prefilled with a quote when

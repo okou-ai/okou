@@ -30,7 +30,7 @@ selection and snapshot previews free of these links. Long press selects text.
   and Gmail attachment picker and trigger links out of plain chat-jump routing.
 - **External & provisional links:** External URLs and valid platform links
   without a native card use
-  [External links](../shared/layout-and-navigation.md#external-links). During a
+  [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links). During a
   new chat's unconfirmed first send, render links whose handlers depend on a
   confirmed chat as plain text while keeping independent previews and mail
   review active; linked images still open in the gallery if their outer link is
@@ -358,7 +358,7 @@ repeats the purpose verbatim with `Read-only access · Automation runs off`.
 Show the request title and state on a
 [summary card](#conversation-action-cards). While input is wanted, the card
 opens a
-[mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+[mixed form sheet](../../../mobile/design/shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
 with the website origin, the reason and a pinned `Cancel request` / `Apply`
 footer; in any other state it opens the approval sheet with those facts. The
 form is populated from live page controls (text, numbers
@@ -418,7 +418,7 @@ Ordinary and provider forms use these controls.
   card. Disable `Submit` until the user has an answer.
 - **Larger forms:** A [summary card](#conversation-action-cards) opens a [mixed
   form
-  sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
+  sheet](../../../mobile/design/shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
   (`Decline to answer` / `Submit`, with `Cancel request` below) supporting
   strings, numbers, choices, checkboxes, and native date/date-time pickers
   (applying device time-zone offsets).
@@ -486,7 +486,7 @@ table links inline):
 
 - **Option switcher (multiple options):** Show the active option label in the
   shared outlined selection field below the title, opening an
-  [adaptive single-choice panel](../shared/components.md#switches-and-single-choices)
+  [adaptive single-choice panel](../../../mobile/design/shared/components.md#switches-and-single-choices)
   through the single-overlay host with two-line radio rows displaying each
   option’s label and optional description (auto-closing and returning focus on
   selection or settlement).
@@ -610,7 +610,7 @@ builds.
 - **Workspace plan card:** Displays current plan name, refreshes on billing
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and
   opens plan comparison via [Authenticated first-party in-app
-  WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  WebView](../../../mobile/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
   (falling back to Custom Tabs) when upgrades are available. Presentation
   paywall upgrade links promote to the same card preserving their destination
   URL and keep `Compare plans` available on limited free workspaces (while

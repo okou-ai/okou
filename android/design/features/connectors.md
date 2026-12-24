@@ -19,7 +19,7 @@ updates and account changes confirmed in conversations or mail review.
 - Expose combined scope (`All` / `Connected only` / `Custom`) and built-in
   service category (`Any category` + sorted categories separated by a divider)
   inside the trailing `list-filter`
-  [secondary-filter menu](../shared/components.md#search-bars-and-filters).
+  [secondary-filter menu](../../../mobile/design/shared/components.md#search-bars-and-filters).
   Selecting `Custom` clears any category filter; selecting a category while on
   `Custom` switches scope to `All`.
 - **Catalog header action:** Place a fixed `>= 48dp` header row at the top of
@@ -138,7 +138,7 @@ explanation that connecting an account enables editing.
   above the list is `bodySmall` supporting text with a text `Reset` at the end
   of its row. The page and its top bar share the `GroupedBackground` ground.
   Otherwise show [segmented list
-  groups](../shared/components.md#list-rows-and-segmented-lists) in catalog
+  groups](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists) in catalog
   category order (omitting empty groups, trailing `Other` group), ordering rules
   by base name then suffix (`read` first), expanding a sole category and
   collapsing multiple categories (`16dp` `quietMark` fold chevron), with
@@ -168,7 +168,7 @@ explanation that connecting an account enables editing.
 ## Authorization
 
 Connect, Add, Reconnect, and Update permissions open one [shared adaptive
-panel](../shared/components.md#menus-panels-and-confirmation-dialogs) headed by
+panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) headed by
 action, service, and known account name. Single methods open directly; multiple
 built-in methods are one card of single-choice rows with a trailing check,
 as in other single-choice panels; repairs use the account's original
@@ -182,13 +182,13 @@ Place the numbered guide in a collapsed `Setup instructions` row below the
 fields. Keep edits when toggling it, and start collapsed on a different method.
 Methods without manual fields show their guidance directly. Preserve step
 breaks and inline emphasis. Only absolute HTTP(S) links without credentials
-open via [External links](../shared/layout-and-navigation.md#external-links).
+open via [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links).
 
 | Method                             | Interaction                                                                                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Google Play Services authorization | For built-in Google authorization-code connectors when Play Services is available, launch native Google authorization directly from the panel and confirm via the server attempt receipt. Cancellation returns cleanly to idle; Play Services unavailability falls back automatically to browser authorization.                                                                                          |
 | Native provider app authorization  | For built-in services supporting native mobile OAuth (such as Strava when installed), launch the provider app directly while keeping the registered HTTPS callback and granted-scope verification on the server, returning via verified App Link to confirm the original attempt receipt. Fall back automatically to browser authorization if the app is unavailable or fails to launch.                 |
-| Browser authorization              | Open provider consent via [External links](../shared/layout-and-navigation.md#external-links) with native return via verified App Link (and custom-scheme recovery fallback); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account.                                                                                                                   |
+| Browser authorization              | Open provider consent via [External links](../../../mobile/design/shared/layout-and-navigation.md#external-links) with native return via verified App Link (and custom-scheme recovery fallback); returning dismisses the Custom Tab and verifies only the original attempt receipt and confirmed account.                                                                                                                   |
 | Device code                        | Selectable `titleLarge` monospace code (`8dp` gap) + `Continue to provider` (Custom Tabs); honor provider expiry and track one attempt.                                                                                                                                                                                                                                                                  |
 | Returned code                      | Protected outlined field (trimmed `<= 4,096` chars, reserved supporting line, `Checking…`); clear temporary value on exit.                                                                                                                                                                                                                                                                               |
 | Manual setup                       | Required provider or custom fields (protected input for secrets, radio rows for configuration, `Configured` hints on custom reconnect); enable submit when required fields are filled. Custom secret fields wired into an HTTP Basic header template offer a compact `16dp`-chevron collapsible username/password helper (rejecting `:` in usernames and clearing drafts on direct secret edit or exit). |
@@ -206,7 +206,7 @@ and clear temporary secrets on completion, cancel, or exit.
 When `Connect account` or `Add account` started from service detail (built-in
 or custom, across all authorization methods) confirms a newly connected account
 without a saved display name, replace the open
-[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+[shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
 content in place as a
 [same-level substep](../../../mobile/design/shared/motion.md#adaptive-panel-transitions) instead of
 closing and reopening a modal:

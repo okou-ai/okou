@@ -7,12 +7,12 @@ a header at the top, the list, and a thumb-reach
 bottom bar. The header row keeps app-bar height (`>= 64dp`, `8dp` vertical
 padding, the shared app-bar side padding) and holds one control at each edge.
 Rows run on behind it and [dissolve
-there](../shared/layout-and-navigation.md#app-bars) into the `sidebar` ground;
+there](../../../mobile/design/shared/layout-and-navigation.md#app-bars) into the `sidebar` ground;
 they pass plainly behind the bottom bar:
 
 - **Workspace switcher (start):** The
   [workspace logo](workspace.md#workspace-identity-and-switching) at `28dp`,
-  concentric in a `48dp` [floating circle](../shared/components.md#floating-controls)
+  concentric in a `48dp` [floating circle](../../../mobile/design/shared/components.md#floating-controls)
   (as tall as the header's controls at large text), then the workspace name in
   one-line `titleMedium` `OnSurface` (`12dp` gap),
   as one control: a full-pill ripple and focus outline, accessible name
@@ -38,7 +38,7 @@ they pass plainly behind the bottom bar:
 
 A row of three controls `12dp` apart, inset at least `16dp` from the list
 column's edges: the account avatar, then two
-[floating controls](../shared/components.md#floating-controls). The bar is
+[floating controls](../../../mobile/design/shared/components.md#floating-controls). The bar is
 flat and borderless: no shadow, divider, edge, or background behind it.
 
 - **Account (start):** The account's picture, as Web shows it: the uploaded
@@ -222,7 +222,7 @@ visible.
 Both the row menu and [conversation More](conversation.md#transcript-and-app-bar)
 offer `Manage chat` (`sliders-horizontal`) after their quick actions when there
 are actions to manage. Close the menu and open the shared
-[adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+[adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
 titled `Manage chat`. Identify the target with its current chat title below
 the heading. Start at the top even when the originating menu was scrolled.
 
@@ -236,7 +236,7 @@ the heading. Start at the top even when the originating menu was scrolled.
 - **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
   `Move chat` and `Delete chat` rows in order. Separate delete with a divider
   and require the [shared confirmation
-  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs).
 - When sync adds or removes actions, keep keyboard focus on the same
   available action even if its label changes or the group switches layouts.
 - Rename, status and move use [nested
@@ -253,7 +253,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   [`Manage chat`](#manage-chat) when the chat can be renamed and has a nonblank
   title. Leave untitled chats eligible for automatic naming.
 - Open the [adaptive single-choice
-  panel](../shared/components.md#switches-and-single-choices) titled `Status`.
+  panel](../../../mobile/design/shared/components.md#switches-and-single-choices) titled `Status`.
   Pair each emoji with its label in order — ✅ `Done`, 🔥 `Urgent`, ❌ `No`, ⚠️
   `Risk`, 💡 `Idea`, ❓ `Question`, ⏳ `Waiting`, 👀 `Watching`, 🚀 `Shipped`. Show a
   different existing emoji first as `Current status`. Selecting the current
@@ -313,7 +313,7 @@ failure brings the notice back.
   actions on that same Project and hides `Move to project` for its member chats until
   settled, leaving other Projects editable.
 - **Create & rename:** `New project`, `Rename project`, and `Rename chat` are the
-  [shared dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  [shared dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
   over one outlined field, focused on open, prompting `Project name` or
   `Chat title`. The keyboard's Done submits. Trim
   ends, require nonblank input, and enforce `<= 120` characters
@@ -325,7 +325,7 @@ failure brings the notice back.
   scrolls to it, and restores keyboard focus to its header. Rename shows `Saving…` and
   `Couldn’t save. Your changes are kept.` on failure.
 - **Delete Project:** Uses the [shared confirmation
-  dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs)
   (`Your chats will be kept and moved out of this project.`). Optimistically
   hides the group and moves chats outside Projects (preserving messages, drafts,
   global pin order, active runs, and recovering unsent Project new-chat drafts

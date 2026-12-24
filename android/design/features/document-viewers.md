@@ -152,7 +152,7 @@ sorting, and filtering contract:
   selected header even if visible, and showing the complete final hunk when it
   fits.
 - **Jump to change** uses the [shared adaptive single-choice
-  panel](../shared/components.md#switches-and-single-choices), grouping hunks
+  panel](../../../mobile/design/shared/components.md#switches-and-single-choices), grouping hunks
   under human-readable file paths with per-file added/removed counts (keeping
   original source spelling in the document, Find, and copied text; giving
   metadata-only changes such as renames one destination at the file header;

@@ -11,11 +11,11 @@ access roles, saving, exporting, and `Open with` handoff live in
 Host the artifact catalog inside the `Artifacts` category of [Workspace
 search](workspace-search.md) using the shared search bar (`Search artifacts`),
 [segmented directory
-rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
+rows](../../../mobile/design/shared/components.md#tool-directories-and-actions), and [ten-minute
 catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations` in
 the trailing `list-filter` [secondary-filter
-menu](../shared/components.md#search-bars-and-filters).
+menu](../../../mobile/design/shared/components.md#search-bars-and-filters).
 
 - **Live updates** apply to the directory for any chat and to Conversation
   Resources for the open chat. On artifact changes or reconnection, keep the
@@ -68,7 +68,7 @@ menu](../shared/components.md#search-bars-and-filters).
   owner's current site address separately, including any custom domain.
 - **Actions:** In Artifacts and [Chat resources](conversation.md#conversation-resources),
   tapping a readable row opens its preview. A trailing `ellipsis-vertical` button opens
-  the [shared action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  the [shared action menu](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs).
   Mark favorites with a `star` on the leading tile without moving text. Append
   the same actions to the remote preview menu after link actions. Only include
   chat links with a confirmed, readable artifact identity. Local attachments,
@@ -113,11 +113,11 @@ launches Android Custom Tabs with the authorized temporary preview link when
 private/workspace authorization is required (preserving canonical URLs for
 Copy/Share and public sites, and keeping generated hosted sites outside the
 [authenticated in-app
-WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)).
+WebView](../../../mobile/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)).
 
 | Category                | Container & viewport rule                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `maximize-2` / `minimize-2` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
+| Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `maximize-2` / `minimize-2` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs). |
 | Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                                                                                                                                                                                  |
 | Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, archive listings, and SQLite database overviews center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).                                                                                                                                        |
 | Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame and shared controls.                                                                                                                                                                                                                        |
@@ -148,7 +148,7 @@ WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-web
   `View source conversation` (which restores the exact item on Back), and
   link/access actions.
 - **Details:** The shared sheet with the filename and
-  [read-only detail cards](../shared/components.md#read-only-detail-cards):
+  [read-only detail cards](../../../mobile/design/shared/components.md#read-only-detail-cards):
   kind, creation time, `Preview only` when restricted, and the source
   conversation (images show `Preview only` in `Image details`). Keep restricted
   `Preview only` status in `Details` / `Image details` with no on-canvas
@@ -203,7 +203,7 @@ navigation.
   unsolicited remote downloads for uncached PDFs/archives. Request additional
   directory pages seamlessly at loaded boundaries with a small floating edge
   loader (above video controls): a flat panel at the `14dp` control corner on the
-  [floating control](../shared/components.md#floating-controls) fill, holding a
+  [floating control](../../../mobile/design/shared/components.md#floating-controls) fill, holding a
   `36dp` line with `16dp` side padding around a `16dp` `OnSurfaceVariant`
   spinner, and `Couldn’t load more` as one `15sp` `OnSurfaceVariant` line in the
   same panel on tail failure. Revocation or replacement retires restricted
@@ -231,7 +231,7 @@ unsupported files, and PDFs on devices without platform PDF search support.
   - Leading `arrow-left` `IconButton` (`Close find`) dismisses Find, clears
     highlights/filters, and restores keyboard focus to the `Find` trigger.
   - Shared Material 3 pill search input ([search
-    bar](../shared/components.md#search-bars-and-filters), `Primary` cursor,
+    bar](../../../mobile/design/shared/components.md#search-bars-and-filters), `Primary` cursor,
     trailing `20dp` `x` `Clear search` button when non-empty, placeholder
     `Find in preview`, `Filter files`, or `Filter rows`), updating results after
     `150ms` once IME composition commits (`0ms` on Clear).
