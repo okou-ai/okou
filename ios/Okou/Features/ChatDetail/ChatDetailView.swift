@@ -21,6 +21,7 @@ struct ChatDetailView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
+  @Environment(\.chatReadingHeight) private var readingHeight
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
   @State private var composerHeight: CGFloat = 0
@@ -105,7 +106,8 @@ struct ChatDetailView: View {
       rows: rows, markdown: conversation.messageMarkdown, renderContext: renderContext,
       measurements: conversation.measurements,
       contentInsets: EdgeInsets(
-        top: topContentInset, leading: 0, bottom: composerHeight, trailing: 0),
+        top: topContentInset, leading: 0,
+        bottom: readingHeight == nil ? composerHeight : OkouSpace.lg, trailing: 0),
       anchor: scrolling.anchor,
       scroll: scrolling.scroll,
       followsBottom: scrolling.followsBottom,

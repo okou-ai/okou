@@ -37,10 +37,9 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       list().environment(\.chatRowTitleLines, sidebar.hasListColumn ? 2 : 1)
         .environment(\.self, environment))
     coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
-    coordinator.chat.rootView = AnyView(
+    coordinator.chat.content.rootView = AnyView(
       chat()
         .environment(\.workspaceChatPresentation, coordinator.presentation)
-        .environment(\.chatReadingHeight, environment.workspaceDisplay.readingHeight)
         .environment(\.self, environment))
   }
 

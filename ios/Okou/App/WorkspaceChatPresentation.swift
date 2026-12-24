@@ -68,12 +68,16 @@ extension EnvironmentValues {
   @Entry var workspaceChatPresentation: WorkspaceChatPresentation?
 }
 
-final class WorkspaceChatHostingController: UIHostingController<AnyView> {
-  let presentation: WorkspaceChatPresentation
+/// Let the page, which persists through interactive navigation, own keyboard avoidance.
+/// On a cancelled pop the keyboard can stay up without another keyboard-show notification.
+final class WorkspaceChatHostingController: UIViewController {
+  let content = UIHostingController(rootView: AnyView(EmptyView()))
+  private let presentation: WorkspaceChatPresentation
 
   init(presentation: WorkspaceChatPresentation) {
     self.presentation = presentation
-    super.init(rootView: AnyView(EmptyView()))
+    super.init(nibName: nil, bundle: nil)
+    content.safeAreaRegions = .container
   }
 
   @available(*, unavailable)
@@ -82,6 +86,18 @@ final class WorkspaceChatHostingController: UIHostingController<AnyView> {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = UIColor(OkouColor.background)
+    addChild(content)
+    content.view.backgroundColor = view.backgroundColor
+    content.view.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(content.view)
+    view.keyboardLayoutGuide.usesBottomSafeArea = false
+    NSLayoutConstraint.activate([
+      content.view.topAnchor.constraint(equalTo: view.topAnchor),
+      content.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      content.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      content.view.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+    ])
+    content.didMove(toParent: self)
   }
 
   override func viewIsAppearing(_ animated: Bool) {

@@ -12,7 +12,8 @@ struct ChatSidebarFooter: View {
 
   /// Thumb-reach bar: settings on the left, a new-message capsule, and search on the right.
   var body: some View {
-    HStack(spacing: OkouSpace.md) {
+    let column = store.sidebarInteraction.hasListColumn
+    return HStack(spacing: column ? OkouSpace.sm : OkouSpace.md) {
       Button {
         store.prepareSettings()
         showsSettings = true
@@ -44,7 +45,7 @@ struct ChatSidebarFooter: View {
           .foregroundStyle(OkouColor.placeholder)
           .lineLimit(1)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, OkouSpace.lg)
+          .padding(.horizontal, column ? OkouSpace.sm : OkouSpace.lg)
           .modifier(OkouGlassControl(shape: .capsule))
       }
       .buttonStyle(.plain)
