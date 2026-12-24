@@ -1,3 +1,7 @@
+import {
+  ViewLifetime,
+  useViewSignal,
+} from "@okouai/ui/components/ui/view-lifetime";
 import type { ArtifactShareRole } from "@okouai/api-contracts/contracts/artifact-access";
 import type {
   ShareRecipientInput,
@@ -473,10 +477,7 @@ function ArtifactPeoplePermissions({
 function useArtifactPeopleOperations(session: ArtifactShareSession) {
   const [sharing, share] = useLoadableSet(session.people.share$);
   const [removing, remove] = useLoadableSet(session.people.remove$);
-  const signal = useGet(session.signal$);
-  if (!signal) {
-    throw new Error("Artifact sharing session has no preview owner");
-  }
+  const signal = useViewSignal();
   return {
     busy: sharing.state === "loading" || removing.state === "loading",
     failed: sharing.state === "hasError" || removing.state === "hasError",
@@ -507,7 +508,7 @@ function ShareSessionMenu({
   const people = useArtifactPeopleOperations(session);
   const isFile = details?.target.kind === "file";
   const requestedOpen = useGet(session.open$);
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const open = useSet(session.show$);
   const close = useSet(session.close$);
   const copy = useSet(session.copy$);
@@ -515,9 +516,6 @@ function ShareSessionMenu({
   const title = t(($) => {
     return $.artifacts.actions.share;
   });
-  if (!signal) {
-    throw new Error("Artifact sharing session is not mounted");
-  }
   const recipient = loadable.state === "hasData" && !loadable.data?.status;
   const failed = loadable.state === "hasError";
   const loading = !details && loadable.state === "loading";
@@ -607,15 +605,13 @@ export function ArtifactShareMenu({
   ...buttonProps
 }: ArtifactShareMenuProps) {
   const scope = getArtifactShareScope(surface);
-  const session = useGet(scope.session$);
+  const view = useGet(scope.view$);
   return (
     <span className="inline-flex">
-      {session?.source.url === url && session.source.copyUrl === copyUrl ? (
-        <ShareSessionMenu
-          key={session.peopleInputId}
-          session={session}
-          {...buttonProps}
-        />
+      {view?.source.url === url && view.source.copyUrl === copyUrl ? (
+        <ViewLifetime value={view.signal} key={view.session.peopleInputId}>
+          <ShareSessionMenu session={view.session} {...buttonProps} />
+        </ViewLifetime>
       ) : (
         <ShareButtonPlaceholder {...buttonProps} />
       )}

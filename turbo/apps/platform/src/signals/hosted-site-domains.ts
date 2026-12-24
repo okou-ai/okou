@@ -1,6 +1,6 @@
 import { writeToClipboard } from "./okou-page/clipboard.ts";
 import { i18n } from "../i18n/index.ts";
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import type { infer as zInfer } from "zod";
 import { hostContract } from "@okouai/api-contracts/client/host";
 import type { hostedSiteUrlSchema } from "@okouai/api-contracts/contracts/host";
@@ -15,16 +15,34 @@ import { setAblyLoop$ } from "./realtime.ts";
 
 type Settings = zInfer<typeof hostedDomainSettingsSchema>;
 type SiteSignal = Computed<Promise<zInfer<typeof hostedSiteUrlSchema> | null>>;
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.request$
-function createDomainState(site$: SiteSignal) {
-  const request$ = state<
-    | ((
-        createClient: ApiClientFactory,
-        siteId: string,
-        readSignal?: AbortSignal,
-      ) => Promise<Settings | null>)
-    | null
-  >(null);
+type DomainRequest = (
+  createClient: ApiClientFactory,
+  siteId: string,
+  readSignal?: AbortSignal,
+) => Promise<Settings | null>;
+
+interface DomainState {
+  readonly request$: State<DomainRequest | null>;
+  readonly saved$: State<Settings | null>;
+  readonly open$: State<boolean>;
+  readonly addressMode$: State<"platform" | "custom">;
+  readonly selectedDomainId$: State<string | null>;
+  readonly managedDomainId$: State<string | null>;
+  readonly hostname$: State<string>;
+  readonly notice$: State<string | null>;
+  readonly removalConfirmation$: State<boolean>;
+  readonly resetVerificationSignal$: ReturnType<typeof resetSignal>;
+  readonly settings$: Computed<Promise<Settings | null>>;
+}
+
+function readDomainField<T>(field$: State<T>) {
+  return computed((get) => {
+    return get(field$);
+  });
+}
+
+export function createHostedSiteDomainSignals(site$: SiteSignal) {
+  const request$ = state<DomainRequest | null>(null);
   const initialize$ = command(({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
     set(request$, () => {
@@ -93,8 +111,7 @@ function createDomainState(site$: SiteSignal) {
   const effectiveUrl$ = computed((get) => {
     return get(saved$)?.effectiveUrl ?? null;
   });
-  return {
-    initialize$,
+  const scope: DomainState = {
     request$,
     saved$,
     open$,
@@ -106,12 +123,26 @@ function createDomainState(site$: SiteSignal) {
     removalConfirmation$,
     resetVerificationSignal$,
     settings$,
+  };
+  return {
+    initialize$,
+    open$: readDomainField(open$),
+    addressMode$: readDomainField(addressMode$),
+    selectedDomainId$: readDomainField(selectedDomainId$),
+    managedDomainId$: readDomainField(managedDomainId$),
+    hostname$: readDomainField(hostname$),
+    notice$: readDomainField(notice$),
+    removalConfirmation$: readDomainField(removalConfirmation$),
+    settings$,
     setup$,
     effectiveUrl$,
+    ...createDomainNavigation(scope),
+    ...createDomainMutations(scope),
+    ...createDomainUpdates(scope, site$),
+    ...createDomainSelection(scope, site$),
   };
 }
-type DomainState = ReturnType<typeof createDomainState>;
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.expiredThrough$
+
 function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
   const { request$, saved$ } = scope;
   const expiredThrough$ = state(0);
@@ -173,7 +204,11 @@ function createDomainUpdates(scope: DomainState, site$: SiteSignal) {
       await set(refresh$, signal);
     }),
   );
-  return { mountCustomTab$, mountDeadline$, expiredThrough$ };
+  return {
+    mountCustomTab$,
+    mountDeadline$,
+    expiredThrough$: readDomainField(expiredThrough$),
+  };
 }
 type DomainAction = "create" | "verify" | "remove";
 function createDomainNavigation(scope: DomainState) {
@@ -495,16 +530,4 @@ function createDomainSelection(scope: DomainState, site$: SiteSignal) {
     },
   );
   return { persist$ };
-}
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.request$
-export function createHostedSiteDomainSignals(site$: SiteSignal) {
-  const scope = createDomainState(site$);
-  const mutations = createDomainMutations(scope);
-  return {
-    ...scope,
-    ...createDomainNavigation(scope),
-    ...mutations,
-    ...createDomainUpdates(scope, site$),
-    ...createDomainSelection(scope, site$),
-  };
 }
