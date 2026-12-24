@@ -470,6 +470,165 @@ data class ReorderPinnedThreadRequest(
     val `eventId`: String,
 )
 
+@Serializable
+data class BuiltinTemplatesPresentationsItem(
+    val `slug`: String,
+    val `title`: String,
+    val `embedUrl`: String,
+    val `previewImage`: String,
+    val `previewImages`: List<String>,
+    val `slideCount`: Long,
+    val `cardPreviewImage`: String,
+    val `cardPreviewImagesByTheme`: Map<String, String>,
+    val `colorSystemId`: String,
+    val `templateId`: String,
+)
+
+@Serializable
+enum class BuiltinTemplatesDocumentsItemCategory {
+    @SerialName("creative-brief") CREATIVE_BRIEF,
+    @SerialName("contract") CONTRACT,
+    @SerialName("service-agreement") SERVICE_AGREEMENT,
+    @SerialName("invoice") INVOICE,
+    @SerialName("report") REPORT,
+    @SerialName("guide") GUIDE,
+    @SerialName("letter") LETTER,
+    @SerialName("business-record") BUSINESS_RECORD,
+}
+
+@Serializable
+data class BuiltinTemplatesDocumentsItem(
+    val `id`: String,
+    val `slug`: String,
+    val `title`: String,
+    val `description`: String,
+    val `category`: BuiltinTemplatesDocumentsItemCategory,
+    val `previewImageUrl`: String,
+    val `previewPages`: List<String>,
+)
+
+@Serializable
+data class BuiltinTemplatesIllustrationsItem(
+    val `slug`: String,
+    val `title`: String,
+    val `illustrationStyleId`: String,
+    val `previewImage`: String,
+    val `previewImages`: List<String>,
+    val `cardPreviewImage`: String,
+    val `width`: Long,
+    val `height`: Long,
+)
+
+@Serializable
+data class BuiltinTemplatesPostersItem(
+    val `slug`: String,
+    val `title`: String,
+    val `illustrationStyleId`: String,
+    val `previewImage`: String,
+    val `previewImages`: List<String>,
+    val `cardPreviewImage`: String,
+    val `width`: Long,
+    val `height`: Long,
+)
+
+@Serializable
+data class BuiltinTemplatesTechnicalImagesItem(
+    val `slug`: String,
+    val `title`: String,
+    val `illustrationStyleId`: String,
+    val `previewImage`: String,
+    val `previewImages`: List<String>,
+    val `cardPreviewImage`: String,
+    val `width`: Long,
+    val `height`: Long,
+)
+
+@Serializable
+data class BuiltinTemplatesProductMaterialImagesItem(
+    val `slug`: String,
+    val `title`: String,
+    val `illustrationStyleId`: String,
+    val `previewImage`: String,
+    val `previewImages`: List<String>,
+    val `cardPreviewImage`: String,
+    val `width`: Long,
+    val `height`: Long,
+)
+
+@Serializable
+data class BuiltinTemplatesWebsitesItem(
+    val `id`: String,
+    val `slug`: String,
+    val `title`: String,
+    val `description`: String,
+    val `templateId`: String,
+    val `previewUrl`: String,
+    val `previewVideoUrl`: String? = null,
+    val `previewImageUrl`: String,
+)
+
+@Serializable
+data class BuiltinTemplatesWorkflowsItem(
+    val `id`: String,
+    val `title`: String,
+    val `description`: String,
+    val `shortDescription`: String,
+    val `category`: String,
+    val `connectorSlugs`: List<String>,
+)
+
+@Serializable
+data class BuiltinTemplates(
+    val `presentations`: List<BuiltinTemplatesPresentationsItem>,
+    val `documents`: List<BuiltinTemplatesDocumentsItem>,
+    val `illustrations`: List<BuiltinTemplatesIllustrationsItem>,
+    val `posters`: List<BuiltinTemplatesPostersItem>,
+    val `technicalImages`: List<BuiltinTemplatesTechnicalImagesItem>,
+    val `productMaterialImages`: List<BuiltinTemplatesProductMaterialImagesItem>,
+    val `websites`: List<BuiltinTemplatesWebsitesItem>,
+    val `workflows`: List<BuiltinTemplatesWorkflowsItem>,
+)
+
+@Serializable
+enum class UserTemplatesItemKind {
+    @SerialName("presentation") PRESENTATION,
+    @SerialName("document") DOCUMENT,
+    @SerialName("illustration") ILLUSTRATION,
+}
+
+@Serializable
+enum class UserTemplatesItemVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+data class UserTemplatesItemPreviewAssetsItem(
+    val `previewAssetId`: String,
+    val `url`: String,
+    val `expiresAt`: String,
+)
+
+@Serializable
+data class UserTemplatesItem(
+    val `id`: String,
+    val `title`: String,
+    val `sourceFilename`: String,
+    val `kind`: UserTemplatesItemKind,
+    val `coverUrl`: String?,
+    val `coverHasMorePages`: Boolean,
+    val `pageCount`: Long?,
+    val `visibility`: UserTemplatesItemVisibility,
+    val `ownerUserId`: String,
+    val `ownerDisplayName`: String?,
+    val `canManage`: Boolean,
+    val `createdAt`: String,
+    val `updatedAt`: String,
+    val `previewAssets`: List<UserTemplatesItemPreviewAssetsItem>,
+)
+
+typealias UserTemplates = List<UserTemplatesItem>
+
 typealias ComposerDraft = Map<String, JsonElement>
 
 typealias ThreadDraft = Map<String, JsonElement>

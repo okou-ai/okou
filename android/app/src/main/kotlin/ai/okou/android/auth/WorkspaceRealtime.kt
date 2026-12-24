@@ -37,7 +37,8 @@ internal class WorkspaceRealtime : ViewModel() {
                 history.output,
                 foregroundChanged = warming::foreground,
             ) { change ->
-                if (change.resync || change.draftTargets.isNotEmpty()) onDraftChanged(change)
+                if (change.resync || change.templates || change.draftTargets.isNotEmpty())
+                    onDraftChanged(change)
                 if (!mutableChanges.tryEmit(change))
                     viewModelScope.launch { mutableChanges.emit(change) }
 

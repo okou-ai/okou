@@ -181,6 +181,7 @@ class RealtimeTokenBridgeTest {
         topic("chatThreadReadCursorUpdated", ChatChanges(readCursor = true))
         topic("agentSuggestionsChanged", ChatChanges(forYou = true))
         topic("remoteDevicesChanged", ChatChanges(remoteDevices = true))
+        topic("presentationTemplatesChanged", ChatChanges(templates = true))
         topic("computerUseHostsChanged", ChatChanges(remoteDevices = true))
         topic("computerAccessLimitChanged", ChatChanges(remoteDevices = true, organization = true))
         topic("runQueueChanged", ChatChanges(runQueue = true))
@@ -222,6 +223,9 @@ class RealtimeTokenBridgeTest {
         assertEquals(setOf(threadId, otherThreadId), (first + second).browserSessionThreads)
         assertTrue((ChatChanges(bankingAccess = true) + ChatChanges(list = true)).bankingAccess)
         assertTrue((ChatChanges() + checkNotNull(chatChanges("runQueueChanged"))).runQueue)
+        assertTrue(
+            (ChatChanges() + checkNotNull(chatChanges("presentationTemplatesChanged"))).templates,
+        )
 
         val combined: ArtifactCatalogChanges =
             ChatChanges(resync = true, messageThreads = setOf(threadId)) +

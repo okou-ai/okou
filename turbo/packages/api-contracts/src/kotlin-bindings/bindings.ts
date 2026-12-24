@@ -62,6 +62,8 @@ import {
   chatThreadDraftContract,
 } from "../contracts/chat-threads";
 import { composerDraftContract } from "../contracts/composer-draft";
+import { builtinTemplatesContract } from "../contracts/builtin-templates";
+import { userTemplatesContract } from "../contracts/user-templates";
 import { chatEventRowSchema } from "../contracts/chat-event-rows";
 import { projectsContract } from "../contracts/projects";
 import { projectSnapshotArchiveSchema } from "../validators/projects";
@@ -952,6 +954,16 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "searchChatMessages",
     response: "ChatMessageSearchResponse",
     route: chatSearchContract.search,
+  },
+  {
+    name: "builtinTemplates",
+    response: "BuiltinTemplates",
+    route: builtinTemplatesContract.get,
+  },
+  {
+    name: "userTemplates",
+    response: "UserTemplates",
+    route: userTemplatesContract.list,
   },
   {
     name: "workspaceDraft",
@@ -2773,6 +2785,16 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "ReorderPinnedThreadRequest",
     schema: chatThreadPinOrderContract.reorder.body,
     direction: "input",
+  },
+  {
+    name: "BuiltinTemplates",
+    schema: builtinTemplatesContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UserTemplates",
+    schema: userTemplatesContract.list.responses[200],
+    direction: "output",
   },
   {
     name: "ComposerDraft",

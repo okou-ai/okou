@@ -50,6 +50,7 @@ import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
+import ai.okou.android.chat.ComposerTemplateService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
@@ -307,6 +308,12 @@ private constructor(
 
     override val attachmentService: ChatAttachmentService
         get() = this
+
+    override val templateService =
+        ComposerTemplateService(
+            builtins = { api.read { builtinTemplates(it) } },
+            workspace = { api.read { userTemplates(it) } },
+        )
 
     override val conversationSharing: ConversationShareService
         get() = this
