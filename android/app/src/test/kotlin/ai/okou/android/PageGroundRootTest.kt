@@ -160,7 +160,14 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             val openSearch = tag("workspace_search_entry").clickAction()
             compose.runWithManualClock {
                 compose.runOnUiThread { assertTrue(openSearch()) }
-                advanceFrame()
+                repeat(3) {
+                    advanceFrame()
+                    val pixel = edgeRows().first().second.first()
+                    assertTrue(
+                        "Reduced-motion Search drew intermediate ground $pixel",
+                        pixel == inbox || pixel == search,
+                    )
+                }
                 assertEdges("Reduced-motion Search", search)
             }
             tag("chat_search").assertIsDisplayed()
@@ -169,7 +176,14 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             val back = backNode.clickAction()
             compose.runWithManualClock {
                 compose.runOnUiThread { assertTrue(back()) }
-                advanceFrame()
+                repeat(3) {
+                    advanceFrame()
+                    val pixel = edgeRows().first().second.first()
+                    assertTrue(
+                        "Reduced-motion Inbox drew intermediate ground $pixel",
+                        pixel == inbox || pixel == search,
+                    )
+                }
                 assertEdges("Reduced-motion Inbox", inbox)
             }
             tag("chat_list").assertIsDisplayed()
@@ -177,9 +191,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             Settings.Global.putString(resolver, setting, originalScale)
         }
     }
-
-    private fun SemanticsNodeInteraction.clickAction(): () -> Boolean =
-        checkNotNull(fetchSemanticsNode().config[SemanticsActions.OnClick].action)
 
     private fun assertInboxAndSettingsGrounds(inbox: Color, grouped: Color) {
         openInbox()
