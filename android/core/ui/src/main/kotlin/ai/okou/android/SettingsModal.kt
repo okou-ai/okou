@@ -32,11 +32,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
-import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -70,7 +68,6 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.SecureFlagPolicy
-import androidx.core.view.WindowCompat
 
 // Dialogs and full-screen panels have no sheet expansion to wait for.
 val LocalSettingsSheetExpanded = compositionLocalOf { true }
@@ -131,6 +128,7 @@ private fun SettingsModalPresentation(
     content: @Composable (centered: Boolean) -> Unit,
 ) {
     val resumed = rememberDestinationResumed()
+    val dark = LocalOkouDarkMode.current
     val window = currentWindowSizeDp()
     val securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (fullScreen || isWidePanelWindow(window.width)) {
@@ -168,27 +166,14 @@ private fun SettingsModalPresentation(
                     }
                 }
             }
-            if (fullScreen) {
-                val lightSystemBars = !LocalOkouDarkMode.current
-                DisposableEffect(window, lightSystemBars) {
-                    val bars = WindowCompat.getInsetsController(window, window.decorView)
-                    val previousLightStatusBars = bars.isAppearanceLightStatusBars
-                    val previousLightNavigationBars = bars.isAppearanceLightNavigationBars
-                    bars.isAppearanceLightStatusBars = lightSystemBars
-                    bars.isAppearanceLightNavigationBars = lightSystemBars
-                    onDispose {
-                        bars.isAppearanceLightStatusBars = previousLightStatusBars
-                        bars.isAppearanceLightNavigationBars = previousLightNavigationBars
-                    }
-                }
-            }
+            SyncOkouDialogSystemBars(dark = dark, edgeToEdge = fullScreen)
             Surface(
                 if (fullScreen) Modifier.fillMaxSize()
                 else Modifier.padding(horizontal = 24.dp).widthIn(max = 460.dp).fillMaxWidth(),
                 shape = if (fullScreen) RectangleShape else MaterialTheme.shapes.extraLarge,
                 // A page with its own ground may move, and shows the window beneath it then.
                 color = if (fullScreen && pageOwnsGround) Color.Transparent else containerColor,
-                contentColor = contentColorFor(OkouSheetDefaults.containerColor),
+                contentColor = MaterialTheme.colorScheme.onSurface,
             ) {
                 val body: @Composable () -> Unit = {
                     if (fullScreen && !pageOwnsGround) {
@@ -247,7 +232,7 @@ private fun SettingsModalPresentation(
             sheetGesturesEnabled = dismissible,
             shape = OkouSheetDefaults.shape,
             containerColor = containerColor,
-            contentColor = contentColorFor(OkouSheetDefaults.containerColor),
+            contentColor = MaterialTheme.colorScheme.onSurface,
             dragHandle = {
                 if (snackbar == null) OkouSheetDragHandle()
                 else
@@ -258,12 +243,15 @@ private fun SettingsModalPresentation(
             },
             properties =
                 ModalBottomSheetProperties(
+                    isAppearanceLightStatusBars = !dark,
+                    isAppearanceLightNavigationBars = !dark,
                     shouldDismissOnBackPress =
                         dismissible && resumed && confirmDismiss == null && onBack == null,
                     shouldDismissOnClickOutside = dismissible,
                     securePolicy = securePolicy,
                 ),
         ) {
+            SyncOkouDialogSystemBars(dark = dark, edgeToEdge = true)
             SettingsModalBackHandler(
                 onBack ?: onDismiss.takeIf { confirmDismiss != null },
                 dismissible,

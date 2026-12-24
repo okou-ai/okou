@@ -19,6 +19,7 @@ import android.os.Build
 import androidx.annotation.FontRes
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
@@ -193,6 +194,7 @@ fun OkouTheme(
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
                 LocalOkouColors provides okouColors(dark),
+                LocalContentColor provides colors.onSurface,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
             ) {
                 WithButtonFocusOutline(colors.onSurface, content = content)
