@@ -24,6 +24,7 @@ import {
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { externalProtocolHandler } from "../../../test/mocks/external-protocol-handler.ts";
 import {
   action,
   addParticipants,
@@ -155,7 +156,8 @@ test("Plan chooser hides fallback prices and Pro slot counts until billing and c
   expect(pro).toHaveTextContent("Up to 2 active Okou Computers");
   expect(team).toHaveTextContent("from $400/month");
 });
-test("Enterprise links to sales in a new tab alongside the self-service plans", async () => {
+test("Contact sales on the Enterprise plan opens an email to Okou", async () => {
+  const mail = externalProtocolHandler("mailto:");
   setBilling(context, () => {
     return billing("limited-free-1");
   });
@@ -166,9 +168,8 @@ test("Enterprise links to sales in a new tab alongside the self-service plans", 
   const enterprise = await within(chooser).findByRole("article", {
     name: "Enterprise plan",
   });
-  const sales = within(enterprise).getByText("Contact sales");
-  expect(sales).toHaveAttribute("href", "https://www.okou.ai/en/support");
-  expect(sales).toHaveAttribute("target", "_blank");
+  click(within(enterprise).getByText("Contact sales"));
+  expect(mail).toStrictEqual(["mailto:contact@okou.ai"]);
 });
 const defaultWorkspacePackages = [
   { memberId: "alex", usagePackUsd: 20 },
