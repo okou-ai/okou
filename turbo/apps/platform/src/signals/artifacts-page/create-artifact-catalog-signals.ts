@@ -1587,8 +1587,12 @@ function threadCatalog(
 export function createThreadGallery(chatThreadId: string) {
   return threadCatalog(chatThreadId, threadArtifactId(chatThreadId));
 }
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.copyId$
 export function createThreadResourceCatalog(chatThreadId: string) {
   const copyId$ = state<string | null>(null);
-  return { ...threadCatalog(chatThreadId, copyId$), copyId$ };
+  return {
+    ...threadCatalog(chatThreadId, copyId$),
+    selectArtifactForCopy$: command(({ set }, artifactId: string) => {
+      set(copyId$, artifactId);
+    }),
+  };
 }

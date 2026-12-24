@@ -1823,7 +1823,6 @@ function createMarkThreadReadIfNeeded({
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createEventChangeEffects({
   threadId,
   chatEvents,
@@ -1988,7 +1987,6 @@ interface ChatThreadMessagePipelineOptions {
   prefillComposer$: Command<void, [string]>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
