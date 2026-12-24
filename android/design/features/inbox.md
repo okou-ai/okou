@@ -100,7 +100,7 @@ illustration:
 | First read failed             | `Your chats could not be loaded. Try updating again.` with `Retry` on its baseline | —                                            |
 | No chats at all               | `Your chats will appear here.`                                                     | —                                            |
 | Only archived chats           | `Your inbox is empty`                                                              | `Show archived chats` row                    |
-| Open Project without chats    | `No chats yet` in `bodySmall`, indented with the Project's children                | `Show archived chats` row when it holds some |
+| Open Project without chats    | None (renders no placeholder rows)                                                 | —                                            |
 | `Unread`, `Archived`, `Muted` | `No unread chats`, `No archived chats`, `No muted chats`                           | `Show all chats` row                         |
 
 ### Rows

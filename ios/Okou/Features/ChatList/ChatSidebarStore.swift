@@ -25,7 +25,6 @@ struct ChatSidebarPresentation {
 
   final class ProjectGroup: Identifiable {
     let project: ChatProject
-    let hasHiddenArchivedChats: Bool
     fileprivate let threadIDs: [String]
     fileprivate let pinnedIDs: [String]
     let indicator: ChatIndicator?
@@ -45,7 +44,6 @@ struct ChatSidebarPresentation {
 
     init(_ group: ChatListContents.ProjectGroup, threads: [ChatThread], rows: ChatSidebarRows) {
       project = group.project
-      hasHiddenArchivedChats = group.hasHiddenArchivedThreads
       self.threads = threads
       self.rows = rows
       indices = group.indices

@@ -393,55 +393,24 @@ internal fun ChatListScreen(
         val exit = canExit && current != null && swipe.hasLeftFilter(current)
         val waitingForProjection =
             canExit && current != null && !exit && state.pendingRowActions[id] == swipe.action
-        val project = projectGroup.takeIf { exit }
-        val hasPendingChild = projectId in pendingByProject
-        val needsAction =
-            project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
-        // Resolve overlapping exits together. If sync takes over the last child's slot,
-        // no shrinking sibling can stand in for the action or anchor the replacement.
-        val lastChild =
-            if (project == null) null
-            else
-                swipes.values.firstOrNull {
-                    it.wasLastProjectChild &&
-                        it.thread.projectId == projectId &&
-                        it.currentRow()?.let { row -> it.hasLeftFilter(row) } == true
-                }
-        val superseded =
-            when {
-                project == null -> false
-                needsAction -> lastChild == null
-                // A sibling reversing its own swipe still needs the animated handoff.
-                lastChild != null ->
-                    hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
-                else -> false
-            }
-        val retain = current != null && !superseded
+        val retain = current != null
         if (!retain) retained = retained - id
         if (!retain || !exit) exiting = exiting - id
-        val keepAction = swipe.replacesProjectChat && needsAction
-        if (
-            retain &&
-                swipe.leavesFilter &&
-                !waitingForProjection &&
-                (!exit || (keepAction && swipe.handoffFraction < 1f))
-        ) {
+        if (retain && swipe.leavesFilter && !waitingForProjection && !exit) {
             hasReturningSwipe = true
         }
         key(id) {
             // Layout can run before the new effect starts. A final-frame reversal
             // must keep the first visible item from scrolling out in that gap.
-            if (retain && !waitingForProjection && (!exit || keepAction)) {
+            if (retain && !waitingForProjection && !exit) {
                 SideEffect {
                     if (swipe.keepVisibleSlot()) swipeAnchor.sync(growing = true)
                 }
             }
-            LaunchedEffect(swipe, retain, exit, waitingForProjection, keepAction) {
+            LaunchedEffect(swipe, retain, exit, waitingForProjection) {
                 if (!waitingForProjection) {
                     if (retain) {
-                        swipe.settle(exit, keepAction) { growing ->
-                            swipeAnchor.sync(growing)
-                        }
+                        swipe.settle(exit) { growing -> swipeAnchor.sync(growing) }
                     }
                     activeSwipes.remove(id)
                 }
@@ -600,12 +569,10 @@ internal fun ChatListScreen(
         filterFocusPending = filter
         selectFilter(filter)
     }
-    // The groups that leave archived chats out of the inbox; null stands for the ungrouped chats.
-    val archivedChatGroups =
+    // Whether archived ungrouped chats are left out of the inbox.
+    val hasArchivedInboxChats =
         remember(state.threads) {
-            state.threads
-                .filter { it.archived && it.hidden != true }
-                .mapTo(hashSetOf()) { it.projectId }
+            state.threads.any { it.archived && it.hidden != true && it.projectId == null }
         }
     val metadataUsable = state.projectsSource != null
     val listLabel = stringResource(R.string.chat_list_title)
@@ -832,7 +799,7 @@ internal fun ChatListScreen(
                                 onRetry = retryLoad,
                             )
                         showEmpty && state.filter == ChatListFilter.Inbox ->
-                            EmptyInbox(null in archivedChatGroups, showFilter)
+                            EmptyInbox(hasArchivedInboxChats, showFilter)
                         showEmpty ->
                             SidebarQuietLine(
                                 state.filter.emptyMessage(),
@@ -866,7 +833,7 @@ internal fun ChatListScreen(
                                     ),
                             ) {
                                 if (section.showsInboxEmptyLine)
-                                    EmptyInbox(null in archivedChatGroups, showFilter)
+                                    EmptyInbox(hasArchivedInboxChats, showFilter)
                             }
                         }
                     }
@@ -1018,28 +985,8 @@ internal fun ChatListScreen(
                                 onMoveFocusFinished = onMoveFocusFinished,
                             )
                         }
-                        if (section.showsEmptyProjectAction) {
-                            item(key = projectActionKey(project.id)) {
-                                Column(
-                                    Modifier.animateItem(
-                                            fadeInSpec =
-                                                if (project.id in newlyExpanded) projectDisclosure
-                                                else rowFadeSpec,
-                                            placementSpec = placement,
-                                            fadeOutSpec = projectDisclosure,
-                                        )
-                                        .projectChildIndent(),
-                                ) {
-                                    EmptyProject(
-                                        showsArchivedChats =
-                                            !archived && project.id in archivedChatGroups,
-                                        showFilter,
-                                    )
-                                }
-                            }
-                        }
                     }
-                    if (!section.collapsed && !section.showsEmptyProjectAction) {
+                    if (!section.collapsed) {
                         val firstPending = section.pinTail + 1
                         fun confirmedIndex(index: Int) =
                             if (index < firstPending) index else index - pending.size
@@ -1089,18 +1036,8 @@ internal fun ChatListScreen(
                                 if (provisional == null) group.threads[threadIndex] else null
                             val id = provisional?.threadId ?: checkNotNull(thread).id
                             val activeSwipe = rowSwipes[id]
-                            val replacing = activeSwipe?.replacesProjectChat == true
                             val child = childModifier(swiping = activeSwipe != null)
-                            Column(
-                                if (replacing)
-                                    child.archiveSlot(
-                                        swipeAnchor,
-                                        id,
-                                        activeSwipe::handoffFraction,
-                                        sharingSpace = overlap,
-                                    )
-                                else child,
-                            ) {
+                            Column(child) {
                                 val unread = thread != null && id in unreadChatIds
                                 ChatRow(
                                     id,
@@ -1143,12 +1080,10 @@ internal fun ChatListScreen(
                                         else
                                             Modifier.archiveSlot(
                                                     swipeAnchor,
-                                                    // The action already holds this entire slot.
-                                                    id.takeUnless { replacing },
+                                                    id,
                                                     activeSwipe::slotFraction,
                                                     activeSwipe::alpha,
-                                                    sharingSpace =
-                                                        if (replacing) emptyList() else overlap,
+                                                    sharingSpace = overlap,
                                                 )
                                                 .then(
                                                     if (activeSwipe.leavesFilter)
@@ -1178,12 +1113,6 @@ internal fun ChatListScreen(
                                                     leavesFilter,
                                                     offset,
                                                     size,
-                                                    wasLastProjectChild =
-                                                        leavesFilter &&
-                                                            project != null &&
-                                                            hasConfirmedChatList &&
-                                                            pending.isEmpty() &&
-                                                            actionGroup?.threads?.size == 1,
                                                 )
                                         }
                                     },
@@ -1200,17 +1129,6 @@ internal fun ChatListScreen(
                                 ) {
                                     if (provisional != null) openProvisional(provisional)
                                     else open(checkNotNull(thread))
-                                }
-                                if (replacing) {
-                                    Column(
-                                        Modifier.replacingChat(activeSwipe).clearAndSetSemantics {},
-                                    ) {
-                                        EmptyProject(
-                                            // The chat that is leaving is one of them.
-                                            showsArchivedChats = true,
-                                            showFilter,
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1427,8 +1345,7 @@ private fun Modifier.archiveSlot(
                     val siblingClip =
                         minOf(swipe.size.height, anchor.clippedHeight(swipe.thread.id))
                     val height = (swipe.size.height - siblingClip).coerceAtLeast(0)
-                    val part =
-                        if (swipe.replacesProjectChat) swipe.handoffFraction else swipe.slotFraction
+                    val part = swipe.slotFraction
                     adjustment +=
                         height * part -
                             visibleSlotHeight(height, part, siblingAnchored.value, adjustment)
@@ -1522,27 +1439,6 @@ private fun Modifier.pinnedDividerSlot(
             { minOf(pins.alpha(), ordinary.alpha()) }
         } else closing::alpha
     return archiveSlot(anchor, section.dividerKey, fraction, opacity, sharingSpace = overlap)
-}
-
-// Reveal the action from the bottom in the space vacated by the last closing child.
-private fun Modifier.replacingChat(swipe: ChatSwipeTransition): Modifier =
-    clipToBounds()
-        .layout { measurable, constraints ->
-            val child = measurable.measure(constraints)
-            val remaining = (child.height * swipe.slotFraction).roundToInt()
-            layout(child.width, child.height - remaining) { child.place(0, -remaining) }
-        }
-        .graphicsLayer { alpha = 1f - swipe.alpha() }
-
-/**
- * An open project without chats, as iOS words it: a quiet footnote under its name, and the way to
- * the archived chats it still holds. Its menu and swipe start a chat in it.
- */
-@Composable
-private fun EmptyProject(showsArchivedChats: Boolean, showFilter: (ChatListFilter) -> Unit) {
-    SidebarQuietLine(R.string.chat_project_empty, MaterialTheme.typography.bodySmall)
-    if (showsArchivedChats)
-        SidebarFilterRow(R.string.chat_show_archived) { showFilter(ChatListFilter.Archived) }
 }
 
 /**
@@ -1720,8 +1616,6 @@ private fun List<ChatListSection>.findScrollAnchor(
         if (project != null) {
             if (key == projectRowKey(project.id)) return ChatListScrollAnchor(row, offset)
             row++
-            if (section.showsEmptyProjectAction && key == projectActionKey(project.id))
-                return ChatListScrollAnchor(row, offset)
         }
         if (key == section.dividerKey)
             return ChatListScrollAnchor(row + section.pinTail + 1, offset)
@@ -1859,8 +1753,6 @@ private fun ProjectsDivider(modifier: Modifier, empty: @Composable () -> Unit) {
         empty()
     }
 }
-
-private fun projectActionKey(id: String) = "project_actions_$id"
 
 @Composable
 private fun ProjectRow(

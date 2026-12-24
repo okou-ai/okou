@@ -56,7 +56,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -118,21 +117,15 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
-    fun lastProjectChatLeavesTheEmptyLineAndTheWayToItsArchivedChats() {
+    fun lastProjectChatClosesCleanlyWithoutEmptyPlaceholder() {
         val child = chat(MENU_CHAT_A, "Draft", projectId = MENU_PROJECT).copy(hasDraft = true)
         showProjectList(projectList(child, chat(MENU_CHAT_B, "Next")), fontScale = 2f)
         val original = boundsOf(MENU_CHAT_A)
         val divider = projectsDivider()
         val positions = swipeAndTrackNextRow()
-        val empty = emptyProjectLine().displayedBounds()
-        val archived = text("Show archived chats").displayedBounds()
-        assertEquals(original.top, empty.top)
-        assertEquals(original.left, empty.left)
-        assertEquals(empty.bottom, archived.top)
-        assertEquals(archived.bottom + divider, positions.last())
-        // The two lines open in the row's place, so the next row only ever moves down.
-        assertMonotonic("Project handoff: $positions", positions) { a, b -> a <= b }
-        assertTrue(positions.first() < original.bottom + divider + 24.dp)
+        emptyProjectLine().assertDoesNotExist()
+        text("Show archived chats").assertDoesNotExist()
+        assertSmoothClose(positions, original.top + divider)
     }
 
     @Test
@@ -236,10 +229,8 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             assertTrue("Extra archived row: $positions", positions.max() <= end)
             assertEquals(end, positions.last())
         } else {
-            // The empty project starts opening below the row until the incoming child takes the
-            // slot back; then the next row stands where it stood.
             assertEquals(end, positions.last())
-            assertTrue("Incoming child: $positions", positions.all { it >= end })
+            assertTrue("Extra row: $positions", positions.max() <= end)
         }
         assertEquals(original, chatNode(MENU_CHAT_C).displayedBounds())
         emptyProjectLine().assertDoesNotExist()
@@ -250,7 +241,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         assertPinRemovedDuringArchive()
 
     @Test
-    fun syncDeletingTheLastSwipedChatKeepsTheProjectActionInPlace() {
+    fun syncDeletingTheLastSwipedChatClosesCleanly() {
         val state = showProjectPair(pin())
         val original = boundsOf(MENU_CHAT_C)
         val divider = projectsDivider()
@@ -258,7 +249,8 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             swipeBothThenSync(first = MENU_CHAT_C, second = MENU_CHAT_A) {
                 state.updateThreads { rows -> rows.filterNot { it.id == MENU_CHAT_A } }
             }
-        assertEquals(assertEmptyProjectInPlaceOf(original) + divider, positions.last())
+        emptyProjectLine().assertDoesNotExist()
+        assertEquals(original.top + divider, positions.last())
     }
 
     @Test
@@ -339,13 +331,8 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             assertMissing(row, emptyProjectLine())
             state.setOnIdle(initial)
         }
-        // The empty project opens taller than the row it takes over, so the next row starts down
-        // with it, then comes back to its place without passing it.
-        val turn = positions.indexOf(positions.max())
         assertEquals(end, positions.last())
-        assertMonotonic("Rollback: $positions", positions.take(turn + 1)) { a, b -> a <= b }
-        assertMonotonic("Rollback: $positions", positions.drop(turn)) { a, b -> a >= b }
-        assertTrue("Rollback: $positions", positions.max() - end < original.bottom - original.top)
+        assertMonotonicReturn(positions)
         assertEquals(original, row.displayedBounds())
     }
 
@@ -410,22 +397,6 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             row.interruptReturnWithDrag(300) { assertEquals(start, row.bounds().left) }
             assertIdleEmpty("Short swipe return opened", opened)
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h270dp")
-    fun verticalDragOnTheEmptyProjectActionScrollsTheList() {
-        showProjectList(
-            projectList(*Array(8) { chat("chat-$it", "Chat $it") }),
-            newChat = { error("Scroll started a chat") },
-            performRowAction = { { _, _ -> false } },
-        )
-        val action = emptyProjectLine()
-        val top = action.bounds().top
-        action.performTouchInput {
-            swipe(center, center - Offset(0f, 48.dp.toPx()), durationMillis = 500)
-        }
-        assertTrue(action.bounds().top < top)
     }
 
     @Test
@@ -526,11 +497,8 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                 state.updateThreads { it + incoming }
             }
         assertEquals(original, chatNode(incoming.id).displayedBounds())
-        // The synced chat takes the project's place at once, before the empty state has opened.
         val end = original.bottom + divider
-        val landed = positions.indexOf(end)
-        assertTrue("Synced chat: $positions", positions.drop(landed).all { it == end })
-        assertTrue("Synced chat: $positions", positions.all { it >= end })
+        assertEquals(end, positions.last())
         emptyProjectLine().assertDoesNotExist()
     }
 
@@ -575,7 +543,6 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
         } else {
             assertEquals(listTop(), restored.top)
             assertTrue("Expected a reversal: $positions", positions.min() < end)
-            assertClosesOverEmptyProject(positions, end)
         }
     }
 
@@ -604,14 +571,12 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
             }
         chatNode(MENU_CHAT_A).assertDoesNotExist()
         if (reversePin) {
-            assertClosesOverEmptyProject(positions, original.bottom + divider)
+            assertEquals(original.bottom + divider, positions.last())
             assertEquals(original, pin.displayedBounds())
             action.assertDoesNotExist()
         } else {
-            assertEquals(listTop, action.displayedBounds().top)
-            val end = text("Show archived chats").displayedBounds().bottom + divider
-            assertEquals(end, positions.last())
-            assertMonotonicReturn(positions)
+            assertEquals(listTop + divider, positions.last())
+            action.assertDoesNotExist()
             pin.assertDoesNotExist()
         }
     }
@@ -768,7 +733,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
             showListEnd(
                 list.copy(projectList = list.projectList.copy(rows = list.projects + empty)),
             )
-        assertTrue(emptyProjectLine().displayedBounds().top < listTop())
+        assertTrue(text("Empty").displayedBounds().top < listTop())
         assertRollbackAtEnd(distanceFromEnd = 12.dp, state = withEmpty) { prependNewPin(it) }
     }
 
@@ -1184,7 +1149,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         )
         val newInProject = text("New chat")
         val projectRow = text("Research")
-        assertDisplayed("No chats yet")
+        emptyProjectLine().assertDoesNotExist()
         newInProject.assertDoesNotExist()
         for (filterState in listOf(archived, muted)) {
             uiState.setOnIdle(filterState)
@@ -1882,12 +1847,8 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             state.update { copy(threads = threads.filterNot { it.id == MENU_CHAT_C }) }
         }
-        val end =
-            if (clip == MENU_CHAT_A) {
-                // Only part of the outgoing child was still visible when sync removed the pin.
-                assertTrue("Lost scroll anchor: $positions", positions.last() > listTop())
-                text("Show archived chats").displayedBounds().bottom
-            } else assertEmptyProjectInPlaceOf(first)
+        emptyProjectLine().assertDoesNotExist()
+        val end = if (clip == MENU_CHAT_A) listTop() else first.top
         assertEquals(end + divider, positions.last())
     }
 
@@ -1902,7 +1863,9 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
                 chatNode(MENU_CHAT_A).assertDoesNotExist()
                 upperRow.swipeLeft(durationMillis = 48)
             }
-        assertEquals(assertEmptyProjectInPlaceOf(original) + divider, positions.last())
+        emptyProjectLine().assertDoesNotExist()
+        val end = if (clipTop) listTop() else original.top
+        assertEquals(end + divider, positions.last())
     }
 
     protected fun assertReturningChildLanding(
@@ -1921,7 +1884,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         val restored = chatNode(MENU_CHAT_A).displayedBounds()
         assertEquals(original.top + clip, restored.top)
         assertEquals(original.bottom + clip, restored.bottom)
-        assertClosesOverEmptyProject(positions, restored.bottom + divider)
+        assertEquals(restored.bottom + divider, positions.last())
     }
 
     protected fun assertProjectArchivedDuringRestore(withPin: Boolean = false, clip: Dp = 0.dp) {
@@ -2111,37 +2074,8 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
     protected fun emptyProjectLine(useUnmergedTree: Boolean = false) =
         text(EMPTY_PROJECT, useUnmergedTree = useUnmergedTree)
 
-    /**
-     * As on iOS, an open project without chats shows its quiet line in the row's place, then the
-     * way to its archived chats; the rows below land under the latter.
-     */
-    protected fun assertEmptyProjectInPlaceOf(row: DpRect): Dp {
-        val empty = emptyProjectLine().displayedBounds()
-        val archived = text("Show archived chats").displayedBounds()
-        assertEquals(row.top, empty.top)
-        assertEquals(row.left, empty.left)
-        assertEquals(empty.bottom, archived.top)
-        return archived.bottom
-    }
-
     /** As on iOS, a hairline closes the projects above the first chat outside them. */
     protected fun projectsDivider(): Dp = requireVisibleItem("projects_divider").size.toDp()
-
-    /**
-     * The project empties, then a chat comes back: the next row follows the first exit, moves down
-     * once with the opening empty state, and closes onto [target] without passing it.
-     */
-    protected fun assertClosesOverEmptyProject(positions: List<Dp>, target: Dp) {
-        val dip = positions.zipWithNext().indexOfFirst { (a, b) -> b > a }.coerceAtLeast(0)
-        val turn = dip + positions.drop(dip).let { it.indexOf(it.max()) }
-        assertMonotonic("First exit: $positions", positions.take(dip + 1)) { a, b -> a >= b }
-        assertMonotonic("Empty project: $positions", positions.subList(dip, turn + 1)) { a, b ->
-            a <= b
-        }
-        // It opens one row taller than the chat it takes over.
-        assertTrue("Empty project: $positions", positions[turn] <= positions.first() + 48.dp)
-        assertSmoothClose(positions.drop(turn), target)
-    }
 }
 
 internal const val EMPTY_PROJECT = "No chats yet"

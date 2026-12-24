@@ -31,7 +31,6 @@ final class ChatSidebarTests: XCTestCase {
     let state = store.projects.currentPresentation
     let history = try XCTUnwrap(recent.projects.first { $0.project.name == "History" })
     XCTAssertTrue(try XCTUnwrap(history.expandedSection(in: state)).isEmpty)
-    XCTAssertTrue(history.hasHiddenArchivedChats)
 
     let unread = try sidebar(.unread)
     XCTAssertEqual(unread.projects.map(\.project.name), ["Launch"])

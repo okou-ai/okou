@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -61,18 +60,13 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -546,9 +540,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     @Test
     fun projectIconsMatchTheFirstFrameOfAnImmediateExpansion() {
         val expanded = mutableStateOf(emptySet<String>())
-        renderChatListScreen(state = { projectList() }, expandProjects = { expanded.value })
+        val projectChild = chat(ACTION_COLOR_CHAT_A, "Child").copy(projectId = ACTION_COLOR_PROJECT)
+        renderChatListScreen(
+            state = { projectList(projectChild) },
+            expandProjects = { expanded.value },
+        )
         val header = text("Research")
-        val child = text("No chats yet")
+        val child = text("Child")
         fun icons() = header.captureToImage().asAndroidBitmap()
         val closed = icons()
         compose.runWithManualClock {
@@ -569,12 +567,10 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             compose.activityRule.scenario.recreate()
             val dark = mutableStateOf(false)
             val filters = mutableListOf<ChatListFilter>()
-            val archived =
-                chat(ACTION_COLOR_CHAT_A, "Child")
-                    .copy(projectId = ACTION_COLOR_PROJECT, archived = true)
+            val archived = chat(ACTION_COLOR_CHAT_A, "Archived").copy(archived = true)
             renderChatListScreen(
                 dark = { dark.value },
-                state = { projectList(archived, chat(ACTION_COLOR_CHAT_B, "Next")) },
+                state = { projectList(archived) },
                 expandProjects = { setOf(ACTION_COLOR_PROJECT) },
                 selectFilter = { filters += it },
             )
@@ -584,7 +580,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 compose.runOnIdle { dark.value = isDark }
                 val tokens = okouColors(isDark).tokens
                 val quiet = tokens.mutedForeground
-                text("No chats yet").assertIsDisplayed()
+                text("Your inbox is empty").assertIsDisplayed()
                 action.assertIsDisplayed().assertIsEnabled()
                 assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
                 action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -608,8 +604,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             newChatEnabled = { enabled.value },
             expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
-        text("No chats yet").assertIsDisplayed()
-        // No chat was archived from it, so the line stands alone.
+        text("No chats yet").assertDoesNotExist()
         text("Show archived chats").assertDoesNotExist()
         val project = text("Research")
         project.performSemanticsAction(SemanticsActions.OnLongClick)
@@ -617,67 +612,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         compose.runOnIdle { enabled.value = true }
         text("New chat").performClick()
         compose.runOnIdle { assertEquals(listOf<String?>(ACTION_COLOR_PROJECT), chats) }
-    }
-
-    @Test
-    fun swipeHandoffPreviewMatchesTheSettledEmptyProjectColor() {
-        val child = chat(ACTION_COLOR_CHAT_A, "Child").copy(projectId = ACTION_COLOR_PROJECT)
-        val following = chat(ACTION_COLOR_CHAT_B, "Next")
-        val uiState = mutableStateOf(projectList(child, following))
-        var archived = false
-        renderChatListScreen(
-            state = { uiState.value },
-            expandProjects = { setOf(ACTION_COLOR_PROJECT) },
-            performRowAction = { id, action ->
-                assertEquals(ACTION_COLOR_CHAT_A, id)
-                assertEquals(ChatRowAction.Archive, action)
-                archived = true
-                uiState.value =
-                    uiState.value.copy(threads = listOf(child.copy(archived = true), following))
-                true
-            },
-        )
-        val list = tag("chat_list")
-        val listBounds = list.getUnclippedBoundsInRoot()
-        val slotBounds =
-            compose.onNodeWithTag("chat_$ACTION_COLOR_CHAT_A").getUnclippedBoundsInRoot()
-        val quiet = okouColors(dark = false).tokens.mutedForeground
-        var lastPreviewPixels: PixelMap? = null
-        compose.runWithManualClock {
-            compose.onNodeWithTag("chat_$ACTION_COLOR_CHAT_A").performTouchInput {
-                // A full swipe, as on iOS: past half the row from beside its end edge.
-                val start = centerRight - Offset(8.dp.toPx(), 0f)
-                swipe(start, start - Offset(300.dp.toPx(), 0f))
-            }
-            assertTrue("Expected swipe gesture to commit Archive action", archived)
-            // Step across the Short4 (200ms) handoff and inspect the last frame before the
-            // interactive row replaces the inert preview, after Short3 (150ms) has faded ChatRow
-            // out completely and brought replacingChat to full opacity.
-            repeat(25) {
-                advanceFrame()
-                if (!hasAny(hasText("No chats yet"))) {
-                    lastPreviewPixels = list.captureToImage().toPixelMap()
-                }
-            }
-        }
-        val previewPixels =
-            checkNotNull(lastPreviewPixels) { "Expected a pre-settlement swipe-handoff preview" }
-        val slotX =
-            ((slotBounds.left - listBounds.left).value.roundToInt() + 10) until
-                ((slotBounds.right - listBounds.left).value.roundToInt() - 10)
-        val slotY =
-            ((slotBounds.top - listBounds.top).value.roundToInt() + 4) until
-                ((slotBounds.bottom - listBounds.top).value.roundToInt() - 4)
-        assertTrue(
-            "Expected the quiet text in the swipe-handoff preview",
-            previewPixels.containsColorIn(
-                quiet,
-                xRange = slotX,
-                yRange = slotY,
-                tolerance = EXACT_CHANNEL_TOLERANCE,
-            ),
-        )
-        text("No chats yet").assertIsDisplayed()
     }
 
     @Test

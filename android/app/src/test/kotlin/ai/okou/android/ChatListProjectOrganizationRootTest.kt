@@ -442,8 +442,11 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
                 releaseWrite.countDown()
                 waitExists(createdProject())
-                node(createdProject()).assertIsDisplayed().assertIsFocused()
-                text("No chats yet").assertIsDisplayed()
+                node(createdProject())
+                    .assertIsDisplayed()
+                    .assertIsFocused()
+                    .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+                text("No chats yet").assertDoesNotExist()
                 text("Show all chats").assertDoesNotExist()
                 assertDisplayed("Native history reply")
 
@@ -593,7 +596,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         }
         waitExists(createdProject())
         field.assertDoesNotExist()
-        assertDisplayed("No chats yet")
+        node(createdProject()).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+        text("No chats yet").assertDoesNotExist()
         assertEquals(1, writes.get())
         assertEquals(2, lookups.get())
     }

@@ -74,7 +74,6 @@ internal data class ChatListSection(
     val firstRow: Int,
     val collapsed: Boolean,
     val provisionalChats: List<ProvisionalChat>,
-    val showsEmptyProjectAction: Boolean,
     /**
      * As on iOS, a hairline closes the projects before the first chats outside them, or before the
      * inbox's empty line. It has its own lazy item ahead of this section's rows.
@@ -87,12 +86,7 @@ internal data class ChatListSection(
         get() = if (group.project == null) firstRow else firstRow + 1
 
     val childRowCount: Int
-        get() =
-            when {
-                collapsed -> 0
-                showsEmptyProjectAction -> 1
-                else -> group.threads.size + provisionalChats.size
-            }
+        get() = if (collapsed) 0 else group.threads.size + provisionalChats.size
 
     val pinTail =
         if (collapsed) -1 else group.pinnedTailIndex(hasProvisional = provisionalChats.isNotEmpty())
@@ -115,13 +109,7 @@ internal fun chatListSections(
     val sections = groups.map { group ->
         val collapsed = group.project != null && group.project.id !in expandedProjectIds
         val provisional = provisionalByProject[group.projectId].orEmpty()
-        val showsEmptyProjectAction =
-            hasConfirmedChatList &&
-                group.project != null &&
-                !collapsed &&
-                group.threads.isEmpty() &&
-                provisional.isEmpty()
-        val section = ChatListSection(group, row, collapsed, provisional, showsEmptyProjectAction)
+        val section = ChatListSection(group, row, collapsed, provisional)
         row = section.firstChatRow + section.childRowCount
         section
     }
