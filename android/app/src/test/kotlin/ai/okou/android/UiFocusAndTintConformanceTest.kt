@@ -466,6 +466,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         // Sample just the two icon slots, independent of the title and trailing activity: in RTL
         // the folder's 22dp status column sits 10dp right of the title, and the 20dp chevron
         // ends the row inside its 12dp padding on the left.
+        val folderSize = with(compose.density) { 22.dp.roundToPx() }
         fun icons() =
             with(compose.density) {
                 val image = project.captureToImage().toPixelMap()
@@ -475,20 +476,22 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                         for (x in left until left + size) add(image[x, y])
                     }
                 }
-                val folderLeft = (title.right - header.left + 10.dp).roundToPx()
-                val column = 22.dp.roundToPx()
-                // At mdpi the 20 dp Lucide tab and base cross rows 2 and 16 of the icon.
-                // Check for ink along each edge without pinning the moving cover to a pixel.
-                val top = (image.height - 20.dp.roundToPx()) / 2
-                for (y in listOf(top + 2, top + 16)) {
-                    image.assertColor(
-                        okouColors(dark = false).tokens.mutedForeground,
-                        xRange = folderLeft until folderLeft + column,
-                        yRange = y..y,
-                    )
-                }
-                listOf(slot(folderLeft, column), slot(12.dp.roundToPx(), 20.dp.roundToPx()))
+                listOf(
+                    slot((title.right - header.left + 10.dp).roundToPx(), folderSize),
+                    slot(12.dp.roundToPx(), 20.dp.roundToPx()),
+                )
             }
+        // Measure the tab and base against the resting glyph in the same row. Text layout can
+        // shift the whole icon by a pixel relative to the center of the header.
+        fun folderEdges(frame: List<List<Color>>): IntRange {
+            val tint = okouColors(dark = false).tokens.mutedForeground
+            val rows =
+                frame.first().chunked(folderSize).map { row ->
+                    row.any { isColorClose(it, tint, tolerance = 0.04f) }
+                }
+            assertTrue("Expected visible folder strokes", true in rows)
+            return rows.indexOf(true)..rows.lastIndexOf(true)
+        }
         fun toggle(expand: Boolean) {
             val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
             val next = if (expand) SemanticsActions.Collapse else SemanticsActions.Expand
@@ -516,6 +519,10 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             toggle(expand = true)
             advance(80)
             val reversing = icons()
+            val edges = folderEdges(closed)
+            for (frame in listOf(opening, open, closing, reversing)) {
+                assertEquals("Folder tab and base stay fixed", edges, folderEdges(frame))
+            }
             for (i in closed.indices) {
                 assertTrue("Icon $i continues moving", reversing[i] != closing[i])
                 assertTrue(
