@@ -17,6 +17,21 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1031.0](https://github.com/okou-ai/okou/compare/core-v8.1030.2...core-v8.1031.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+* **core:** enable holiday templates for everyone ([#59167](https://github.com/okou-ai/okou/issues/59167)) ([c73184d](https://github.com/okou-ai/okou/commit/c73184db40eaed9ad08804dda4473bc239edf11a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.0
+
 ## [8.1030.2](https://github.com/okou-ai/okou/compare/core-v8.1030.1...core-v8.1030.2) (2026-12-24)
 
 

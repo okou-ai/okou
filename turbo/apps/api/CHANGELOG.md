@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.113.0](https://github.com/okou-ai/okou/compare/api-v3.112.5...api-v3.113.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+* **mail:** offer optional gmail bounce checks after sending ([#58823](https://github.com/okou-ai/okou/issues/58823)) ([304a1b6](https://github.com/okou-ai/okou/commit/304a1b6395448cf3d3ad041cf643946676bfe3fa))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.0
+    * @okouai/core bumped to 8.1031.0
+    * @okouai/db bumped to 3.52.14
+    * @okouai/pi-agent-runtime bumped to 1.59.49
+
 ## [3.112.5](https://github.com/okou-ai/okou/compare/api-v3.112.4...api-v3.112.5) (2026-12-24)
 
 

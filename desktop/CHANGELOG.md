@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.0](https://github.com/okou-ai/okou/compare/desktop-v1.51.1...desktop-v1.52.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** guide chrome extension setup one step at a time ([#59198](https://github.com/okou-ai/okou/issues/59198)) ([58875a9](https://github.com/okou-ai/okou/commit/58875a9c885f8791e45c0d674e6359152035019a))
+
 ## [1.51.1](https://github.com/okou-ai/okou/compare/desktop-v1.51.0...desktop-v1.51.1) (2026-12-24)
 
 

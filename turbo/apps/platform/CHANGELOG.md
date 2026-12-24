@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1355.0](https://github.com/okou-ai/okou/compare/app-v0.1354.3...app-v0.1355.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+* **mail:** offer optional gmail bounce checks after sending ([#58823](https://github.com/okou-ai/okou/issues/58823)) ([304a1b6](https://github.com/okou-ai/okou/commit/304a1b6395448cf3d3ad041cf643946676bfe3fa))
+
+
+### Bug Fixes
+
+* **app:** derive device task continuation from access and chat receipts ([#59162](https://github.com/okou-ai/okou/issues/59162)) ([bc79463](https://github.com/okou-ai/okou/commit/bc7946326a8fb22c9e791740493d6831d7dca5c6))
+* **app:** keep the reply avatar blank while model details load ([#59177](https://github.com/okou-ai/okou/issues/59177)) ([8b24938](https://github.com/okou-ai/okou/commit/8b24938f9b01ab1b2ca5e6fba4d36f2b0c7bc1e1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.0
+    * @okouai/core bumped to 8.1031.0
+    * @okouai/ui bumped to 1.34.5
+
 ## [0.1354.3](https://github.com/okou-ai/okou/compare/app-v0.1354.2...app-v0.1354.3) (2026-12-24)
 
 
