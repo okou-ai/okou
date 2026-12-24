@@ -13,6 +13,44 @@ import { prepareProfile } from "./profile.mjs";
 
 const documents = {
   "/writer": "<textarea autofocus>unfinished draft</textarea>",
+  "/compose": `
+    <title>Draft</title>
+    <label>Title<input form="post"></label>
+    <form id="post">
+      <input type="image" alt="Preview" width="80" height="24">
+      <button>Publish</button>
+    </form>
+    <form><input type="search"><button>Send</button></form>
+    <output></output>
+    <script>
+      const trace = document.querySelector("output");
+      trace.textContent = Array.from(document.querySelectorAll(":default"), el => el.type).join(",");
+      for (const name of ["focus", "blur", "keydown", "keypress", "beforeinput", "click", "submit", "keyup"])
+        window.addEventListener(name, e => {
+          trace.textContent += " " + name + "/" + (e.target.type || e.target.nodeName);
+        }, true);
+      const title = document.querySelector("input");
+      const other = document.querySelector("input[type=search]");
+      title.onkeydown = e => {
+        if (!e.isTrusted || e.keyCode !== 13 || document.activeElement !== title)
+          document.title += " wrong key";
+        if (title.value === "redirect") other.focus();
+        if (title.value === "replace") document.querySelector("input[type=image]").remove();
+      };
+      title.onbeforeinput = e => {
+        if (e.inputType === "insertLineBreak" && title.value === "cancel") {
+          e.preventDefault();
+          document.title += " cancelled";
+        }
+      };
+      window.addEventListener("keypress", e => {
+        if (e.target === other) document.title += " sent";
+      }, true);
+      document.onsubmit = e => {
+        e.preventDefault();
+        document.title += " " + (e.submitter?.alt || "wrong") + "-" + title.value;
+      };
+    </script>`,
   "/amount": `
     <form><label>Amount<input type="number" name="amount" step="any" value="7"></label><button>Save</button></form>
     <script>
@@ -232,6 +270,40 @@ function connectHost(base) {
     await rejected(() => replace("999"), "NUMBER_CHANGED");
     await rejected(() => fill("999"), "Number changed");
   }
+  async function pressEnter(cdp) {
+    for (const type of ["keyDown", "keyUp"])
+      await cdp("Input.dispatchKeyEvent", { type, key: "Enter" });
+  }
+  async function formEnter(cdp) {
+    const compose = () => cdp("Page.navigate", { url: base + "/compose" });
+    await compose();
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const enter = async (value) => {
+      await replaceField(cdp, "textbox", value);
+      await pressEnter(cdp);
+    };
+    try {
+      await enter("first");
+      await enter("cancel");
+      await enter("second");
+      if (
+        (await action("page.read", { tab })).title !==
+        "Draft Preview-first cancelled Preview-second"
+      )
+        throw Error("Chrome did not handle repeated Enter on the preview form");
+    } catch (error) {
+      const { title, text } = await action("page.read", { tab });
+      throw Error([error.message, navigator.userAgent, title, text].join("\n"));
+    }
+
+    for (const change of ["redirect", "replace"]) {
+      await compose();
+      await rejected(() => enter(change), "ENTER_UNCONFIRMED");
+      const current = (await request("tabs")).tabs.find((t) => t.busy).id;
+      if ((await action("page.read", { tab: current })).title !== "Draft")
+        throw Error("A changed target received the submission");
+    }
+  }
   async function search(cdp) {
     await cdp("Page.navigate", { url: base + "/search" });
     const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
@@ -275,6 +347,33 @@ function connectHost(base) {
     if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
       throw Error("User draft changed");
   }
+  async function backgroundPage() {
+    const binding = crypto.randomUUID();
+    await request("bind", binding, { newTab: true, title: "Research" });
+    const cdp = async (method, params = {}) =>
+      (await request("cdp", binding, { method, params })).result;
+    await cdp("Runtime.enable");
+    return { binding, cdp };
+  }
+  async function takeover(editorId) {
+    const { binding, cdp } = await backgroundPage();
+    await cdp("Page.navigate", { url: base + "/compose" });
+    await replaceField(cdp, "textbox", "initial");
+    await pressEnter(cdp);
+    const [compose] = await chrome.tabs.query({ url: base + "/compose" });
+    if (compose.active || !(await chrome.tabs.get(editorId)).active)
+      throw Error("Form Enter activated its tab");
+    // User takeover is permanent for this binding, including after a new
+    // navigation and even after the tab is back in the background.
+    await chrome.tabs.update(compose.id, { active: true });
+    await chrome.tabs.update(editorId, { active: true });
+    await cdp("Page.navigate", { url: base + "/compose" });
+    await replaceField(cdp, "textbox", "review");
+    await rejected(() => pressEnter(cdp), "FORM_ENTER_UNSUPPORTED");
+    if ((await chrome.tabs.get(compose.id)).title !== "Draft")
+      throw Error("A previously active tab submitted a form");
+    await request("release", binding);
+  }
   async function exercise(hello) {
     const { before } = await chrome.storage.local.get("before");
     if (before) {
@@ -286,6 +385,8 @@ function connectHost(base) {
       });
       if (active.id !== before.editor || !(await verifyEditor(active.id)))
         throw Error("Reload interrupted the editor");
+      // Deliberately switching tabs ends the uninterrupted editing test.
+      await takeover(active.id);
       return fetch(base + "/pass", { method: "POST" });
     }
     const editor = await chrome.tabs.create({
@@ -294,17 +395,10 @@ function connectHost(base) {
     });
     while ((await chrome.tabs.get(editor.id)).status !== "complete")
       await new Promise((resolve) => setTimeout(resolve, 30));
-    const binding = crypto.randomUUID();
-    await request("bind", binding, { newTab: true, title: "Research" });
-    const cdp = async (method, params = {}) =>
-      (await request("cdp", binding, { method, params })).result;
-    await cdp("Runtime.enable");
+    const { cdp } = await backgroundPage();
     await billing(cdp);
     await numbers(cdp);
     await search(cdp);
-    await cdp("Page.navigate", { url: base + "/source" });
-    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
-    const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
     await chrome.scripting.executeScript({
       target: { tabId: editor.id },
       func: () => {
@@ -321,6 +415,15 @@ function connectHost(base) {
     });
     if (!(await verifyEditor(editor.id)))
       throw Error("Editor did not acquire focus");
+    await formEnter(cdp);
+    if (
+      !(await verifyEditor(editor.id)) ||
+      !(await chrome.tabs.get(editor.id)).active
+    )
+      throw Error("Form Enter interrupted the foreground editor");
+    await cdp("Page.navigate", { url: base + "/source" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
     // Keep the panel closed throughout. A moved or relabeled field must
     // reject the in-flight upload even when name, id and accept still match.
     async function attach(change) {

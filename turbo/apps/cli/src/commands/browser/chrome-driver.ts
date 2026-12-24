@@ -112,6 +112,8 @@ function driverError(reason?: string) {
   switch (reason) {
     case "FORM_ENTER_UNSUPPORTED":
       return "Enter was not sent to this form. Inspect the page. Only click a specific control if the requested action is clear.";
+    case "ENTER_UNCONFIRMED":
+      return "Enter delivery unconfirmed. Inspect the page and do not replay Enter or submit again.";
     case "CLICK_UNCONFIRMED":
       return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
     case "NAVIGATION_PENDING":
