@@ -673,7 +673,9 @@ internal class NativeCaseScope(
         desc(R.string.chat_search_short).click()
         chooseSearchType(R.string.chat_search_artifacts)
         desc(ArtifactsR.string.artifact_type_filter).click()
+        val filesFilter = app.pkgText(ArtifactsR.string.artifact_filter_files)
         text(ArtifactsR.string.artifact_filter_files).click()
+        check(device.waitGone(filesFilter)) { "Artifact filter menu did not close" }
         clickArtifactRow(title)
     }
 
