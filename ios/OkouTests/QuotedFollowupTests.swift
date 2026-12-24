@@ -9,6 +9,22 @@ import XCTest
 
 @MainActor
 final class QuotedFollowupTests: XCTestCase {
+  func testQuotingInlineCodePreservesOrderNumbersAndFullCommitIDs() async throws {
+    let cache = MessageMarkdownCache(baseURL: try XCTUnwrap(URL(string: "https://chat.invalid")))
+    let first = "20261224000123456789"
+    let second = "20261224987654321000"
+    let commit = "ec1d71f8efbfafff8a876b59dbafec43beadb02b"
+    let message = output("Orders `\(first)` and `\(second)` in `\(commit)`")
+    let content = await cache.content(for: message.text)
+    let visible = String(content.characters)
+    XCTAssertEqual(visible, "Orders \(first) and \(second) in \(commit)")
+
+    let selection = try XCTUnwrap(
+      ChatFeedbackSelection(
+        message: message, range: (visible as NSString).range(of: second), visibleText: visible))
+    XCTAssertEqual(selection.quote, second)
+  }
+
   func testQuotedOnlyRetryKeepsItsCanonicalSourceAndTheNextDraft() async throws {
     let fixture = AttachmentFlowFixture(failSend: true)
     let conversation = fixture.conversation()
