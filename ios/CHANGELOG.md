@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.130.2](https://github.com/okou-ai/okou/compare/ios-v0.130.1...ios-v0.130.2) (2026-12-24)
+
+
+### CI
+
+* **ios:** reuse verified checks for metadata-only releases ([#59295](https://github.com/okou-ai/okou/issues/59295)) ([8007d67](https://github.com/okou-ai/okou/commit/8007d6764237c427cf1475fe328033c1c3aab001))
+
+
+### Performance Improvements
+
+* **ios:** optimize okou avatar idle rig, scroll pause, and work header ([#59268](https://github.com/okou-ai/okou/issues/59268)) ([ff55217](https://github.com/okou-ai/okou/commit/ff552170160b77d7720b5b5a09ed079363044a11))
+
 ## [0.130.1](https://github.com/okou-ai/okou/compare/ios-v0.130.0...ios-v0.130.1) (2026-12-24)
 
 

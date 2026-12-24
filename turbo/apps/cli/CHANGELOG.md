@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.62.14](https://github.com/okou-ai/okou/compare/cli-v11.62.13...cli-v11.62.14) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** keep Mac Chrome bindings alive during snapshot bursts ([#59250](https://github.com/okou-ai/okou/issues/59250)) ([0994102](https://github.com/okou-ai/okou/commit/0994102adef5c2881e628ca30084fed3e23c139b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.109.3
+    * @okouai/core bumped to 8.1032.4
+    * @okouai/pi-agent-runtime bumped to 1.59.54
+
 ## [11.62.13](https://github.com/okou-ai/okou/compare/cli-v11.62.12...cli-v11.62.13) (2026-12-24)
 
 
