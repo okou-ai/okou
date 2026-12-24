@@ -6,7 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: Full commit SHA containing the app and temporary recipe
+        description: >-
+          Full recipe commit SHA. Keep it at the branch tip until
+          "Verify trusted capture target for shared R2 caches" finishes.
         type: string
         required: true
       script_path:
@@ -68,6 +70,40 @@ jobs:
       - name: Verify checked-out source
         shell: bash
         run: test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+      - name: Verify trusted capture target for shared R2 caches
+        id: target-trust
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF:-}" == refs/heads/dependabot/* ]]; then
+            echo "::warning::Skipping live R2 Gradle cache and emulator snapshot on Dependabot branch"
+            exit 0
+          fi
+          if [[ "$TARGET_SHA" == "$GITHUB_SHA" ]]; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only start a live credentialed R2 proxy or mint an AVD download URL when TARGET_SHA
+          # belongs to main or the head of a non-Dependabot branch in this repository.
+          if compare_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...main" 2>/dev/null) &&
+             jq -e '(.status == "ahead" or .status == "identical") and .behind_by == 0' <<< "$compare_json" >/dev/null 2>&1; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if branches_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/branches-where-head" 2>/dev/null) &&
+             jq -e 'arrays and any(.[]; (.name | type == "string") and (.name | startswith("dependabot/") | not))' <<< "$branches_json" >/dev/null 2>&1 &&
+             target_commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA" 2>/dev/null) &&
+             jq -e '(.author.login // "") != "dependabot[bot]" and (.committer.login // "") != "dependabot[bot]"' <<< "$target_commit_json" >/dev/null 2>&1; then
+            echo "trusted=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::warning::Skipping live R2 Gradle cache and emulator snapshot because target commit is not on main or the head of a non-Dependabot repository branch"
       - name: Fetch complete history for Android versionCode
         # Count the target's ancestors without downloading unrelated branches, tags or trees.
         run: >-
@@ -139,40 +175,6 @@ jobs:
             fi
           fi
           GRADLE_CACHE_HELPER_FETCH_MS="$helper_ms" python3 -I "$RUNNER_TEMP/gradle-cache.py" restore
-      - name: Verify trusted capture target for shared R2 caches
-        id: target-trust
-        if: >-
-          github.actor != 'dependabot[bot]' &&
-          (github.event_name != 'pull_request' ||
-          (github.event.pull_request.user.login != 'dependabot[bot]' &&
-          github.event.pull_request.head.repo.full_name == github.repository))
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "${GITHUB_REF:-}" == refs/heads/dependabot/* ]]; then
-            echo "::warning::Skipping live R2 Gradle cache and emulator snapshot on Dependabot branch"
-            exit 0
-          fi
-          if [[ "$TARGET_SHA" == "$GITHUB_SHA" ]]; then
-            echo "trusted=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # Only start a live credentialed R2 proxy or mint an AVD download URL when TARGET_SHA
-          # belongs to main or the head of a non-Dependabot branch in this repository.
-          if compare_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/compare/$TARGET_SHA...main" 2>/dev/null) &&
-             jq -e '(.status == "ahead" or .status == "identical") and .behind_by == 0' <<< "$compare_json" >/dev/null 2>&1; then
-            echo "trusted=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if branches_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/branches-where-head" 2>/dev/null) &&
-             jq -e 'arrays and any(.[]; (.name | type == "string") and (.name | startswith("dependabot/") | not))' <<< "$branches_json" >/dev/null 2>&1 &&
-             target_commit_json=$(timeout 10s gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA" 2>/dev/null) &&
-             jq -e '(.author.login // "") != "dependabot[bot]" and (.committer.login // "") != "dependabot[bot]"' <<< "$target_commit_json" >/dev/null 2>&1; then
-            echo "trusted=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "::warning::Skipping live R2 Gradle cache and emulator snapshot because target commit is not on main or the head of a non-Dependabot repository branch"
       - name: Start R2 Gradle build cache proxy
         id: r2-gradle-cache
         if: >-

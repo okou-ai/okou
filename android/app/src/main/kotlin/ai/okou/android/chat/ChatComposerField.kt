@@ -84,6 +84,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
@@ -421,6 +422,8 @@ internal fun ChatComposerField(
     val controller = remember(input, model, target) { ComposerTextController(input, model, target) }
     DisposableEffect(controller) { onDispose { controller.synchronize() } }
     val options = rememberComposerOptions(target.key)
+    // The picker snapshots even an unfocused draft. Only a pending focus return keeps it open.
+    val keepEditorOpen = options.value.restoreEditor
     // The menu takes focus, but a just-emptied gap still owns the pending edit.
     val retainedBlockId = options.value.blockId ?: focusedBlockId
     val activeBlock =
@@ -554,8 +557,9 @@ internal fun ChatComposerField(
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
     var openVisualization by remember(editorKey) { mutableStateOf(false) }
-    var inputBeforeOptions by
-        remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
+    // Clearing focus collapses the native selection. Keep its original range and bindings
+    // across rotation without putting the draft into the Activity's saved state.
+    var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
     val hasDraft = state.hasDraft
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
@@ -744,12 +748,23 @@ internal fun ChatComposerField(
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?) {
-        if (!editingEnabled || activeController !== latestActiveController) return
-        if (visit != null && visit.draft != activeInput.draftPosition()) return
-        val current = activeController.snapshot() ?: return
-        activeController.applyEdit(change(current) ?: return)
+    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?): Boolean {
+        if (!editingEnabled || activeController !== latestActiveController) return false
+        if (visit != null && visit.draft != activeInput.draftPosition()) return false
+        val current = activeController.snapshot() ?: return false
+        activeController.applyEdit(change(current) ?: return false)
         dismissedSuggestionInput = activeInput.draftPosition()
+        return true
+    }
+    fun insertTemplate(template: ComposerMentionTarget.Template): Boolean {
+        val before = inputBeforeOptions ?: return false
+        if (!model.uiState.value.canInsertTemplate(target)) return false
+        val inserted = editFromPicker { current ->
+            if (before.content == current.content) before.insertTemplate(template) else null
+        }
+        // A same-title replacement must keep the new caret, too.
+        if (inserted) inputBeforeOptions = null
+        return inserted
     }
     fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) = editFromPicker { current ->
         if (token != null && current.workflowToken() != token) return@editFromPicker null
@@ -828,7 +843,7 @@ internal fun ChatComposerField(
             inputMode.inputMode == InputMode.Touch &&
             latestActiveInput.text.isEmpty() &&
             !state.hasFeedback &&
-            inputBeforeOptions == null &&
+            !keepEditorOpen &&
             destinationPanel == null &&
             destinationReturn == null &&
             compactWorkflow == null &&
@@ -1191,8 +1206,7 @@ internal fun ChatComposerField(
         canOpen &&
             (hasText ||
                 state.hasFeedback ||
-                tray == null &&
-                    (anyEditorFocused || inputBeforeOptions != null || target.suggestionId != null))
+                tray == null && (anyEditorFocused || keepEditorOpen || target.suggestionId != null))
     val ownExpansion =
         OkouComposerSurfaceDefaults.expansion(
             surfaceOpen,
@@ -1472,21 +1486,25 @@ internal fun ChatComposerField(
                         },
                         onOpen = {
                             synchronizeAll()
-                            inputBeforeOptions =
-                                latestActiveInput.draftPosition().takeIf { anyEditorFocused }
+                            inputBeforeOptions = latestActiveController.snapshot()
                             dismissSuggestions()
                         },
                         onRestoreEditor = {
                             val previous = inputBeforeOptions
-                            val editor = latestActiveInput
-                            if (previous != null && previous.text == editor.text) {
-                                editor.select(previous.selection)
+                            if (
+                                previous != null &&
+                                    previous.content == latestActiveController.snapshot()?.content
+                            ) {
+                                latestActiveInput.select(previous.selection)
                             }
                             inputBeforeOptions = null
                         },
                         attachmentPickerActive = attachmentPicker?.active == true,
                         clearDraft = if (!draftEmpty && editingEnabled) ::clearDraft else null,
                         showModelRow = !canOpen && !modelInCapsule,
+                        templateEnabled =
+                            activeEditorReady && !workspacePreparing && state.canInsertTemplate,
+                        selectTemplate = ::insertTemplate,
                         pickAttachment =
                             attachmentPicker?.let { picker ->
                                 { photos ->
@@ -1997,6 +2015,7 @@ internal data class ComposerTargetSlice(
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
     val visualization: VisualizationSelection? = null,
     val canEditVisualization: Boolean = false,
+    val canInsertTemplate: Boolean = false,
 ) {
     val hasFeedback: Boolean
         get() = feedbackCount > 0
@@ -2027,6 +2046,7 @@ internal fun rememberComposerTargetSlice(
                 editorBlocks = draft?.editorBlocks().orEmpty(),
                 visualization = state.visualization(target),
                 canEditVisualization = state.canEditVisualization(target),
+                canInsertTemplate = state.canInsertTemplate(target),
             )
         }
     }

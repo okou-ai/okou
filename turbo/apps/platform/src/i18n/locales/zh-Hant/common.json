@@ -45,8 +45,7 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "pending": "待執行",
-      "title": "執行計畫"
+      "pending": "待執行"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "執行中",
       "search": "搜尋中",
       "thinking": "思考中",
-      "title": "子 Agent",
       "tool": "使用工具",
       "writing": "撰寫中"
     },
@@ -1985,6 +1983,7 @@
       "open": "開啟網站",
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",
+      "summary": "聖誕賀卡與網頁",
       "title": "聖誕創作工廠",
       "together": {
         "description": "在雪地留言，和朋友一起點亮聖誕樹。",

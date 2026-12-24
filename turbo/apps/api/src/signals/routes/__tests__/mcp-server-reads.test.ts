@@ -432,6 +432,24 @@ async function scopedTokensWithMessage() {
 }
 
 describe("thin MCP Web adapters", () => {
+  it("returns an empty initial thread list only with chat read access", async () => {
+    const { token, issue } = await createHarness().memberWithToken();
+    const name = "get_chat_thread_list";
+    const empty = await mcpCall(token, name);
+    expect(empty.structuredContent).toStrictEqual({
+      snapshot: { chatThreads: [], latestEventId: null, latestSeqId: null },
+      events: [],
+      hasMore: false,
+    });
+    expect(empty.content).toStrictEqual([
+      { type: "text", text: JSON.stringify(empty.structuredContent) },
+    ]);
+    const limited = issue({ scope: "user:org:read okou:project:read" });
+    await expect(
+      mcpRpc(limited, "tools/call", { name, arguments: {} }),
+    ).resolves.toHaveProperty("error");
+  });
+
   it("mcp-server-reads-006 returns the unmodified Web project and model lists", async () => {
     const { token } = await createHarness().memberWithToken();
 

@@ -198,6 +198,8 @@ test(
       executablePath: process.env.CHROME_BIN,
       channel: "chromium",
       args: [
+        // Match the native surface to the Retina screenshot's device scale.
+        "--force-device-scale-factor=2",
         "--disable-extensions-except=" + extension,
         "--load-extension=" + extension,
       ],
@@ -458,6 +460,66 @@ test(
         assert.equal(await cli("get", "text", ref("Edit")), "Edit");
         await cli("click", ref("Edit"));
         assert.equal(await page.title(), "Repeated!");
+      },
+    );
+    await t.test(
+      "the activity glow is smooth on a wide Retina display",
+      async () => {
+        // Start on a blank page with a still glow and no interaction markers.
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.bringToFront();
+        // Resize the actual window too. Emulation alone can tile the old
+        // 1280-pixel surface across a 3840-pixel screenshot.
+        const viewport = { width: 1920, height: 960 };
+        await page.setViewportSize(viewport);
+        const session = await browser.newCDPSession(page);
+        await session.send("Emulation.setDeviceMetricsOverride", {
+          ...viewport,
+          deviceScaleFactor: 2,
+          mobile: false,
+        });
+        await page.route("https://shop.test/glow", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: "<!doctype html><title>Glow</title>",
+          }),
+        );
+        await page.goto("https://shop.test/glow");
+        await page.locator("html > [inert]").waitFor();
+        // Capture the user's view. The driver's own screenshot hides the glow.
+        const { data } = await session.send("Page.captureScreenshot", {
+          clip: { x: 0, y: 0, width: viewport.width, height: 40, scale: 1 },
+        });
+        const glow = await page.evaluate(async (png) => {
+          const img = new Image();
+          img.src = "data:image/png;base64," + png;
+          await img.decode();
+          const ctx = new OffscreenCanvas(img.width, 80).getContext("2d");
+          ctx.drawImage(img, 0, 0);
+          const { data } = ctx.getImageData(0, 0, img.width, 80);
+          const red = (x, y) => data[4 * (y * img.width + x)];
+          // Across the diagonal the two neighbors lie tangent to the curve.
+          // A stair step or a double-painted join creates a local spike.
+          let corner = 0;
+          for (let i = 1; i < 64; i++) {
+            const mean = (red(i - 1, i + 1) + red(i + 1, i - 1)) / 2;
+            corner = Math.max(corner, Math.abs(red(i, i) - mean));
+          }
+          let edge = 0;
+          for (let x = 150; x < img.width - 150; x++)
+            edge = Math.max(edge, Math.abs(red(x, 6) - red(x - 1, 6)));
+          return {
+            width: img.width,
+            contrast: red(60, 60) - red(0, 0),
+            corner,
+            edge,
+          };
+        }, data);
+        assert.equal(glow.width, viewport.width * 2);
+        const { contrast, corner, edge } = glow;
+        assert.ok(contrast > 100, "the blue rim fades into the page");
+        assert.ok(corner <= 2.5, `corner spike: ${corner}`);
+        assert.ok(edge <= 3, `edge color jump: ${edge}`);
       },
     );
     await cli("close");

@@ -112,13 +112,8 @@ final class MessageArtifactResources {
       let (resolved, file) = try await service.thumbnail(artifact, webURL: webURL, size: size)
       var data: Data?
       if let file {
-        let pixels =
-          switch size {
-          case .standard: 800
-          case .galleryStrip: 128
-          case .galleryFrame: 2048
-          }
-        data = await AttachmentFileImporter.shared.thumbnail(file.url, maximumPixelSize: pixels)
+        data = await AttachmentFileImporter.shared.thumbnail(
+          file.url, maximumPixelSize: size.maximumPixelSize, maximumWidth: size.maximumWidth)
       }
       if data == nil, resolved.kind == .video, size != .galleryStrip {
         let playback = try await service.resolve(resolved)

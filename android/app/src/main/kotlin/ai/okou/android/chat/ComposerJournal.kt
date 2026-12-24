@@ -482,6 +482,12 @@ internal constructor(
         return choice.selection.takeUnless { event == pending?.eventId }
     }
 
+    internal fun canInsertTemplate(target: ComposerTarget): Boolean =
+        journal != null &&
+            target.suggestionId == null &&
+            sync(target) != ComposerSync.Unsupported &&
+            (target.fork == null || canAddFeedback(target))
+
     internal fun canEditVisualization(target: ComposerTarget): Boolean =
         journal != null &&
             target.suggestionId == null &&

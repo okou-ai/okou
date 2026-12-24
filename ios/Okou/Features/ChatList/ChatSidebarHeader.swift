@@ -17,16 +17,13 @@ struct ChatSidebarHeader: View {
   let updatingChats: Bool
   /// Whether the workspace requires an update, from the workspace state the sidebar resolves.
   let needsUpgrade: Bool
-  let close: () -> Void
   let newProject: () -> Void
 
   private var workspaceName: String {
     authentication.workspacePresentation(workspaceID, in: memberships)?.name ?? "Workspace"
   }
 
-  /// As Slack's: the workspace's logo as a glass button that opens the switcher, its name
-  /// beside it with no arrow, and on the right the chat filter and the way back to the chat in
-  /// one glass group. The name leaves once rows scroll under the bar; the glass buttons stay.
+  /// The workspace name fades as rows scroll under the bar. Both glass controls stay visible.
   var body: some View {
     HStack(spacing: OkouSpace.md) {
       workspaceSwitcher
@@ -42,7 +39,13 @@ struct ChatSidebarHeader: View {
         .animation(OkouMotion.transition, value: isScrolled)
         // The switcher's label already names the workspace.
         .accessibilityHidden(true)
-      headerActions
+      ChatListFilterMenu(
+        store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
+        markingAllRead: markingAllRead, updatingChats: updatingChats, needsUpgrade: needsUpgrade,
+        newProject: newProject
+      )
+      .fixedSize(horizontal: true, vertical: false)
+      .modifier(OkouGlassControl(shape: .capsule))
     }
     .frame(minHeight: headerHeight)
   }
@@ -90,30 +93,5 @@ struct ChatSidebarHeader: View {
         }
       }
     }
-  }
-
-  /// Top right, one glass capsule as iOS groups related bar buttons: the chat list menu on the
-  /// left (the filters, Mark all as read and New project) and the way back to the chat on the
-  /// right, toward the page it returns to. On the default Chats the menu is an icon; any other
-  /// filter names itself, so a filtered list never reads as missing chats.
-  private var headerActions: some View {
-    HStack(spacing: 0) {
-      ChatListFilterMenu(
-        store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
-        markingAllRead: markingAllRead, updatingChats: updatingChats, needsUpgrade: needsUpgrade,
-        newProject: newProject
-      )
-      .frame(height: OkouControl.minimumTarget)
-      .fixedSize(horizontal: true, vertical: false)
-      Button(action: close) {
-        OkouToolbarIcon("arrow-right")
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel("Close sidebar")
-      .accessibilityIdentifier("close-sidebar")
-    }
-    .modifier(OkouGlassControl(shape: .capsule))
   }
 }

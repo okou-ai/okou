@@ -8,7 +8,7 @@ fixture="${tmp_dir}/repo"
 mkdir -p "${fixture}/turbo/apps/cli/scripts" "${fixture}/turbo/apps/cli/dist" \
   "${fixture}/turbo/packages/pi-agent-runtime" "${fixture}/turbo/patches" \
   "${fixture}/.github/scripts/artifacts"
-cp "${repo_root}/turbo/apps/cli/scripts/write-dist-package.mjs" "${fixture}/turbo/apps/cli/scripts/"
+cp "${repo_root}/turbo/apps/cli/scripts/"{write-dist-package,cli-build-identity}.mjs "${fixture}/turbo/apps/cli/scripts/"
 for script in build-okou-cli-artifact.sh verify-okou-cli-artifact.sh read-okou-cli-package-identity.py; do
   cp "${repo_root}/.github/scripts/artifacts/${script}" "${fixture}/.github/scripts/artifacts/"
 done

@@ -35,7 +35,7 @@ enum MessageRemainingArtifacts {
       let blocks = MessageArtifactBody.blocks(content, resolve: resolve)
       var inlineImages = Set<ChatArtifact.Source>()
       for block in blocks {
-        if case .artifact(let resource, _, _) = block { inlineImages.insert(resource.id) }
+        if case .artifact(let resource, _, _, _) = block { inlineImages.insert(resource.id) }
       }
       for block in blocks {
         switch block {
@@ -44,7 +44,7 @@ enum MessageRemainingArtifacts {
           where !inlineImages.contains(link.resource.id) && seen.insert(link.resource.id).inserted {
             entries.append(Entry(resource: link.resource, label: link.label, destination: nil))
           }
-        case .artifact(let resource, let label, let destination):
+        case .artifact(let resource, let label, let destination, _):
           if seen.insert(resource.id).inserted {
             entries.append(Entry(resource: resource, label: label, destination: destination))
           }

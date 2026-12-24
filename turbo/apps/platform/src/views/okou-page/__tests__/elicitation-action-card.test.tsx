@@ -6,6 +6,7 @@ import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import {
   mcpConnectorsContract,
+  type ToolAnswer,
   type ToolConfirmation,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
@@ -90,6 +91,7 @@ function googleApprovalPayload(): McpElicitationPayload {
 function workspaceApprovalPayload(
   persistent = false,
   source: "google-drive" | "google-gmail-mcp" = "google-drive",
+  defaultChoice?: string,
 ): ToolConfirmation["payload"] {
   const gmail = source === "google-gmail-mcp";
   return {
@@ -107,6 +109,7 @@ function workspaceApprovalPayload(
         approval_choice: {
           type: "string",
           title: gmail ? "Search your inbox?" : "Share file?",
+          default: defaultChoice,
           enum: persistent
             ? [
                 gmail ? "ALLOW_TOOL_ALWAYS" : "ALLOW_RESOURCE_ALWAYS",
@@ -1621,6 +1624,69 @@ test.each([
   await findEnabledButton("Deny", card);
   expect(within(card).getByText(title)).toBeInTheDocument();
   expect(within(card).queryByLabelText("Permission scope")).toBeNull();
+});
+
+test("a new Gmail request starts at one-time access while another scope is pending", async () => {
+  const firstId = crypto.randomUUID();
+  const secondId = crypto.randomUUID();
+  const secondForm = context.mocks.deferred<void>();
+  const answers: ToolAnswer[] = [];
+  context.mocks.api(
+    mcpConnectorsContract.toolForm,
+    async ({ query, respond }) => {
+      if (query.requestId === secondId) {
+        await secondForm.promise;
+      }
+      return respond(200, {
+        token: crypto.randomUUID(),
+        source: "provider",
+        payload: workspaceApprovalPayload(
+          true,
+          "google-gmail-mcp",
+          "ALLOW_TOOL_ALWAYS",
+        ),
+      });
+    },
+  );
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, { message: "Resume search", refused: false });
+    },
+  );
+  await openChatWithAssistantText(
+    [
+      memberConfirmationUrl(firstId, RUN_THREAD_ID),
+      memberConfirmationUrl(secondId, RUN_THREAD_ID),
+    ].join("\n\n"),
+  );
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(2);
+  const first = within(cards[0]!);
+  const second = within(cards[1]!);
+  const scope = await first.findByLabelText("Permission scope");
+  expect(scope).toHaveTextContent("Just once");
+  click(scope);
+  click(await screen.findByText("Always allow Okou to search email"));
+  expect(scope).toHaveTextContent("Always allow Okou to search email");
+
+  secondForm.resolve();
+  await expect(
+    second.findByLabelText("Permission scope"),
+  ).resolves.toHaveTextContent("Just once");
+  expect(answers).toStrictEqual([]);
+  click(await findEnabledButton("Allow and continue", cards[1]!));
+  await second.findByText("Permissions allowed");
+  expect(answers).toMatchObject([
+    {
+      requestId: secondId,
+      answer: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
+    },
+  ]);
+  expect(first.getByLabelText("Permission scope")).toHaveTextContent(
+    "Always allow Okou to search email",
+  );
 });
 
 test("a Gmail confirmation retries a failed read and waits for confirmation after selecting a scope", async () => {

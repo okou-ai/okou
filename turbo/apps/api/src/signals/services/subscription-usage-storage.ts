@@ -61,7 +61,7 @@ export function usageForBinding(
   return and(
     eq(usage.type, account.type),
     or(
-      eq(usage.externalAccountId, identity),
+      and(eq(usage.externalAccountId, identity), isNull(usage.accountEmail)),
       and(isNull(identity), eq(usage.bindingId, account.id)),
     ),
   );
@@ -71,16 +71,14 @@ export function usageForBinding(
 // Both select from an eligible, locked binding in the enclosing statement.
 export function initialUsage(
   account: IdentityColumns,
-  values: Omit<
-    typeof usage.$inferInsert,
-    "id" | "type" | "externalAccountId" | "bindingId" | "invalidatedAt"
-  >,
+  values: Pick<typeof usage.$inferInsert, keyof UsageRow>,
 ) {
   const identity = externalIdentity(account);
   return {
     id: sql`gen_random_uuid()`.as(usage.id.name),
     type: sql`${account.type}`.as(usage.type.name),
     externalAccountId: identity.as(usage.externalAccountId.name),
+    accountEmail: sql`NULL`.as(usage.accountEmail.name),
     bindingId: sql`CASE WHEN ${identity} IS NULL THEN ${account.id} END`.as(
       usage.bindingId.name,
     ),

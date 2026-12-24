@@ -46,8 +46,7 @@
     "peak": "Pico {{rate}}",
     "plan": {
       "inProgress": "Em andamento",
-      "pending": "Pendente",
-      "title": "Plano"
+      "pending": "Pendente"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Há 30 s",
@@ -63,7 +62,6 @@
       "running": "Em execução",
       "search": "Pesquisando",
       "thinking": "Pensando",
-      "title": "Subagentes",
       "tool": "Usando ferramenta",
       "writing": "Escrevendo"
     },
@@ -2007,6 +2005,7 @@
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
+      "summary": "Cartões e sites de Natal",
       "title": "Oficina de Natal",
       "together": {
         "description": "Escrevam na neve e iluminem a árvore juntos.",

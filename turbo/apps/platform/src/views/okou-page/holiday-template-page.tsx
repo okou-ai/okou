@@ -62,23 +62,50 @@ export function HolidayTemplateEntry({
   const openHolidayTemplates = useSet(
     signals.taskChips.home.openHolidayTemplates$,
   );
+  const title = t(($) => {
+    return $.chat.holidayTemplates.title;
+  });
+  const summary = t(($) => {
+    return $.chat.holidayTemplates.summary;
+  });
   return (
     <Button
       type="button"
       variant="quiet"
-      size="xs"
-      className="pointer-events-auto max-w-full gap-1.5 rounded-full bg-emerald-500/10 text-emerald-800 hover:bg-emerald-500/20 hover:text-emerald-900 dark:text-emerald-300 dark:hover:text-emerald-200"
+      size="lg"
+      aria-label={title}
+      className="group/holiday relative isolate max-w-full overflow-hidden rounded-full border border-emerald-950/12 bg-sky-100 pl-4 pr-22 text-emerald-950 hover:border-emerald-950/25 hover:bg-sky-100 hover:text-emerald-950 active:bg-sky-100 dark:border-sky-200/25 dark:hover:border-sky-200/40"
       onClick={() => {
         openHolidayTemplates();
       }}
     >
-      <Gift aria-hidden className="text-red-600 dark:text-red-400" />
-      <span className="truncate">
-        {t(($) => {
-          return $.chat.holidayTemplates.title;
-        })}
+      <img
+        alt=""
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0 right-0 -z-20 h-full w-auto max-w-none select-none"
+        src={holidayAsset("banner.webp")}
+        onError={(event) => {
+          event.currentTarget.hidden = true;
+        }}
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgb(235_244_247_/_0.96)_0%,rgb(235_244_247_/_0.92)_calc(100%-90px),rgb(235_244_247_/_0)_calc(100%-62px))] transition-colors group-hover/holiday:bg-[linear-gradient(90deg,rgb(226_240_245_/_0.96)_0%,rgb(226_240_245_/_0.90)_calc(100%-90px),rgb(226_240_245_/_0)_calc(100%-62px))]"
+      />
+      <span className="flex min-w-0 items-center gap-2 text-sm">
+        <Gift aria-hidden className="shrink-0 text-red-600" />
+        <span className="shrink-0 font-semibold tracking-tight">{title}</span>
+        <span aria-hidden className="hidden text-emerald-900/40 @sm:inline">
+          &middot;
+        </span>
+        <span className="hidden truncate font-normal text-emerald-950/75 @sm:inline">
+          {summary}
+        </span>
+        <ArrowRight
+          aria-hidden
+          className="shrink-0 text-emerald-900 motion-safe:transition-transform group-hover/holiday:translate-x-0.5"
+        />
       </span>
-      <ArrowRight aria-hidden />
     </Button>
   );
 }

@@ -114,6 +114,26 @@ class ArtifactImageFilesTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun galleryDecodeKeepsTheTopCropSharpAfterASquarePreview() =
+        withServerImageFiles { server, files ->
+            val image = Bitmap.createBitmap(128, 1152, Bitmap.Config.ARGB_8888)
+            val bytes = ByteArrayOutputStream()
+            image.eraseColor(Color.RED)
+            image.compress(Bitmap.CompressFormat.PNG, 100, bytes)
+            server.enqueueBytes(bytes.toByteArray())
+            val url = server.url("/page.png")
+            val version = imageVersion("tall", url)
+            val square = checkNotNull(files.bitmap(url, version, 128))
+            val page = checkNotNull(files.bitmap(url, version, 128, height = 2048))
+            assertTrue(page.width > square.width)
+            assertEquals(128, page.width)
+            assertSame(square, files.bitmap(url, version, 128))
+            assertSame(page, files.bitmap(url, version, 128, height = 2048))
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun retainedUploadedImageBytesServeThumbnailsAndOriginalsWithoutDownloading() =
         withServerImageFiles { server, files ->
             // 4x2 landscape PNG so Scale.FIT decoding preserves the 2:1 aspect ratio.

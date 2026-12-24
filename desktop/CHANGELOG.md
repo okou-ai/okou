@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.52.1](https://github.com/okou-ai/okou/compare/desktop-v1.52.0...desktop-v1.52.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** align chrome profile names and edit them inline ([#59232](https://github.com/okou-ai/okou/issues/59232)) ([a97345f](https://github.com/okou-ai/okou/commit/a97345fd660ad3a619b29a10531c16e3392ad71d))
+
 ## [1.52.0](https://github.com/okou-ai/okou/compare/desktop-v1.51.1...desktop-v1.52.0) (2026-12-24)
 
 

@@ -20,6 +20,7 @@ import {
   MARKDOWN_MERMAID_FENCE_ATTRIBUTE,
   rehypeMermaid,
 } from "../rehype-mermaid.ts";
+import { isFilePatch } from "../git-diff.ts";
 import type { HtmlPreviewBlock } from "./html-preview.ts";
 import { createBareUrlExtension } from "./bare-url.ts";
 import { findHexRgbColors } from "./hex-rgb-color.ts";
@@ -43,6 +44,7 @@ declare module "hast" {
     workflowRecap?: { card: WorkflowRecapCard; source: "chat" | "shared" };
     /** Set by `uiw-nodes`: the code a copy button copies. */
     copyCode?: string;
+    patch?: string;
     /** A six-digit HEX RGB color shown by the adjacent preview marker. */
     colorPreview?: string;
     /** Inline `{{...}}` placeholder text highlighted in options previews. */
@@ -235,11 +237,29 @@ function createMarkedRenderer(
   return renderer;
 }
 
-/**
- * Strips auto-generated heading anchor links (`.anchor` class) added by
- * `rehypeAutolinkHeadings` and `rehypeRewriteHandle`.
- */
-const stripHeadingAnchor = rehypeRewriteHandle((node) => {
+function preparePatch(node: Element) {
+  const code = node.children[0];
+  if (code?.type !== "element" || code.tagName !== "code") {
+    return;
+  }
+  const classes = code.properties.className;
+  if (!Array.isArray(classes) || !classes.includes("language-diff")) {
+    return;
+  }
+  const patch = collectText(code);
+  if (isFilePatch(patch)) {
+    node.data = { ...node.data, patch };
+    // Skip Prism's per-line pass. Pierre owns highlighting this patch.
+    delete code.properties.className;
+  }
+}
+
+const prepareMarkdownNode = rehypeRewriteHandle((node) => {
+  if (node.type === "element" && node.tagName === "pre") {
+    preparePatch(node);
+    return;
+  }
+  // Strip auto-generated heading anchors from rehypeAutolinkHeadings.
   if (
     node.type === "element" &&
     node.tagName === "a" &&
@@ -464,7 +484,7 @@ function rehypePlugins(
     rehypeSlug,
     rehypeAutolinkHeadings,
     rehypeIgnore,
-    [rehypeRewrite, { rewrite: stripHeadingAnchor }],
+    [rehypeRewrite, { rewrite: prepareMarkdownNode }],
     rehypeColorPreviews,
     ...templateVariablePlugins,
     ...cardPlugins,

@@ -1437,34 +1437,57 @@ private struct ChromeProfileRow: View {
   let profile: ChromeProfile
   @ObservedObject var model: DesktopModel
   @State private var draft: String?
+  @FocusState private var nameFocused: Bool
 
-  var body: some View {
-    HStack {
-      VStack(alignment: .leading) {
+  private func saveName() {
+    guard let draft else { return }
+    model.manageChrome(profile, name: draft)
+    self.draft = nil
+  }
+
+  private var profileName: some View {
+    HStack(spacing: 6) {
+      if draft != nil {
         TextField("Profile name", text: Binding(
           get: { draft ?? profile.name }, set: { draft = String($0.prefix(40)) }
         ))
-        Text("\(profile.id.prefix(6)) · v\(profile.version)")
-          .foregroundStyle(.secondary).font(.caption)
-      }
-      Spacer()
-      if profile.compatible && profile.active == 0 {
-        Label {
-          Text("Connected")
-        } icon: {
-          Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        }
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .frame(maxWidth: 220)
+        .focused($nameFocused)
+        .onAppear { nameFocused = true }
+        .onSubmit(saveName)
+        .onExitCommand { draft = nil }
+        Button("Cancel") { draft = nil }
+        Button("Save", action: saveName).buttonStyle(.borderedProminent)
       } else {
-        Text(profile.compatible ? "\(profile.active) running" : "Check Chrome and Desktop updates")
-          .foregroundStyle(.secondary)
+        Text(profile.name).fontWeight(.medium).lineLimit(1).help(profile.name)
+        Button("Rename \(profile.name)", systemImage: "pencil") { draft = profile.name }
+          .labelStyle(.iconOnly).buttonStyle(.borderless).help("Rename profile")
       }
-      if let draft {
-        Button("Save") {
-          model.manageChrome(profile, name: draft)
-          self.draft = nil
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack {
+        profileName
+        Spacer()
+        if profile.compatible && profile.active == 0 {
+          Label {
+            Text("Connected")
+          } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+          }
+        } else {
+          Text(profile.compatible ? "\(profile.active) running" : "Check Chrome and Desktop updates")
+            .foregroundStyle(.secondary)
         }
+        if profile.active > 0 { Button("Stop") { model.manageChrome(profile) } }
       }
-      if profile.active > 0 { Button("Stop") { model.manageChrome(profile) } }
+      .frame(minHeight: 24)
+      Text("\(profile.id.prefix(6)) · v\(profile.version)")
+        .foregroundStyle(.secondary).font(.caption)
     }
   }
 }

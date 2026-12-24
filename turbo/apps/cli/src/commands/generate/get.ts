@@ -1,3 +1,4 @@
+import type { BuiltInGenerationResponse } from "@okouai/api-contracts/contracts/built-in-generation";
 import { Command } from "commander";
 import { parseArtifactReference } from "@okouai/api-contracts/contracts/artifact-references";
 import { getPlatformOrigin } from "../../lib/platform-url";
@@ -7,6 +8,23 @@ import {
 } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { isPaidToolEnabled } from "../../lib/command/paid-tools";
+import { createArtifactPresentation } from "../shared/artifact-return";
+
+function imagePresentation(job: BuiltInGenerationResponse) {
+  const result = job.result;
+  return job.type === "image" &&
+    job.status === "completed" &&
+    typeof result?.filename === "string" &&
+    typeof result.url === "string" &&
+    typeof result.imageSize === "string"
+    ? createArtifactPresentation(
+        result.filename,
+        result.url,
+        undefined,
+        result.imageSize,
+      ).json
+    : undefined;
+}
 
 export function createGetGenerationCommand(): Command {
   const imageEnabled = isPaidToolEnabled("image-generation");
@@ -52,9 +70,14 @@ export function createGetGenerationCommand(): Command {
                 : job.result.id;
             download = await downloadWebFile(reference, options.out);
           }
+          const presentation = imagePresentation(job);
           if (options.json) {
             console.log(
-              JSON.stringify({ ...job, ...(download ? { download } : {}) }),
+              JSON.stringify({
+                ...job,
+                ...presentation,
+                ...(download ? { download } : {}),
+              }),
             );
             return;
           }
@@ -63,6 +86,9 @@ export function createGetGenerationCommand(): Command {
           console.log(`Status: ${job.status}`);
           if (job.result) {
             console.log(JSON.stringify(job.result, null, 2));
+          }
+          if (presentation) {
+            console.log(presentation.previewMarkdownBlock);
           }
           if (job.error) {
             console.log(`Error: ${job.error.code}: ${job.error.message}`);

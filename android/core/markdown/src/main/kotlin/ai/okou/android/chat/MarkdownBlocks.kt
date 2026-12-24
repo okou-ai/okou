@@ -123,7 +123,12 @@ data class MarkdownMediaSpan(
     val items: List<MarkdownMediaItem>,
 )
 
-data class MarkdownMediaItem(val source: String, val label: String, val focusKey: String)
+data class MarkdownMediaItem(
+    val source: String,
+    val label: String,
+    val focusKey: String,
+    val imageRatio: Double? = null,
+)
 
 class MarkdownEmbedSlots(
     val media: Map<String, List<MarkdownMediaSpan>> = emptyMap(),

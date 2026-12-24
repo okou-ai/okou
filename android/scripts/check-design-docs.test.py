@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for Android design specification link, index, and plumbing checks."""
+"""Tests for mobile design specification link, index, anti-duplication, and plumbing checks."""
 
 import importlib.util
 import tempfile
@@ -199,6 +199,95 @@ class DesignDocsAuditTest(unittest.TestCase):
         errors = audit.violations(root)
         self.assertEqual(1, len(errors))
         self.assertIn("docs/ios/mobile-design-system.md:1", errors[0])
+
+    def test_dual_root_master_index_and_external_links_pass(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": (
+                    "# Mobile design\n\n"
+                    "- [Principles](principles.md)\n"
+                    "- [Pending feature](../../android/design/features/sample.md)\n"
+                ),
+                "mobile/design/principles.md": "# Principles\n",
+                "android/design/README.md": (
+                    "# Pointer\n\nSee [Mobile](../../mobile/design/README.md).\n"
+                ),
+                "android/design/features/sample.md": "# Sample\n",
+                "ios/README.md": "See [Mobile](../mobile/design/README.md#mobile-design).\n",
+                "docs/docs.md": "See [Mobile](../mobile/design/README.md).\n",
+                "REVIEW.md": "See [Mobile](mobile/design/README.md).\n",
+            }
+        )
+        self.assertEqual([], audit.violations(root))
+
+    def test_dual_root_detects_unindexed_pending_chapter_and_missing_master_readme(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n\n- [Principles](principles.md)\n",
+                "mobile/design/principles.md": "# Principles\n",
+                "android/design/README.md": "# Pointer\n",
+                "android/design/features/orphan.md": "# Orphan\n",
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(1, len(errors))
+        self.assertIn(
+            "mobile/design/README.md:1: unindexed design chapter `android/design/features/orphan.md`",
+            errors[0],
+        )
+
+        missing_index_root = self.make_repo(
+            {
+                "mobile/design/principles.md": "# Principles\n",
+            }
+        )
+        missing_errors = audit.violations(missing_index_root)
+        self.assertEqual(1, len(missing_errors))
+        self.assertIn("mobile/design/README.md:1: missing master design index", missing_errors[0])
+
+    def test_rejects_duplicate_chapter_filenames_across_mobile_and_android_trees(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": (
+                    "# Mobile design\n\n"
+                    "- [Principles](principles.md)\n"
+                    "- [Old principles](../../android/design/principles.md)\n"
+                    "- [Home screen](platform/android/home-screen.md)\n"
+                    "- [Old home screen](../../android/design/features/home-screen.md)\n"
+                ),
+                "mobile/design/principles.md": "# Principles\n",
+                "android/design/README.md": "# Pointer\n",
+                "android/design/principles.md": "# Duplicate principles\n",
+                "mobile/design/platform/android/home-screen.md": "# Home screen\n",
+                "android/design/features/home-screen.md": "# Old home screen\n",
+            }
+        )
+        errors = audit.violations(root)
+        joined = "\n".join(errors)
+        self.assertEqual(2, len(errors), errors)
+        self.assertIn("android/design/principles.md:1: duplicate design chapter `principles.md`", joined)
+        self.assertIn(
+            "android/design/features/home-screen.md:1: duplicate design chapter `home-screen.md`",
+            joined,
+        )
+
+    def test_checks_broken_mobile_and_retired_android_links_from_external_docs(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n",
+                "ios/README.md": "Bad [mobile](../mobile/design/missing.md).\n",
+                "docs/ios/ios-development.md": "Bad [anchor](../../mobile/design/README.md#nope).\n",
+                "docs/docs.md": "Stale [android](../android/design/features/gone.md).\n",
+                "REVIEW.md": "Bad [review](mobile/design/principles.md).\n",
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(4, len(errors), errors)
+        joined = "\n".join(errors)
+        self.assertIn("ios/README.md:1", joined)
+        self.assertIn("docs/ios/ios-development.md:1", joined)
+        self.assertIn("docs/docs.md:1", joined)
+        self.assertIn("REVIEW.md:1", joined)
 
 
 if __name__ == "__main__":

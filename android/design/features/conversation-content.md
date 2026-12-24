@@ -128,13 +128,21 @@ Personal Instructions, and workflow editors.
   breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
   the group. Show each source once per group. Images wrapped in links keep
   their own tile and destination. Use individual tiles outside galleries.
-- **Gallery layout.** Give each group one square frame up to `480dp` wide,
-  starting with the first item. Fit the entire image or video poster in the
-  center, allowing space around it. Use a small preview when available while
-  the selected image loads. A single item has no thumbnail row or extra space.
-  When a second distinct item joins the group, add one `56dp` row `8dp` below
-  the frame. Later appends, loads, failures and page changes keep the frame,
-  row and surrounding text in place.
+- **Gallery grouping.** Compare consecutive previews at the same width. Start
+  a new group when the tallest preview would exceed the shortest by more than
+  10%. Images without dimensions and video posters share a separate square
+  frame up to `480dp` wide. Preserve the original viewer order across groups.
+- **Gallery layout.** Start on the first item and use the shortest preview's
+  height throughout each group. Limit portraits and squares to `400dp` wide
+  and landscapes to `480dp`. Panoramas at least twice as wide as tall can use
+  the available width, with a minimum frame height of one eighth of its width.
+  Fit the picture inside its rounded corners without a surrounding border.
+  For pages taller than a `9:16` preview, show the top and open the full page
+  on tap. Apply these height limits before comparing previews.
+  Use a small preview while the selected image loads. A single item has no
+  thumbnail row or extra space. When a second distinct item joins the group,
+  add one `56dp` row `8dp` below the frame. Loading, failure and page changes
+  keep the frame, row and surrounding text in place.
 - **Gallery interaction.** For multiple items, swipe the main preview or tap
   a thumbnail. Keep the horizontal thumbnail row visible across the full frame
   width. Use a `2dp` Primary border to mark the selected item. Keep the entire
@@ -170,7 +178,7 @@ Personal Instructions, and workflow editors.
 | Status                      | Frame body and action                                                                                                                                                      |
 | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                                             |
-| Thumbnail or poster ready   | Fit full media aspect ratio (with Play badge for video or `GIF` badge for OS-supported animated images); clear loading semantics; actionable when authorized, else static. |
+| Thumbnail or poster ready   | Fit the media or show the long-page crop described above. Keep the Play or `GIF` badge where applicable. Clear loading semantics and enable authorized actions.            |
 | Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.                           |
 | Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                                               |
 
@@ -286,7 +294,9 @@ contrast).
 - Verify headings, quotes, rules, tables, inline code chips, and code block
   headers in light and dark themes.
 - Verify mixed media stay grouped and nearby text stays in place as previews
-  arrive out of order, items stream in and pages change. Check both strip
+  arrive out of order for items without dimensions. For sized images, verify
+  that a 10% height difference stays together and a larger difference starts
+  a new group before loading. Check long-page crops, stable paging, both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return
   focus. Verify that page positions are accessible without visible counters
   in the gallery and its viewer. Check individual tiles with galleries disabled.

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">Templates</string>
+    <string name="composer_template_search">Search templates</string>
+    <string name="composer_template_empty">No templates available</string>
+    <string name="composer_template_no_match">No matching templates</string>
+    <string name="composer_template_builtin">Built-in</string>
+    <string name="composer_template_workspace">Workspace</string>
+    <string name="composer_template_document">Document</string>
+    <string name="composer_template_illustration">Illustration</string>
+    <string name="composer_template_theme">Color theme</string>
+    <string name="composer_template_insert">Insert template</string>
+    <string name="composer_template_builtin_failed">Couldn’t load built-in templates</string>
+    <string name="composer_template_workspace_failed">Couldn’t load workspace templates</string>
+    <string name="composer_template_unavailable">Template unavailable</string>
+    <string name="composer_template_html" translatable="false">HTML</string>
+    <string name="composer_template_pptx" translatable="false">PPTX</string>
+    <string name="composer_template_insert_failed">Couldn’t insert here. Choose a new position in the draft.</string>
+</resources>

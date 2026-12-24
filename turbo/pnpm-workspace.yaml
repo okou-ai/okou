@@ -101,6 +101,9 @@ patchedDependencies:
   "@earendil-works/pi-agent-core@1.5.2": patches/@earendil-works__pi-agent-core@1.5.2.patch
   "@earendil-works/pi-ai@1.5.2": patches/@earendil-works__pi-ai@1.5.2.patch
   "@earendil-works/pi-coding-agent@1.5.2": patches/@earendil-works__pi-coding-agent@1.5.2.patch
+  # A BOM at the start of a JSON string or decoder buffer is data. Remove
+  # when upstream preserves U+FEFF while decoding string tokens.
+  "@streamparser/json@0.0.26": patches/@streamparser__json@0.0.26.patch
   # Remove when upstream jest-dom declarations support Vitest 5's Matchers.
   "@testing-library/jest-dom@6.9.1": patches/@testing-library__jest-dom@6.9.1.patch
   # Remove when upstream persists recalculated pan bounds and supports wheel step callbacks.

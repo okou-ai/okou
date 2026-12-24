@@ -45,8 +45,7 @@
     "peak": "Peak {{rate}}",
     "plan": {
       "inProgress": "In progress",
-      "pending": "Pending",
-      "title": "Plan"
+      "pending": "Pending"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30s ago",
@@ -62,7 +61,6 @@
       "running": "Running",
       "search": "Searching",
       "thinking": "Thinking",
-      "title": "Subagents",
       "tool": "Using a tool",
       "writing": "Writing"
     },
@@ -1990,6 +1988,7 @@
       "open": "Open website",
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",
+      "summary": "Holiday cards & sites",
       "title": "Christmas Studio",
       "together": {
         "description": "Write in the snow and light the tree with a friend.",

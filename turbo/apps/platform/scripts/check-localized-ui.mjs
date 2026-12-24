@@ -147,6 +147,10 @@ function getInternalAllowedLiterals() {
       "Tiptap extension identifier",
     ],
     [
+      "src/views/okou-page/agent-context.tsx\u0000Pi",
+      "embedded agent framework product name",
+    ],
+    [
       "src/views/okou-page/tiptap-instructions-editor.tsx\u0000baselineMarkdown",
       "Tiptap storage plugin identifier",
     ],

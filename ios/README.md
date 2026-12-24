@@ -3,7 +3,8 @@
 Start with [iOS development](../docs/ios/ios-development.md) for architecture,
 state ownership, and verification, and [iOS ccstate](../docs/ios/ios-ccstate.md)
 for native graphs and SwiftUI bindings.
-For native UI work, follow the [Mobile Design System](../docs/ios/mobile-design-system.md).
+For native UI work, follow the [Mobile design specification](../mobile/design/README.md)
+and the [Mobile Design System](../docs/ios/mobile-design-system.md).
 Shared tokens and reusable UI live in `Okou/DesignSystem/`.
 
 Native SwiftUI MVP for iPhone in portrait orientation, targeting iOS 26 or later.
@@ -29,9 +30,9 @@ uploader, and purged copies require reselection. Restored uploads are checked
 against the file authority before sending. Its home screen follows the mobile
 web home screen with Okou’s avatar, greeting, and composer. Focusing
 the compact composer animates it into a multiline field. The full-screen
-sidebar (Grok-style: the chat slides away and blurs) contains recent chats,
-filtered like the web (Inbox, Unread, Archived, Muted). Workspace switching and "back to chat" sit at the top; the
-bottom bar has the account photo for Settings, search, and new chat. Native list actions support pinning,
+chat list is the root of the navigation stack. The workspace switcher and the
+chat list menu (Chats, Unread, Archived, Muted) sit at the top. The bottom bar has
+the account photo for Settings, search, and new chat. Native list actions support pinning,
 archiving, and renaming chats. The chat header has no title; its native More menu
 also supports muting. Opening a new chat is local and immediate;
 the thread is created when the first message is sent. New chats use the saved

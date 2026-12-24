@@ -287,7 +287,6 @@ function indexRunMessages(groups: readonly ChatEventGroup[]) {
 }
 
 /** Each input starts a phase. Steering keeps the contiguous run's original clock. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].events[].userMessageRenderDocument.voicePlayer.elapsed$
 function runPhases(
   groups: readonly ChatEventGroup[],
   recaps: ReadonlyMap<string, "visible" | "superseded">,

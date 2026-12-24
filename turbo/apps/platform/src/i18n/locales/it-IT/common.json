@@ -46,8 +46,7 @@
     "peak": "Picco {{rate}}",
     "plan": {
       "inProgress": "In corso",
-      "pending": "In attesa",
-      "title": "Piano"
+      "pending": "In attesa"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 s fa",
@@ -63,7 +62,6 @@
       "running": "In corso",
       "search": "Ricerca",
       "thinking": "Riflessione",
-      "title": "Sottoagenti",
       "tool": "Uso strumento",
       "writing": "Scrittura"
     },
@@ -2007,6 +2005,7 @@
       "open": "Apri il sito",
       "reference": "Crea un sito ispirato a {{title}} ({{url}}).",
       "request": "La tua richiesta",
+      "summary": "Biglietti e siti di Natale",
       "title": "Laboratorio di Natale",
       "together": {
         "description": "Scrivete sulla neve e illuminate l’albero insieme.",

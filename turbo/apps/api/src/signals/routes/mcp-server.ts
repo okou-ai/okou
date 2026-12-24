@@ -6,8 +6,7 @@ import { realtimeTokenRoutes } from "./realtime-token";
 import { uploadsPrepareRoutes } from "./uploads-prepare";
 import { uploadsCompleteRoutes } from "./uploads-complete";
 import { transcribeRoutes } from "./transcribe";
-import { promisify } from "node:util";
-import { gunzip } from "node:zlib";
+import { threadSnapshotResponse } from "../external/mcp-thread-snapshot";
 import { mcpThreadSnapshotContract } from "@okouai/api-contracts/contracts/mcp-chat-snapshots";
 import { env } from "../../lib/env";
 import { downloadS3Buffer } from "../external/s3";
@@ -23,7 +22,6 @@ import {
   chatThreadModelSelectionContract,
   chatThreadRenameContract,
   chatThreadsContract,
-  chatThreadSnapshotArchiveSchema,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { mcpProjectChatSearchContract } from "@okouai/api-contracts/contracts/mcp-chat-search";
 import { mcpServerContract } from "@okouai/api-contracts/contracts/mcp-server";
@@ -143,8 +141,6 @@ const mcpRevokeChat$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
-const gunzipAsync = promisify(gunzip);
-
 const mcpThreadSnapshot$ = command(async ({ get }, signal: AbortSignal) => {
   const { userId, orgId } = get(organizationAuthContext$);
   const snapshot = await get(getChatThreadSnapshot({ userId, orgId }));
@@ -166,20 +162,7 @@ const mcpThreadSnapshot$ = command(async ({ get }, signal: AbortSignal) => {
     ),
   );
   signal.throwIfAborted();
-  const archive = chatThreadSnapshotArchiveSchema.parse(
-    JSON.parse((await gunzipAsync(compressed)).toString("utf8")),
-  );
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: {
-      chatThreads: archive.chatThreads.map(({ id, ...thread }) => {
-        return { ...thread, threadId: id };
-      }),
-      latestEventId: snapshot.latestEventId,
-      latestSeqId: snapshot.latestSeqId,
-    },
-  };
+  return await threadSnapshotResponse(compressed, snapshot, signal);
 });
 
 // The project and chat reads reuse canonical routes in the scoped MCP slice.

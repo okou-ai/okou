@@ -45,8 +45,7 @@
     "peak": "Spitze {{rate}}",
     "plan": {
       "inProgress": "In Arbeit",
-      "pending": "Ausstehend",
-      "title": "Plan"
+      "pending": "Ausstehend"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
@@ -62,7 +61,6 @@
       "running": "Aktiv",
       "search": "Suchen",
       "thinking": "Nachdenken",
-      "title": "Unteragenten",
       "tool": "Werkzeug verwenden",
       "writing": "Schreiben"
     },
@@ -1990,6 +1988,7 @@
       "open": "Website öffnen",
       "reference": "Erstelle eine Website nach dem Vorbild von {{title}} ({{url}}).",
       "request": "Deine Wünsche",
+      "summary": "Festtagskarten & Websites",
       "title": "Weihnachtswerkstatt",
       "together": {
         "description": "Schreibt in den Schnee und lasst den Baum leuchten.",

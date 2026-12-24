@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">Modèles</string>
+    <string name="composer_template_search">Rechercher des modèles</string>
+    <string name="composer_template_empty">Aucun modèle disponible</string>
+    <string name="composer_template_no_match">Aucun modèle correspondant</string>
+    <string name="composer_template_builtin">Intégré</string>
+    <string name="composer_template_workspace">Espace de travail</string>
+    <string name="composer_template_document">Document</string>
+    <string name="composer_template_illustration">Illustration</string>
+    <string name="composer_template_theme">Thème de couleurs</string>
+    <string name="composer_template_insert">Insérer le modèle</string>
+    <string name="composer_template_builtin_failed">Impossible de charger les modèles intégrés</string>
+    <string name="composer_template_workspace_failed">Impossible de charger les modèles de l’espace de travail</string>
+    <string name="composer_template_unavailable">Modèle indisponible</string>
+    <string name="composer_template_insert_failed">Insertion impossible ici. Choisissez un autre emplacement dans le brouillon.</string>
+</resources>
