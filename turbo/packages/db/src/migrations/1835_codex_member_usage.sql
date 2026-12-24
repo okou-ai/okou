@@ -1,0 +1,3 @@
+DROP INDEX "idx_subscription_usage_external";--> statement-breakpoint
+CREATE UNIQUE INDEX "idx_subscription_usage_member" ON "model_provider_subscription_usage" USING btree ("type","external_account_id","account_email") WHERE "model_provider_subscription_usage"."account_email" IS NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "idx_subscription_usage_external" ON "model_provider_subscription_usage" USING btree ("type","external_account_id") WHERE "model_provider_subscription_usage"."account_email" IS NULL;

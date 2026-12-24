@@ -22,6 +22,7 @@ import {
 
 import {
   initialUsage,
+  unchangedCodexMember,
   usageColumns,
   usageForBinding,
   type AccountRow,
@@ -72,12 +73,17 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
   antigravity_quota_summary: "antigravity",
 };
 
+const bindingIdentity = Object.freeze({
+  type: modelProviderAccounts.type,
+  externalAccountId: modelProviderAccounts.externalAccountId,
+  accountEmail: modelProviderAccounts.accountEmail,
+});
+
 // Date is sufficient for observation times, but the write guard must also
 // distinguish account updates within the same millisecond.
 const reportFields = Object.freeze({
   binding: {
-    type: modelProviderAccounts.type,
-    externalAccountId: modelProviderAccounts.externalAccountId,
+    ...bindingIdentity,
     subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
     updatedAt: modelProviderAccounts.updatedAt,
   },
@@ -124,8 +130,7 @@ export const claimRunSubscriptionUsage$ = command(
       db
         .select({
           id: modelProviderAccounts.id,
-          type: modelProviderAccounts.type,
-          externalAccountId: modelProviderAccounts.externalAccountId,
+          ...bindingIdentity,
         })
         .from(modelProviderAccounts)
         .where(
@@ -450,6 +455,7 @@ function unchangedBinding(
   return and(
     reportingAccount(scope),
     eq(reportFields.updatedAtText, updatedAtText),
+    unchangedCodexMember(binding),
     binding.subscriptionUsageCache
       ? eq(
           modelProviderAccounts.subscriptionUsageCache,
@@ -492,6 +498,8 @@ const persistUsageObservation$ = command(
       if (
         !state ||
         state.binding.externalAccountId !== initial.binding.externalAccountId ||
+        (scope.providerType === "codex-oauth-token" &&
+          state.binding.accountEmail !== initial.binding.accountEmail) ||
         shouldIgnoreRunObservation(state, parsed, nowMs)
       ) {
         return { status: "ignored" };
@@ -550,8 +558,7 @@ const persistUsageObservation$ = command(
         db
           .select({
             id: modelProviderAccounts.id,
-            type: modelProviderAccounts.type,
-            externalAccountId: modelProviderAccounts.externalAccountId,
+            ...bindingIdentity,
           })
           .from(modelProviderAccounts)
           .where(bindingMatches)
