@@ -4,60 +4,56 @@ import SwiftUI
 
 @MainActor
 final class ComputersModel: ObservableObject {
-  @Published private(set) var computers: [RemoteComputer] = []
-  @Published private(set) var presence: [String: ComputerPresence] = [:]
-  @Published private(set) var loading = false
-  @Published private(set) var error: String?
+  @Published private(set) var inventory = ComputerInventory()
   @Published private(set) var viewer: ViewerWindow?
-  @Published var visible = false
-  @Published var selection: String?
-  @Published var revision = UUID()
-  private var localHost: String?
+  @Published private(set) var revision = UUID()
+  @Published var visible = false {
+    didSet {
+      guard visible != oldValue else { return }
+      if visible { start() } else { stop() }
+    }
+  }
+
+  private weak var desktop: DesktopModel?
+  private var updates: ComputerUpdates?
+
+  func mount(_ model: DesktopModel) {
+    desktop = model
+    start()
+  }
+
+  func unmount() {
+    desktop = nil
+    stop()
+  }
 
   func reset() {
+    stop()
     viewer?.close()
     viewer = nil
     revision = UUID()
-    computers = []
-    presence = [:]
-    selection = nil
-    error = nil
-    localHost = nil
-    loading = false
+    inventory = ComputerInventory()
   }
 
-  func refresh(_ client: ComputerClient, host: String?) async {
-    let started = revision
-    if let host { localHost = host }
-    loading = true
-    defer { if revision == started { loading = false } }
-    do {
-      let list = try await client.computers(excluding: localHost)
-      guard revision == started, !Task.isCancelled else { return }
-      error = nil
-      computers = list
-      if !list.contains(where: { $0.id == selection }) {
-        selection = ComputerDirectory(list, presence: presence, query: "").selected(nil)?.id
-      }
-      presence = presence.filter { id, _ in list.contains { $0.connection.id == id } }
-      // Limit simultaneous presence checks for accounts with many computers.
-      await withTaskGroup(of: (String, ComputerPresence?).self) { group in
-        var remaining = list.filter { !$0.shared }.makeIterator()
-        func checkNext() {
-          guard !Task.isCancelled, let computer = remaining.next() else { return }
-          group.addTask { (computer.connection.id, try? await client.presence(computer)) }
-        }
-        for _ in 0..<4 { checkNext() }
-        for await (id, state) in group {
-          guard revision == started, !Task.isCancelled else { return }
-          presence[id] = state
-          checkNext()
-        }
-      }
-    } catch {
-      guard !Task.isCancelled, revision == started else { return }
-      self.error = "Couldn’t load computers. Check your connection and try again."
-    }
+  func refresh() {
+    revision = UUID()
+    guard visible, let desktop, let client = desktop.computerClient else { return }
+    inventory.start(client, excluding: desktop.runtime.hostId)
+  }
+
+  private func start() {
+    guard visible, updates == nil, let desktop, let client = desktop.computerClient,
+      let identity = desktop.lastSessionIdentity, let org = identity.organizationId
+    else { return }
+    inventory.start(client, excluding: desktop.runtime.hostId)
+    updates = ComputerUpdates(
+      user: identity.userId, org: org, client: client, inventory: inventory)
+  }
+
+  private func stop() {
+    updates?.stop()
+    updates = nil
+    inventory.stop()
   }
 
   func open(
@@ -81,6 +77,7 @@ struct ComputersView: View {
   @ObservedObject var directory: ComputersModel
   @State private var query = ""
   @State private var overview = false
+  @State private var visibleRows: Set<String> = []
   @State private var filter: ComputerDirectory.Filter = .all
   @State private var showingShortcuts = false
   @State private var replacement: Replacement?
@@ -92,13 +89,15 @@ struct ComputersView: View {
     var id: String { computer.connection.id }
   }
 
+  private var inventory: ComputerInventory { directory.inventory }
+
   private var list: ComputerDirectory {
-    ComputerDirectory(directory.computers, presence: directory.presence, query: query)
+    ComputerDirectory(inventory.computers, presence: inventory.presence, query: query)
   }
 
   var body: some View {
     let visible = list
-    let selected = overview ? nil : visible.selected(directory.selection)
+    let selected = overview ? nil : visible.selected(inventory.selection)
     HStack(spacing: 0) {
       sidebar(visible, selected: selected)
       Divider()
@@ -108,9 +107,9 @@ struct ComputersView: View {
             .id(selected.connection.id)
         } else if !visible.computers.isEmpty {
           allComputers(visible)
-        } else if directory.loading {
+        } else if inventory.loading {
           ProgressView("Finding computers…")
-        } else if directory.error != nil {
+        } else if inventory.failed {
           Button("Try again", action: refresh)
         } else if query.isEmpty {
           ContentUnavailableView(
@@ -123,22 +122,26 @@ struct ComputersView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(.background)
     }
-    .task(id: directory.revision) {
-      while !Task.isCancelled, let client = model.computerClient {
-        await directory.refresh(client, host: model.runtime.hostId)
-        do { try await Task.sleep(for: .seconds(45)) } catch { return }
-      }
+    .onAppear {
+      updateDisplay()
+      directory.mount(model)
     }
+    .onDisappear { directory.unmount() }
     .onChange(of: model.runtime.hostId) { refresh() }
-    .onChange(of: query) { filter = .all }
+    .onChange(of: query) {
+      filter = .all
+      updateDisplay()
+    }
+    .onChange(of: overview) { updateDisplay() }
+    .onChange(of: visibleRows) { updateDisplay() }
     .alert(item: $replacement) { request in
       Alert(
         title: Text("Switch to \(request.computer.name)?"),
         message: Text("This will close your current connection. Terminal sessions keep running."),
         primaryButton: .default(Text("Switch computer")) {
           guard let client = model.computerClient,
-            let current = directory.computers.first(where: { $0.connection.id == request.id }),
-            current.reachable(directory.presence[current.connection.id]),
+            let current = inventory.computers.first(where: { $0.connection.id == request.id }),
+            current.reachable(inventory.presence[current.connection.id]),
             request.mode == .desktop ? current.supportsDesktop : current.supportsTerminal
           else { return }
           directory.open(current, client: client, control: request.control, mode: request.mode)
@@ -146,10 +149,14 @@ struct ComputersView: View {
     }
   }
 
-  private func refresh() { directory.revision = UUID() }
+  private func refresh() { directory.refresh() }
+
+  private func updateDisplay() {
+    inventory.display(query: query, overview: overview, rows: visibleRows)
+  }
 
   private func select(_ computer: RemoteComputer) {
-    directory.selection = computer.id
+    inventory.selection = computer.id
     overview = false
   }
 
@@ -170,8 +177,9 @@ struct ComputersView: View {
       }
       .padding(8)
       .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-      if let error = directory.error {
-        Text(error).font(.callout).foregroundStyle(.secondary)
+      if inventory.failed {
+        Text("Couldn’t load computers. Check your connection and try again.")
+          .font(.callout).foregroundStyle(.secondary)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 4) {
@@ -199,6 +207,12 @@ struct ComputersView: View {
                 .background(
                   .primary.opacity(active ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
             }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            .onGeometryChange(for: Bool.self) { row in
+              row.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: row.size)) == true
+            } action: { inView in
+              if inView { visibleRows.insert(computer.id) } else { visibleRows.remove(computer.id) }
+            }
+            .onDisappear { visibleRows.remove(computer.id) }
           }
         }
       }
@@ -265,7 +279,7 @@ struct ComputersView: View {
   private func status(_ computer: RemoteComputer, in list: ComputerDirectory) -> some View {
     let state = list.status(of: computer)
     let connected = viewer(for: computer)?.session.input?.hasVideo == true
-    let label = (state == .unknown && directory.loading) ? "Checking…" : state.rawValue
+    let label = (state == .unknown && inventory.loading) ? "Checking…" : state.rawValue
     return HStack(spacing: 5) {
       Circle().fill(connected || state == .online ? Color.green : Color.secondary)
         .frame(width: 7, height: 7)
@@ -315,7 +329,7 @@ struct ComputersView: View {
               } label: {
                 identity(computer, in: list).contentShape(Rectangle())
               }.buttonStyle(.plain)
-              if let system = directory.presence[computer.connection.id]?.osVersion {
+              if let system = inventory.presence[computer.connection.id]?.osVersion {
                 Text(system).lineLimit(1).font(.callout).foregroundStyle(.secondary)
               }
               quickActions(computer)
@@ -333,7 +347,7 @@ struct ComputersView: View {
   }
 
   @ViewBuilder private func quickActions(_ computer: RemoteComputer) -> some View {
-    if computer.reachable(directory.presence[computer.connection.id]) {
+    if computer.reachable(inventory.presence[computer.connection.id]) {
       if computer.supportsTerminal {
         Button {
           open(computer, control: false, mode: .terminal)
@@ -374,7 +388,7 @@ struct ComputersView: View {
   }
 
   private func canView(_ computer: RemoteComputer) -> Bool {
-    computer.supportsDesktop && computer.reachable(directory.presence[computer.connection.id])
+    computer.supportsDesktop && computer.reachable(inventory.presence[computer.connection.id])
   }
 
   private func open(_ computer: RemoteComputer, control: Bool, mode: ViewerSession.Mode = .desktop)
@@ -388,7 +402,7 @@ struct ComputersView: View {
   }
 
   private func details(_ computer: RemoteComputer) -> some View {
-    let presence = directory.presence[computer.connection.id]
+    let presence = inventory.presence[computer.connection.id]
     let viewer = viewer(for: computer)
     let reachable = computer.reachable(presence)
     return VStack(alignment: .leading, spacing: 16) {
@@ -431,7 +445,7 @@ struct ComputersView: View {
       }
       Divider()
       if !reachable {
-        if directory.loading && presence == nil {
+        if inventory.loading && presence == nil {
           ProgressView("Checking status…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
           ContentUnavailableView(
