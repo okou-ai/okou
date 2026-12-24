@@ -10,7 +10,9 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.runWithManualClock
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -60,13 +62,13 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
 
     private fun play() = desc(R.string.voice_play)
 
-    private fun clipMatcher(text: String) =
-        SemanticsMatcher("state contains '$text'") {
-            it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true
-        }
-
     /** The pill whose state, after its time, says [text]. */
-    private fun clip(text: String) = node(clipMatcher(text))
+    private fun clip(text: String) =
+        node(
+            SemanticsMatcher("state contains '$text'") {
+                it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true
+            },
+        )
 
     private fun voiceLoading() =
         hasContentDescription(compose.activity.getString(R.string.voice_loading))
@@ -397,32 +399,46 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             clip("0:00").assertIsDisplayed()
 
             val looper = shadowOf(Looper.getMainLooper())
-            // Step in 5 ms increments with autoAdvance enabled so each handler tick recomposes
-            // and schedules the next 50 ms tick a full interval ahead.
-            compose.runOnIdle { checkNotNull(players.current).advancePosition(1_100L) }
-            val oneSecond = clipMatcher("0:01")
-            var steps = 0
-            while (!hasAny(oneSecond) && steps++ < 12) {
-                looper.idleFor(5, TimeUnit.MILLISECONDS)
-            }
+            val player = checkNotNull(players.current)
+            // First verify 50 ms handler polling advances elapsed time without a player event.
+            compose.runOnIdle { player.advancePosition(1_100L) }
+            looper.idleFor(50, TimeUnit.MILLISECONDS)
             clip("0:01").assertIsDisplayed()
 
-            // Simulate continuous playback without emitting a player event: advancing a single
-            // animation frame must not poll position, while the 50 ms step handler picks it up.
-            compose.runOnIdle { checkNotNull(players.current).advancePosition(2_100L) }
-            advanceFrame()
-            clip("0:01").assertIsDisplayed()
+            // Align to a fresh 50 ms handler tick without advancing Compose frames, then verify a
+            // single animation frame neither polls player.currentPosition nor advances the UI.
+            compose.runWithManualClock {
+                val readsBeforeAlign = player.positionReadCount
+                var steps = 0
+                while (player.positionReadCount == readsBeforeAlign && steps++ < 12) {
+                    looper.idleFor(5, TimeUnit.MILLISECONDS)
+                }
+                assertTrue(
+                    "Expected 50 ms handler poll to read position",
+                    player.positionReadCount > readsBeforeAlign,
+                )
+
+                val readsAtTick = player.positionReadCount
+                val uptimeAtTick = SystemClock.uptimeMillis()
+                compose.runOnUiThread { player.advancePosition(2_100L) }
+                advanceFrame()
+                assertEquals(
+                    "Frame polled (uptime=${SystemClock.uptimeMillis()}, tick=$uptimeAtTick)",
+                    readsAtTick,
+                    player.positionReadCount,
+                )
+                clip("0:01").assertIsDisplayed()
+            }
 
             looper.idleFor(50, TimeUnit.MILLISECONDS)
             clip("0:02").assertIsDisplayed()
 
             // An explicit seek fires Player.Listener.onEvents and reflects immediately.
-            compose.runOnIdle { checkNotNull(players.current).seekTo(4_200L) }
+            compose.runOnIdle { player.seekTo(4_200L) }
             clip("0:04").assertIsDisplayed()
 
             // A brief buffering dip that recovers before recomposition must not stop polling.
             compose.runOnIdle {
-                val player = checkNotNull(players.current)
                 player.emitBuffering()
                 looper.idleFor(50, TimeUnit.MILLISECONDS)
                 player.emitReady(10_000L)
