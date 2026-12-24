@@ -649,6 +649,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE),
                 unreadAt = emptyMap(),
             )
+        val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(unreadIndicators)
         val animationScale = mutableFloatStateOf(1f)
         val expansion = compose.runOnUiThread {
@@ -696,6 +697,19 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val ground = okou.tokens.sidebar
         val tint = okou.tokens.mutedForeground
         val running = okou.running
+        fun PixelMap.hasBadgeTint(): Boolean {
+            val startX = badgeX.first.coerceIn(0, width)
+            val endX = (badgeX.last + 1).coerceIn(startX, width)
+            val startY = badgeY.first.coerceIn(0, height)
+            val endY = (badgeY.last + 1).coerceIn(startY, height)
+            for (y in startY until endY) {
+                for (x in startX until endX) {
+                    val pixel = this[x, y]
+                    if (pixel.blue - pixel.red > 0.08f) return true
+                }
+            }
+            return false
+        }
         fun assertBadgeFrame() {
             val pixels = project.captureToImage().toPixelMap()
             pixels.assertColor(running, present = true, xRange = badgeX, yRange = badgeY)
@@ -703,6 +717,18 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             pixels.assertColor(ground, present = true, xRange = cutoutX, yRange = cutoutY)
             pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
             pixels.assertColor(running, present = false, xRange = oppositeX, yRange = oppositeY)
+        }
+        fun assertMidFlightBadge(label: String) {
+            val pixels = project.captureToImage().toPixelMap()
+            assertTrue("Expected fading badge pixels ($label)", pixels.hasBadgeTint())
+            pixels.assertColor(running, present = false, xRange = badgeX, yRange = badgeY)
+            pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
+            pixels.assertColor(running, present = false, xRange = oppositeX, yRange = oppositeY)
+        }
+        fun assertNoBadge(label: String) {
+            val pixels = project.captureToImage().toPixelMap()
+            assertFalse("Expected no badge pixels ($label)", pixels.hasBadgeTint())
+            pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
         }
         fun toggle(expand: Boolean) {
             val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
@@ -712,23 +738,72 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         }
         assertBadgeFrame()
         compose.runWithManualClock {
+            // Option A2 expand: badge exits smoothly early across the closed 60% of the fold.
             toggle(expand = true)
-            advance(1_000)
+            advance(32)
+            assertMidFlightBadge("expanding unread")
+            advance(160)
+            assertNoBadge("unread gone before disclosure settles")
+            advance(800)
+
+            // Option A2 collapse: badge stays hidden early while the cover is open, then scales in.
             toggle(expand = false)
-            advance(80)
-            assertBadgeFrame()
+            advance(32)
+            assertNoBadge("unread still hidden early in collapse")
+            advance(128)
+            assertMidFlightBadge("collapsing unread")
+            // Mid-flight interruption reverses cleanly back to hidden and then settles on collapse.
+            toggle(expand = true)
+            advance(160)
+            assertNoBadge("interrupted collapse reversed to hidden")
+            toggle(expand = false)
             advance(1_000)
+            assertBadgeFrame()
+
+            // Collapsed status transition animates over press (150 ms) and settles cleanly.
             compose.runOnUiThread { indicators = runningIndicators }
             advanceFrame()
+            advance(48)
+            assertMidFlightBadge("unread to running")
+            advance(160)
+            assertBadgeFrame()
+
+            // Running badge follows the same A2 fold curve on expand and collapse.
+            toggle(expand = true)
+            advance(32)
+            assertMidFlightBadge("expanding running")
+            advance(1_000)
+            assertNoBadge("expanded running")
+            toggle(expand = false)
+            advance(32)
+            assertNoBadge("running still hidden early in collapse")
+            advance(128)
+            assertMidFlightBadge("collapsing running")
+            advance(1_000)
+            assertBadgeFrame()
+
+            // Clearing activity while expanded must not flash the old badge on the next collapse.
+            toggle(expand = true)
+            advance(1_000)
+            compose.runOnUiThread { indicators = clearIndicators }
+            advanceFrame()
+            toggle(expand = false)
+            advance(160)
+            assertNoBadge("cleared activity mid-collapse")
+            advance(1_000)
+            assertNoBadge("cleared activity settled")
+
+            // Reduced motion settles status and fold badge transitions immediately.
+            compose.runOnUiThread {
+                animationScale.floatValue = 0f
+                indicators = unreadIndicators
+            }
             advanceFrame()
             assertBadgeFrame()
             toggle(expand = true)
-            advance(1_000)
+            assertNoBadge("reduced motion expand")
             toggle(expand = false)
-            advance(80)
             assertBadgeFrame()
-            compose.runOnUiThread { animationScale.floatValue = 0f }
-            advanceFrame()
         }
     }
 

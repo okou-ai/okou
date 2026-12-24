@@ -16,10 +16,10 @@ import ai.okou.android.designsystem.components.listsandrows.OkouChatStatusColumn
 import ai.okou.android.designsystem.components.listsandrows.OkouChatTrailing
 import ai.okou.android.designsystem.components.listsandrows.OkouListDivider
 import ai.okou.android.designsystem.components.listsandrows.okouLeadingSize
+import ai.okou.android.designsystem.components.statusandfeedback.OkouActivityBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBadgeKind
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadErrorRow
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingRow
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningBadge
-import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -1985,6 +1985,24 @@ private fun ProjectRow(
     }
 }
 
+/**
+ * Fold-progress threshold where a project's folder badge finishes leaving as the front cover lifts
+ * (and starts returning as the cover closes).
+ */
+private const val ProjectFoldBadgeThreshold = 0.6f
+
+private fun projectFoldBadgeProgress(expansion: Float): Float =
+    ((ProjectFoldBadgeThreshold - expansion) / ProjectFoldBadgeThreshold).coerceIn(0f, 1f)
+
+private fun ChatRowStatus.toBadgeKind(): OkouBadgeKind =
+    when (this) {
+        ChatRowStatus.Unread -> OkouBadgeKind.Unread
+        ChatRowStatus.Running -> OkouBadgeKind.Running
+        else -> OkouBadgeKind.None
+    }
+
+private class RetainedBadgeKind(var value: OkouBadgeKind)
+
 @Composable
 private fun ProjectRowContent(
     name: String,
@@ -2005,6 +2023,16 @@ private fun ProjectRowContent(
         }
     val turn = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -90f else 90f
     val status = activity?.status ?: ChatRowStatus.None
+    val currentBadgeKind = activity?.status?.toBadgeKind()
+    val retainedBadgeKind = remember { RetainedBadgeKind(currentBadgeKind ?: OkouBadgeKind.None) }
+    val badgeKind = currentBadgeKind ?: retainedBadgeKind.value
+    val previousCollapsed = remember { BooleanArray(1) { collapsed } }
+    val collapsedChanged = previousCollapsed[0] != collapsed
+    SideEffect {
+        previousCollapsed[0] = collapsed
+        if (currentBadgeKind != null) retainedBadgeKind.value = currentBadgeKind
+    }
+    val animateBadgeStatus = iconMotion != null && !(collapsedChanged && iconMotion is SnapSpec<*>)
     val okou = LocalOkouColors.current
     // As iOS `ChatSidebarProjectRow`: the folder sits in the status column so the name starts on
     // the chat titles' edge, a folded project badges its folder (unread wins over working), and
@@ -2019,14 +2047,15 @@ private fun ProjectRowContent(
             Modifier.width(okouLeadingSize(OkouControl.statusColumn)),
             contentAlignment = Alignment.Center,
         ) {
-            when (status) {
-                ChatRowStatus.Unread ->
-                    OkouUnreadBadge(true, Modifier.testTag("project_unread_badge")) {
-                        ProjectFolderIcon(collapsed, expansion)
-                    }
-                ChatRowStatus.Running ->
-                    OkouRunningBadge(true) { ProjectFolderIcon(collapsed, expansion) }
-                else -> ProjectFolderIcon(collapsed, expansion)
+            OkouActivityBadge(
+                kind = badgeKind,
+                modifier =
+                    if (status == ChatRowStatus.Unread) Modifier.testTag("project_unread_badge")
+                    else Modifier,
+                visibility = { projectFoldBadgeProgress(expansion.value) },
+                animate = animateBadgeStatus,
+            ) {
+                ProjectFolderIcon(collapsed, expansion)
             }
         }
         Row(
