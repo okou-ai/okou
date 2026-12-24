@@ -37,6 +37,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -225,7 +226,8 @@ private fun GalleryStrip(
     select: (Int) -> Unit,
 ) {
     val strip = rememberLazyListState(initialFirstVisibleItemIndex = current)
-    LaunchedWhenInteractive(current, strip) {
+    val viewportWidth by remember(strip) { derivedStateOf { strip.layoutInfo.viewportSize.width } }
+    LaunchedWhenInteractive(current, strip, viewportWidth, enabled = viewportWidth > 0) {
         val layout = strip.layoutInfo
         val visible =
             layout.visibleItemsInfo.any {

@@ -140,8 +140,9 @@ Personal Instructions, and workflow editors.
   width. Use a `2dp` Primary border to mark the selected item. Keep the entire
   preview clear of navigation controls and omit visible page counters.
   Use `56dp` buttons with `48dp` cropped previews and `4dp` gaps. Scroll the
-  selected thumbnail into view. Announce the row as `Media thumbnails, 1 of 5`
-  and each item's label and selection.
+  selected thumbnail fully into view when the page or available width changes.
+  Let people scroll the row independently between those changes. Announce the
+  row as `Media thumbnails, 1 of 5` and each item's label and selection.
   Fade the row in when a second item arrives and out when one remains, over
   `150ms` each with decelerating entry and accelerating exit. Release input and
   accessibility focus when exit starts. Reverse interrupted fades from the
