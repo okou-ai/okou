@@ -45,6 +45,7 @@ import {
   artifactReferenceRecord$,
   type ArtifactReferenceRecord,
 } from "../services/artifact-reference.service";
+import { completedPrivateAttachmentSize } from "../services/private-artifact-storage.service";
 import { resolveSharedThreadArtifactReference$ } from "../services/shared-thread-artifact-reference.service";
 import type { RouteEntry } from "../route-entry";
 import { getOwnedArtifactCatalogFromReference$ } from "../services/artifact-catalog.service";
@@ -166,12 +167,18 @@ const resolveFileReference$ = command(
           signal,
         ));
       signal.throwIfAborted();
+      const sizeBytes =
+        completedPrivateAttachmentSize(file) ??
+        completedPrivateAttachmentSize({
+          sizeBytes: object.contentLength ?? null,
+        });
       return {
         status: 200 as const,
         body: {
           ...signed,
           filename: file.filename,
           contentType: file.contentType,
+          ...(sizeBytes !== null ? { sizeBytes } : {}),
           ...(previewImageUrl ? { previewImageUrl } : {}),
           ...(activeArtifact ? { artifactId: activeArtifact.id } : {}),
           target: { kind: "file" as const, id },

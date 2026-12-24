@@ -2466,6 +2466,7 @@ data class ArtifactReference(
     val `editorArtifactId`: String? = null,
     val `filename`: String,
     val `contentType`: String,
+    val `sizeBytes`: Long? = null,
     val `previewImageUrl`: String? = null,
     val `artifactId`: String? = null,
     val `target`: ArtifactReferenceTarget,
