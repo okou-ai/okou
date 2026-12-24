@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ContentComposeFixture
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.LocalActivityDates
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.rememberChatDraftIds
@@ -18,6 +19,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.test.core.app.ApplicationProvider
+import java.time.Instant
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -28,6 +32,85 @@ import org.robolectric.annotation.Config
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
     private val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
+
+    @Test
+    fun streamingTextReusesDayLabelsUntilTheDisplayedMessagesOrCalendarChange() {
+        fun dates(zone: String) =
+            LocalActivityDates.forContext(
+                ApplicationProvider.getApplicationContext(),
+                nowMillis = Instant.parse("2026-12-22T00:10:00Z").toEpochMilli(),
+                zone = TimeZone.getTimeZone(zone),
+                todayLabel = "Today",
+                yesterdayLabel = "Yesterday",
+            )
+        val calendar = mutableStateOf(dates("UTC"))
+        val prompt =
+            HistoryMessage(
+                "prompt",
+                HISTORY_RUN,
+                HistoryRole.User,
+                blocks("Question"),
+                occurredAtMillis = Instant.parse("2026-12-21T23:59:00Z").toEpochMilli(),
+            )
+        val history = HistoryTranscript(listOf(prompt), HistoryExecution.Running, 0, HISTORY_RUN)
+        fun output(text: String) =
+            RunOutputState(
+                CHAT_PERSONAL,
+                listOf(
+                    HistoryMessage(
+                        "reply",
+                        HISTORY_RUN,
+                        HistoryRole.Assistant,
+                        blocks(text),
+                        streaming = true,
+                    ),
+                ),
+            )
+        val live = mutableStateOf(output(" "))
+        val held = mutableStateOf<List<ConversationTimelineRow>?>(null)
+        lateinit var shown: List<ConversationMessage>
+        lateinit var labels: Map<String, String>
+        compose.setContent {
+            val messages = rememberConversationContent(history, live.value, CHAT_PERSONAL).messages
+            val incoming = messages.asReversed()
+            val days =
+                rememberConversationDayLabels(
+                    messages,
+                    incoming,
+                    held.value ?: incoming,
+                    calendar.value,
+                )
+            SideEffect {
+                shown = messages
+                labels = days
+            }
+        }
+        val yesterday = mapOf("prompt" to "Yesterday")
+        val beforeReply = compose.runOnIdle {
+            assertEquals(yesterday, labels)
+            live.value = output("First")
+            shown.asReversed()
+        }
+        val first = compose.runOnIdle {
+            assertEquals(yesterday + ("reply" to "Today"), labels)
+            live.value = output("First words")
+            labels
+        }
+        compose.runOnIdle {
+            assertEquals("First words", shown.last().message.blocks.single().text)
+            assertSame(first, labels)
+            held.value = beforeReply
+        }
+        compose.runOnIdle {
+            assertEquals(yesterday, labels)
+            held.value = null
+        }
+        compose.runOnIdle {
+            assertEquals(first, labels)
+            calendar.value = dates("Asia/Tokyo")
+        }
+        compose.runOnIdle { assertTrue(labels.isEmpty()) }
+    }
 
     @Test
     fun streamingAcrossASteerKeepsSettledRowsAndRefreshesEarlierRepliesAndActions() {
