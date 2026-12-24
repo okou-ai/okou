@@ -192,3 +192,45 @@ fn online_plain_run_without_a_diagnostic_endpoint_needs_an_update_not_permission
         );
     }
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn hooks_subcommand_reports_installs_and_uninstalls_non_interactively() {
+    let home = tempfile::tempdir().unwrap();
+    let run_hooks = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_okou-node"))
+            .env_clear()
+            .env("HOME", home.path())
+            .env("PATH", home.path())
+            .arg("hooks")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    // No CLIs installed yet -> all cli_not_found.
+    let initial = run_hooks(&["status", "--json"]);
+    assert!(initial.status.success(), "{:?}", initial);
+    let initial_json: serde_json::Value = serde_json::from_slice(&initial.stdout).unwrap();
+    assert_eq!(initial_json["claude"], "cli_not_found");
+    assert_eq!(initial_json["codex"], "cli_not_found");
+    assert_eq!(initial_json["antigravity"], "cli_not_found");
+
+    // Simulate Claude Code present via ~/.claude directory.
+    fs::create_dir_all(home.path().join(".claude")).unwrap();
+    let missing = run_hooks(&["status", "--json"]);
+    assert!(missing.status.success());
+    let missing_json: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
+    assert_eq!(missing_json["claude"], "missing");
+
+    let installed = run_hooks(&["install", "--json"]);
+    assert!(installed.status.success(), "{:?}", installed);
+    let installed_json: serde_json::Value = serde_json::from_slice(&installed.stdout).unwrap();
+    assert_eq!(installed_json["health"]["claude"], "ready");
+    assert_eq!(installed_json["codexNeedsManualTrust"], false);
+
+    let uninstalled = run_hooks(&["uninstall", "--json"]);
+    assert!(uninstalled.status.success(), "{:?}", uninstalled);
+    let uninstalled_json: serde_json::Value = serde_json::from_slice(&uninstalled.stdout).unwrap();
+    assert_eq!(uninstalled_json["claude"], "missing");
+}

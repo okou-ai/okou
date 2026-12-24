@@ -20,6 +20,7 @@ import {
   ControlRefused,
   postNodeLocalAgentJson,
 } from "../node-tunnel-transport.ts";
+import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { onDomEventFn, resetSignal, setLoop } from "../utils.ts";
 
 export const harnessSchema = zEnum(["claude", "codex", "antigravity"]);
@@ -176,12 +177,47 @@ export function matchFolderAgentSummary(
   return total > 0 ? { waiting, running, total } : null;
 }
 
+export type LocalAgentHostKind = "desktop" | "standalone";
+
+export const connectionHostKindById$ = computed(async (get) => {
+  const devices = await get(remoteDeviceDirectory$);
+  const kinds = new Map<string, LocalAgentHostKind>();
+  for (const device of devices) {
+    for (const connection of device.connections) {
+      if (connection.kind === "desktop" || connection.kind === "standalone") {
+        kinds.set(connection.id, connection.kind);
+      }
+    }
+  }
+  return kinds;
+});
+
+export type HooksSetupState =
+  "ready" | "no_cli" | "outdated" | "untrusted" | "missing";
+
+export function classifyHooksSetup(hooks: HooksHealth): HooksSetupState {
+  const statuses = [hooks.claude, hooks.codex, hooks.antigravity];
+  if (statuses.includes("ready")) {
+    return "ready";
+  }
+  if (
+    statuses.every((status) => {
+      return status === "cli_not_found";
+    })
+  ) {
+    return "no_cli";
+  }
+  if (statuses.includes("outdated")) {
+    return "outdated";
+  }
+  if (statuses.includes("untrusted")) {
+    return "untrusted";
+  }
+  return "missing";
+}
+
 export function hasAnyReadyHook(hooks: HooksHealth): boolean {
-  return (
-    hooks.claude === "ready" ||
-    hooks.codex === "ready" ||
-    hooks.antigravity === "ready"
-  );
+  return classifyHooksSetup(hooks) === "ready";
 }
 
 const MAX_SSE_BUFFER_BYTES = 262_144;

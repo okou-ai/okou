@@ -41,11 +41,13 @@ const HOME_FOLDERS: ReadonlyMap<string, readonly string[]> = new Map([
 function installDesktopDevice(options?: {
   readonly accessAllowed?: boolean;
   readonly sharedWithMe?: boolean;
+  readonly kind?: "desktop" | "standalone";
 }) {
   const fileAccess = {
     expiresAt:
       (options?.accessAllowed ?? true) ? "2099-01-01T00:00:00.000Z" : null,
   };
+  const kind = options?.kind ?? "desktop";
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     const { expiresAt } = fileAccess;
     return respond(200, {
@@ -72,7 +74,7 @@ function installDesktopDevice(options?: {
           connections: [
             {
               id: CONNECTION_ID,
-              kind: "desktop",
+              kind,
               displayName: "Ethan's MacBook Pro",
               lastSeenAt: TIMESTAMP,
             },
@@ -1612,15 +1614,122 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
     "true",
   );
 
-  // When no agents are active and hooks are not installed, show the doctor --fix command.
+  // On a Mac Desktop device, guide users to Settings -> Permissions instead of a CLI command.
   sessionStream.push?.({
     revision: 2,
     path: local.path,
-    hooks: { claude: "missing", codex: "missing", antigravity: "missing" },
+    hooks: {
+      claude: "missing",
+      codex: "missing",
+      antigravity: "cli_not_found",
+    },
     approvals: [],
     sessions: [],
   });
   click(await findFastControl("radio", /Agents/));
+  await screen.findByText("Coding Agents not enabled");
+  expect(
+    screen.getByText(
+      "Open Okou on your Mac, go to Settings → Permissions, and enable Coding Agents.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("okou-node doctor --fix")).toBeNull();
+  expect(
+    screen.getByText(
+      "/Applications/Okou.app/Contents/Helpers/okou-node doctor --fix",
+    ),
+  ).toBeInTheDocument();
+
+  // Outdated hooks on Desktop ask the user to update Coding Agents.
+  sessionStream.push?.({
+    revision: 3,
+    path: local.path,
+    hooks: {
+      claude: "outdated",
+      codex: "cli_not_found",
+      antigravity: "cli_not_found",
+    },
+    approvals: [],
+    sessions: [],
+  });
+  await screen.findByText("Coding Agents update needed");
+
+  // When no supported CLIs exist on the computer, explain that instead of prompting hook setup.
+  sessionStream.push?.({
+    revision: 4,
+    path: local.path,
+    hooks: {
+      claude: "cli_not_found",
+      codex: "cli_not_found",
+      antigravity: "cli_not_found",
+    },
+    approvals: [],
+    sessions: [],
+  });
+  await screen.findByText("No supported coding agents found");
+});
+
+test("shows standalone CLI hook setup and update guidance for standalone nodes", async () => {
+  showProjectRows();
+  installDesktopDevice({ kind: "standalone" });
+  const local = {
+    ...project("Server"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/server",
+  };
+  const sessionStream: { push?: (snapshot: unknown) => void } = {};
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return {
+          status: 200,
+          body: { branch: "main", oid: "abcdef01", files: [] },
+        };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+    localAgent: {
+      sessions(_path, send) {
+        sessionStream.push = send;
+        send({
+          revision: 1,
+          path: local.path,
+          hooks: {
+            claude: "missing",
+            codex: "cli_not_found",
+            antigravity: "cli_not_found",
+          },
+          approvals: [],
+          sessions: [],
+        });
+      },
+    },
+  });
+
+  await projectEditor(context, [local], {
+    path:
+      "/projects/" +
+      local.id +
+      "?pnl_type=local&pnl_projectId=" +
+      local.id +
+      "&pnl_localTab=agents",
+  });
+
   await screen.findByText("Hooks not installed");
+  expect(screen.getByText("okou-node doctor --fix")).toBeInTheDocument();
+
+  sessionStream.push?.({
+    revision: 2,
+    path: local.path,
+    hooks: {
+      claude: "outdated",
+      codex: "cli_not_found",
+      antigravity: "cli_not_found",
+    },
+    approvals: [],
+    sessions: [],
+  });
+  await screen.findByText("Hooks need an update");
   expect(screen.getByText("okou-node doctor --fix")).toBeInTheDocument();
 });

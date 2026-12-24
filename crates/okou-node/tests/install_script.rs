@@ -641,3 +641,34 @@ fn unusable_download_keeps_the_working_installation() {
         "working installation"
     );
 }
+
+#[test]
+fn install_script_braces_variables_adjacent_to_non_ascii_characters() {
+    // macOS /bin/sh (Bash 3.2) scans unbraced variable names byte-by-byte with
+    // locale-dependent isalnum(), which treats leading UTF-8 bytes such as 0xE2
+    // ("…") and 0xEF ("）") as identifier characters and fails under `set -u`.
+    let script = fs::read_to_string(script_path()).unwrap();
+    let bytes = script.as_bytes();
+    for (idx, &b) in bytes.iter().enumerate() {
+        if b != b'$' {
+            continue;
+        }
+        let next = bytes.get(idx + 1).copied();
+        if !matches!(next, Some(b'A'..=b'Z' | b'a'..=b'z' | b'_')) {
+            continue;
+        }
+        let mut end = idx + 1;
+        while end < bytes.len()
+            && matches!(bytes[end], b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_')
+        {
+            end += 1;
+        }
+        if let Some(&after) = bytes.get(end) {
+            assert!(
+                after.is_ascii(),
+                "unbraced variable {} at byte {idx} is immediately followed by non-ASCII byte 0x{after:02x}; wrap it in ${{...}}",
+                String::from_utf8_lossy(&bytes[idx..end])
+            );
+        }
+    }
+}

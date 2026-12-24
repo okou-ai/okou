@@ -173,12 +173,12 @@ download_file() {
   _dl_code=$(curl -sSL --retry 3 -o "$_dl_dest" -w '%{http_code}' "$_dl_url") || _dl_rc=$?
   if [ "$_dl_rc" -ne 0 ]; then
     rm -f "$_dl_dest"
-    say "Download failed (curl $_dl_rc). Check your connection and try again." "下载失败（curl $_dl_rc），请检查网络后重试。" >&2
+    say "Download failed (curl ${_dl_rc}). Check your connection and try again." "下载失败（curl ${_dl_rc}），请检查网络后重试。" >&2
     return 1
   fi
   if [ "$_dl_code" != "200" ]; then
     rm -f "$_dl_dest"
-    say "Download failed (HTTP $_dl_code). Please try again." "下载失败（HTTP $_dl_code），请重试。" >&2
+    say "Download failed (HTTP ${_dl_code}). Please try again." "下载失败（HTTP ${_dl_code}），请重试。" >&2
     return 1
   fi
   return 0
@@ -197,7 +197,7 @@ extract_expected_sha() {
   ' "$2"
 }
 
-say "Downloading Okou Node $VERSION…" "正在下载 Okou Node $VERSION…"
+say "Downloading Okou Node ${VERSION}…" "正在下载 Okou Node ${VERSION}…"
 download_file "${RELEASE_BASE_URL}/SHA256SUMS" "${TMP_DIR}/SHA256SUMS"
 EXPECTED_SHA=$(extract_expected_sha "$ASSET" "${TMP_DIR}/SHA256SUMS")
 if [ -z "$EXPECTED_SHA" ]; then
