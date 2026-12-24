@@ -142,11 +142,11 @@ final class FailureRecoveryFixture: Sendable {
   ) throws -> ChatHTTPResponse? {
     switch (request.httpMethod, request.url?.path) {
     case ("GET", "/api/indicators"):
-      return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+      return try ChatHTTPResponse.emptyIndicators(request)
     case ("GET", threadPath + "/event-snapshot"):
       return missingHistorySnapshot()
     case ("GET", threadPath):
-      return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+      return ChatHTTPResponse.noReadMarker
     case ("GET", "/api/web/file-url"):
       guard
         let file = draft.draftAttachments?.first(where: {

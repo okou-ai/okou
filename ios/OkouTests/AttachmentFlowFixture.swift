@@ -97,7 +97,7 @@ final class AttachmentFlowFixture: Sendable {
       case "/api/chat-threads/\(id)/event-rows":
         return try Self.historyResponse(request, state: state)
       case "/api/chat-threads/\(id)" where request.httpMethod == "GET":
-        return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+        return ChatHTTPResponse.noReadMarker
       case "/api/chat/events":
         return try await Self.sendResponse(
           request, state: state, failSend: failSend,
@@ -161,9 +161,9 @@ final class AttachmentFlowFixture: Sendable {
       return ChatHTTPResponse(
         body: #"{"chatThreads":[],"latestEventId":null,"latestSeqId":null}"#)
     case "/api/chat-threads/events":
-      return ChatHTTPResponse(body: #"{"events":[],"hasMore":false}"#)
+      return try ChatHTTPResponse.emptyThreadChanges(request)
     default:
-      return ChatHTTPResponse(body: #"{"threads":{},"unreadAt":{}}"#)
+      return try ChatHTTPResponse.emptyIndicators(request)
     }
   }
 

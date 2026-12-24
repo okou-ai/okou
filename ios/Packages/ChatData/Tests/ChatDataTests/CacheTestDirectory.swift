@@ -1,4 +1,5 @@
 import ChatData
+import ChatDataTestSupport
 import Foundation
 import XCTest
 
@@ -21,5 +22,16 @@ final class CacheTestDirectory {
     let cache = ChatCache(scope: scope, directory: url, migratingFrom: directory)
     caches.append(cache)
     return cache
+  }
+
+  /// Each opener gets its own SQLite connection, including simulated extension readers.
+  func open(_ fixture: ChatHTTPFixture, scope: ChatCacheScope? = nil) -> ChatSync {
+    ChatSync(client: fixture.client, cache: cache(scope: scope ?? fixture.memberScope))
+  }
+}
+
+extension ChatHTTPFixture {
+  var memberScope: ChatCacheScope {
+    ChatCacheScope(apiBaseURL: baseURL, userID: Self.userID, workspaceID: Self.workspaceID)
   }
 }
