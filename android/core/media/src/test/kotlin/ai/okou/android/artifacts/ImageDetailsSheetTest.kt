@@ -179,6 +179,27 @@ class ImageDetailsSheetTest {
     }
 
     @Test
+    fun previewOnlyImageShowsAccessInDetailsWhileDownloadableOmitsIt() {
+        val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
+        showViewer(
+            MediaImageSource(
+                sourceFile = PinnedDiskFile(file, "preview-only-png", { null }, {}),
+                previewOnly = true,
+            ),
+        )
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
+        openDetails()
+        compose.waitUntilExactlyOneExists(hasText("Original resolution"), 5_000)
+        compose.onNodeWithText("Access").assertExists()
+        compose.onNodeWithText("Preview only").assertExists()
+
+        compose.runOnIdle { source.value = source.value.copy(previewOnly = false) }
+        compose.waitUntilDoesNotExist(hasText("Preview only"), 5_000)
+        compose.onNodeWithText("Access").assertDoesNotExist()
+        compose.onNodeWithText("Original resolution").assertExists()
+    }
+
+    @Test
     fun thumbnailOnlyFailureDoesNotRevealPreviewDimensionsAndDenialDismissesDetails() {
         showViewer(
             MediaImageSource(
@@ -188,12 +209,16 @@ class ImageDetailsSheetTest {
                 previewOnly = true,
             ),
         )
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
         openDetails()
         val unavailable = "Original image details are unavailable."
         compose.waitUntilExactlyOneExists(hasText(unavailable), 5_000)
+        compose.onNodeWithText("Access").assertExists()
+        compose.onNodeWithText("Preview only").assertExists()
         compose.onNodeWithText("Original resolution").assertDoesNotExist()
         compose.runOnIdle { source.value = source.value.copy(problem = ArtifactProblem.Denied) }
         compose.onNodeWithText(unavailable).assertDoesNotExist()
+        compose.onNodeWithText("Preview only").assertDoesNotExist()
         compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
     }
 }

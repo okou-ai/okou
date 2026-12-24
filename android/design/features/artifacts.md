@@ -150,8 +150,11 @@ WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-web
 - **Details:** The shared sheet with the filename and
   [read-only detail cards](../shared/components.md#read-only-detail-cards):
   kind, creation time, `Preview only` when restricted, and the source
-  conversation. Local files and archive entries show their kind and size. It is
-  absent while a file is read, after a refusal, and for a locked entry.
+  conversation (images show `Preview only` in `Image details`). Keep restricted
+  `Preview only` status in `Details` / `Image details` with no on-canvas
+  overlay across all preview types. Local files and archive entries show their
+  kind and size. It is absent while a file is read, after a refusal, and for a
+  locked entry.
 - **Page actions:** An unsupported file offers a centered `Open with` below the
   status copy when permitted, or `Open in browser` when it lives on the web.
   These are compact tonal buttons: a `14dp` corner
