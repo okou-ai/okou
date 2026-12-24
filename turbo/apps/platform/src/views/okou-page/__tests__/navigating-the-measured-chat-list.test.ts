@@ -404,6 +404,7 @@ test("sidebar-virtualization-031 A delayed service incident shrinks the mobile c
         checkedAt: now(),
         summary: {
           page: { url: "https://status.okou.ai", status: "HASISSUES" },
+          activeMaintenances: [],
           activeIncidents: [
             { id: "test-interruption", name: notice, status: "INVESTIGATING" },
           ],

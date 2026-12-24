@@ -12,15 +12,21 @@ const notice = object({
   status: string().min(1),
 });
 
-// Instatus omits empty collections. Keep the page identity mandatory so a
-// provider error object can never resolve an existing incident.
-export const serviceStatusSummarySchema = object({
+// The v1 writer materializes both lists. An incomplete cache entry must not
+// resolve a notice that was visible after the last successful read.
+const cachedSummary = object({
   page: object({ url: literal(serviceStatusPage), status: string().min(1) }),
-  activeIncidents: array(notice).default([]),
-  activeMaintenances: array(notice).default([]),
+  activeIncidents: array(notice),
+  activeMaintenances: array(notice),
+});
+
+// Instatus omits empty collections in the public summary.
+export const serviceStatusSummarySchema = cachedSummary.extend({
+  activeIncidents: cachedSummary.shape.activeIncidents.default([]),
+  activeMaintenances: cachedSummary.shape.activeMaintenances.default([]),
 });
 
 export const serviceStatusSnapshotSchema = object({
   checkedAt: number().int().positive(),
-  summary: serviceStatusSummarySchema,
+  summary: cachedSummary,
 });

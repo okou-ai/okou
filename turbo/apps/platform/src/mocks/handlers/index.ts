@@ -162,7 +162,11 @@ export const handlers = [
   http.get("https://static.okou.io/service-status/v1.json", () => {
     return HttpResponse.json({
       checkedAt: now(),
-      summary: { page: { url: "https://status.okou.ai", status: "UP" } },
+      summary: {
+        page: { url: "https://status.okou.ai", status: "UP" },
+        activeIncidents: [],
+        activeMaintenances: [],
+      },
     });
   }),
   ...apiVoiceIoHandlers,

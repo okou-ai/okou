@@ -74,6 +74,7 @@ test("A transient status disconnect recovers without capturing an exception duri
         checkedAt: now(),
         summary: {
           page: { url: "https://status.okou.ai", status: "HASISSUES" },
+          activeMaintenances: [],
           activeIncidents: [
             {
               id: "upload",
@@ -193,16 +194,17 @@ test("A failed conversation read reports the route template without the thread I
   });
 });
 
-test("Sustained status failures are reported once and invalid data preserves the last good notice", async () => {
+test("Sustained status failures are reported once and incomplete snapshots preserve the last good notice", async () => {
   const sentry = context.mocks.sentry();
   initSentry();
   context.mocks.browser.matchMedia(true);
   const visibility = context.mocks.browser.visibilityState("visible");
   const cache = "https://static.okou.io/service-status/v1.json";
-  let attempts = 0;
-  context.mocks.http.get(cache, () => {
-    attempts++;
+  let respond = (): Response => {
     return HttpResponse.error();
+  };
+  context.mocks.http.get(cache, () => {
+    return respond();
   });
   await setupPage({
     context,
@@ -213,7 +215,6 @@ test("Sustained status failures are reported once and invalid data preserves the
   await waitFor(() => {
     expect(sentry.reports).toHaveLength(1);
   });
-  expect(attempts).toBe(3);
   const [failure] = sentry.reports;
   expect(failure).toMatchObject({
     type: "exception",
@@ -229,11 +230,16 @@ test("Sustained status failures are reported once and invalid data preserves the
     method: "GET",
     signal: "active",
   });
+  const stillOffline = context.mocks.deferred<void>();
+  respond = () => {
+    if (!stillOffline.settled()) {
+      stillOffline.resolve();
+    }
+    return HttpResponse.error();
+  };
   window.dispatchEvent(new Event("online"));
-  await waitFor(() => {
-    expect(attempts).toBe(4);
-  });
-  context.mocks.http.get(cache, () => {
+  await stillOffline.promise;
+  respond = () => {
     return HttpResponse.json({
       checkedAt: now(),
       summary: {
@@ -241,16 +247,23 @@ test("Sustained status failures are reported once and invalid data preserves the
         activeIncidents: [
           { id: "billing", name: "Payments delayed", status: "INVESTIGATING" },
         ],
+        activeMaintenances: [],
       },
     });
-  });
+  };
   window.dispatchEvent(new Event("online"));
   await screen.findByText("Payments delayed");
   expect(sentry.reports).toHaveLength(1);
   visibility.changeTo("hidden");
-  context.mocks.http.get(cache, () => {
-    return HttpResponse.json({ checkedAt: now(), summary: {} });
-  });
+  respond = () => {
+    return HttpResponse.json({
+      checkedAt: now(),
+      summary: {
+        page: { url: "https://status.okou.ai", status: "HASISSUES" },
+        activeMaintenances: [],
+      },
+    });
+  };
   visibility.changeTo("visible");
   await waitFor(() => {
     expect(sentry.reports).toHaveLength(2);

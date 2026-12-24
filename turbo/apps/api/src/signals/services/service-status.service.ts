@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { accept } from "@okouai/connectors/accept";
 import {
   serviceStatusCacheKey,
-  serviceStatusSnapshotSchema,
+  serviceStatusSummarySchema,
   serviceStatusSummaryUrl,
 } from "@okouai/api-contracts/validators/service-status";
 import { command } from "ccstate";
@@ -96,7 +96,10 @@ export const syncServiceStatus$ = command(
     signal.throwIfAborted();
     const summary: unknown = await response.json();
     signal.throwIfAborted();
-    const snapshot = serviceStatusSnapshotSchema.parse({ checkedAt, summary });
+    const snapshot = {
+      checkedAt,
+      summary: serviceStatusSummarySchema.parse(summary),
+    };
     const revision = createHash("sha256")
       .update(JSON.stringify(snapshot.summary))
       .digest("hex");
