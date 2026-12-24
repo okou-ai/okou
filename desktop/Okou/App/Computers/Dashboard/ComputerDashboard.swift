@@ -4,6 +4,43 @@ import SwiftUI
 struct ComputerDashboard: View {
   let computer: RemoteComputer
   let client: ComputerClient
+  let presence: ComputerPresence?
+  let loading: Bool
+  let visible: Bool
+  let revision: UUID
+  let refresh: () -> Void
+  let identify: (ComputerResources) -> Void
+
+  var body: some View {
+    if !computer.reachable(presence) {
+      if loading && presence == nil {
+        ProgressView("Checking status…")
+      } else {
+        ContentUnavailableView {
+          Label(
+            presence?.status == .offline ? "This computer is offline" : "Status unavailable",
+            systemImage: "wifi.slash")
+        } description: {
+          Text("Make sure Okou is online on this computer, then refresh the list.")
+        } actions: {
+          Button("Refresh", action: refresh)
+        }
+      }
+    } else if !computer.supportsResources {
+      ContentUnavailableView(
+        "Resource data unavailable", systemImage: "waveform.path.ecg",
+        description: Text("This computer doesn’t support resource monitoring."))
+    } else {
+      LiveResources(
+        computer: computer, client: client, visible: visible, revision: revision, identify: identify
+      )
+    }
+  }
+}
+
+private struct LiveResources: View {
+  let computer: RemoteComputer
+  let client: ComputerClient
   let visible: Bool
   let revision: UUID
   let identify: (ComputerResources) -> Void
