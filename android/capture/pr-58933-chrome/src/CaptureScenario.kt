@@ -97,8 +97,7 @@ class CaptureScenario {
                     fun action(title: String) =
                         nav.reveal(
                             app.pkgSelector().scrollable(true),
-                            app.pkgSelector().textContains(title).clickable(true).enabled(true),
-                            requireFullAction = true,
+                            app.pkgSelector().text(title),
                         )
                     try {
                         text(R.string.chat_new_message).click()
@@ -109,9 +108,17 @@ class CaptureScenario {
                         desc(R.string.chat_options_open).click()
                         action(app.getString(R.string.composer_chrome_profiles)).click()
                         action("445566").click()
-                        nav.await(app.pkgSelector().textContains("445566").checked(true))
+                        nav.await(
+                            app.pkgSelector()
+                                .checked(true)
+                                .hasDescendant(app.pkgSelector().text("445566")),
+                        )
                         snap("picker")
-                        action(app.getString(R.string.composer_chrome_apply)).click()
+                        nav.await(
+                                app.pkgSelector()
+                                    .text(app.getString(R.string.composer_chrome_apply)),
+                            )
+                            .click()
                         check(device.waitCondition { readEditor()?.contains(work) == true }) {
                             "Updated ${readEditor()}"
                         }
