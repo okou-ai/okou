@@ -177,10 +177,10 @@ impl NodeContext {
             kind: options.kind,
             desktop_version: options.desktop_version,
             keys: options.keys,
-            directories: options.directories,
+            directories: options.directories.clone(),
             #[cfg(not(target_os = "android"))]
             fs_index: Default::default(),
-            terminals: super::terminal::Hub::new(updates.clone()),
+            terminals: super::terminal::Hub::new(updates.clone(), options.directories),
             updates,
             native_screen: watch::channel(false).0,
             #[cfg(target_os = "macos")]
