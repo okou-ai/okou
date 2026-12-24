@@ -123,7 +123,9 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return access.response;
   }
   const chatId = access.chatId;
-  const footerText = await get(telegramMessageSendFooterText$);
+  const footerText = access.isSelfDm
+    ? undefined
+    : await get(telegramMessageSendFooterText$);
   signal.throwIfAborted();
   const result = await sendDocument(botToken, chatId, fetchUrl, {
     ...telegramMessageSendCaption(body.caption, footerText),

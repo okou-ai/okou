@@ -89,7 +89,7 @@ export const completeCanonicalTeamsUpload$ = command(
     );
     const presentation = await set(
       resolveTeamsMessageSendPresentation$,
-      target.installation.teamsTenantId,
+      target,
       signal,
     );
 

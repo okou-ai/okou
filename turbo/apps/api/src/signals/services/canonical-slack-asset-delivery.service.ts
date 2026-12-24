@@ -76,6 +76,7 @@ const uploadAndVerifySlackFile$ = command(
     args: {
       readonly client: SlackClient;
       readonly workspaceId: string;
+      readonly isSelfDm: boolean;
       readonly channelId: string;
       readonly threadTs?: string;
       readonly title?: string;
@@ -88,11 +89,7 @@ const uploadAndVerifySlackFile$ = command(
     | { readonly ok: true; readonly fileId: string; readonly permalink: string }
     | { readonly ok: false; readonly message: string }
   > => {
-    const footerText = await set(
-      resolveSlackMessageSendFooter$,
-      args.workspaceId,
-      signal,
-    );
+    const footerText = await set(resolveSlackMessageSendFooter$, args, signal);
     const preparation = await settle(
       args.client.getUploadUrlExternal({
         filename: args.filename,
@@ -224,9 +221,7 @@ export const deliverCanonicalSlackAsset$ = command(
     const delivered = await set(
       uploadAndVerifySlackFile$,
       {
-        client: access.client,
-        workspaceId: access.workspaceId,
-        channelId: access.channelId,
+        ...access,
         threadTs: args.threadTs,
         title: args.title,
         initialComment: args.initialComment,

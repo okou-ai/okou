@@ -37,11 +37,7 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return target;
   }
   const targetChannel = target.channelId;
-  const footerText = await set(
-    resolveSlackMessageSendFooter$,
-    target.workspaceId,
-    signal,
-  );
+  const footerText = await set(resolveSlackMessageSendFooter$, target, signal);
   signal.throwIfAborted();
 
   let finalBlocks = body.blocks as SlackAnyBlock[] | undefined;

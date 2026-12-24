@@ -26,8 +26,10 @@ import {
   seedOrgMembership$,
 } from "./helpers/org-membership";
 import { createRouteMocks } from "./helpers/route-test";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
 const context = testContext();
+const runs = createRunExecutionCredentials(context);
 const directory = createStore();
 
 const TENCENT = "https://ilinkai.weixin.qq.com";
@@ -724,6 +726,29 @@ describe("WeChat QR owner binding", () => {
       [401],
     );
   });
+});
+
+test("sends the original WeChat note in one message at the provider limit", async () => {
+  const tencent = installWechat();
+  const owner = await newMember();
+  const scanner = `scanner-${owner.userId}`;
+  const receiver = await connectByQr(tencent, owner, scanner);
+  await deliver(receiver, [ownerMessage(scanner, "request-notes")]);
+  const token = await runs.okouToken(owner);
+  const text = "字".repeat(2000);
+  const sent = await accept(
+    messagesApi().sendMessage({
+      headers: { authorization: `Bearer ${token}` },
+      body: {
+        channelId: receiver.connectionId,
+        operationId: randomUUID(),
+        text,
+      },
+    }),
+    [200],
+  );
+  expect(sent.body.messages).toHaveLength(1);
+  expect(tencent.sent.at(-1)).toMatchObject({ to: scanner, text });
 });
 
 test("integrations-wechat-033 native WeChat commands isolate users and workspaces and honor live revocation", async () => {

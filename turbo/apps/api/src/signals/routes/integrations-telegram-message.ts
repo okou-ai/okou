@@ -42,11 +42,6 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return botNotFound;
   }
 
-  const footerText = await get(telegramMessageSendFooterText$);
-  signal.throwIfAborted();
-
-  const text = buildTelegramResponse(body.text, footerText);
-
   const access = await set(
     requireTelegramConversationAccess$,
     {
@@ -61,6 +56,11 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return access.response;
   }
   const chatId = access.chatId;
+  const footerText = access.isSelfDm
+    ? undefined
+    : await get(telegramMessageSendFooterText$);
+  signal.throwIfAborted();
+  const text = buildTelegramResponse(body.text, footerText);
 
   const result = await sendMessage(botToken, chatId, text, {
     replyToMessageId: body.replyToMessageId,

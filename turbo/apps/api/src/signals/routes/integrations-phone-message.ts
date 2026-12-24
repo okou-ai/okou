@@ -100,20 +100,18 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     },
     signal,
   );
+  signal.throwIfAborted();
   if (!agentphoneAgentId) {
     return routeError(404, "Phone agent not found", "NOT_FOUND");
   }
 
-  const footerText = await get(integrationMessageSendFooterText$);
-  signal.throwIfAborted();
-  const text = appendIntegrationMessageFooter(body.text, footerText);
   const sendResult = await settle(
     set(
       sendAgentPhoneMessage$,
       {
         agentphoneAgentId,
         toNumber: phoneHandle,
-        body: text,
+        body: body.text,
       },
       signal,
     ),
@@ -138,7 +136,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     phoneHandle,
     fromNumber: sent.fromNumber ?? "",
     toNumber: sent.toNumber ?? phoneHandle,
-    body: text,
+    body: body.text,
     channel: sent.channel,
     userChannel,
     visibilityRecipients: [],

@@ -256,7 +256,7 @@ test(
 );
 
 test(
-  "integrations-telegram-message-004 attributes a message sent by a real Standard Claude Run",
+  "integrations-telegram-message-004 delivers the original message to the connected Telegram user",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const telegram = await linkedTelegram();
@@ -283,7 +283,7 @@ test(
         headers: run.headers,
         body: {
           botId: OFFICIAL_TELEGRAM_BOT_ID,
-          chatId: String(telegram.telegramUser),
+          chatId: "me",
           text: "Hello from this Run",
         },
       }),
@@ -298,7 +298,7 @@ test(
       expect.objectContaining({
         chat_id: String(telegram.telegramUser),
         parse_mode: "HTML",
-        text: `Hello from this Run\n\n<i>Triggered by <a href="tg://user?id=${telegram.telegramUser}">Test</a></i>`,
+        text: "Hello from this Run",
       }),
     ]);
   },

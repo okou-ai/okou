@@ -460,7 +460,7 @@ describe("Telegram and WhatsApp public runs", () => {
           return entry.body ?? "";
         })
         .join("");
-      expect(joinedBody).toBe(`${reportText}\n\nTriggered by WhatsApp Test`);
+      expect(joinedBody).toBe(reportText);
     },
   );
 

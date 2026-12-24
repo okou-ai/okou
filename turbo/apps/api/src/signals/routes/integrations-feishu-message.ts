@@ -132,12 +132,12 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     throw access.error;
   }
-  const userOpenId = access.value;
   const footerText = await set(
     resolveFeishuMessageSendFooter$,
     {
       installationId: installation.id,
       format: body.card ? "card" : "text",
+      isSelfDm: access.value.isSelfDm,
     },
     signal,
   );
@@ -152,7 +152,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
           text: appendIntegrationMessageFooter(body.text, footerText),
         },
       };
-  const receiveId = userOpenId ?? body.chat;
+  const receiveId = access.value.userOpenId ?? body.chat;
   let delivery: Promise<FeishuSentMessage>;
   if (body.replyToMessageId) {
     delivery = set(
@@ -172,7 +172,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
       {
         kind: "send",
         installationId: installation.id,
-        receiveIdType: userOpenId ? "open_id" : "chat_id",
+        receiveIdType: access.value.userOpenId ? "open_id" : "chat_id",
         receiveId,
         message,
       },
