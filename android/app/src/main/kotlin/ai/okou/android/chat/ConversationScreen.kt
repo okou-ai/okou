@@ -754,7 +754,8 @@ internal fun ConversationRoute(
                         }
                     }
                 val tail = timeline.firstOrNull()
-                val tailBaseActions = tail?.let(baseTurnActionsFor)
+                val tailBaseActions =
+                    remember(tail, baseTurnActionsFor) { tail?.let(baseTurnActionsFor) }
                 val tailHasTurnActions by
                     remember(tailBaseActions, usageState, threadId, remoteAccessVerified, missing) {
                         derivedStateOf {
@@ -1215,32 +1216,40 @@ internal fun ConversationRoute(
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
                     }
-                val replyActionBar: @Composable (ResolvedTurnActions, Boolean, Dp) -> Unit =
-                    { actions, usageOpened, topGap ->
-                        ConversationReplyActions(
-                            actions = actions,
+                val currentShareReply by rememberUpdatedState(onShareReply)
+                val currentForkReply by rememberUpdatedState(onForkReply)
+                val currentCards by rememberUpdatedState(actionCards)
+                val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
+                val replyActionBar =
+                    remember(
+                        htmlPreviewEnabled,
+                        threadId,
+                        chatFormsEnabled,
+                        visibleArtifacts,
+                        copyActions,
+                        shareReplyId,
+                        forkReplyId,
+                        interaction,
+                        interactive,
+                    ) {
+                        ReplyActionBarHost(
                             htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
-                                actionCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                                currentCards?.optionsActions.textFor(threadId, chatFormsEnabled)
                             },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,
-                            canInvoke = canInvokeReplyAction,
-                            onShare = { id -> onShareReply?.invoke(id) == true },
-                            shareOpened =
-                                shareReplyId != null && shareReplyId == actions.shareReplyId,
-                            onFork = { output -> onForkReply?.invoke(output, null) == true },
-                            forkOpened =
-                                forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+                            canInvoke = { currentCanInvoke() },
+                            onShare = { id -> currentShareReply?.invoke(id) == true },
+                            shareReplyId = shareReplyId,
+                            onFork = { output -> currentForkReply?.invoke(output, null) == true },
+                            forkReplyId = forkReplyId,
                             onUsage = { interaction.usageRunId = it },
-                            usageOpened = usageOpened,
                             active = interactive,
-                            topGap = topGap,
                         )
                     }
                 val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
-                    val currentReturn by rememberUpdatedState(activeCodeReturn)
                     val currentCodeFocus by rememberUpdatedState(codeFocus)
                     val currentCodeKeyboard by rememberUpdatedState(codeKeyboard)
                     val currentDensity by rememberUpdatedState(density)
@@ -1257,7 +1266,7 @@ internal fun ConversationRoute(
                                 activeCodeReturn?.let {
                                     ConversationCodeReturn(it.target, it.previewOffsetPx)
                                 },
-                            restored = { currentReturn?.let(reading::restored) },
+                            restored = { activeCodeReturn?.let(reading::restored) },
                             feedback = copyActions.feedback,
                             mermaid = reading.mermaid,
                         )
@@ -1433,7 +1442,10 @@ internal fun ConversationRoute(
                                                 else Modifier,
                                             )
                                     val entrance = motion.entrance(entry, ConversationEntrance.Row)
-                                    val baseActions = baseTurnActionsFor(entry)
+                                    val baseActions =
+                                        remember(baseTurnActionsFor, entry) {
+                                            baseTurnActionsFor(entry)
+                                        }
                                     when (entry) {
                                         is ConversationCompletion -> {
                                             if (baseActions != null) {
@@ -1492,7 +1504,7 @@ internal fun ConversationRoute(
                                                     )
                                                 }
                                                 if (baseActions != null) {
-                                                    replyActionBar(baseActions, false, 0.dp)
+                                                    replyActionBar.Content(baseActions, false, 0.dp)
                                                     if (baseActions.isVisible)
                                                         Spacer(Modifier.height(OkouSpace.md))
                                                 }
@@ -2326,6 +2338,40 @@ private fun MessageTopSpacer(
     Spacer(Modifier.height(if (showsAboveTurnActions) TurnGap else ContinuedRowGap))
 }
 
+private class ReplyActionBarHost(
+    private val htmlPreviewEnabled: Boolean,
+    private val optionsText: () -> OptionsText?,
+    private val artifacts: ChatArtifactActions?,
+    private val onCopyFeedback: (CopyFeedbackNotice) -> Unit,
+    private val canInvoke: () -> Boolean,
+    private val onShare: (String) -> Boolean,
+    private val shareReplyId: String?,
+    private val onFork: (HistoryMessage) -> Boolean,
+    private val forkReplyId: String?,
+    private val onUsage: (String) -> Unit,
+    private val active: Boolean,
+) {
+    @Composable
+    fun Content(actions: ResolvedTurnActions, usageOpened: Boolean, topGap: Dp) {
+        ConversationReplyActions(
+            actions = actions,
+            htmlPreviewEnabled = htmlPreviewEnabled,
+            optionsText = optionsText,
+            artifacts = artifacts,
+            onCopyFeedback = onCopyFeedback,
+            canInvoke = canInvoke,
+            onShare = onShare,
+            shareOpened = shareReplyId != null && shareReplyId == actions.shareReplyId,
+            onFork = onFork,
+            forkOpened = forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+            onUsage = onUsage,
+            usageOpened = usageOpened,
+            active = active,
+            topGap = topGap,
+        )
+    }
+}
+
 @Composable
 private fun ConversationCompletionWithActions(
     entry: ConversationCompletion,
@@ -2339,7 +2385,7 @@ private fun ConversationCompletionWithActions(
     avatarPlayback: ReplyAvatarPlayback?,
     entrance: RowEntrance?,
     modifier: Modifier,
-    replyActionBar: @Composable (ResolvedTurnActions, Boolean, Dp) -> Unit,
+    replyActionBar: ReplyActionBarHost,
 ) {
     val usageResult by
         rememberUsageResult(
@@ -2350,7 +2396,7 @@ private fun ConversationCompletionWithActions(
             usageRunId = baseActions.usageRunId,
         )
     val usageOpened by rememberUsageOpened(interaction, baseActions.usageRunId)
-    val resolved = baseActions.withUsage(usageResult)
+    val resolved = remember(baseActions, usageResult) { baseActions.withUsage(usageResult) }
     val hasActions = resolved.isVisible
     Column(
         modifier
@@ -2360,7 +2406,7 @@ private fun ConversationCompletionWithActions(
         if (hasActions) {
             ConversationReplyHeader(avatarPlayback, phase = ReplyPhase.Completed)
         }
-        replyActionBar(resolved, usageOpened, 0.dp)
+        replyActionBar.Content(resolved, usageOpened, 0.dp)
         ConversationCompletionRow(
             entry.completedAtMillis,
             entry.phraseSeed,
@@ -2379,7 +2425,7 @@ private fun ConversationMessageTurnActions(
     remoteAccessVerified: Boolean,
     missing: Boolean,
     avatarPlayback: ReplyAvatarPlayback?,
-    replyActionBar: @Composable (ResolvedTurnActions, Boolean, Dp) -> Unit,
+    replyActionBar: ReplyActionBarHost,
 ) {
     val usageResult by
         rememberUsageResult(
@@ -2390,12 +2436,16 @@ private fun ConversationMessageTurnActions(
             usageRunId = baseActions.usageRunId,
         )
     val usageOpened by rememberUsageOpened(interaction, baseActions.usageRunId)
-    val resolved = baseActions.withUsage(usageResult)
+    val resolved = remember(baseActions, usageResult) { baseActions.withUsage(usageResult) }
     if (isUserTurnActions && resolved.isVisible) {
         Spacer(Modifier.height(TurnGap))
         ConversationReplyHeader(avatarPlayback, phase = ReplyPhase.Completed)
     }
-    replyActionBar(resolved, usageOpened, if (isUserTurnActions) 0.dp else ReplyActionTopGap)
+    replyActionBar.Content(
+        resolved,
+        usageOpened,
+        if (isUserTurnActions) 0.dp else ReplyActionTopGap,
+    )
 }
 
 @Composable

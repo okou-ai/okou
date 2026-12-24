@@ -9,6 +9,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import android.os.Looper
@@ -660,17 +661,21 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun historicalUsageBatchSkipsSiblingRowsAndUpdatesOnlyAffectedActionBar() {
+        val runEmpty = "11111111-1111-4111-8111-000000000000"
         val runOne = "11111111-1111-4111-8111-000000000001"
         val runTwo = "11111111-1111-4111-8111-000000000002"
         val events =
             listOf(
-                promptEvent(1, runOne, "First prompt"),
-                replyEvent(2, runOne, "First settled answer"),
-                completedEvent(3, runOne),
-                promptEvent(4, runTwo, "Second prompt"),
-                replyEvent(5, runTwo, "Second settled answer"),
-                completedEvent(6, runTwo),
+                promptEvent(1, runEmpty, "Bare prompt"),
+                completedEvent(2, runEmpty),
+                promptEvent(3, runOne, "First prompt"),
+                replyEvent(4, runOne, "First settled answer"),
+                completedEvent(5, runOne),
+                promptEvent(6, runTwo, "Second prompt"),
+                replyEvent(7, runTwo, "Second settled answer"),
+                completedEvent(8, runTwo),
             )
         val usageRequested = CompletableDeferred<List<String>>()
         val usageResponse = CompletableDeferred<Map<String, SettledRunUsage>>()
@@ -718,19 +723,29 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                hasAny(hasText("First settled answer")) &&
+                hasAny(hasText("Bare prompt")) &&
+                    hasAny(hasText("First settled answer")) &&
                     hasAny(hasText("Second settled answer")) &&
-                    usageRequested.isCompleted
+                    usageRequested.isCompleted &&
+                    nodeCount(hasTestTag("conversation_reply_actions")) == 3
             }
+            val bareGapBefore =
+                tag("message_${eventId(3)}").bounds().top -
+                    tag("message_${eventId(1)}").bounds().bottom
+            assertTrue(bareGapBefore > OkouSpace.xxl)
             val firstBefore = compose.runOnIdle { find.counts.getValue("First settled answer") }
             val secondBefore = compose.runOnIdle { find.counts.getValue("Second settled answer") }
             val usage = SettledRunUsage(CanonicalInteger1, 12, CHAT_DATE, emptyList())
             compose.runOnIdle { usageResponse.complete(mapOf(runOne to usage)) }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
-                hasAny(hasText("12"))
+                hasAny(hasText("12")) && nodeCount(hasTestTag("conversation_reply_actions")) == 2
             }
             assertDisplayed("12")
+            val bareGapAfter =
+                tag("message_${eventId(3)}").bounds().top -
+                    tag("message_${eventId(1)}").bounds().bottom
+            assertEquals(OkouSpace.sm.value, bareGapAfter.value, 1f)
             compose.runOnIdle {
                 assertEquals(firstBefore, find.counts["First settled answer"])
                 assertEquals(secondBefore, find.counts["Second settled answer"])
