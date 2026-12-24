@@ -6,7 +6,9 @@ Requires ANDROID_HOME and an isolated emulator host. Only emulator-* devices are
 observed. Gradle owns device provisioning/teardown; this wrapper owns its command
 process group and read-only logcat children. Exit 124 means the 15-minute command
 deadline expired; other failures/signals retain their exit status.
-On failure, report a System UI startup dialog that held focus into a failing test.
+On failure, report a System UI startup dialog that held focus into a failing test,
+or silent instrumentation loss when a started test ended without a terminal
+TestRunner event or recorded app crash/ANR for that test process.
 """
 
 import argparse
@@ -19,7 +21,10 @@ import sys
 import time
 
 
-EVENT = re.compile(r"^\d\d-\d\d [\d:.]+\s+\d+\s+\d+ [IE] (am_anr|input_focus|TestRunner)\s*: (.*)")
+EVENT = re.compile(
+    r"^\d\d-\d\d [\d:.]+\s+(\d+)\s+\d+ ([IEF]) "
+    r"(am_anr|am_crash|am_proc_died|input_focus|TestRunner|AndroidRuntime|libc)\s*: (.*)"
+)
 
 
 def system_ui_blocked_tests(log, remaining):
@@ -29,7 +34,9 @@ def system_ui_blocked_tests(log, remaining):
         event = EVENT.match(line.decode("utf-8", errors="replace"))
         if not event:
             continue
-        tag, message = event.groups()
+        _pid, level, tag, message = event.groups()
+        if level not in ("I", "E"):
+            continue
         if tag == "am_anr" and re.match(r"\[\d+,\d+,com\.android\.systemui,", message):
             startup_anr = message.endswith(" failed to complete startup]")
             focused = False
@@ -49,12 +56,49 @@ def system_ui_blocked_tests(log, remaining):
     return False
 
 
+def lost_instrumentation_test(log, remaining):
+    active_test = test_pid = None
+    app_failure = saw_test = False
+    while remaining > 0 and (line := log.readline(remaining)):
+        remaining -= len(line)
+        event = EVENT.match(line.decode("utf-8", errors="replace"))
+        if not event:
+            continue
+        pid, level, tag, message = event.groups()
+        if tag == "TestRunner" and level in ("I", "E"):
+            if message.startswith("started: "):
+                name = message.removeprefix("started: ").strip()
+                if name:
+                    active_test = name
+                    test_pid = pid
+                    app_failure = False
+                    saw_test = True
+            elif message.startswith(("finished: ", "failed: ", "run finished:")):
+                active_test = test_pid = None
+                app_failure = False
+        elif active_test is not None and not app_failure:
+            if tag in ("am_crash", "am_anr", "am_proc_died") and level == "I":
+                if re.match(rf"\[\d+,{test_pid},", message):
+                    app_failure = True
+            elif pid == test_pid and (
+                (tag == "AndroidRuntime" and level == "E" and message.startswith("FATAL EXCEPTION:"))
+                or (tag == "libc" and level == "F" and message.startswith("Fatal signal "))
+            ):
+                app_failure = True
+    if active_test is not None and not app_failure:
+        return ("lost", active_test)
+    if saw_test:
+        return ("terminated", None)
+    return None
+
+
 def report_device_failure(serial, path, starts):
     try:
         with open(path, "rb") as log:
             # A reconnect can replay a boot or return no data during teardown.
             # Require all evidence in one stream and report it only once.
-            end = log.seek(0, os.SEEK_END)
+            file_end = log.seek(0, os.SEEK_END)
+            end = file_end
             for start in reversed(starts):
                 log.seek(start)
                 if system_ui_blocked_tests(log, end - start):
@@ -64,6 +108,23 @@ def report_device_failure(serial, path, starts):
                         f"test failure. See {serial}.log and the original test report.",
                         file=sys.stderr,
                     )
+                    return
+                end = start
+            end = file_end
+            for start in reversed(starts):
+                log.seek(start)
+                outcome = lost_instrumentation_test(log, end - start)
+                if outcome is not None:
+                    status, test_name = outcome
+                    if status == "lost":
+                        print(
+                            "::error title=Android instrumentation lost::Instrumentation stopped "
+                            f"on {serial} during {test_name} without a terminal TestRunner event "
+                            "or recorded app crash/ANR. This points to an emulator or ADB failure "
+                            f"rather than a test assertion. See {serial}.log and the original "
+                            "test report.",
+                            file=sys.stderr,
+                        )
                     return
                 end = start
     except OSError as error:

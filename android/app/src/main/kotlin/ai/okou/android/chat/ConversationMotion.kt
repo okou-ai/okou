@@ -389,18 +389,21 @@ private val ThinkingInkFilters = ThinkingPalette.map { (_, ink) -> ColorFilter.t
 private val ThinkingCurve = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 /** The common period of the palette (8 s), breath (2.8 s) and sweep (5.6 s) cycles. */
 private const val THINKING_LOOP_NANOS = 56_000_000_000L
+private const val THINKING_SWEEP_PAD_PX = 1
 
 private class ThinkingMarkAssets(
     val width: Float,
     val height: Float,
     val markPath: Path,
     val maskedTexture: ImageBitmap,
-    val sweepBrush: Brush,
+    val sweepBitmap: ImageBitmap,
+    val sweepOffsetX: Float,
 )
 
 /**
- * Caches the scaled four-petal path, pre-masked brush texture, and sweep gradient by pixel size so
- * scrolling or switching chats reuses one rasterization without per-frame offscreen layers.
+ * Caches the scaled four-petal path, pre-masked brush texture, and pre-rasterized sweep highlight
+ * by pixel size so scrolling or switching chats reuses one rasterization without per-frame
+ * offscreen layers or runtime gradient shaders.
  */
 private object ThinkingMarkCache {
     private var cached: ThinkingMarkAssets? = null
@@ -431,18 +434,39 @@ private object ThinkingMarkCache {
                 drawPath(markPath, Color.White)
                 drawImage(rawTexture, blendMode = BlendMode.SrcIn)
             }
-            val sweepBrush =
-                Brush.linearGradient(
-                    0.24f to Color.White.copy(alpha = 0f),
-                    0.48f to Color.White.copy(alpha = 0.72f),
-                    0.52f to Color.White.copy(alpha = 0.9f),
-                    0.76f to Color.White.copy(alpha = 0f),
-                    start = Offset.Zero,
-                    end = Offset(width, height * 0.36f),
-                )
-            ThinkingMarkAssets(width, height, markPath, maskedTexture, sweepBrush).also {
-                cached = it
+            val sweepPadY = THINKING_SWEEP_PAD_PX.toFloat()
+            val sweepOffsetX = ceil(width * 0.15f)
+            val sweepWidthPx = ceil(width + sweepOffsetX).toInt().coerceAtLeast(1)
+            val sweepHeightPx = heightPx + THINKING_SWEEP_PAD_PX * 2
+            val sweepSize = Size(sweepWidthPx.toFloat(), sweepHeightPx.toFloat())
+            val sweepBitmap = ImageBitmap(sweepWidthPx, sweepHeightPx)
+            CanvasDrawScope().draw(density, layoutDirection, Canvas(sweepBitmap), sweepSize) {
+                translate(sweepOffsetX, sweepPadY) {
+                    drawRect(
+                        Brush.linearGradient(
+                            0.24f to Color.White.copy(alpha = 0f),
+                            0.48f to Color.White.copy(alpha = 0.72f),
+                            0.52f to Color.White.copy(alpha = 0.9f),
+                            0.76f to Color.White.copy(alpha = 0f),
+                            start = Offset.Zero,
+                            end = Offset(width, height * 0.36f),
+                        ),
+                        topLeft = Offset(-sweepOffsetX, -sweepPadY),
+                        size = sweepSize,
+                    )
+                }
             }
+            val assets =
+                ThinkingMarkAssets(
+                    width,
+                    height,
+                    markPath,
+                    maskedTexture,
+                    sweepBitmap,
+                    sweepOffsetX,
+                )
+            cached = assets
+            assets
         }
 }
 
@@ -484,7 +508,6 @@ internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Mo
             val height = width * 803f / 800f
             val topLeft =
                 Offset((size.width - width) / 2f + canvas / 96f, (size.height - height) / 2f)
-            val markSize = Size(width, height)
             val assets =
                 ThinkingMarkCache.obtain(width, height, logo, texture, this, layoutDirection)
             onDrawBehind {
@@ -523,16 +546,18 @@ internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Mo
                             val position = ThinkingCurve.transform((sweep - 0.12f) / 0.32f)
                             val fade = minOf(1f, (sweep - 0.12f) / 0.06f, (0.44f - sweep) / 0.06f)
                             val shift = width * (2.4f * position - 1.2f)
+                            val alpha = 0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f))
+                            val sweepTopLeft =
+                                Offset(
+                                    shift - assets.sweepOffsetX,
+                                    -THINKING_SWEEP_PAD_PX.toFloat(),
+                                )
                             clipPath(assets.markPath) {
-                                translate(shift, 0f) {
-                                    drawRect(
-                                        assets.sweepBrush,
-                                        topLeft = Offset(-shift, 0f),
-                                        size = markSize,
-                                        alpha =
-                                            0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f)),
-                                    )
-                                }
+                                drawImage(
+                                    assets.sweepBitmap,
+                                    topLeft = sweepTopLeft,
+                                    alpha = alpha,
+                                )
                             }
                         }
                     }

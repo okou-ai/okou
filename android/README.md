@@ -755,11 +755,15 @@ attempt suffix on reruns.
 
 On a failed run, `scripts/run-native-tests.py` reports an infrastructure error
 if logcat shows a System UI startup ANR whose dialog held input focus from
-before the first test through a test failure. The runner checks each logcat
-connection separately and reports at most once per emulator. It leaves the
-dialog, test results and exit status intact. Check the emulator log and failure
-captures alongside the original assertions. An incomplete log can omit the
-diagnosis.
+before the first test through a test failure. Otherwise, if the latest
+test-bearing logcat stream stops mid-test (`TestRunner: started:`) without a
+terminal `TestRunner` event (`finished:`, `failed:`, or `run finished:`) and
+without a recorded crash, ANR, or process death for that test PID, it reports
+lost instrumentation to separate emulator/ADB failures from app or assertion
+failures. The runner checks each logcat connection separately and reports at
+most once per emulator. It leaves the dialog, test results and exit status
+intact. Check the emulator log and failure captures alongside the original
+assertions. An incomplete log can omit the diagnosis.
 
 Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
