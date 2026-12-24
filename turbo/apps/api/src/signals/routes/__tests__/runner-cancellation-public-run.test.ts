@@ -2,7 +2,10 @@ import { setupRawAppRequestWithRoutes } from "../../../__tests__/test-app";
 import { runsCancelRoutes } from "../runs-cancel";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chatThreadActivitySummaryContract } from "@okouai/api-contracts/contracts/chat-thread-activity-summary";
-import { runnersCancellationContract } from "@okouai/api-contracts/contracts/runners";
+import {
+  RUNNER_JOB_TERMINAL_GRACE_MS,
+  runnersCancellationContract,
+} from "@okouai/api-contracts/contracts/runners";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
 import { Webhook } from "svix";
 import { expect, test, vi } from "vitest";
@@ -14,7 +17,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { runnerCancellationRoutes } from "../runner-cancellation";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -75,14 +78,24 @@ async function scene(tier: "pro" | "team" = "pro") {
   }
   function read(
     execution: RunnerExecutionInput,
-    options: { group?: string; token?: string } = {},
+    options: {
+      group?: string;
+      token?: string;
+      runnerId?: string;
+      heartbeatGeneration?: number;
+    } = {},
   ) {
     return cancellation.get({
       headers: {
         authorization: `Bearer ${options.token ?? execution.sandboxToken}`,
       },
       params: { runId: execution.runId },
-      query: { runnerGroup: options.group ?? runnerGroup, ...identity },
+      query: {
+        runnerGroup: options.group ?? runnerGroup,
+        runnerId: options.runnerId ?? identity.runnerId,
+        heartbeatGeneration:
+          options.heartbeatGeneration ?? identity.heartbeatGeneration,
+      },
     });
   }
   return { launch, read, runnerGroup };
@@ -355,6 +368,70 @@ test(
     );
   },
 );
+
+test("allows only the original Runner to finish a successful Run after its slot is released", async () => {
+  const actor = bdd.user();
+  const owned = await scene();
+  const execution = await owned.launch(actor);
+  const completedAt = now();
+  mockNow(completedAt);
+  await chat.completeChatRunOk(execution.runId, {
+    authorization: `Bearer ${execution.sandboxToken}`,
+  });
+  await assertActiveRuns(actor, 0);
+
+  for (const other of [
+    { group: `vm0/foreign-${randomUUID().slice(0, 8)}` },
+    { runnerId: randomUUID() },
+    { heartbeatGeneration: 2 },
+  ]) {
+    const response = await accept(owned.read(execution, other), [200]);
+    expect(response.body).toStrictEqual(gone(execution));
+  }
+
+  mockNow(completedAt + RUNNER_JOB_TERMINAL_GRACE_MS - 1);
+  await expect(readMode(owned, execution)).resolves.toStrictEqual(
+    present(execution, null),
+  );
+  mockNow(completedAt + RUNNER_JOB_TERMINAL_GRACE_MS);
+  await expect(readMode(owned, execution)).resolves.toStrictEqual(
+    gone(execution),
+  );
+});
+
+test("protects the completing Runner during a queued launch and retires it when the next Run completes", async () => {
+  const actor = bdd.user();
+  const owned = await scene();
+  const first = await owned.launch(actor);
+  const threadId = executionEnvironment(first).OKOU_CHAT_THREAD_ID;
+  if (!threadId) {
+    throw new Error("Expected a thread-linked Run");
+  }
+  const waiting = await chat.sendWaitingChatInput(actor, {
+    threadId,
+    prompt: "Check the deployment result",
+  });
+  mockNow(now());
+  await chat.completeChatRunOk(first.runId, {
+    authorization: `Bearer ${first.sandboxToken}`,
+  });
+  const next = await runs.nextReceivedExecution(owned.runnerGroup);
+  expect(next.runId).toBe((await waiting.launchedRun()).runId);
+  await expect(readMode(owned, first)).resolves.toStrictEqual(
+    present(first, null),
+  );
+
+  await chat.completeChatRunOk(next.runId, {
+    authorization: `Bearer ${next.sandboxToken}`,
+  });
+  await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
+  await expect(readMode(owned, next)).resolves.toStrictEqual(
+    present(next, null),
+  );
+
+  await chat.chat.requestDeleteThread(actor, threadId, [204]);
+  await expect(readMode(owned, next)).resolves.toStrictEqual(gone(next));
+});
 
 test(
   "runner-cancellation-001 reconciles cooperative intent through completion for the original Runner",
