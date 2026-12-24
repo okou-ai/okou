@@ -96,7 +96,7 @@ internal fun ComposerReferenceField(
                             is ComposerMentionTarget.Chat,
                             is ComposerMentionTarget.Project -> token.drop(1)
                             is ComposerMentionTarget.Computer ->
-                                token.drop(1).withProfileNames(target.chromeProfiles)
+                                token.drop(1).withChromeProfileNames(target.chromeProfiles)
                             else -> token
                         }
                     marks.getValue(target.kind).display(name)

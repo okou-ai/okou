@@ -53,6 +53,7 @@ import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChromeProfileDiscovery
 import ai.okou.android.chat.ComposerTemplateService
 import ai.okou.android.chat.ComposerWorkspaceFile
+import ai.okou.android.chat.ComputerChromeProfile
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
@@ -394,6 +395,7 @@ private constructor(
     override val chromeProfileDiscovery = ChromeProfileDiscovery { host, checkOwner ->
         checkNotNull(remoteDeviceDirectory.sessions)
             .chromeProfiles(imageContext(), host, checkOwner)
+            .map { ComputerChromeProfile(it.profileId, it.name) }
     }
 
     override val androidNodeHost: AndroidNodeHostController =
