@@ -378,6 +378,31 @@ test(
     );
 
     await t.test(
+      "report a blocked click before touching focus on an existing tab",
+      async () => {
+        await page.route("https://shop.test/settings", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Settings</title><input type="search">
+              <button onpointerdown="document.title+='!'">Billing</button>`,
+          }),
+        );
+        await page.goto("https://shop.test/settings");
+        await page.getByRole("searchbox").focus();
+        snapshot = await cli("snapshot", "-i");
+        await assert.rejects(
+          cli("click", ref("Billing")),
+          /Click blocked before dispatch/,
+        );
+        assert.equal(await page.title(), "Settings");
+        assert.equal(
+          await page.evaluate(() => document.activeElement.type),
+          "search",
+        );
+      },
+    );
+
+    await t.test(
       "a lost click is unconfirmed and the press is not replayed",
       async () => {
         await page.route("https://shop.test/disappear", (route) =>
