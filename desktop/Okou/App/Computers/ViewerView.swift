@@ -71,6 +71,7 @@ struct ViewerView<Navigation: View>: View {
 
   private var shortcuts: some View {
     ShortcutPanel(session: session, target: $target, fullScreen: directory.fullScreen)
+      .font(.body).lineLimit(nil).foregroundStyle(.primary)
   }
 
   private var desktop: some View {
@@ -115,11 +116,15 @@ struct ViewerView<Navigation: View>: View {
         }
       }.clipped()
       HStack(spacing: 16) {
-        Label("Shared desktop", systemImage: "person.2")
-          .help("Anyone with access to this computer can see this desktop.")
-          .accessibilityLabel("Anyone with access to this computer can see this desktop.")
+        ViewThatFits(in: .horizontal) {
+          Label("Others with access can see this desktop", systemImage: "person.2")
+          Label("Shared desktop", systemImage: "person.2")
+          Image(systemName: "person.2")
+        }
+        .help("Anyone with access to this computer can see this desktop.")
+        .accessibilityLabel("Anyone with access to this computer can see this desktop.")
         Spacer(minLength: 0)
-        if input?.hasVideo == true { shortcutStatus }
+        if input?.hasVideo == true { shortcutStatus.layoutPriority(1) }
         ConnectionReadout(session: session).fixedSize()
       }
       .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
@@ -149,25 +154,31 @@ struct ViewerView<Navigation: View>: View {
 
   private var shortcutStatus: some View {
     let remote = session.shortcutStatus == .remote || session.shortcutStatus == .partial
-    return HStack(spacing: 12) {
-      if remote { Text("Hold Esc to stop control").fixedSize() }
-      Button {
-        showShortcuts.toggle()
-      } label: {
-        HStack(spacing: 6) {
-          if session.shortcutStatus == .partial {
+    return Button {
+      showShortcuts.toggle()
+    } label: {
+      HStack(spacing: 6) {
+        Label("Shortcuts", systemImage: "keyboard")
+        Image(systemName: "arrow.right")
+        Text(remote ? session.computer.name : "This Mac")
+          .fontWeight(.semibold).foregroundStyle(.primary).truncationMode(.middle)
+          .frame(maxWidth: 146, alignment: .leading).fixedSize()
+        Image(systemName: "chevron.up").font(.caption2)
+        if session.shortcutStatus == .partial {
+          ViewThatFits(in: .horizontal) {
             Label("Some shortcuts stay local", systemImage: "exclamationmark.triangle")
-              .foregroundStyle(.orange)
-          } else {
-            Label("Shortcuts", systemImage: "keyboard")
-            Image(systemName: "arrow.right")
-            Text(remote ? session.computer.name : "This Mac")
-              .fontWeight(.semibold).foregroundStyle(.primary).truncationMode(.middle)
-          }
-          Image(systemName: "chevron.up").font(.caption2)
+            Image(systemName: "exclamationmark.triangle")
+              .accessibilityLabel("Some shortcuts stay local")
+          }.foregroundStyle(.orange).padding(.leading, 6)
+        } else if remote {
+          ViewThatFits(in: .horizontal) {
+            Text("Hold Esc to stop control")
+            Text("Hold Esc")
+          }.padding(.leading, 6)
         }
-      }.buttonStyle(.plain).popover(isPresented: $showShortcuts) { shortcuts }
+      }
     }
+    .buttonStyle(.plain).popover(isPresented: $showShortcuts) { shortcuts }
   }
 }
 

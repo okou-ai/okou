@@ -96,6 +96,16 @@ final class ViewerSession {
     if try surface?.video.show(image) == true { performance.presented() }
   }
 
+  func resumeInput() {
+    guard input?.controlling == true, NSApp.isActive, let surface,
+      let window = surface.window, window.attachedSheet == nil
+    else { return }
+    hand = false
+    // A popover can still be the key window when its action dismisses it.
+    if !window.isKeyWindow { window.makeKey() }
+    surface.focus()
+  }
+
   func stop() {
     task?.cancel()
     task = nil

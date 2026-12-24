@@ -7,7 +7,6 @@ struct ShortcutPanel: View {
   @Binding var target: ViewerShortcutTarget
   let fullScreen: Bool
   @Environment(\.dismiss) private var dismiss
-  @State private var resume = false
 
   var body: some View {
     let name = session.computer.name
@@ -54,18 +53,12 @@ struct ShortcutPanel: View {
       HStack {
         Spacer()
         Button(controlling ? "Resume input" : "Done") {
-          resume = controlling
           dismiss()
+          if controlling { session.resumeInput() }
         }.buttonStyle(.borderedProminent)
       }
     }
     .fixedSize(horizontal: false, vertical: true).padding().frame(width: 332)
     .onAppear { session.surface?.suspend() }
-    .onDisappear {
-      if resume, session.input?.controlling == true {
-        session.hand = false
-        session.surface?.focus()
-      }
-    }
   }
 }

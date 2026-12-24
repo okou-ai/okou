@@ -7,8 +7,11 @@ struct ZoomControls: View {
   @Environment(\.dismiss) private var dismiss
 
   private var factor: CGFloat {
-    if case .zoom(let value) = session.viewport.scale { return value }
-    return session.surface?.mapping?.factor ?? 1
+    switch session.viewport.scale {
+    case .fit: 1
+    case .actual: session.surface?.mapping?.actual ?? 1
+    case .zoom(let value): value
+    }
   }
 
   private var label: String {
@@ -42,7 +45,7 @@ struct ZoomControls: View {
       ) {
         session.hand.toggle()
         dismiss()
-        if !session.hand { session.surface?.focus() }
+        if !session.hand { session.resumeInput() }
       }.buttonStyle(.borderless)
     } else {
       Text(

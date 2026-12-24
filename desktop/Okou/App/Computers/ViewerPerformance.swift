@@ -52,6 +52,7 @@ struct ConnectionReadout: View {
     .accessibilityLabel("Connection quality")
     .popover(isPresented: $expanded) {
       ConnectionDetails(session: session)
+        .font(.body).lineLimit(nil).foregroundStyle(.primary)
         .onAppear { session.surface?.suspend() }
     }
   }

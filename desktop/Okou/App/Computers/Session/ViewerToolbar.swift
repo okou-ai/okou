@@ -156,11 +156,11 @@ private struct ToolLabel: View {
               .background(.background, in: Circle()).offset(x: 2, y: -2)
           }
         }
+        .accessibilityHidden(true)
       Text(title).font(stacked ? .caption : .callout)
     }
     .padding(.horizontal, stacked ? 4 : 6).frame(height: stacked ? 42 : 32)
     .background(.primary.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 6))
     .contentShape(Rectangle()).onHover { hovering = $0 }
-    .accessibilityElement(children: .ignore).accessibilityLabel(title)
   }
 }
