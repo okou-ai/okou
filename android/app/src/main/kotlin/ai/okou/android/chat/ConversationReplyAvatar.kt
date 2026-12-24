@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -182,7 +183,7 @@ internal fun OkouAvatar(
             onDispose { playback.visibility(host, false) }
         }
     } else {
-        host.visible = false
+        SideEffect { host.visible = false }
     }
 
     Box(
@@ -213,7 +214,8 @@ internal fun OkouAvatar(
                 .offset(size * AvatarArtworkLeft, size * AvatarArtworkTop)
                 .size(size * AvatarArtworkScale)
         if (playback != null) {
-            Canvas(artwork) { drawOkouIdleAvatar(playback.progress) }
+            val pose = remember { AvatarIdlePose() }
+            Canvas(artwork) { drawOkouIdleAvatar(playback.progress, pose) }
         } else {
             Image(painterResource(still), null, artwork)
         }
@@ -223,55 +225,49 @@ internal fun OkouAvatar(
 private class AvatarHost(var visible: Boolean = false)
 
 internal data class AvatarIdlePose(
-    val breathingScaleX: Float,
-    val breathingScaleY: Float,
-    val headFloatY: Float,
-    val headTurnDeg: Float,
-    val backHairDeg: Float,
-    val bunBounceDeg: Float,
-    val bunScaleX: Float,
-    val bunScaleY: Float,
-    val faceIdleX: Float,
-    val faceIdleY: Float,
-    val eyeBlinkScaleY: Float,
-    val smileDeg: Float,
-    val fringeDeg: Float,
+    var breathingScaleX: Float = 1f,
+    var breathingScaleY: Float = 1f,
+    var headFloatY: Float = 0f,
+    var headTurnDeg: Float = 0f,
+    var backHairDeg: Float = 0f,
+    var bunBounceDeg: Float = 0f,
+    var bunScaleX: Float = 1f,
+    var bunScaleY: Float = 1f,
+    var faceIdleX: Float = 0f,
+    var faceIdleY: Float = 0f,
+    var eyeBlinkScaleY: Float = 1f,
+    var smileDeg: Float = 0f,
+    var fringeDeg: Float = 0f,
 )
 
-internal fun evaluateOkouIdlePose(progress: Float): AvatarIdlePose =
-    AvatarIdlePose(
-        breathingScaleX = BreathingScaleXTrack.evaluate(progress),
-        breathingScaleY = BreathingScaleYTrack.evaluate(progress),
-        headFloatY = HeadFloatYTrack.evaluate(progress),
-        headTurnDeg = HeadTurnTrack.evaluate(progress),
-        backHairDeg = BackHairRotationTrack.evaluate(progress),
-        bunBounceDeg = BunBounceRotationTrack.evaluate(progress),
-        bunScaleX = BunStretchScaleXTrack.evaluate(progress),
-        bunScaleY = BunStretchScaleYTrack.evaluate(progress),
-        faceIdleX = FaceIdleXTrack.evaluate(progress),
-        faceIdleY = FaceIdleYTrack.evaluate(progress),
-        eyeBlinkScaleY = EyeBlinkScaleYTrack.evaluate(progress),
-        smileDeg = SmileRotationTrack.evaluate(progress),
-        fringeDeg = FringeRotationTrack.evaluate(progress),
-    )
+internal fun evaluateOkouIdlePose(
+    progress: Float,
+    out: AvatarIdlePose = AvatarIdlePose(),
+): AvatarIdlePose =
+    out.apply {
+        breathingScaleX = BreathingScaleXTrack.evaluate(progress)
+        breathingScaleY = BreathingScaleYTrack.evaluate(progress)
+        headFloatY = HeadFloatYTrack.evaluate(progress)
+        headTurnDeg = HeadTurnTrack.evaluate(progress)
+        backHairDeg = BackHairRotationTrack.evaluate(progress)
+        bunBounceDeg = BunBounceRotationTrack.evaluate(progress)
+        bunScaleX = BunStretchScaleXTrack.evaluate(progress)
+        bunScaleY = BunStretchScaleYTrack.evaluate(progress)
+        faceIdleX = FaceIdleXTrack.evaluate(progress)
+        faceIdleY = FaceIdleYTrack.evaluate(progress)
+        eyeBlinkScaleY = EyeBlinkScaleYTrack.evaluate(progress)
+        smileDeg = SmileRotationTrack.evaluate(progress)
+        fringeDeg = FringeRotationTrack.evaluate(progress)
+    }
 
-internal fun DrawScope.drawOkouIdleAvatar(progress: Float) {
+internal fun DrawScope.drawOkouIdleAvatar(
+    progress: Float,
+    pose: AvatarIdlePose = AvatarIdlePose(),
+) {
     val artwork = OkouIdleAvatarArtwork
     val scaleX = size.width / AvatarViewportSize
     val scaleY = size.height / AvatarViewportSize
-    val breathingScaleX = BreathingScaleXTrack.evaluate(progress)
-    val breathingScaleY = BreathingScaleYTrack.evaluate(progress)
-    val headFloatY = HeadFloatYTrack.evaluate(progress)
-    val headTurnDeg = HeadTurnTrack.evaluate(progress)
-    val backHairDeg = BackHairRotationTrack.evaluate(progress)
-    val bunBounceDeg = BunBounceRotationTrack.evaluate(progress)
-    val bunScaleX = BunStretchScaleXTrack.evaluate(progress)
-    val bunScaleY = BunStretchScaleYTrack.evaluate(progress)
-    val faceIdleX = FaceIdleXTrack.evaluate(progress)
-    val faceIdleY = FaceIdleYTrack.evaluate(progress)
-    val eyeBlinkScaleY = EyeBlinkScaleYTrack.evaluate(progress)
-    val smileDeg = SmileRotationTrack.evaluate(progress)
-    val fringeDeg = FringeRotationTrack.evaluate(progress)
+    evaluateOkouIdlePose(progress, pose)
 
     withTransform({
         scale(scaleX, scaleY, pivot = Offset.Zero)
@@ -279,19 +275,19 @@ internal fun DrawScope.drawOkouIdleAvatar(progress: Float) {
         clipRect(0f, 0f, AvatarViewportSize, AvatarClipHeight)
     }) {
         drawFilledStroked(artwork.neck, AvatarSkinColor)
-        withTransform({ scale(breathingScaleX, breathingScaleY, pivot = TorsoPivot) }) {
+        withTransform({ scale(pose.breathingScaleX, pose.breathingScaleY, pivot = TorsoPivot) }) {
             drawFilledStroked(artwork.torsoBody, AvatarTorsoColor)
             drawPath(artwork.torsoRibs, AvatarInkColor, style = AvatarStroke)
         }
         withTransform({
-            translate(top = headFloatY)
-            rotate(headTurnDeg, pivot = HeadTurnPivot)
+            translate(top = pose.headFloatY)
+            rotate(pose.headTurnDeg, pivot = HeadTurnPivot)
         }) {
-            withTransform({ rotate(backHairDeg, pivot = BackHairPivot) }) {
+            withTransform({ rotate(pose.backHairDeg, pivot = BackHairPivot) }) {
                 drawFilledStroked(artwork.backHair, AvatarHairColor)
                 withTransform({
-                    rotate(bunBounceDeg, pivot = BunPivot)
-                    scale(bunScaleX, bunScaleY, pivot = BunPivot)
+                    rotate(pose.bunBounceDeg, pivot = BunPivot)
+                    scale(pose.bunScaleX, pose.bunScaleY, pivot = BunPivot)
                 }) {
                     drawFilledStroked(artwork.bun, AvatarHairColor)
                 }
@@ -299,19 +295,19 @@ internal fun DrawScope.drawOkouIdleAvatar(progress: Float) {
             drawFilledStroked(artwork.head, AvatarSkinColor)
             drawPath(artwork.earRight, AvatarInkColor, style = AvatarStroke)
             drawPath(artwork.earLeft, AvatarInkColor, style = AvatarStroke)
-            withTransform({ translate(left = faceIdleX, top = faceIdleY) }) {
+            withTransform({ translate(left = pose.faceIdleX, top = pose.faceIdleY) }) {
                 drawFilledStroked(artwork.nose, AvatarNoseColor)
-                withTransform({ scale(1f, eyeBlinkScaleY, pivot = EyeLeftPivot) }) {
+                withTransform({ scale(1f, pose.eyeBlinkScaleY, pivot = EyeLeftPivot) }) {
                     drawPath(artwork.eyeLeft, AvatarInkColor)
                 }
-                withTransform({ scale(1f, eyeBlinkScaleY, pivot = EyeRightPivot) }) {
+                withTransform({ scale(1f, pose.eyeBlinkScaleY, pivot = EyeRightPivot) }) {
                     drawPath(artwork.eyeRight, AvatarInkColor)
                 }
-                withTransform({ rotate(smileDeg, pivot = SmilePivot) }) {
+                withTransform({ rotate(pose.smileDeg, pivot = SmilePivot) }) {
                     drawPath(artwork.smile, AvatarInkColor, style = AvatarStroke)
                 }
             }
-            withTransform({ rotate(fringeDeg, pivot = FringePivot) }) {
+            withTransform({ rotate(pose.fringeDeg, pivot = FringePivot) }) {
                 drawFilledStroked(artwork.fringeRight, AvatarHairColor)
                 drawFilledStroked(artwork.fringeLeft, AvatarHairColor)
             }
