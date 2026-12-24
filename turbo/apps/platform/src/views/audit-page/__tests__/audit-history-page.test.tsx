@@ -413,9 +413,10 @@ test("names the granted permissions and expands their details in place", async (
   expect(item.getByLabelText("Copy request ID")).toBeInTheDocument();
 });
 
-test("shows recorded device kinds alongside actions and keeps names from the event", async () => {
+test("shows saved device names and kinds in rows and marks deleted devices in the filter", async () => {
   mockDevices();
   const phoneId = crypto.randomUUID();
+  const deletedMacId = crypto.randomUUID();
   const events: AuditEvent[] = [
     {
       ...SAMPLE_EVENTS[2],
@@ -447,6 +448,8 @@ test("shows recorded device kinds alongside actions and keeps names from the eve
       return {
         ...SAMPLE_EVENTS[0],
         id: crypto.randomUUID(),
+        deviceId: deletedMacId,
+        deviceName: null,
         connectionId: connectionKind ? crypto.randomUUID() : null,
         connectionKind,
       };
@@ -476,6 +479,24 @@ test("shows recorded device kinds alongside actions and keeps names from the eve
   expect(
     within(dialog).getByText("Connection access allowed"),
   ).toBeInTheDocument();
+
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("combobox", { name: "Connector or device" }),
+  );
+  const options = await screen.findAllByRole("option");
+  expect(
+    options.map((option) => {
+      return option.textContent;
+    }),
+  ).toStrictEqual(
+    expect.arrayContaining([
+      "Renamed phone",
+      "Build server (Deleted)",
+      "Yuma Mac",
+      "Yuma Mac (Deleted)",
+    ]),
+  );
 });
 
 test("names account and computer events by what they changed", async () => {
