@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.4](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.3...runner-lifecycle-v0.24.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **runner:** log missing home cache storage fingerprints at info ([#59135](https://github.com/okou-ai/okou/issues/59135)) ([1402ca1](https://github.com/okou-ai/okou/commit/1402ca162042a23ef4bfc73d2a610b8ebdffa54e))
+
 ## [0.24.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.2...runner-lifecycle-v0.24.3) (2026-12-23)
 
 ## [0.24.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.24.1...runner-lifecycle-v0.24.2) (2026-12-23)

@@ -2239,6 +2239,13 @@
         "unknownDescription": "Controlla lo stato nel servizio email prima di riprovare. Questa email non verrà reinviata automaticamente."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "Dopo l’autorizzazione, {{email}} resterà collegato a Okou.",
+        "description": "Posso controllare in Gmail se l’email torna indietro?",
+        "enable": "Verifica mancato recapito",
+        "enabled": "Verificherò il mancato recapito dal prossimo controllo programmato.",
+        "unconfirmed": "Non ho potuto confermare l’accesso a {{email}}. L’email è già stata inviata."
+      },
       "bounceAll_one": "Respinta per {{count}} destinatario",
       "bounceAll_many": "Respinta per tutti i {{count}} destinatari",
       "bounceAll_other": "Respinta per tutti i {{count}} destinatari",

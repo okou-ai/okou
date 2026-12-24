@@ -191,6 +191,19 @@ export const threadMailSummarySchema = object({
   bounced: boolean().optional(),
 });
 
+const gmailBounceAccessSchema = discriminatedUnion("kind", [
+  object({ kind: literal("ready") }),
+  object({
+    kind: literal("connect"),
+    email: string(),
+    account: discriminatedUnion("intent", [
+      object({ intent: literal("add") }),
+      object({ intent: literal("reconnect"), connectionId: uuid() }),
+    ]),
+  }),
+]);
+export type GmailBounceAccess = zInfer<typeof gmailBounceAccessSchema>;
+
 const sendMailDraftsInputSchema = object({
   mailDraftIds: array(uuid()).min(1),
 });
@@ -463,6 +476,24 @@ export const mailContract = c.router({
       409: apiErrorSchema,
     },
     summary: "Send a linked email draft",
+  },
+  gmailBounceAccess: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-bounce-access",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: object({
+      sentMessageId: string().min(1),
+      authorizedConnectionId: uuid().optional(),
+    }),
+    responses: {
+      200: gmailBounceAccessSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Check the mailbox grant for a pending Gmail bounce check",
   },
   sendDrafts: {
     method: "POST",

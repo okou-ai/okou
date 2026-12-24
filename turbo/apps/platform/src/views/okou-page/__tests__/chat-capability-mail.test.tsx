@@ -1,3 +1,4 @@
+import { now } from "../../../lib/time.ts";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import {
@@ -792,6 +793,316 @@ test("Gmail attachment handoff stays inactive outside remediation", async () => 
   await screen.findByText(/Review the invoice/u);
   expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
 });
+
+async function sendForBounceCheck(
+  scenario: "add" | "reconnect" | "wrong" | "ready",
+) {
+  const id = crypto.randomUUID();
+  const sentMessageId = "sent-review";
+  const connectionId = crypto.randomUUID();
+  const account =
+    scenario === "reconnect"
+      ? { intent: "reconnect" as const, connectionId }
+      : { intent: "add" as const };
+  const draft = gmailDraft({ subject: "After sending" });
+  const drafts = new Map([[id, draft]]);
+  mockMailDrafts(drafts);
+  const sends: unknown[] = [];
+  const checks: unknown[] = [];
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  const opened = context.mocks.browser.open(popup);
+  const auth = "https://accounts.example.org/gmail-oauth";
+  const attempt = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+    expect(params.connectorSlug).toBe("gmail");
+    return respond(200, {
+      connector: catalogConnector({
+        slug: "gmail",
+        label: "Gmail",
+        method: browserAuthMethod(),
+      }),
+    });
+  });
+  context.mocks.api(
+    builtinConnectorOauthStartContract.start,
+    ({ params, body, respond }) => {
+      expect(params.connectorSlug).toBe("gmail");
+      expect(body.account).toStrictEqual(account);
+      return respond(200, { authorizationUrl: auth, oauthAttemptId: attempt });
+    },
+  );
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, respond }) => {
+      expect(params.connectionId).toBe(connectionId);
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug: "gmail" },
+          { id: connectionId },
+        ),
+      );
+    },
+  );
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    sends.push(body);
+    const sent = gmailDraft({
+      subject: "After sending",
+      status: "sent",
+      sentGmailMessageId: sentMessageId,
+      sentAt: new Date(now()).toISOString(),
+    });
+    drafts.set(id, sent);
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: sent,
+    });
+  });
+  let ready = scenario === "ready";
+  context.mocks.api(
+    mailContract.gmailBounceAccess,
+    ({ params, body, respond }) => {
+      expect(params.mailDraftId).toBe(id);
+      expect(body.sentMessageId).toBe(sentMessageId);
+      checks.push(body);
+      if (body.authorizedConnectionId) {
+        if (
+          scenario === "wrong" ||
+          body.authorizedConnectionId !== connectionId
+        ) {
+          return respond(404, {
+            error: { code: "NOT_FOUND", message: "Unavailable" },
+          });
+        }
+        ready = true;
+      }
+      return ready
+        ? respond(200, { kind: "ready" })
+        : respond(200, {
+            kind: "connect",
+            email: "planner@example.com",
+            account,
+          });
+    },
+  );
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const panel = await openMail("Open draft email: After sending");
+  expect(checks).toStrictEqual([]);
+  click(action("Send", panel));
+  await within(panel).findByText("Sent");
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+  await waitFor(() => {
+    expect(mailCard("Open sent email: After sending")).toBeDefined();
+    return expect(checks).toContainEqual({ sentMessageId });
+  });
+  expect(opened.calls).toHaveLength(0);
+  return {
+    panel,
+    sends,
+    opened,
+    popup,
+    auth,
+    disconnect() {
+      ready = false;
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+    },
+    complete() {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+    },
+  };
+}
+
+const enableBounceChecks = "Enable bounce checks";
+
+test("leaving a sent card cancels its pending bounce lookup", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({
+    status: "sent",
+    sentGmailMessageId: "sent-1",
+    sentAt: new Date(now()).toISOString(),
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    mailContract.gmailBounceAccess,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { kind: "ready" });
+    },
+  );
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const request = await started.promise;
+  try {
+    expect(mailCard("Open sent email: " + draft.subject)).toBeDefined();
+    expect(request.aborted).toBeFalsy();
+    click(screen.getByText("New chat", { selector: "a span" }));
+    await waitFor(() => {
+      expect(request.aborted).toBeTruthy();
+    });
+  } finally {
+    release.resolve();
+  }
+});
+
+test.each(["off", "historical", "bounced"] as const)(
+  "no bounce permission lookup on an ineligible sent card (%s)",
+  async (scenario) => {
+    const id = crypto.randomUUID();
+    const draft = gmailDraft({
+      status: "sent",
+      sentGmailMessageId: "sent-1",
+      sentAt: new Date(
+        now() - (scenario === "historical" ? 25 * 3_600_000 : 0),
+      ).toISOString(),
+      bounces:
+        scenario === "bounced"
+          ? [
+              {
+                recipient: "reviewer@example.com",
+                reason: "address_not_found",
+                bouncedAt: TIMESTAMP,
+              },
+            ]
+          : [],
+    });
+    mockMailDrafts(new Map([[id, draft]]));
+    const requests: unknown[] = [];
+    context.mocks.api(mailContract.gmailBounceAccess, ({ body, respond }) => {
+      requests.push(body);
+      return respond(200, { kind: "ready" });
+    });
+    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: {
+        [FeatureSwitchKey.GoogleOAuthRemediation]: scenario !== "off",
+      },
+    });
+    await readyChat();
+    const panel = await openMail("Open sent email: " + draft.subject);
+    await closeMail(panel);
+    expect(requests).toStrictEqual([]);
+    expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  },
+);
+
+test("a connected Gmail mailbox needs no bounce prompt after sending", async () => {
+  const { panel, sends } = await sendForBounceCheck("ready");
+  await closeMail(panel);
+  expect(mailCard("Open sent email: After sending")).toBeDefined();
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  expect(sends).toHaveLength(1);
+});
+
+test("the sent card offers one bounce action and updates it as the Gmail grant changes", async () => {
+  const { panel, opened, popup, auth, complete, disconnect, sends } =
+    await sendForBounceCheck("add");
+  await within(panel).findByText(enableBounceChecks);
+  expect(within(panel).queryByLabelText("Not now")).toBeNull();
+  expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
+  await closeMail(panel);
+  const card = await screen.findByTestId("mail-draft-card-shell");
+  const enable = await within(card).findByText(enableBounceChecks);
+  expect(enable).toHaveAccessibleDescription(
+    "planner@example.com will stay connected to Okou.",
+  );
+  expect(queryAllByRoleFast("button", card)).toHaveLength(2);
+  enable.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  await waitFor(() => {
+    return expect(popup.location.href).toBe(auth);
+  });
+  expect(enable).toHaveAttribute("aria-busy", "true");
+  expect(enable).toHaveAttribute("aria-disabled", "true");
+  expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
+  complete();
+  await screen.findByText(
+    "I’ll check for delivery failures at the next scheduled check.",
+  );
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  disconnect();
+  await within(card).findByText(enableBounceChecks);
+  expect(opened.calls).toHaveLength(1);
+  expect(sends).toHaveLength(1);
+  expect(mailCard("Open sent email: After sending")).toBeDefined();
+});
+
+test("closing Google leaves the bounce option available without another send", async () => {
+  const { panel, popup, auth, sends } = await sendForBounceCheck("add");
+  const enable = await within(panel).findByText(enableBounceChecks);
+  click(enable);
+  await waitFor(() => {
+    return expect(popup.location.href).toBe(auth);
+  });
+  popup.close();
+  await waitFor(() => {
+    expect(enable).not.toHaveAttribute("aria-busy", "true");
+    expect(enable).not.toHaveAttribute("aria-disabled", "true");
+  });
+  expect(sends).toHaveLength(1);
+  expect(within(panel).getByText("Sent")).toBeInTheDocument();
+});
+
+test.each(["add", "reconnect", "wrong"] as const)(
+  "bounce checks require a verified Gmail grant after sending (%s)",
+  async (scenario) => {
+    const { panel, opened, popup, auth, complete, sends } =
+      await sendForBounceCheck(scenario);
+    const enable = await within(panel).findByText(enableBounceChecks);
+    expect(
+      within(panel).getByText(
+        "planner@example.com will stay connected to Okou.",
+      ),
+    ).toBeInTheDocument();
+    click(enable);
+    await waitFor(() => {
+      return expect(popup.location.href).toBe(auth);
+    });
+    complete();
+    await screen.findByText(
+      scenario === "wrong"
+        ? "I couldn’t confirm access to planner@example.com. Your email has already been sent."
+        : "I’ll check for delivery failures at the next scheduled check.",
+    );
+    expect(screen.queryAllByText(enableBounceChecks)).toHaveLength(
+      scenario === "wrong" ? 1 : 0,
+    );
+    expect(opened.calls).toHaveLength(1);
+    expect(sends).toHaveLength(1);
+  },
+);
 
 test("A delivery failure updates the single email chat card and its details", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";

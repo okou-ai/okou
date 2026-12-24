@@ -1,5 +1,5 @@
 import { createDeferredPromise } from "../signals/utils.ts";
-import { markGetFailure, type ResourceRead } from "./network-error.ts";
+import { markReadFailure, type ResourceRead } from "./network-error.ts";
 import {
   StorageUploadError,
   type StorageUploadContext,
@@ -35,7 +35,7 @@ export async function fetchStartupResource(
 ): Promise<Response> {
   const [result] = await Promise.allSettled([fetchResource(url, {}, signal)]);
   if (result.status === "rejected") {
-    markGetFailure(result.reason, read, signal);
+    markReadFailure(result.reason, read, signal);
     throw result.reason;
   }
   return result.value;

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.5](https://github.com/okou-ai/okou/compare/ios-v0.129.4...ios-v0.129.5) (2026-12-24)
+
+
+### CI
+
+* **ios:** build release archives after merging to main ([#59141](https://github.com/okou-ai/okou/issues/59141)) ([fdddab7](https://github.com/okou-ai/okou/commit/fdddab7f76ae3e8aeced2e763a53b81367a8733a))
+
 ## [0.129.4](https://github.com/okou-ai/okou/compare/ios-v0.129.3...ios-v0.129.4) (2026-12-24)
 
 

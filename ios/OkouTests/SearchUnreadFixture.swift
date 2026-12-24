@@ -57,8 +57,10 @@ final class SearchUnreadFixture: Sendable {
   struct State {
     var unread: Set<Int> = [1, 2, 3, 5]
     var marker = SearchUnreadFixture.timestamp
+    var firstChatActive = true
     var failWrites = false
     var failNextRead = false
+    var dropReadResponse = false
     var dropUnreadResponse = false
     var writes: [String] = []
     var readEvents: [String?] = []
@@ -107,14 +109,15 @@ final class SearchUnreadFixture: Sendable {
         }
         if let gate { await gate.wait() }
         return state.value.withLock { value in
-          let indicators = value.unread.filter { $0 != 1 }.sorted().map {
+          var indicators = value.unread.filter { !value.firstChatActive || $0 != 1 }.sorted().map {
             "\"\(Self.id($0))\":\"unread\""
           }
+          if value.firstChatActive { indicators.append("\"\(Self.id(1))\":\"active\"") }
           let timestamps = value.unread.sorted().map { "\"\(Self.id($0))\":\"\(value.marker)\"" }
             .joined(separator: ",")
           return ChatHTTPResponse(
             body:
-              "{\"threads\":{\((["\"\(Self.id(1))\":\"active\""] + indicators).joined(separator: ","))},\"unreadAt\":{\(timestamps)}}"
+              "{\"threads\":{\(indicators.joined(separator: ","))},\"unreadAt\":{\(timestamps)}}"
           )
         }
       case ("POST", "/api/chat-thread-unreads/mark-read"):
@@ -196,7 +199,7 @@ final class SearchUnreadFixture: Sendable {
         if through == value.marker { value.unread.remove(number) }
         return ChatHTTPResponse(body: #"{"lastReadAt":"\#(through)"}"#)
       }
-      if !read && state.value.withLock({ $0.dropUnreadResponse }) {
+      if state.value.withLock({ read ? $0.dropReadResponse : $0.dropUnreadResponse }) {
         throw URLError(.networkConnectionLost)
       }
       return response

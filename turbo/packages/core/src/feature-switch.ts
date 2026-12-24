@@ -90,8 +90,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
     description: "Open Christmas templates from the Create card.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.NewYearTemplates]: {
     maintainer: "bingjie@okou.ai",

@@ -2199,6 +2199,13 @@
         "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "Setelah diizinkan, {{email}} akan tetap terhubung ke Okou.",
+        "description": "Boleh saya cek email yang gagal terkirim di Gmail?",
+        "enable": "Aktifkan pemeriksaan",
+        "enabled": "Saya akan memantau kegagalan pengiriman mulai pemeriksaan berikutnya.",
+        "unconfirmed": "Saya tidak dapat memastikan akses ke {{email}}. Email Anda sudah dikirim."
+      },
       "bounceAll_other": "Semua {{count}} penerima dikembalikan",
       "bounceMore_other": "{{count}} alamat lain dikembalikan",
       "bounceReason": {

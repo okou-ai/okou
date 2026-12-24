@@ -1,3 +1,4 @@
+import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { AlertCircle, ChevronRight } from "lucide-react";
 import type {
@@ -24,19 +25,6 @@ import { useMailReconnect } from "./use-mail-reconnect.ts";
 
 interface MailDraftCardProps {
   readonly signals: MailDraftSignals;
-}
-
-const MAIL_DRAFT_CARD_HEIGHT_CLASS = "h-[76px]";
-
-function MailDraftCardShell({ children }: { readonly children: ReactNode }) {
-  return (
-    <div
-      data-testid="mail-draft-card-shell"
-      className={cn("w-full max-w-xl", MAIL_DRAFT_CARD_HEIGHT_CLASS)}
-    >
-      {children}
-    </div>
-  );
 }
 
 function statusLabel(status: MailDraftStatus): string {
@@ -159,17 +147,17 @@ function MailDraftCardContent({
   const reconnect = draft.accessStatus === "reconnect";
   return (
     <>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background group-has-[[data-bounce-offer]]/mail:size-7">
         <ConnectorIcon icon={providerIcon} size={23} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium leading-5 text-foreground">
+        <span className="block truncate text-sm font-medium leading-5 text-foreground group-has-[[data-bounce-offer]]/mail:leading-4">
           {draft.subject ||
             t(($) => {
               return $.chat.mail.noSubject;
             })}
         </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground group-has-[[data-bounce-offer]]/mail:leading-3.5">
           {t(
             ($) => {
               return $.chat.mail.toRecipients;
@@ -349,36 +337,45 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   }
 
   return (
-    <button
-      type="button"
-      aria-label={t(
-        ($) => {
-          return $.chat.mail.openEmail;
-        },
-        {
-          status: statusLabel(draft.status).toLocaleLowerCase(
-            i18n.resolvedLanguage,
-          ),
-          subject,
-        },
-      )}
-      data-mail-draft-card
-      data-mail-draft-status={draft.status}
-      onClick={openDraft}
-      className={cn(
-        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        selected ? "border-ring/60 bg-muted/20" : "border-border/70",
-      )}
-    >
-      {content}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-label={t(
+          ($) => {
+            return $.chat.mail.openEmail;
+          },
+          {
+            status: statusLabel(draft.status).toLocaleLowerCase(
+              i18n.resolvedLanguage,
+            ),
+            subject,
+          },
+        )}
+        data-mail-draft-card
+        data-mail-draft-status={draft.status}
+        onClick={openDraft}
+        className={cn(
+          "flex min-h-0 w-full flex-1 items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-has-[[data-bounce-offer]]/mail:rounded-b-none group-has-[[data-bounce-offer]]/mail:py-0",
+          selected ? "border-ring/60 bg-muted/20" : "border-border/70",
+        )}
+      >
+        {content}
+      </button>
+      {!selected && draft.provider === "gmail" && draft.status === "sent" ? (
+        <GmailBounceAccessCard signals={signals} attached />
+      ) : null}
+    </>
   );
 }
 
 export function MailDraftCard({ signals }: MailDraftCardProps) {
+  // The optional action shares the original frame with the mail summary.
   return (
-    <MailDraftCardShell>
+    <div
+      data-testid="mail-draft-card-shell"
+      className="group/mail flex h-[76px] w-full max-w-xl flex-col"
+    >
       <MailDraftCardState signals={signals} />
-    </MailDraftCardShell>
+    </div>
   );
 }

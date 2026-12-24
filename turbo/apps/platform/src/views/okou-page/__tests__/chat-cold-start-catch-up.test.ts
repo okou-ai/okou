@@ -1,9 +1,11 @@
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import type { ChatEventRow } from "@okouai/api-contracts/contracts/chat-event-rows";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
-import { setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import {
   createTestRuntime,
   testContext,
@@ -16,6 +18,7 @@ import {
   mockChatEventRows,
   normalizeMockChatEvents,
 } from "./chat-event-test-helpers.ts";
+import { threadLinkByTitle } from "./sidebar-test-helpers.tsx";
 
 const context = testContext();
 
@@ -50,6 +53,74 @@ function requireRow(
   }
   return row;
 }
+
+test("Interrupted catch-up resumes at the last saved message and displays the full transcript once", async () => {
+  const thread = continuityThread(943, 1, "Field notes");
+  const rows = createUserRows(thread.id, [
+    { seqId: 1, content: "Before disconnect" },
+    { seqId: 2, content: "While offline" },
+    { seqId: 3, content: "Back online" },
+  ]);
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 943,
+    threads: [thread],
+    chatEventRows: rows.slice(0, 1),
+  });
+  const original = createTestRuntime(context);
+  await setupPage({
+    ...pageOptions,
+    context: original,
+    path: `/chats/${thread.id}`,
+  });
+  await screen.findByText("Before disconnect");
+  cleanup();
+  original.dispose();
+
+  const sentry = context.mocks.sentry();
+  initSentry();
+  const interrupted = context.mocks.deferred<unknown>();
+  context.mocks.http.post(
+    "*" + chatThreadEventsContract.catchUp.path,
+    async ({ request }) => {
+      interrupted.resolve(await request.json());
+      return HttpResponse.error();
+    },
+  );
+  await setupPage({ ...pageOptions, context, path: "/" });
+  await screen.findByText("Field notes");
+  await waitFor(() => {
+    expect(sentry.reports[0]).toMatchObject({
+      type: "exception",
+      error: { message: "Failed to fetch" },
+    });
+  });
+  await expect(interrupted.promise).resolves.toStrictEqual([[thread.id, 1]]);
+
+  const cursors: number[] = [];
+  context.mocks.api(chatThreadEventsContract.catchUp, ({ body, respond }) => {
+    const [[id, since]] = body;
+    cursors.push(since);
+    const tail = rows.filter((row) => {
+      return row.seqId > since;
+    });
+    return respond(200, { events: { [id]: tail }, notFoundThreads: [] });
+  });
+  // The next completion must see the cursor committed by the recovery.
+  context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
+  await waitFor(() => {
+    expect(cursors).toStrictEqual([1, 3]);
+  });
+
+  // Only the recovered cache can supply the transcript while the direct read waits.
+  context.mocks.api(chatThreadEventsContract.rows, ({ never }) => {
+    return never();
+  });
+  click(threadLinkByTitle("Field notes"));
+  await expect(screen.findByText("Back online")).resolves.toBeInTheDocument();
+  expect(screen.getByText("Before disconnect")).toBeInTheDocument();
+  expect(screen.getByText("While offline")).toBeInTheDocument();
+});
 
 test("Cold-start catch-up recovers notFoundThreads sequentially and caches each transcript after one tail read", async () => {
   const active = continuityThread(941, 1, "Active dispatch");
