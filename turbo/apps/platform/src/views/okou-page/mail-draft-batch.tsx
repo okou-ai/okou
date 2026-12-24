@@ -395,11 +395,12 @@ function useBatchExpansion(
   const detail = useLastLoadable<MailDraft | null | undefined>(
     preload ? row.signals.draft$ : idleBatchDetail$,
   );
-  const initialDetail =
-    detail.state === "hasError" ||
-    (detail.state === "hasData" && detail.data !== undefined)
-      ? detail
-      : undefined;
+  let initialDetail: Loadable<MailDraft | null> | undefined;
+  if (detail.state === "hasError") {
+    initialDetail = detail;
+  } else if (detail.state === "hasData" && detail.data !== undefined) {
+    initialDetail = { state: detail.state, data: detail.data };
+  }
   return {
     expanded,
     initialDetail,
@@ -896,7 +897,7 @@ function MailDraftBatchEmailDetails({
   if (detail.state === "hasError") {
     return <BatchUnavailableDetails draft={state.draft} readFailed />;
   }
-  const draft = detail.data ?? null;
+  const draft = detail.data;
   if (draft?.gmailReview === "approval") {
     return <GmailReadApproval signals={row.signals} />;
   }

@@ -37,6 +37,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.WorkspacePanelShortcut,
     FeatureSwitchKey.KeepPanelOnNavigation,
+    FeatureSwitchKey.SmoothMailDraftExpansion,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,

@@ -4,6 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/mail";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
@@ -597,10 +598,8 @@ test("Expand all opens ready emails independently and a pending row can be colla
   const { ids, mailbox } = installReadyBatch(2);
   const slow = ids[0]!;
   const release = context.mocks.deferred<void>();
-  const reads: string[] = [];
   context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
     const id = params.mailDraftId;
-    reads.push(id);
     if (id === slow) {
       await release.promise;
     }
@@ -608,17 +607,20 @@ test("Expand all opens ready emails independently and a pending row can be colla
   });
   const panel = await openPage(batchMailPath(context, ids), true);
   await within(panel).findByText("Proposal 2");
-  expect(reads).toStrictEqual([]);
   const first = batchRow(panel, slow);
   const second = batchRow(panel, ids[1]!);
+  const user = userEvent.setup();
   try {
     click(await findMailButton("Expand all", panel));
     await within(second).findByText("Message contents 2");
     const pending = await findMailButton(/^Collapse /u, first);
     expect(pending).toHaveAttribute("aria-busy", "true");
     expect(pending).toHaveAttribute("aria-expanded", "false");
-    click(pending);
-    await findMailButton(/^Expand /u, first);
+    pending.focus();
+    await user.keyboard("{Enter}");
+    const collapsed = await findMailButton(/^Expand /u, first);
+    expect(collapsed).toHaveFocus();
+    expect(collapsed).not.toHaveAttribute("aria-busy");
   } finally {
     release.resolve();
   }
@@ -633,7 +635,10 @@ test("Expand all opens ready emails independently and a pending row can be colla
   click(await findMailButton("Expand all", panel));
   await within(first).findByText("Message contents 1");
   await within(second).findByText("Message contents 2");
-  expect(reads.sort()).toStrictEqual(ids);
+  expect(mailButton(/^Collapse /u, second)).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
 });
 
 test("A failed read and a Gmail access prompt both open in a batch", async () => {
