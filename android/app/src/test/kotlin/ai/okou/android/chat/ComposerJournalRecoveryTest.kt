@@ -1846,7 +1846,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         val file = temporary.newFile()
         file.writeText(
             Json.encodeToString(
-                ComposerWorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
+                WorkflowSnapshot(listOf(reviewWorkflow), listOf(reviewWorkflow.id)),
             ),
         )
         val firstReadStarted = CompletableDeferred<Unit>()
