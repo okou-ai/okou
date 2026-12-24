@@ -4134,44 +4134,10 @@ type TabClosingContext = ControllerContext<
   | "targetRevision$"
 >;
 
-interface CloseIntent {
-  readonly targetId: string;
-  readonly generation: number;
-  readonly admission: object;
-}
-
-function createWindowProtection(
-  { assertTabCurrent$, model, closingTargets$, tabOpening }: TabClosingContext,
+function createReplacementGraph(
+  { assertTabCurrent$, model, tabOpening }: TabClosingContext,
   links$: ControllerDependencies<"discovery$">,
 ) {
-  const assertCloseCurrent$ = command(
-    (
-      { get, set },
-      { targetId, generation, admission }: CloseIntent,
-      signal: AbortSignal,
-    ) => {
-      set(assertTabCurrent$, admission, signal);
-      const target = get(model.inventoryState$).entries.get(targetId);
-      if (target?.generation !== generation || !target.membership?.member) {
-        throw cancelled();
-      }
-    },
-  );
-  // A pending close can protect the window only if it owns replacement
-  // preparation and has not been sent.
-  const canClose$ = command(
-    ({ get, set }, intent: CloseIntent, signal: AbortSignal) => {
-      set(assertCloseCurrent$, intent, signal);
-      if (get(model.inventory$).status !== "complete") {
-        throw cancelled();
-      }
-      const closing = get(closingTargets$);
-      return get(tabOpening.established$).some(({ id }) => {
-        const close = closing.get(id);
-        return id !== intent.targetId && (!close || close.keepsWindow);
-      });
-    },
-  );
   // A failed background lookup hides the blank. Reuse it on the next close
   // instead of opening a second one while its membership is still unknown.
   const replacement$ = state<string | null>(null);
@@ -4199,99 +4165,39 @@ function createWindowProtection(
       }
     },
   );
-  const ensureSurvivor$ = command(
-    async ({ get, set }, intent: CloseIntent, signal: AbortSignal) => {
+  const openReplacement$ = command(
+    async ({ get, set }, admission: object, signal: AbortSignal) => {
       const discovery = get(get(links$).discovery$)!;
-      await set(confirmReplacement$, intent.admission, signal);
-      // A sibling can finish closing while we verify this page.
-      await set(discovery.readComplete$, signal);
-      if (set(canClose$, intent, signal)) {
-        return;
-      }
       const id = await set(tabOpening.open$, signal);
       set(replacement$, id);
       await set(discovery.refresh$, signal);
-      await set(confirmReplacement$, intent.admission, signal);
+      await set(confirmReplacement$, admission, signal);
     },
   );
-  return { assertCloseCurrent$, canClose$, ensureSurvivor$ };
+  return { confirmReplacement$, openReplacement$ };
 }
 
-function createTabClosingGraph(
-  context: TabClosingContext,
-  links$: ControllerDependencies<
-    | "canRetryDiscovery$"
-    | "discovery$"
-    | "discoveryChanged$"
-    | "retryDiscovery$"
-  >,
-) {
-  const {
+function createCloseDispatch(
+  {
     model,
     clientState$,
-    targetRevision$,
     closingTargets$,
+    targetRevision$,
     assertAvailable$,
-  } = context;
-  const { assertCloseCurrent$, canClose$, ensureSurvivor$ } =
-    createWindowProtection(context, links$);
-  const closeTab$ = command(
-    async (
-      { get, set },
-      targetId: string,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      set(assertAvailable$, signal);
-      const admission = get(context.tabAdmission$);
-      const target = get(model.inventoryState$).entries.get(targetId);
-      if (!target) {
-        throw cancelled();
-      }
-      const intent = { targetId, generation: target.generation, admission };
-      // Input can be ready before the inventory is complete. Revalidate a failed
-      // read or join the current scan before counting survivors for a close.
-      if (get(get(links$).canRetryDiscovery$)) {
-        await set(get(links$).retryDiscovery$, signal);
-      }
-      const discovery = get(get(links$).discovery$)!;
-      await set(discovery.readComplete$, signal);
-      const keepsWindow = !set(canClose$, intent, signal);
-      const preceding = predecessorsBeforeClose(get(model.targets$), targetId);
+  }: TabClosingContext,
+  links$: ControllerDependencies<"discovery$">,
+) {
+  return command(
+    async ({ get, set }, targetId: string, signal: AbortSignal) => {
       const client = get(clientState$)!;
-      set(
-        closingTargets$,
-        new Map(get(closingTargets$)).set(targetId, { preceding, keepsWindow }),
-      );
-      using _closing = {
-        [Symbol.dispose]: () => {
-          set(get(links$).discoveryChanged$, client.signal);
-          const closing = new Map(get(closingTargets$));
-          closing.delete(targetId);
-          set(closingTargets$, closing);
-        },
-      };
-      await set(discovery.assertTabMember$, targetId, signal);
-      if (keepsWindow) {
-        await set(ensureSurvivor$, intent, signal);
-        set(assertCloseCurrent$, intent, signal);
-        await set(discovery.assertTabMember$, targetId, signal);
-      }
-      // A sibling can start another refresh even as the previous one finishes.
-      // Join the current scan before counting survivors, without replaying a close.
-      while (get(model.inventory$).status !== "complete") {
-        await set(discovery.readComplete$, signal);
-      }
-      // Decide and dispatch without yielding to another close.
-      if (!set(canClose$, intent, signal)) {
-        throw cancelled();
-      }
-      if (keepsWindow) {
+      const discovery = get(get(links$).discovery$)!;
+      const closing = get(closingTargets$);
+      const close = closing.get(targetId)!;
+      // A page with a sent close can no longer protect the window for a sibling.
+      if (close.keepsWindow) {
         set(
           closingTargets$,
-          new Map(get(closingTargets$)).set(targetId, {
-            preceding,
-            keepsWindow: false,
-          }),
+          new Map(closing).set(targetId, { ...close, keepsWindow: false }),
         );
       }
       const receipt = await client.request(
@@ -4320,6 +4226,112 @@ function createTabClosingGraph(
           "The closed tab inventory could not be confirmed.",
         );
       }
+    },
+  );
+}
+
+function createTabClosingGraph(
+  context: TabClosingContext,
+  links$: ControllerDependencies<
+    | "canRetryDiscovery$"
+    | "discovery$"
+    | "discoveryChanged$"
+    | "retryDiscovery$"
+  >,
+) {
+  const { model, clientState$, closingTargets$, assertAvailable$ } = context;
+  const sendClose$ = createCloseDispatch(context, links$);
+  const { confirmReplacement$, openReplacement$ } = createReplacementGraph(
+    context,
+    links$,
+  );
+  const closeTab$ = command(
+    async (
+      { get, set },
+      targetId: string,
+      signal: AbortSignal,
+    ): Promise<void> => {
+      set(assertAvailable$, signal);
+      const admission = get(context.tabAdmission$);
+      const target = get(model.inventoryState$).entries.get(targetId);
+      if (!target) {
+        throw cancelled();
+      }
+      const assertCurrent = (owner: AbortSignal) => {
+        set(context.assertTabCurrent$, admission, owner);
+        const current = get(model.inventoryState$).entries.get(targetId);
+        if (
+          current?.generation !== target.generation ||
+          !current.membership?.member
+        ) {
+          throw cancelled();
+        }
+      };
+      // Input can be ready before the inventory is complete. Revalidate a failed
+      // read or join the current scan before counting survivors for a close.
+      if (get(get(links$).canRetryDiscovery$)) {
+        await set(get(links$).retryDiscovery$, signal);
+      }
+      const discovery = get(get(links$).discovery$)!;
+      const client = get(clientState$)!;
+      // A sibling can invalidate the inventory as a scan finishes. Count and
+      // act in the same turn, whether reserving, opening or sending the close.
+      const withWindow = async <T>(
+        decide: (hasSurvivor: boolean) => T,
+        owner: AbortSignal,
+      ) => {
+        while (get(model.inventory$).status !== "complete") {
+          await set(discovery.readComplete$, owner);
+        }
+        assertCurrent(owner);
+        const closing = get(closingTargets$);
+        const hasSurvivor = get(context.tabOpening.established$).some(
+          ({ id }) => {
+            const close = closing.get(id);
+            return id !== targetId && (!close || close.keepsWindow);
+          },
+        );
+        return decide(hasSurvivor);
+      };
+      const verify = (owner: AbortSignal) => {
+        assertCurrent(owner);
+        return set(discovery.assertTabMember$, targetId, owner);
+      };
+      const keepsWindow = await withWindow((hasSurvivor) => {
+        const close = {
+          preceding: predecessorsBeforeClose(get(model.targets$), targetId),
+          keepsWindow: !hasSurvivor,
+        };
+        set(
+          closingTargets$,
+          new Map(get(closingTargets$)).set(targetId, close),
+        );
+        return close.keepsWindow;
+      }, signal);
+      using _closing = {
+        [Symbol.dispose]: () => {
+          set(get(links$).discoveryChanged$, client.signal);
+          const closing = new Map(get(closingTargets$));
+          closing.delete(targetId);
+          set(closingTargets$, closing);
+        },
+      };
+      await verify(signal);
+      if (keepsWindow) {
+        await set(confirmReplacement$, admission, signal);
+        await withWindow((hasSurvivor) => {
+          return hasSurvivor
+            ? undefined
+            : set(openReplacement$, admission, signal);
+        }, signal);
+        await verify(signal);
+      }
+      await withWindow((hasSurvivor) => {
+        if (!hasSurvivor) {
+          throw cancelled();
+        }
+        return set(sendClose$, targetId, signal);
+      }, signal);
     },
   );
   return { closeTab$ };

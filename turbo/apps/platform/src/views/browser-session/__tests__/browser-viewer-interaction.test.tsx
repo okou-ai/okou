@@ -686,12 +686,37 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
-test("Closing three tabs together leaves one blank when their window checks overlap", async () => {
+async function openThreeTabs() {
   const errors = context.mocks.sentry();
   const notes = { ...sibling, windowId: 0 };
   const third = { ...notes, targetId: "third", title: "Third" };
   const remote = await openWindow(0, [primary, notes, third]);
   initSentry();
+  return { errors, remote, notes, third };
+}
+test("Closing three tabs together can prepare a blank while the first two disappear", async () => {
+  const { errors, remote, notes, third } = await openThreeTabs();
+  const checks: ReturnType<Remote["holdNextMembership"]>[] = [];
+  for (const page of [primary, notes, third]) {
+    const check = remote.holdNextMembership(page.targetId);
+    click(screen.getByLabelText("Close " + page.title));
+    await check.received;
+    checks.push(check);
+  }
+  await act(async () => {
+    for (const check of checks) {
+      await check.release();
+    }
+  });
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(remote.targets).toStrictEqual([
+    expect.objectContaining({ windowId: 0, url: "about:blank" }),
+  ]);
+  expect(errors.reports).toStrictEqual([]);
+});
+test("Closing three tabs together leaves one blank when their window checks overlap", async () => {
+  const { errors, remote } = await openThreeTabs();
   const mainCheck = remote.holdNextMembership("main");
   const notesCheck = remote.holdNextMembership("notes");
   click(screen.getByLabelText("Close Example"));
@@ -825,11 +850,7 @@ test("A failed window recheck after another tab opens leaves Other open and repo
   expect(errors.reports).toMatchObject([{ type: "exception" }]);
 });
 test("Delayed removals of two closed neighbors cannot interrupt closing Example", async () => {
-  const errors = context.mocks.sentry();
-  const notes = { ...sibling, windowId: 0 };
-  const third = { ...notes, targetId: "third", title: "Third" };
-  const remote = await openWindow(0, [primary, notes, third]);
-  initSentry();
+  const { errors, remote, notes, third } = await openThreeTabs();
   for (const page of [third, notes]) {
     remote.acknowledgeNextCloseBeforeDestruction();
     const label = "Close " + page.title;
