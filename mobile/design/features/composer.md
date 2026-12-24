@@ -600,9 +600,11 @@ cold starts.
 
 - **Draft attachment chips:** Display attachments in one horizontal scrolling
   row above the composer (`8` gaps) using `240`-unit wide chips: a `40 × 40`
-  thumbnail (or `file` icon), filename, single upload status line (`Waiting to
-  upload…`, `Uploading N%`, `Checking uploaded file…`, or error with `Retry
-  attachment` / `Try again`), and a `circle-x` remove button. Sent messages
+  thumbnail (or `file` icon), filename, upload status line (`Waiting to
+  upload…`, `Uploading N%`, or `Checking uploaded file…`), and a `circle-x`
+  remove button; failed chips display the failure message below in `Error` /
+  destructive red followed by a separate `44`-tall `Retry attachment` action
+  (`Choose file again` on Android when unreadable). Sent messages
   place attachments end-aligned above the text bubble without a fill, `8` apart
   (following [sent attachment rules](conversation.md#sent-attachments)).
 
@@ -631,9 +633,10 @@ cold starts.
     with `8dp` bottom-start `GIF` badges and merged `Animated image` TalkBack
     state descriptions, followed by files).
   - **Limits & skip-failed confirmation:** Enforces `512 MiB` per file
-    (`File exceeds 512 MiB`). Temporary upload errors show `Waiting to upload`
-    during bounded retry; exhaustion shows inline `Error` `Upload failed ·
-    Retry` (or `Choose file again` if unreadable). Disables `Send` while
+    (`File exceeds 512 MiB`). Temporary upload errors show `Waiting to upload…`
+    during bounded retry; exhaustion shows `Upload failed` in `Error` followed
+    below by a `44dp` `Retry attachment` row (or `Choose file again` if
+    unreadable). Disables `Send` while
     uploading or when only failed attachments exist; sending with other valid
     content plus failed attachments opens confirmation `Skip attachments that
     didn’t upload?` (listing filenames and numbered voice messages; `Return to

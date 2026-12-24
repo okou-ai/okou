@@ -95,7 +95,8 @@ lines (description, custom protocol · target, or connected/attention status).
   name uses `bodyLarge` Medium on one line over up to two `bodySmall` supporting
   lines (description or custom protocol · target). In a trailing `48dp` column,
   show a `16dp` chevron (`TrailingValue`) once the connector has an account, or
-  a `20dp` plus while it has none; the mark only names the state, and the whole
+  a `32dp` `TonalFill` rounded square (`8dp` corners) holding a `16dp` muted
+  `plus` glyph while it has none; the mark only names the state, and the whole
   card opens the connector either way.
   - _Connected state:_ Words in `bodySmall`, with no dot. Use supporting text
     while the accounts work and the shared attention label (a `triangle-alert`
@@ -110,8 +111,9 @@ lines (description, custom protocol · target, or connected/attention status).
     (`TonalFill` card at `16dp` corners, `12dp × 8dp` padding). A failed read is
     supporting text, never `Error`.
 - **iOS:** In `Discover`, connected cards replace the description with
-  `Connected` and show a checked indicator inside the card link; unconnected
-  cards separate the trailing `32pt` `+` button from the card link so tapping
+  `Connected` and show a trailing `16pt` `chevron-right` disclosure chevron
+  inside the card link; unconnected cards separate the trailing `32pt` outlined
+  `+` square (`8pt` corners, `16pt` `plus` glyph) from the card link so tapping
   `+` starts authorization directly while tapping the card opens service detail.
   Loading renders directory skeletons; empty keyword searches render the shared
   `No results` / `Try another search.` empty state; read failures use the shared

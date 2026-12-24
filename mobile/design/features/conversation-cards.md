@@ -89,12 +89,12 @@ image stack layouts, both for files the user attached and for files Okou made,
 and reuse the same cards and image stacks inside the shared
 [collapsed-work Deliverables rail and sheet](conversation.md#run-activity-and-turn-summaries).
 
-- **Covered results:** A website, slides, a PDF, or a document leads with a
-  `16:9` cover over its title and one supporting line that names the kind, the
-  format, and the size (`Slides · PPTX · 2.3 MB`); a website shows its address
-  instead (`Website · lumina.okou.app`), unless the title already is that
-  address. Take the shape from the link itself so row height never changes when
-  a preview arrives.
+- **Covered results:** A website, slides, a PDF, or a document places its
+  heading (icon, title, and one supporting line naming the kind, format, and
+  size, such as `Slides · PPTX · 2.3 MB`; a website shows its address instead,
+  `Website · lumina.okou.app`, unless the title already is that address) over a
+  `16:9` cover separated by a `0.5`-unit top hairline. Take the shape from the
+  link itself so row height never changes when a preview arrives.
 - **Cover states:** Draw the preview cover (server-provided on both platforms,
   plus local off-screen `1280 × 720` website snapshots and Quick Look PDF/deck
   thumbnails on iOS when needed). Show the loading ground while loading, the
