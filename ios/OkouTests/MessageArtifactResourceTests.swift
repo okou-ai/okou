@@ -168,6 +168,71 @@ final class MessageArtifactResourceTests: XCTestCase {
     XCTAssertNotNil(next.file)
   }
 
+  func testGallerySharesOnlyThePendingLookupAndKeepsBothRenditions() async throws {
+    let entered = expectation(description: "Gallery authorization started")
+    let gate = HTTPResponseGate()
+    defer { gate.open() }
+    let first = Mutex(true)
+    let fixture = try await ArtifactReadFixture.make(
+      owner: self,
+      beforeResolve: { _ in
+        let hold = first.withLock { pending in
+          defer { pending = false }
+          return pending
+        }
+        if hold {
+          entered.fulfill()
+          await gate.wait()
+        }
+      })
+    let reads = fixture.viewer.reads
+    let image = fixture.artifact()
+    let frame = reads.card(image, size: .galleryFrame)
+    let strip = reads.card(image, size: .galleryStrip)
+    let large = try reads.store.get(frame.value)
+    let small = try reads.store.get(strip.value)
+    await fulfillment(of: [entered], timeout: 3)
+    gate.open()
+    let full = try await large.value
+    let preview = try await small.value
+    let fullData = try XCTUnwrap(full.thumbnail)
+    let stripData = try XCTUnwrap(preview.thumbnail)
+    let fullImage = try XCTUnwrap(UIImage(data: fullData)?.cgImage)
+    let stripImage = try XCTUnwrap(UIImage(data: stripData)?.cgImage)
+    XCTAssertGreaterThan(fullImage.width, stripImage.width)
+    XCTAssertEqual(stripImage.width, 128)
+    XCTAssertEqual(fixture.state.value.withLock { $0.references }, ["image00001.png"])
+
+    reads.retry(frame)
+    let reloaded = try await reads.store.get(frame.value).value
+    XCTAssertNotNil(reloaded.thumbnail)
+    XCTAssertEqual(
+      fixture.state.value.withLock { $0.references }, ["image00001.png", "image00001.png"])
+  }
+
+  func testClosingTheGalleryCancelsTheSharedLookupBeforeDownloading() async throws {
+    let entered = expectation(description: "Gallery authorization started")
+    let cancelled = expectation(description: "Gallery authorization cancelled")
+    let gate = HTTPResponseGate()
+    defer { gate.open() }
+    let fixture = try await ArtifactReadFixture.make(
+      owner: self,
+      beforeResolve: { _ in await gate.wait(started: entered, cancelled: cancelled) })
+    let reads = fixture.viewer.reads
+    let image = fixture.artifact()
+    let frame = try reads.store.get(reads.card(image, size: .galleryFrame).value)
+    let strip = try reads.store.get(reads.card(image, size: .galleryStrip).value)
+    await fulfillment(of: [entered], timeout: 3)
+    fixture.viewer.deactivate()
+    await fulfillment(of: [cancelled], timeout: 3)
+    gate.open()
+    let large = await frame.result
+    let small = await strip.result
+    XCTAssertThrowsError(try large.get())
+    XCTAssertThrowsError(try small.get())
+    XCTAssertEqual(fixture.state.value.withLock { $0.transfers }, 0)
+  }
+
   func testMemoryPressureRetainsOpenPreviewButReleasesUnusedCards() async throws {
     let fixture = try await ArtifactReadFixture.make(owner: self)
     let viewer = fixture.viewer
@@ -300,9 +365,10 @@ private struct ArtifactReadFixture {
     let state = ArtifactReadState()
     let contentType = "image/png"
     let name = "From detail.png"
-    let bytes = UIGraphicsImageRenderer(size: CGSize(width: 16, height: 16)).pngData { context in
+    let size = CGSize(width: 256, height: 128)
+    let bytes = UIGraphicsImageRenderer(size: size).pngData { context in
       UIColor.systemIndigo.setFill()
-      context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+      context.fill(CGRect(origin: .zero, size: size))
     }
     let server = try ChatFileHTTPServer(paths: ["/image"]) { _ in
       state.value.withLock { $0.transfers += 1 }
@@ -333,7 +399,8 @@ private struct ArtifactReadFixture {
              "preview":{"kind":"image","imageUrl":"\(origin)/image"}}
             """)
       }
-      guard let id = request.url?.lastPathComponent, let target = targets[id],
+      guard let host = request.url?.host, let id = request.url?.lastPathComponent,
+        let target = targets[id],
         request.url?.path == "/api/artifact-references/\(id)"
       else { throw URLError(.unsupportedURL) }
       state.value.withLock { $0.references.append(id) }
@@ -342,6 +409,7 @@ private struct ArtifactReadFixture {
         body: """
           {"url":"\(origin)/image","downloadUrl":"\(origin)/image","filename":"\(name)",
            "contentType":"\(contentType)","expiresAt":"2030-10-21T00:00:00Z",
+           "previewImageUrl":"https://\(host)/artifacts/\(id)",
            "target":{"kind":"file","id":"\(target)"}}
           """)
     }
