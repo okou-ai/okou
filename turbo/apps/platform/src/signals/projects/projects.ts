@@ -1,5 +1,6 @@
 import { syncVisibleGitFolders$ } from "./project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
+import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -79,14 +80,13 @@ function sameProjectIds(
   return true;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.events$
-const projectState$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(rootVersion$);
+function createProjectState() {
   let deletedIds: ReadonlySet<string> = new Set();
   const events$ = state<zInfer<typeof projectEventQueryResultSchema> | null>(
     null,
   );
+  const initialSync$ = state<Promise<void> | null>(null);
+  const initialSyncSettled$ = state(false);
   const persistedIds$ = computed((get) => {
     return new Set(
       get(events$)?.events.map((event) => {
@@ -94,16 +94,7 @@ const projectState$ = computed((get) => {
       }),
     );
   });
-  return {
-    events$,
-    reuseDeletedIds(next: ReadonlySet<string>) {
-      if (!sameProjectIds(deletedIds, next)) {
-        deletedIds = next;
-      }
-      return deletedIds;
-    },
-    initialSync$: state<Promise<void> | null>(null),
-    initialSyncSettled$: state(false),
+  const edits = {
     creates: createOptimisticEdits<{
       readonly id: string;
       readonly project: Project;
@@ -135,6 +126,94 @@ const projectState$ = computed((get) => {
       },
     ),
   };
+  const sync$ = command(async ({ get, set }, signal: AbortSignal) => {
+    const result = await set(
+      queryProjectEventDatabase$,
+      {
+        dataKey: { kind: "project-event" },
+        afterSeqId: null,
+        consistency: "catch-up",
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    set(initialSyncSettled$, true);
+    const current = get(events$);
+    // Startup can return its cached list with no new events after a realtime
+    // sync has already confirmed a deletion.
+    if (
+      current &&
+      (metadataEventCursor(result) ?? 0) < (metadataEventCursor(current) ?? 0)
+    ) {
+      return;
+    }
+    if (!sameMetadataEvents(current, result)) {
+      set(events$, result);
+      set(syncVisibleGitFolders$);
+    }
+    if (result.events.length > 0) {
+      set(edits.creates.reconcile$);
+      set(edits.renames.reconcile$);
+      set(edits.archives.reconcile$);
+      set(edits.moves.reconcile$);
+      set(edits.deletes.reconcile$);
+    }
+  });
+  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
+    await set(restoreProjectExpansion$, signal);
+    signal.throwIfAborted();
+    // Cache hydration belongs to the session, not each route. Keep the current
+    // Projects mounted while navigation catches up with the canonical stream.
+    if (get(events$) === null) {
+      const cached = await set(
+        queryProjectEventDatabase$,
+        {
+          dataKey: { kind: "project-event" },
+          afterSeqId: null,
+          consistency: "cache-only",
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (get(events$) === null) {
+        set(events$, cached);
+        set(syncVisibleGitFolders$);
+      }
+    }
+    await set(sync$, signal);
+    signal.throwIfAborted();
+  });
+  return {
+    ...edits,
+    events$: computed((get) => {
+      return get(events$);
+    }),
+    reuseDeletedIds(next: ReadonlySet<string>) {
+      if (!sameProjectIds(deletedIds, next)) {
+        deletedIds = next;
+      }
+      return deletedIds;
+    },
+    initialSyncSettled$: computed((get) => {
+      return get(initialSyncSettled$);
+    }),
+    initialize$: command(({ get, set }, signal: AbortSignal) => {
+      const existing = get(initialSync$);
+      if (existing) {
+        return existing;
+      }
+      const promise = set(load$, signal);
+      set(initialSync$, promise);
+      return promise;
+    }),
+    sync$,
+  };
+}
+
+const projectState$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  get(rootVersion$);
+  return createProjectState();
 });
 
 export const projects$ = computed((get) => {
@@ -244,79 +323,12 @@ export const deletedProjectIds$ = computed((get): ReadonlySet<string> => {
   }
   return owner.reuseDeletedIds(ids);
 });
-export const syncProjects$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const owner = get(projectState$);
-
-    const result = await set(
-      queryProjectEventDatabase$,
-      {
-        dataKey: { kind: "project-event" },
-        afterSeqId: null,
-        consistency: "catch-up",
-      },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (!sameMetadataEvents(get(owner.events$), result)) {
-      set(owner.events$, result);
-      set(syncVisibleGitFolders$);
-    }
-    set(owner.initialSyncSettled$, true);
-    if (result.events.length === 0) {
-      return;
-    }
-    set(owner.creates.reconcile$);
-    set(owner.renames.reconcile$);
-    set(owner.archives.reconcile$);
-    set(owner.moves.reconcile$);
-    set(owner.deletes.reconcile$);
-  },
-);
-const hydrateProjectCache$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const owner = get(projectState$);
-
-    await set(restoreProjectExpansion$, signal);
-    signal.throwIfAborted();
-    // Cache hydration belongs to the session, not each route. Keep the current
-    // Projects mounted while navigation catches up with the canonical stream.
-    if (get(owner.events$) === null) {
-      const cached = await set(
-        queryProjectEventDatabase$,
-        {
-          dataKey: { kind: "project-event" },
-          afterSeqId: null,
-          consistency: "cache-only",
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (get(owner.events$) === null) {
-        set(owner.events$, cached);
-        set(syncVisibleGitFolders$);
-      }
-    }
-  },
-);
-const runProjectEventSourceInit$ = command(
-  async ({ set }, signal: AbortSignal): Promise<void> => {
-    await set(hydrateProjectCache$, signal);
-    signal.throwIfAborted();
-    await set(syncProjects$, signal);
-    signal.throwIfAborted();
-  },
-);
+export const syncProjects$ = command(({ get, set }, signal: AbortSignal) => {
+  return set(get(projectState$).sync$, signal);
+});
 export const initializeProjectEventSource$ = command(
-  ({ get, set }, signal: AbortSignal): Promise<void> => {
-    const owner = get(projectState$);
-    const existing = get(owner.initialSync$);
-    if (existing) {
-      return existing;
-    }
-    const promise = set(runProjectEventSourceInit$, signal);
-    set(owner.initialSync$, promise);
-    return promise;
+  ({ get, set }, signal: AbortSignal) => {
+    return set(get(projectState$).initialize$, signal);
   },
 );
 export const resolveProject$ = command(
@@ -329,14 +341,8 @@ export const resolveProject$ = command(
     if (existingBeforeSync && alreadySettled) {
       return existingBeforeSync;
     }
-    const initialSync = get(owner.initialSync$);
-    if (initialSync) {
-      await initialSync;
-      signal.throwIfAborted();
-    } else {
-      await set(initializeProjectEventSource$, signal);
-      signal.throwIfAborted();
-    }
+    await set(owner.initialize$, signal);
+    signal.throwIfAborted();
     const existing = get(projects$).find((item) => {
       return item.id === projectId;
     });
@@ -410,25 +416,21 @@ export const createProject$ = command(
       [201],
       signal,
     );
-    set(owner.creates.edits$, (events) => {
-      return [
-        ...events,
-        {
-          id: eventId,
-          project: {
-            id: eventId,
-            name: name.trim(),
-            sortOrder,
-            connectionId: folder?.connectionId ?? null,
-            path: folder?.path ?? null,
-            createdAt,
-            updatedAt: createdAt,
-          },
-          confirmation,
-          confirmed: false,
-        },
-      ];
-    });
+    const creation = {
+      id: eventId,
+      project: {
+        id: eventId,
+        name: name.trim(),
+        sortOrder,
+        connectionId: folder?.connectionId ?? null,
+        path: folder?.path ?? null,
+        createdAt,
+        updatedAt: createdAt,
+      },
+      confirmation,
+      confirmed: false,
+    };
+    set(owner.creates.append$, creation);
     set(expandProject$, eventId);
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === fromThreadId;
@@ -450,11 +452,7 @@ export const createProject$ = command(
     }
     await confirmation;
     signal.throwIfAborted();
-    set(owner.creates.edits$, (events) => {
-      return events.map((event) => {
-        return event.id === eventId ? { ...event, confirmed: true } : event;
-      });
-    });
+    set(owner.creates.confirm$, { ...creation, confirmed: true });
     if (folder?.homePath) {
       await set(
         rememberProjectHome$,
@@ -503,9 +501,7 @@ export const reorderProject$ = command(
         signal,
       );
     })();
-    set(owner.moves.edits$, (moves) => {
-      return [...moves, { id: eventId, updates, confirmation }];
-    });
+    set(owner.moves.append$, { id: eventId, updates, confirmation });
     set(syncVisibleGitFolders$);
     // Failure or cancellation does not establish whether the server committed.
     // Only matching persistent events settle these page-local moves.
@@ -524,16 +520,11 @@ export const renameProject$ = command(
     signal.throwIfAborted();
     const owner = get(projectState$);
     const eventId = operation();
-    set(owner.renames.edits$, (events) => {
-      return [
-        ...events,
-        {
-          id: eventId,
-          projectId: id,
-          name: name.trim(),
-          createdAt: nowDate().toISOString(),
-        },
-      ];
+    set(owner.renames.append$, {
+      id: eventId,
+      projectId: id,
+      name: name.trim(),
+      createdAt: nowDate().toISOString(),
     });
     set(closeProjectDialog$, dialog);
     await set(waitForProjectCreation$, id, signal);
@@ -557,17 +548,12 @@ export const setProjectArchived$ = command(
     const project = get(projects$).find((item) => {
       return item.id === id;
     });
-    set(owner.archives.edits$, (events) => {
-      return [
-        ...events,
-        {
-          id: eventId,
-          projectId: id,
-          archived,
-          lastArchivedAt: archived ? createdAt : project?.lastArchivedAt,
-          createdAt,
-        },
-      ];
+    set(owner.archives.append$, {
+      id: eventId,
+      projectId: id,
+      archived,
+      lastArchivedAt: archived ? createdAt : project?.lastArchivedAt,
+      createdAt,
     });
     set(syncVisibleGitFolders$);
     await set(waitForProjectCreation$, id, signal);
@@ -586,9 +572,7 @@ export const setProjectArchived$ = command(
 export const markProjectDeletedOptimistically$ = command(
   ({ get, set }, projectId: string, eventId: string) => {
     const owner = get(projectState$);
-    set(owner.deletes.edits$, (events) => {
-      return [...events, { id: eventId, projectId }];
-    });
+    set(owner.deletes.append$, { id: eventId, projectId });
     set(syncVisibleGitFolders$);
   },
 );

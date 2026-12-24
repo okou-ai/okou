@@ -196,6 +196,22 @@ test("A second project rename replaces the rejected draft with the persisted lab
   expect(location.pathname).toBe("/chats/" + ws.ordinary);
 });
 
+test("a confirmed rename leaves another Project's unconfirmed edit intact", async () => {
+  await projectEditor(context, [project("Atlas"), project("Beacon")], {
+    rejectedName: "Atlas draft",
+    confirmedName: "Beacon confirmed",
+  });
+  await save(await options("Atlas", "Rename"), "Atlas draft");
+  await screen.findByText("The project was edited elsewhere");
+  const rename = await options("Beacon", "Rename");
+  expect(within(rename).getByRole("textbox")).toHaveValue("Beacon");
+  await save(rename, "Beacon revised");
+  await folder("Beacon confirmed");
+  expect(
+    queryFastControl("button", "Show or hide chats in Atlas draft"),
+  ).toBeInTheDocument();
+});
+
 test("Project deletion previews ten titles and deletes all eleven confirmed threads, including archived chats", async () => {
   const collection = project("Field notes");
   const records = Array.from({ length: 11 }, (_, index) => {
@@ -252,6 +268,45 @@ test("Deleting an empty project offers only project-only deletion", async () => 
     findFastControl("button", "Delete project only", choices),
   ).resolves.toBeEnabled();
   expect(queryFastControl("button", /Delete project and/, choices)).toBeNull();
+});
+
+test("leaving a failed deletion keeps its thread list and error out of the next Project", async () => {
+  const launch = project("Launch");
+  const research = project("Research");
+  context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Thread no longer available" },
+    });
+  });
+  await projectEditor(context, [launch, research], {
+    threads: [
+      chatListThread(1, "Launch checklist", { projectId: launch.id }),
+      chatListThread(2, "Research notes", { projectId: research.id }),
+    ],
+  });
+  async function reviewThreads(name: string) {
+    const choices = await options(name, "Delete");
+    click(
+      await findFastControl("button", "Delete project and 1 thread", choices),
+    );
+    return screen.findByRole("dialog", { name: "Delete project and threads?" });
+  }
+  const review = await reviewThreads(launch.name);
+  expect(within(review).getByText("Launch checklist")).toBeInTheDocument();
+  click(await findFastControl("button", "Permanently delete", review));
+  await within(review).findByText(/Deletion stopped/);
+  click(await findFastControl("button", "Back", review));
+  const choices = await screen.findByRole("dialog", {
+    name: "Delete Project?",
+  });
+  click(await findFastControl("button", "Close", choices));
+  await waitFor(() => {
+    expect(choices).not.toBeInTheDocument();
+  });
+  const next = await reviewThreads(research.name);
+  expect(within(next).getByText("Research notes")).toBeInTheDocument();
+  expect(within(next).queryByText("Launch checklist")).toBeNull();
+  expect(within(next).queryByRole("alert")).toBeNull();
 });
 
 test("Moving the last thread out before permanent deletion requires a fresh confirmation", async () => {
