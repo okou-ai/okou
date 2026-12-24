@@ -29,16 +29,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class PlayUpdateOrderingTest {
-    private val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
-    private val events = ArrayDeque<InstallState>()
+internal abstract class PlayUpdateOrderingFixture {
+    protected val play = FakeAppUpdateManager(ApplicationProvider.getApplicationContext())
+    protected val events = ArrayDeque<InstallState>()
     private val buffer = InstallStateUpdatedListener { events.add(it) }
-    private lateinit var listener: InstallStateUpdatedListener
-    private var lookup: TaskCompletionSource<AppUpdateInfo>? = null
-    private val restart = TaskCompletionSource<Void>()
-    private var submissions = 0
+    protected lateinit var listener: InstallStateUpdatedListener
+        private set
+
+    protected var lookup: TaskCompletionSource<AppUpdateInfo>? = null
+    protected val restart = TaskCompletionSource<Void>()
+    protected var submissions = 0
+        private set
 
     // Play produces the real snapshots and events. Control only when they reach the app.
     private val manager =
@@ -58,9 +59,10 @@ class PlayUpdateOrderingTest {
                 return restart.task
             }
         }
-    private var flow = PlayUpdateFlow(manager)
+    protected var flow = PlayUpdateFlow(manager)
+        private set
 
-    private fun deliver() {
+    protected fun deliver() {
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(events.isNotEmpty())
         while (events.isNotEmpty()) listener.onStateUpdate(events.removeFirst())
@@ -83,7 +85,7 @@ class PlayUpdateOrderingTest {
 
     @After fun close() = flow.stopObserving()
 
-    private suspend fun CoroutineScope.refreshDuring(
+    protected suspend fun CoroutineScope.refreshDuring(
         request: PlayRequest = PlayRequest.Reconcile,
         action: suspend () -> Unit,
     ) {
@@ -102,12 +104,22 @@ class PlayUpdateOrderingTest {
     }
 
     // A new window has no local transfer when it requests the initial Play snapshot.
-    private fun openWindow() {
+    protected fun openWindow() {
         flow.stopObserving()
         flow = PlayUpdateFlow(manager)
         flow.observe()
     }
 
+    protected fun withdraw() {
+        play.setBytesDownloaded(150)
+        play.downloadCompletes()
+        play.setUpdateNotAvailable()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
     @Test
     fun completionDuringTheFirstCheckOffersRestart() = runTest {
         openWindow()
@@ -215,13 +227,11 @@ class PlayUpdateOrderingTest {
         assertEquals(PlayCheck.Current, flow.status.step)
         assertFalse(flow.status.hasUpdate)
     }
+}
 
-    private fun withdraw() {
-        play.setBytesDownloaded(150)
-        play.downloadCompletes()
-        play.setUpdateNotAvailable()
-    }
-
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
     @Test
     fun withdrawalBeforeLateProgressAndCompletion() = runTest {
         withdraw()
