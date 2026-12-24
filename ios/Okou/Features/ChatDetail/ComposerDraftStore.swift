@@ -12,6 +12,12 @@ final class ComposerDraftStore {
   private static let liveInterval = Duration.milliseconds(150)
   private static let saveInterval = Duration.milliseconds(500)
   private let lifecycleTasks: LifecycleTasks
+
+  struct SubmittedDraft: Codable, Sendable {
+    let eventID: String
+    var accepted = false
+  }
+
   struct LocalRecord: Codable, Sendable {
     var value: ComposerDraft
     var files: [AttachmentDraftStore.SavedItem]
@@ -19,6 +25,7 @@ final class ComposerDraftStore {
     var dirty: Bool
     var cleared: Bool
     var consumedVoiceID: UUID?
+    var submitted: SubmittedDraft?
   }
 
   typealias LocalRead = Result<LocalRecord?, Error>
@@ -190,6 +197,9 @@ final class ComposerDraftStore {
   private let didFail: @MainActor (Error) -> Void
   private var metadata: [ComposerDraft.DraftAttachment] = []
   private var baseline: ComposerDraft?
+  // While a message owns the draft, baseline holds its exact signed snapshot.
+  private var submitted: SubmittedDraft?
+  var hasLiveDraft: Bool { baseline?.sync != nil }
   private var dirty = false
   private var reads = ComposerDraftReads()
   private var readDuration = Duration.zero
@@ -251,6 +261,7 @@ final class ComposerDraftStore {
         resetEditors(with: saved.value.draftUserMessage ?? ChatDraftDocument())
         metadata = saved.value.draftAttachments ?? []
         baseline = saved.baseline
+        submitted = saved.submitted
         dirty = saved.dirty
         cleared = saved.cleared
         consumedVoiceID = saved.consumedVoiceID
@@ -302,6 +313,7 @@ final class ComposerDraftStore {
 
   private func changed() {
     guard !closed, !applying else { return }
+    submitted = nil
     revision += 1
     dirty = true
     if hasContent { cleared = false }
@@ -328,7 +340,7 @@ final class ComposerDraftStore {
         LocalRecord(
           value: value, files: attachments.savedItems,
           baseline: baseline, dirty: dirty, cleared: cleared,
-          consumedVoiceID: consumedVoiceID), key: target.key)
+          consumedVoiceID: consumedVoiceID, submitted: submitted), key: target.key)
       localError = nil
     } catch {
       localError = "Cannot save this draft on the device. " + error.localizedDescription
@@ -387,7 +399,7 @@ final class ComposerDraftStore {
     changed()
   }
 
-  func clear() {
+  func clear(submitting eventID: String? = nil) {
     guard !closed else { return }
     if let voice, voice.phase != .idle {
       voice.suspend()
@@ -405,6 +417,14 @@ final class ComposerDraftStore {
     applying = false
     if let conflictingRemote { baseline = conflictingRemote }
     conflictingRemote = nil
+    if let eventID, case .thread = target, hasLiveDraft || baseline == nil {
+      // The pending bubble owns the input. An empty editor is not an autosave.
+      revision += 1
+      dirty = false
+      submitted = hasLiveDraft ? SubmittedDraft(eventID: eventID) : nil
+      persist()
+      return
+    }
     changed()
   }
 
@@ -476,6 +496,32 @@ extension ComposerDraftStore {
 }
 
 extension ComposerDraftStore {
+  func confirmSubmission(in eventIDs: Set<String>) {
+    guard !closed, let submitted, !submitted.accepted, eventIDs.contains(submitted.eventID)
+    else { return }
+    self.submitted?.accepted = true
+    persist()
+    startSync(autosave: true)
+  }
+
+  private func clearSubmittedDraft(
+    _ repository: ChatDraftRepository, base: DraftSnapshot, eventID: String
+  ) async throws {
+    let result = try await repository.commit(ComposerDraft(), to: target, base: base, sent: true)
+    try Task.checkCancellation()
+    guard !closed else { return }
+    if submitted?.eventID == eventID { submitted = nil }
+    if result.refresh {
+      reads.invalidate()
+    } else {
+      var empty = ComposerDraft()
+      empty.sync = result.sync
+      baseline = empty
+      reads.confirm(result.sync)
+    }
+    persist()
+  }
+
   func remoteDraftChanged(_ version: DraftVersion?) {
     reads.invalidate(version)
     if reads.requiresRead, syncTask == nil { requestSync() }
@@ -640,7 +686,15 @@ extension ComposerDraftStore {
     guard !closed, !sendingDraft else { return false }
     readDuration = started.duration(to: .now)
     syncWarning = nil
-    guard reconcileRemote(remote, startedRevision: startedRevision) else { return false }
+    if submitted != nil, let snapshot = remote.sync, snapshot.signature == baseline?.sync?.signature
+    {
+      reads.confirm(snapshot)
+      return true
+    }
+    // A different version belongs to the editor, even when its text is identical.
+    let editorRevision = submitted == nil ? startedRevision : revision
+    submitted = nil
+    guard reconcileRemote(remote, startedRevision: editorRevision) else { return false }
     // A live editor's edits must be computed against the document it actually displayed.
     if !dirty || baseline?.sync == nil || remote.sync == nil { baseline = remote }
     if !dirty, let snapshot = remote.sync { reads.confirm(snapshot) }
@@ -658,6 +712,11 @@ extension ComposerDraftStore {
         }
         readFirst = false
         guard !closed, !sendingDraft else { return }
+        if let submitted, submitted.accepted, let base = baseline?.sync {
+          try await clearSubmittedDraft(repository, base: base, eventID: submitted.eventID)
+          try Task.checkCancellation()
+          continue
+        }
         guard document.isSupported else {
           syncError = "This draft contains content this app cannot edit. Open it on the web."
           persist()
@@ -697,7 +756,7 @@ extension ComposerDraftStore {
         // Every retry reads the remote draft before writing, preserving conflict detection.
         readFirst = true
       }
-    } while dirty || reads.requiresRead || readFirst
+    } while dirty || reads.requiresRead || readFirst || submitted?.accepted == true
   }
 
   private func saveCurrentDraft(_ repository: ChatDraftRepository) async throws {

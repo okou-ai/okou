@@ -20,6 +20,7 @@ final class AttachmentFlowFixture: Sendable {
     var messages: [Data] = []
     var accepted: [(message: PersistedMessage, body: Data)] = []
     var draft = ComposerDraft()
+    var draftReceipts: [DraftSnapshot] = []
     var composerDrafts: [String: ComposerDraft] = [:]
   }
   let state = AttachmentFlowState()
@@ -32,6 +33,7 @@ final class AttachmentFlowFixture: Sendable {
     creationResponse: ChatHTTPFixture.Handler? = nil,
     sending: @escaping @Sendable () async -> Void = {},
     draftRead: @escaping @Sendable () async -> Void = {},
+    draftCommit: @escaping @Sendable () async -> Void = {},
     workflows: ChatHTTPFixture.Handler? = nil,
     projectSkills: ChatHTTPFixture.Handler? = nil,
     voiceInput: ChatHTTPFixture.Handler? = nil,
@@ -70,6 +72,10 @@ final class AttachmentFlowFixture: Sendable {
         guard request.url?.query == nil, let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
       case "/api/chat-threads/\(id)/composer-draft":
+        if request.httpMethod == "PUT" {
+          await draftCommit()
+          return try Self.commitDraft(request, state: state)
+        }
         return try await Self.threadDraftResponse(request, state: state, draftRead: draftRead)
       case "/api/web/file-url":
         let id =
@@ -192,6 +198,32 @@ final class AttachmentFlowFixture: Sendable {
     case "/api/chat-threads/\(id)/metadata":
       return ChatHTTPResponse.threadMetadata(id: id)
     default: return nil
+    }
+  }
+
+  private static func commitDraft(_ request: URLRequest, state: AttachmentFlowState) throws
+    -> ChatHTTPResponse
+  {
+    struct Fields: Decodable { let sent: MessageJSON }
+    let body = chatRequestBody(request)
+    let sent = try JSONDecoder().decode(Fields.self, from: body).sent
+    var change = try JSONDecoder().decode(ComposerDraft.self, from: body)
+    let base = try XCTUnwrap(change.sync)
+    return try state.value.withLock { value in
+      let clearing = sent == .string("ifUnchanged")
+      if clearing {
+        XCTAssertNil(change.draftUserMessage)
+        value.draftReceipts.append(base)
+      } else {
+        XCTAssertEqual(sent, .bool(false))
+      }
+      guard base == value.draft.sync else { return try draftReceipt(value.draft, refresh: true) }
+      change.sync = try liveDraft(
+        "", revision: base.revision + 1, epoch: base.epoch + (clearing ? 1 : 0),
+        marker: String((base.revision + 1) % 10)
+      ).sync
+      value.draft = change
+      return try draftReceipt(change)
     }
   }
 

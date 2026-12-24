@@ -33,7 +33,7 @@ public struct DraftReceipt: Decodable, Sendable {
 public struct ComposerDraft: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey { case draftUserMessage, draftAttachments, sync, sent }
   public var sync: DraftSnapshot?
-  public var sent: Bool?
+  fileprivate var sent: MessageJSON?
   public var draftUserMessage: ChatDraftDocument?
   public var draftAttachments: [DraftAttachment]?
 
@@ -98,7 +98,8 @@ public struct ChatDraftRepository: Sendable {
   ) async throws -> DraftReceipt {
     var request = draft
     request.sync = base
-    request.sent = sent
+    // A thread receipt can arrive long after the user has started a different draft.
+    request.sent = sent && target != .workspace ? .string("ifUnchanged") : .bool(sent)
     let body = try JSONEncoder().encode(request)
     switch target {
     case .unassigned: throw ChatError.composerUnavailable

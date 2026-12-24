@@ -13,7 +13,7 @@ import {
   readStoredDraftMessage,
   type DraftSnapshot,
 } from "@okouai/api-contracts/validators/chat-threads";
-import type { ChatThreadDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
+import type { ThreadComposerDraftRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadDrafts } from "@okouai/db/schema/chat-thread-draft";
 import { composerDrafts } from "@okouai/db/schema/composer-draft";
@@ -150,7 +150,7 @@ export function realtimeDraft(target: Target) {
   });
 }
 
-function editBranch(body: ChatThreadDraftRequest, base: DraftSnapshot) {
+function editBranch(body: ThreadComposerDraftRequest, base: DraftSnapshot) {
   const content: DraftContent = {
     draftUserMessage: body.draftUserMessage
       ? repairUserMessageText(body.draftUserMessage)
@@ -175,7 +175,7 @@ export const commitDraft$ = command(
   (
     { get, set },
     location: Pick<Target, "threadId" | "legacyMemberDraft">,
-    body: ChatThreadDraftRequest,
+    body: ThreadComposerDraftRequest,
     signal: AbortSignal,
   ) => {
     const auth = get(organizationAuthContext$);
@@ -196,7 +196,9 @@ export const commitDraft$ = command(
         kind: "sync",
         epoch: base.epoch,
         branch: editBranch(body, base),
-        sent: body.sent,
+        sent: Boolean(body.sent),
+        expectedSignature:
+          body.sent === "ifUnchanged" ? base.signature : undefined,
       },
       signal,
     );
@@ -207,7 +209,7 @@ export const patchIosComposerDraft$ = command(
   async (
     { get, set },
     threadId: string | null,
-    body: ChatThreadDraftRequest,
+    body: ThreadComposerDraftRequest,
     signal: AbortSignal,
   ) => {
     const readSignature = get(iosDraftReadSignature$);
@@ -232,9 +234,10 @@ type DraftEdit =
       kind: "sync";
       epoch: number;
       branch: Uint8Array;
-      sent: boolean | undefined;
+      sent: boolean;
+      expectedSignature: string | undefined;
     }
-  | { kind: "ios"; readSignature: string; body: ChatThreadDraftRequest };
+  | { kind: "ios"; readSignature: string; body: ThreadComposerDraftRequest };
 
 const publishDraftChanged$ = command(
   ({ set }, target: Target, { epoch, revision, signature }: DraftSnapshot) => {
@@ -273,8 +276,14 @@ const writeDraft$ = command(
       ) {
         return badRequestMessage("Reload the draft before editing");
       }
-      // Sending ends the whole epoch, including any autosaves that raced it.
-      if (edit.kind === "sync" && edit.epoch !== epoch) {
+      // Recheck the original signature on every lost compare-and-swap. A
+      // delayed receipt must not consume another edit in the same epoch.
+      if (
+        edit.kind === "sync" &&
+        (edit.epoch !== epoch ||
+          (edit.expectedSignature !== undefined &&
+            edit.expectedSignature !== current.sync.signature))
+      ) {
         await set(publishDraftChanged$, target, current.sync);
         signal.throwIfAborted();
         return {
