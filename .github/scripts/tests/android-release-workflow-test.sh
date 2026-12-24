@@ -571,6 +571,8 @@ for name in validation_jobs:
 # and fetching r2-ci-cache.py from the trusted driver revision.
 assert capture_job['needs'] == 'android-node'
 assert capture_job['env']['OKOU_ANDROID_CI_BUILD_CACHE'] == 'true'
+capture_verify, = (s for s in capture_steps if s.get('name') == 'Verify checked-out source')
+capture_history, = (s for s in capture_steps if '--unshallow' in s.get('run', ''))
 capture_reader, = (s for s in capture_steps if s.get('id') == 'gradle-r2')
 capture_target_trust, = (s for s in capture_steps if s.get('id') == 'target-trust')
 capture_proxy, = (s for s in capture_steps if s.get('id') == 'r2-gradle-cache')
@@ -578,9 +580,12 @@ capture_report, = (s for s in capture_steps if s.get('name') == 'Report R2 Gradl
 assert capture_report is capture_steps[-1]
 assert not capture_proxy.get('continue-on-error', False)
 assert 'secrets.' not in str(capture_target_trust)
+# A recipe push can change branch eligibility until this step completes.
 assert (
-    capture_steps.index(capture_reader)
+    capture_steps.index(capture_verify)
     < capture_steps.index(capture_target_trust)
+    < capture_steps.index(capture_history)
+    < capture_steps.index(capture_reader)
     < capture_steps.index(capture_proxy)
     < capture_steps.index(capture_authorize_gmd)
     < capture_steps.index(capture_run)
