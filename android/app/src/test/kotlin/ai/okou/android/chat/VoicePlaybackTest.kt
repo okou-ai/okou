@@ -408,6 +408,17 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             // An explicit seek fires Player.Listener.onEvents and reflects immediately.
             compose.runOnIdle { checkNotNull(players.current).seekTo(4_200L) }
             clip("0:04").assertIsDisplayed()
+
+            // A brief buffering dip that recovers before recomposition must not stop polling.
+            compose.runOnIdle {
+                val player = checkNotNull(players.current)
+                player.emitBuffering()
+                shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+                player.emitReady(10_000L)
+                player.advancePosition(6_300L)
+            }
+            shadowOf(Looper.getMainLooper()).idleFor(50, TimeUnit.MILLISECONDS)
+            clip("0:06").assertIsDisplayed()
         }
     }
 }

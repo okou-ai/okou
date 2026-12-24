@@ -220,9 +220,7 @@ internal fun VoicePlayer(
                                     if (disposed || playback.active !== owner || index != clipIndex)
                                         return
                                     syncPosition()
-                                    if (player.isPlaying) {
-                                        handler.postDelayed(this, VoicePositionStepMillis)
-                                    }
+                                    handler.postDelayed(this, VoicePositionStepMillis)
                                 }
                             }
                         poll.run()
