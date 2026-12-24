@@ -246,6 +246,36 @@ test("onboarding-chat-channels-003 an installed Slack workspace offers its membe
     url: "https://slack.example.test/link?_t=" + timestamp,
   });
 });
+test("Slack admins renew stale workspace permissions before connecting their account", async () => {
+  chatChannelsWorkspace();
+  mockTeams(context);
+  const tabs = context.mocks.browser.open();
+  const installed = {
+    isAdmin: true,
+    isInstalled: true,
+    isConnected: false,
+    connectUrl: "https://slack.example.test/link",
+  };
+  mockSlack(context, {
+    ...installed,
+    scopeMismatch: true,
+    reinstallUrl: "https://slack.example.test/install?state=renew",
+  });
+  await setupPage({ context, path: route });
+  click(await findAction("button", "Update Slack permissions"));
+  expect(tabs.calls.at(-1)).toMatchObject({
+    target: "_blank",
+    url: "https://slack.example.test/install?state=renew&_t=" + timestamp,
+  });
+
+  mockSlack(context, installed);
+  context.mocks.ably.trigger("slack:changed");
+  click(await findAction("button", "Connect Slack"));
+  expect(tabs.calls.at(-1)).toMatchObject({
+    target: "_blank",
+    url: "https://slack.example.test/link?_t=" + timestamp,
+  });
+});
 test("onboarding-chat-channels-005 the official Telegram bot's readiness error leaves its connection retry available", async () => {
   chatChannelsWorkspace();
   const sentry = context.mocks.sentry();
