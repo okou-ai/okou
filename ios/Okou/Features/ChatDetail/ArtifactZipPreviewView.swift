@@ -7,6 +7,7 @@ struct ArtifactZipArchiveView: View {
   let archive: ArtifactZipArchive
   let markdown: MessageMarkdownCache
   let baseURL: URL
+  @State private var query = ""
 
   var body: some View {
     if archive.entries.isEmpty {
@@ -14,9 +15,10 @@ struct ArtifactZipArchiveView: View {
         "Empty archive", icon: "file-archive",
         description: Text("This ZIP archive does not contain previewable files."))
     } else {
+      let files = archive.files(matching: query)
       List {
         Section {
-          ForEach(archive.entries) { entry in
+          ForEach(files) { entry in
             if entry.isPreviewable {
               NavigationLink {
                 ArtifactZipEntryDetailView(
@@ -30,10 +32,27 @@ struct ArtifactZipArchiveView: View {
             }
           }
         } header: {
-          Text(String(localized: "\(archive.entries.count) files")).okouSectionHeader()
+          Text("Files (\(files.count))", tableName: "ZipPreview").okouSectionHeader()
         }
       }
       .okouGroupedBackground()
+      .scrollDismissesKeyboard(.immediately)
+      .overlay {
+        if files.isEmpty {
+          OkouEmptyState("No results", icon: "search", description: Text("Try another search."))
+        }
+      }
+      // Keep the filter in the list's layout so pushing an entry never hides the sheet toolbar.
+      .safeAreaBar(edge: .top, spacing: 0) {
+        OkouSearchBar {
+          OkouSearchField(
+            text: $query,
+            prompt: LocalizedStringResource("Search files and folders", table: "ZipPreview"),
+            placement: .inline)
+        }
+        .padding(.horizontal, OkouSpace.lg)
+        .padding(.vertical, OkouSpace.sm)
+      }
       .accessibilityIdentifier("artifact-zip-list")
     }
   }
