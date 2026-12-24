@@ -11,8 +11,8 @@ import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { modelProviderAuthSessions } from "@okouai/db/schema/model-provider-auth-session";
 import { modelProviders } from "@okouai/db/schema/model-provider";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
 import {
+  modelProviderAccounts,
   modelProviderAccountSecrets,
   modelProviderSubscriptionUsage,
 } from "@okouai/db/schema/model-provider-account";
@@ -24,7 +24,6 @@ import {
   desc,
   eq,
   exists,
-  getTableColumns,
   gte,
   inArray,
   isNull,
@@ -42,7 +41,12 @@ import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
 import { settle } from "../utils";
-import { visibleUsage } from "./subscription-usage-storage";
+import {
+  resetColumns,
+  visibleUsage,
+  type AccountRow,
+  type ResetFields,
+} from "./subscription-usage-storage";
 import { fetchClaudeCodeProfileMetadata } from "./claude-code-profile.service";
 import {
   decryptStoredSecretValue,
@@ -103,7 +107,6 @@ interface EncryptedAccountSecret {
   readonly description: string;
 }
 
-type AccountRow = typeof modelProviderAccounts.$inferSelect;
 /** Explicit projection: never read every `model_providers` column, so a
  * rolling deploy survives column drops on the logical provider row. */
 const providerColumns = { id: modelProviders.id } as const;
@@ -137,21 +140,7 @@ function normalizedEmail(value: string | null | undefined): string | null {
   return normalizedText(value)?.toLowerCase() ?? null;
 }
 
-const resetColumns = Object.freeze({
-  subscriptionResetPeriod:
-    modelProviderSubscriptionUsage.subscriptionResetPeriod,
-  subscriptionNextResetAt:
-    modelProviderSubscriptionUsage.subscriptionNextResetAt,
-});
-
-type ResetFields = {
-  subscriptionResetPeriod: string | null;
-  subscriptionNextResetAt: Date | null;
-};
-
-export function accountResponse(
-  account: AccountRow & ResetFields,
-): ModelProviderResponse {
+export function accountResponse(account: AccountRow): ModelProviderResponse {
   const type = account.type as PersonalSubscriptionProviderType;
   return {
     id: account.id,
@@ -163,16 +152,24 @@ export function accountResponse(
     workspaceName: account.hideAccountIdentity ? null : account.workspaceName,
     planType: account.planType,
     subscriptionResetSupported: type === CODEX_TYPE,
-    subscriptionResetPeriod:
-      type === CLAUDE_CODE_TYPE ? null : account.subscriptionResetPeriod,
-    subscriptionNextResetAt:
-      type === CLAUDE_CODE_TYPE
-        ? null
-        : (account.subscriptionNextResetAt?.toISOString() ?? null),
     needsReconnect: account.needsReconnect,
     lastRefreshErrorCode: account.lastRefreshErrorCode,
     createdAt: account.createdAt.toISOString(),
     updatedAt: account.updatedAt.toISOString(),
+  };
+}
+
+function accountSummary(
+  account: AccountRow,
+  reset: ResetFields,
+): ModelProviderResponse {
+  const claude = account.type === CLAUDE_CODE_TYPE;
+  return {
+    ...accountResponse(account),
+    subscriptionResetPeriod: claude ? null : reset.subscriptionResetPeriod,
+    subscriptionNextResetAt: claude
+      ? null
+      : (reset.subscriptionNextResetAt?.toISOString() ?? null),
   };
 }
 
@@ -228,12 +225,16 @@ export function personalModelProviderAccounts(
 ) {
   return computed(async (get): Promise<ModelProviderListResponse> => {
     const accounts = await get(db$)
-      .select({ ...getTableColumns(modelProviderAccounts), ...resetColumns })
+      .select({ account: modelProviderAccounts, ...resetColumns() })
       .from(modelProviderAccounts)
       .leftJoin(modelProviderSubscriptionUsage, visibleUsage())
       .where(connectedPersonalAccounts(get(scope$)))
       .orderBy(...personalModelProviderAccountOrder());
-    return { modelProviders: accounts.map(accountResponse) };
+    return {
+      modelProviders: accounts.map(({ account, ...reset }) => {
+        return accountSummary(account, reset);
+      }),
+    };
   });
 }
 
@@ -528,7 +529,7 @@ function personalAccountPublicationError(error: unknown) {
   return error;
 }
 
-const personalAccountPublicationColumns = alias(
+const publishedAccount = alias(
   modelProviderAccounts,
   "personal_publication_account",
 );
@@ -737,7 +738,7 @@ function personalAccountPublicationResult(
   }
   const { account, ...reset } = row;
   return {
-    provider: accountResponse({ ...account, ...reset }),
+    provider: accountSummary(account, reset),
     created,
   };
 }
@@ -895,7 +896,7 @@ const commitPersonalAccountPublication$ = command(
           ...(secrets ? [secrets] : []),
           ...(consent ? [consent] : []),
         )
-        .select({ account: personalAccountPublicationColumns, ...resetColumns })
+        .select({ account: publishedAccount, ...resetColumns() })
         .from(sql`(SELECT 1) AS personal_publication_result`)
         .leftJoin(written, sql`true`)
         .leftJoin(modelProviderSubscriptionUsage, visibleUsage(written))
@@ -1120,7 +1121,7 @@ export const activatePersonalModelProviderAccount$ = command(
         .with(target, deactivated, activated)
         .select({
           account: alias(modelProviderAccounts, "activated_account"),
-          ...resetColumns,
+          ...resetColumns(),
         })
         .from(target)
         .leftJoin(activated, eq(activated.id, target.id))
@@ -1138,7 +1139,7 @@ export const activatePersonalModelProviderAccount$ = command(
     if (!account) {
       return conflict(ACCOUNT_CONFLICT_MESSAGE);
     }
-    const result = accountResponse({ ...account, ...reset });
+    const result = accountSummary(account, reset);
     await set(publishPersonalModelProvidersChangedSafely$, args);
     signal.throwIfAborted();
     return result;

@@ -2047,6 +2047,20 @@ if ! git merge-base --is-ancestor "$phone_use_independent_floor" "$TARGET_COMMIT
   fail "Rollback API target predates Phone Use retirement: ${phone_use_independent_floor}."
 fi
 
+# #58967 moved quota reads and refresh claims off the retired binding columns.
+if ! shared_subscription_usage_floor=$(git show origin/main:.github/rollback-floors/shared-subscription-usage-api); then
+  fail "Cannot read the shared subscription usage API rollback floor from main."
+fi
+if [[ ! "$shared_subscription_usage_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid shared subscription usage API rollback floor."
+fi
+if ! git merge-base --is-ancestor "$shared_subscription_usage_floor" origin/main; then
+  fail "Shared subscription usage API rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$shared_subscription_usage_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates shared subscription usage: ${shared_subscription_usage_floor}."
+fi
+
 # Older APIs unconditionally query chat_instant during suggestions cleanup.
 chat_instant_retirement=$(git log --reverse --first-parent --diff-filter=A --format=%H \
   origin/main -- "$CHAT_INSTANT_RETIREMENT_PATH" | sed -n '1p')

@@ -1,6 +1,8 @@
 import type { FeatureSwitchContext } from "@okouai/core/feature-switch";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderAccountSecrets } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+} from "@okouai/db/schema/model-provider-account";
 import { command, computed } from "ccstate";
 import {
   and,

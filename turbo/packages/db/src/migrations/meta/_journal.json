@@ -5265,6 +5265,13 @@
       "when": 1798037678312,
       "tag": "1830_retire_api_tasks",
       "breakpoints": true
+    },
+    {
+      "idx": 1831,
+      "version": "7",
+      "when": 1798039946129,
+      "tag": "1831_retire_binding_usage_columns",
+      "breakpoints": true
     }
   ]
 }

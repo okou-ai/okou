@@ -3,14 +3,15 @@ import type {
   WebhookSubscriptionUsageResponse,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderSubscriptionUsage as usage,
+} from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
 import {
   and,
   eq,
   exists,
-  getTableColumns,
   notExists,
   inArray,
   isNull,
@@ -19,7 +20,12 @@ import {
   sql,
 } from "drizzle-orm";
 
-import { initialUsage, usageForBinding } from "./subscription-usage-storage";
+import {
+  initialUsage,
+  usageColumns,
+  usageForBinding,
+  type AccountRow,
+} from "./subscription-usage-storage";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
@@ -34,16 +40,12 @@ import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
 import { parseCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import {
-  activeUsageBackoff,
   usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
 import { connectedPersonalAccounts } from "./model-provider-account.service";
-import {
-  subscriptionCacheUpdate,
-  type ObservedSubscription,
-  type SubscriptionAccount,
-} from "./subscription-usage-cache";
+import type { ObservedSubscription } from "./model-provider-subscription-usage.types";
+import { applySubscriptionObservation } from "./subscription-usage-snapshot";
 
 const L = logger("runner-subscription-usage.service");
 
@@ -72,35 +74,37 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
 
 // Date is sufficient for observation times, but the write guard must also
 // distinguish account updates within the same millisecond.
-const accountFields = Object.freeze({
-  ...getTableColumns(modelProviderAccounts),
-  subscriptionResetPeriod: usage.subscriptionResetPeriod,
-  subscriptionNextResetAt: usage.subscriptionNextResetAt,
-  usageId: usage.id,
-  invalidatedAt: usage.invalidatedAt,
-  sharedUsageCache: usage.subscriptionUsageCache,
-  subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
+const reportFields = Object.freeze({
+  binding: {
+    type: modelProviderAccounts.type,
+    externalAccountId: modelProviderAccounts.externalAccountId,
+    subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
+    updatedAt: modelProviderAccounts.updatedAt,
+  },
+  shared: {
+    id: usage.id,
+    ...usageColumns(),
+    invalidatedAt: usage.invalidatedAt,
+  },
   updatedAtText: sql`${modelProviderAccounts.updatedAt}::text`.mapWith(
     pgTextDecoder,
   ),
 });
 
-type AccountRow = SubscriptionAccount & {
-  readonly usageId: string | null;
-  readonly invalidatedAt: Date | null;
+interface ReportState {
+  readonly binding: Pick<AccountRow, keyof typeof reportFields.binding>;
+  readonly shared: Pick<
+    typeof usage.$inferSelect,
+    keyof typeof reportFields.shared
+  > | null;
   readonly updatedAtText: string;
-};
+}
 
 interface EligibleRunScope {
   readonly orgId: string;
   readonly userId: string;
   readonly accountId: string;
   readonly providerType: SupportedWebhookProviderType;
-}
-
-interface EligibleRunAccount {
-  readonly scope: EligibleRunScope;
-  readonly account: AccountRow;
 }
 
 // One statement per eligible heartbeat. Skip a busy account rather than
@@ -126,9 +130,7 @@ export const claimRunSubscriptionUsage$ = command(
         .from(modelProviderAccounts)
         .where(
           and(
-            connectedPersonalAccounts(scope, scope.accountId),
-            eq(modelProviderAccounts.type, scope.providerType),
-            eq(modelProviderAccounts.needsReconnect, false),
+            reportingAccount(scope),
             sql`coalesce((${modelProviderAccounts.subscriptionUsageCache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
           ),
         )
@@ -189,18 +191,14 @@ export const claimRunSubscriptionUsage$ = command(
 );
 
 type ParsedUsageObservation =
-  | {
-      readonly kind: "published";
-      readonly effectiveObservedAtMs: number;
-      readonly observed: ObservedSubscription;
-    }
+  | ({ readonly kind: "published" } & ObservedSubscription)
   | {
       readonly kind: "rate_limited";
       readonly retryAfterMs: number;
     }
   | {
       readonly kind: "auth_rejected";
-      readonly effectiveObservedAtMs: number;
+      readonly observedAtMs: number;
       readonly checkMetadata: boolean;
       readonly clearTokenExpiresAt?: boolean;
       readonly warnLog?: {
@@ -224,7 +222,7 @@ function resolveEffectiveObservedAtMs(
 
 function parseAuthRejectedWebhook(
   body: WebhookSubscriptionUsageRequest,
-  effectiveObservedAtMs: number,
+  observedAtMs: number,
 ): ParsedUsageObservation | null {
   switch (body.endpoint) {
     case "codex_reset_credits":
@@ -237,7 +235,7 @@ function parseAuthRejectedWebhook(
       }
       return {
         kind: "auth_rejected",
-        effectiveObservedAtMs,
+        observedAtMs,
         checkMetadata: true,
         clearTokenExpiresAt: true,
       };
@@ -250,7 +248,7 @@ function parseAuthRejectedWebhook(
       const isLoadCodeAssist = body.endpoint === "antigravity_load_code_assist";
       return {
         kind: "auth_rejected",
-        effectiveObservedAtMs,
+        observedAtMs,
         checkMetadata: isLoadCodeAssist,
         warnLog: {
           message: "antigravity cloud code returned 403 during sandbox run",
@@ -272,7 +270,7 @@ function parseAuthRejectedWebhook(
 function parsePublishedWebhook(
   endpoint: WebhookSubscriptionUsageRequest["endpoint"],
   responseBody: string,
-  effectiveObservedAtMs: number,
+  observedAtMs: number,
   nowMs: number,
 ): ParsedUsageObservation | null {
   switch (endpoint) {
@@ -281,76 +279,36 @@ function parsePublishedWebhook(
       if (!usage) {
         return null;
       }
-      return {
-        kind: "published",
-        effectiveObservedAtMs,
-        observed: {
-          snapshot: {},
-          usage,
-          startedAtMs: effectiveObservedAtMs,
-        },
-      };
+      return { kind: "published", observedAtMs, subscriptionUsage: usage };
     }
     case "codex_reset_credits": {
-      const expiry = parseCodexResetCreditExpiry(
-        responseBody,
-        effectiveObservedAtMs,
-      );
+      const expiry = parseCodexResetCreditExpiry(responseBody, observedAtMs);
       if (expiry === undefined) {
         return null;
       }
       return {
         kind: "published",
-        effectiveObservedAtMs,
-        observed: {
-          snapshot: {
-            subscriptionResetCreditsNextExpiresAt: expiry,
-          },
-          usage: undefined,
-          startedAtMs: effectiveObservedAtMs,
-        },
+        observedAtMs,
+        subscriptionResetCreditsNextExpiresAt: expiry,
       };
     }
     case "codex_usage": {
       const parsed = parseCodexUsageResponseJson(
         responseBody,
-        effectiveObservedAtMs,
+        observedAtMs,
         nowMs,
       );
       if (!parsed) {
         return null;
       }
-      return {
-        kind: "published",
-        effectiveObservedAtMs,
-        observed: {
-          snapshot: {
-            planType: parsed.planType,
-            workspaceName: parsed.workspaceName,
-            subscriptionCredits: parsed.subscriptionCredits,
-            subscriptionResetCredits: parsed.subscriptionResetCredits,
-          },
-          usage: parsed.subscriptionUsage,
-          startedAtMs: effectiveObservedAtMs,
-        },
-      };
+      return { kind: "published", observedAtMs, ...parsed };
     }
     case "antigravity_load_code_assist": {
       const parsed = parseAntigravityLoadCodeAssistJson(responseBody);
       if (!parsed.ok || parsed.planType === null) {
         return null;
       }
-      return {
-        kind: "published",
-        effectiveObservedAtMs,
-        observed: {
-          snapshot: {
-            planType: parsed.planType,
-          },
-          usage: undefined,
-          startedAtMs: effectiveObservedAtMs,
-        },
-      };
+      return { kind: "published", observedAtMs, planType: parsed.planType };
     }
     case "antigravity_quota_summary": {
       const parsed = parseAntigravityQuotaSummaryJson(responseBody, nowMs);
@@ -359,12 +317,8 @@ function parsePublishedWebhook(
       }
       return {
         kind: "published",
-        effectiveObservedAtMs,
-        observed: {
-          snapshot: {},
-          usage: parsed.subscriptionUsage,
-          startedAtMs: effectiveObservedAtMs,
-        },
+        observedAtMs,
+        subscriptionUsage: parsed.subscriptionUsage,
       };
     }
   }
@@ -399,18 +353,14 @@ function parseUsageWebhook(
   );
 }
 
-const loadEligibleRunAccount$ = command(
+const loadRunSubscription$ = command(
   async (
     { get },
-    args: {
-      readonly firewallAuth: FirewallAuth;
-      readonly providerType: SupportedWebhookProviderType;
-      readonly accountId: string;
-    },
+    scope: EligibleRunScope & { readonly runId: string },
     signal: AbortSignal,
-  ): Promise<EligibleRunAccount | undefined> => {
-    const [account] = await get(db$)
-      .select(accountFields)
+  ): Promise<ReportState | undefined> => {
+    const [state] = await get(db$)
+      .select(reportFields)
       .from(activeAgentRuns)
       .innerJoin(
         modelProviderAccounts,
@@ -419,135 +369,105 @@ const loadEligibleRunAccount$ = command(
       .leftJoin(usage, usageForBinding())
       .where(
         and(
-          eq(activeAgentRuns.runId, args.firewallAuth.runId),
+          eq(activeAgentRuns.runId, scope.runId),
           eq(activeAgentRuns.status, "running"),
-          eq(activeAgentRuns.orgId, args.firewallAuth.orgId),
-          eq(activeAgentRuns.userId, args.firewallAuth.userId),
-          eq(activeAgentRuns.modelProvider, args.providerType),
+          eq(activeAgentRuns.orgId, scope.orgId),
+          eq(activeAgentRuns.userId, scope.userId),
+          eq(activeAgentRuns.modelProvider, scope.providerType),
           eq(activeAgentRuns.modelProviderCredentialScope, "member"),
-          eq(activeAgentRuns.modelProviderId, args.accountId),
-          eq(modelProviderAccounts.orgId, args.firewallAuth.orgId),
-          eq(modelProviderAccounts.userId, args.firewallAuth.userId),
-          eq(modelProviderAccounts.type, args.providerType),
-          isNull(modelProviderAccounts.disconnectedAt),
-          eq(modelProviderAccounts.needsReconnect, false),
+          eq(activeAgentRuns.modelProviderId, scope.accountId),
+          reportingAccount(scope),
         ),
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!account) {
-      return undefined;
-    }
-    return {
-      scope: {
-        orgId: args.firewallAuth.orgId,
-        userId: args.firewallAuth.userId,
-        accountId: account.id,
-        providerType: args.providerType,
-      },
-      account,
-    };
+    return state;
   },
 );
 
-const loadConnectedProviderAccount$ = command(
+function reportingAccount(scope: EligibleRunScope) {
+  return and(
+    connectedPersonalAccounts(scope, scope.accountId),
+    eq(modelProviderAccounts.type, scope.providerType),
+    eq(modelProviderAccounts.needsReconnect, false),
+  );
+}
+
+const reloadSubscription$ = command(
   async (
     { get },
     scope: EligibleRunScope,
     signal: AbortSignal,
-  ): Promise<AccountRow | undefined> => {
-    const [account] = await get(db$)
-      .select(accountFields)
+  ): Promise<ReportState | undefined> => {
+    const [state] = await get(db$)
+      .select(reportFields)
       .from(modelProviderAccounts)
       .leftJoin(usage, usageForBinding())
-      .where(
-        and(
-          eq(modelProviderAccounts.id, scope.accountId),
-          eq(modelProviderAccounts.orgId, scope.orgId),
-          eq(modelProviderAccounts.userId, scope.userId),
-          eq(modelProviderAccounts.type, scope.providerType),
-          isNull(modelProviderAccounts.disconnectedAt),
-          eq(modelProviderAccounts.needsReconnect, false),
-        ),
-      )
+      .where(reportingAccount(scope))
       .limit(1);
     signal.throwIfAborted();
-    return account;
+    return state;
   },
 );
 
 function shouldIgnoreRunObservation(
-  account: AccountRow,
+  { binding, shared }: ReportState,
   parsed: ParsedUsageObservation,
   nowMs: number,
-  backoff: ReturnType<typeof activeUsageBackoff>,
 ): boolean {
-  // Retry-After belongs to the bound account. A reset or token rotation can
-  // invalidate older measurements and credentials while the 429 is in flight.
+  // A rate limit applies to the whole subscription even across a token rotation.
   if (parsed.kind === "rate_limited") {
-    return parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs);
+    return (
+      parsed.retryAfterMs <=
+      Math.max(nowMs, shared?.subscriptionUsageCache.usageRetryAfterMs ?? 0)
+    );
   }
-  if (parsed.effectiveObservedAtMs < account.updatedAt.getTime()) {
+  if (parsed.observedAtMs < binding.updatedAt.getTime()) {
     return true;
   }
   if (parsed.kind === "published") {
     // Each part of a partial report competes only with its own observation.
-    return (
-      parsed.effectiveObservedAtMs < (account.invalidatedAt?.getTime() ?? 0)
-    );
+    return parsed.observedAtMs < (shared?.invalidatedAt?.getTime() ?? 0);
   }
   // A profile-only Codex usage response also confirms the credential worked.
-  const metadata = parsed.checkMetadata ? account.subscriptionUsageCache : null;
+  const cache = binding.subscriptionUsageCache;
+  const metadata = parsed.checkMetadata ? cache : null;
   const lastSuccess = Math.max(
-    account.subscriptionUsageCache?.quotaObservedAtMs ?? 0,
+    cache?.quotaObservedAtMs ?? 0,
     metadata?.creditObservedAtMs ?? 0,
     metadata?.profileObservedAtMs ?? 0,
   );
   return (
-    backoff.usageAuthRetryAfterMs !== undefined ||
-    parsed.effectiveObservedAtMs <= lastSuccess
+    (cache?.usageAuthRetryAfterMs ?? 0) > nowMs ||
+    parsed.observedAtMs <= lastSuccess
   );
 }
 
-function notifyPersistedUsageObservation(args: {
-  readonly scope: EligibleRunScope;
-  readonly parsed: ParsedUsageObservation;
-  readonly accountId: string;
-}): void {
-  const { scope, parsed, accountId } = args;
-  if (parsed.kind === "auth_rejected" && parsed.warnLog) {
-    L.warn(parsed.warnLog.message, {
-      ...parsed.warnLog.fields,
-      modelProviderAccountId: accountId,
-      orgId: scope.orgId,
-      providerType: scope.providerType,
-      userId: scope.userId,
-    });
-  }
-}
-
-function unchangedBinding(scope: EligibleRunScope, account: AccountRow) {
+function unchangedBinding(
+  scope: EligibleRunScope,
+  { binding, updatedAtText }: ReportState,
+) {
   return and(
-    connectedPersonalAccounts(scope, account.id),
-    eq(modelProviderAccounts.type, scope.providerType),
-    eq(modelProviderAccounts.needsReconnect, false),
-    eq(accountFields.updatedAtText, account.updatedAtText),
-    account.subscriptionUsageCache
+    reportingAccount(scope),
+    eq(reportFields.updatedAtText, updatedAtText),
+    binding.subscriptionUsageCache
       ? eq(
           modelProviderAccounts.subscriptionUsageCache,
-          account.subscriptionUsageCache,
+          binding.subscriptionUsageCache,
         )
       : isNull(modelProviderAccounts.subscriptionUsageCache),
   );
 }
 
-function unchangedUsageTimes(account: AccountRow) {
+function unchangedUsage(shared: NonNullable<ReportState["shared"]>) {
   return and(
-    account.subscriptionUsageCachedAt
-      ? eq(usage.subscriptionUsageCachedAt, account.subscriptionUsageCachedAt)
+    eq(usage.id, shared.id),
+    eq(usage.subscriptionUsageCache, shared.subscriptionUsageCache),
+    shared.subscriptionUsageCachedAt
+      ? eq(usage.subscriptionUsageCachedAt, shared.subscriptionUsageCachedAt)
       : isNull(usage.subscriptionUsageCachedAt),
-    account.invalidatedAt
-      ? eq(usage.invalidatedAt, account.invalidatedAt)
+    shared.invalidatedAt
+      ? eq(usage.invalidatedAt, shared.invalidatedAt)
       : isNull(usage.invalidatedAt),
   );
 }
@@ -557,60 +477,38 @@ const persistUsageObservation$ = command(
     { set },
     args: {
       readonly scope: EligibleRunScope;
-      readonly initialAccount: AccountRow;
+      readonly initial: ReportState;
       readonly parsed: ParsedUsageObservation;
       readonly nowMs: number;
     },
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
-    const { scope, initialAccount, parsed, nowMs } = args;
-    const clearTokenExpiresAt =
-      parsed.kind === "auth_rejected" && parsed.clearTokenExpiresAt === true;
+    const { scope, initial, parsed, nowMs } = args;
     const db = set(writeDb$);
 
     for (let attempt = 0; attempt < MAX_CAS_ATTEMPTS; attempt += 1) {
-      const account =
-        attempt === 0
-          ? initialAccount
-          : await set(loadConnectedProviderAccount$, scope, signal);
+      const state =
+        attempt === 0 ? initial : await set(reloadSubscription$, scope, signal);
       if (
-        !account ||
-        account.externalAccountId !== initialAccount.externalAccountId
+        !state ||
+        state.binding.externalAccountId !== initial.binding.externalAccountId ||
+        shouldIgnoreRunObservation(state, parsed, nowMs)
       ) {
         return { status: "ignored" };
       }
-      const backoff = activeUsageBackoff(
-        account.sharedUsageCache,
-        account.subscriptionUsageCache,
-        nowMs,
-      );
-      if (shouldIgnoreRunObservation(account, parsed, nowMs, backoff)) {
-        return { status: "ignored" };
-      }
-      if (parsed.kind === "rate_limited") {
-        backoff.usageRetryAfterMs = parsed.retryAfterMs;
-      } else if (parsed.kind === "auth_rejected") {
-        backoff.usageAuthRetryAfterMs = usageAuthRetryAfterMs(nowMs);
-      }
-      const cacheUpdate = subscriptionCacheUpdate({
-        account,
-        nowMs,
-        observed: parsed.kind === "published" ? parsed.observed : undefined,
-        backoff,
-      });
-
-      if (!cacheUpdate) {
-        return { status: "ignored" };
-      }
-      const bindingMatches = unchangedBinding(scope, account);
+      const { binding: account, shared } = state;
+      const bindingMatches = unchangedBinding(scope, state);
       // A rejected token only affects this binding. Do not contend with
       // another member's observation or let its success mask the failure.
       if (parsed.kind === "auth_rejected") {
         const [rejected] = await db
           .update(modelProviderAccounts)
           .set({
-            ...cacheUpdate.binding,
-            ...(clearTokenExpiresAt && { tokenExpiresAt: null }),
+            subscriptionUsageCache: {
+              ...account.subscriptionUsageCache,
+              usageAuthRetryAfterMs: usageAuthRetryAfterMs(nowMs),
+            },
+            ...(parsed.clearTokenExpiresAt && { tokenExpiresAt: null }),
           })
           .where(bindingMatches)
           .returning({ id: modelProviderAccounts.id });
@@ -618,12 +516,32 @@ const persistUsageObservation$ = command(
         if (!rejected) {
           continue;
         }
-        notifyPersistedUsageObservation({
-          scope,
-          parsed,
-          accountId: account.id,
-        });
+        if (parsed.warnLog) {
+          L.warn(parsed.warnLog.message, {
+            ...parsed.warnLog.fields,
+            modelProviderAccountId: scope.accountId,
+            orgId: scope.orgId,
+            providerType: scope.providerType,
+            userId: scope.userId,
+          });
+        }
         return { status: "auth_rejected" };
+      }
+
+      const update =
+        parsed.kind === "rate_limited"
+          ? {
+              binding: null,
+              shared: {
+                subscriptionUsageCache: {
+                  ...shared?.subscriptionUsageCache,
+                  usageRetryAfterMs: parsed.retryAfterMs,
+                },
+              },
+            }
+          : applySubscriptionObservation(account, shared, parsed, nowMs);
+      if (!update) {
+        return { status: "ignored" };
       }
 
       // Lock in binding -> quota order. Recheck both snapshots inside one
@@ -639,38 +557,36 @@ const persistUsageObservation$ = command(
           .where(bindingMatches)
           .for("no key update"),
       );
-      const shared = cacheUpdate.shared;
       const published = db.$with("published_usage").as(
-        account.usageId && account.sharedUsageCache
+        shared
           ? db
               .update(usage)
-              .set(shared)
+              .set(update.shared)
               .where(
-                and(
-                  exists(db.select().from(binding)),
-                  eq(usage.id, account.usageId),
-                  eq(usage.subscriptionUsageCache, account.sharedUsageCache),
-                  unchangedUsageTimes(account),
-                ),
+                and(exists(db.select().from(binding)), unchangedUsage(shared)),
               )
               .returning({ id: usage.id })
           : db
               .insert(usage)
-              .select(db.select(initialUsage(binding, shared)).from(binding))
+              .select(
+                db.select(initialUsage(binding, update.shared)).from(binding),
+              )
               .onConflictDoNothing()
               .returning({ id: usage.id }),
       );
-      const [updated] = await db
-        .with(binding, published)
-        .update(modelProviderAccounts)
-        .set(cacheUpdate.binding)
-        .where(
-          and(
-            eq(modelProviderAccounts.id, account.id),
-            exists(db.select().from(published)),
-          ),
-        )
-        .returning({ id: modelProviderAccounts.id });
+      const write = db.with(binding, published);
+      const [updated] = update.binding
+        ? await write
+            .update(modelProviderAccounts)
+            .set(update.binding)
+            .where(
+              and(
+                eq(modelProviderAccounts.id, scope.accountId),
+                exists(db.select().from(published)),
+              ),
+            )
+            .returning({ id: modelProviderAccounts.id })
+        : await write.select({ id: published.id }).from(published);
       signal.throwIfAborted();
       if (!updated) {
         continue;
@@ -712,28 +628,21 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
-    const providerType = ENDPOINT_PROVIDER_TYPES[args.body.endpoint];
-    const eligible = await set(
-      loadEligibleRunAccount$,
-      {
-        firewallAuth: args.auth,
-        providerType,
-        accountId: args.body.accountId,
-      },
-      signal,
-    );
-    if (!eligible) {
+    const scope = {
+      runId: args.auth.runId,
+      orgId: args.auth.orgId,
+      userId: args.auth.userId,
+      providerType: ENDPOINT_PROVIDER_TYPES[args.body.endpoint],
+      accountId: args.body.accountId,
+    };
+    const initial = await set(loadRunSubscription$, scope, signal);
+    if (!initial) {
       return { status: "ignored" };
     }
 
     return await set(
       persistUsageObservation$,
-      {
-        scope: eligible.scope,
-        initialAccount: eligible.account,
-        parsed,
-        nowMs,
-      },
+      { scope, initial, parsed, nowMs },
       signal,
     );
   },

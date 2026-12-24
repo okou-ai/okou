@@ -1,10 +1,16 @@
 import { command } from "ccstate";
 import type { ModelProviderListResponse } from "@okouai/api-contracts/contracts/model-providers";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
-import { getTableColumns, sql } from "drizzle-orm";
+import {
+  modelProviderAccounts,
+  modelProviderSubscriptionUsage as usage,
+} from "@okouai/db/schema/model-provider-account";
+import { sql } from "drizzle-orm";
 
-import { usageKey, visibleUsage } from "./subscription-usage-storage";
+import {
+  usageColumns,
+  usageKey,
+  visibleUsage,
+} from "./subscription-usage-storage";
 import { notFound } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
@@ -21,10 +27,7 @@ import {
   isPersonalSubscriptionProviderType,
   personalModelProviderAccountOrder,
 } from "./model-provider-account.service";
-import {
-  storedSubscription,
-  subscriptionResponse,
-} from "./subscription-usage-cache";
+import { subscriptionResponse } from "./subscription-usage-snapshot";
 
 export const readPersonalSubscriptions$ = command(
   async (
@@ -37,13 +40,7 @@ export const readPersonalSubscriptions$ = command(
     signal: AbortSignal,
   ): Promise<ModelProviderListResponse> => {
     const rows = await get(db$)
-      .select({
-        ...getTableColumns(modelProviderAccounts),
-        subscriptionResetPeriod: usage.subscriptionResetPeriod,
-        subscriptionNextResetAt: usage.subscriptionNextResetAt,
-        sharedUsageCache: usage.subscriptionUsageCache,
-        subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
-      })
+      .select({ account: modelProviderAccounts, shared: usageColumns() })
       .from(modelProviderAccounts)
       .leftJoin(usage, visibleUsage())
       .where(connectedPersonalAccounts(request, request.accountId))
@@ -52,11 +49,11 @@ export const readPersonalSubscriptions$ = command(
     const nowMs = now();
     return {
       modelProviders: rows
-        .filter((row) => {
-          return isPersonalSubscriptionProviderType(row.type);
+        .filter(({ account }) => {
+          return isPersonalSubscriptionProviderType(account.type);
         })
-        .map((row) => {
-          return subscriptionResponse(storedSubscription(row), nowMs);
+        .map(({ account, shared }) => {
+          return subscriptionResponse(account, shared, nowMs);
         }),
     };
   },
