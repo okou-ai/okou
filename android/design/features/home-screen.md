@@ -46,12 +46,13 @@ dynamic chat shortcuts (staying within launchers capped at four visible slots).
 Do not add in-app "Pin to Home screen" shortcut UI.
 
 - **Static shortcuts:** `New chat`, `Voice input`, and `Take photo`, using
-  adaptive Material 3 shortcut icons (tinted container with Material Symbols
-  Outlined glyphs legible on light and dark launchers).
+  adaptive Material 3 shortcut icons (tinted container with Lucide `square-pen`,
+  `mic`, and `camera` glyphs legible on light and dark launchers).
 - **Dynamic shortcuts:** Up to two highest-priority confirmed chats from the
-  active workspace using the shared priority list below (untitled chats fall
-  back to `New chat`). Clear all dynamic shortcuts immediately on sign-out,
-  account change, workspace switch, or access loss.
+  active workspace using the shared priority list below (adaptive
+  `message-square` shortcut icon; untitled chats fall back to `New chat`).
+  Clear all dynamic shortcuts immediately on sign-out, account change,
+  workspace switch, or access loss.
 
 ## Quick Settings Tiles
 

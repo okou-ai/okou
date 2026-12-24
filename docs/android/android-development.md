@@ -276,8 +276,9 @@ Material-era drawables stay, so a resource name need not match its glyph:
 replaces iOS's `•••`. The script copies Lucide's ISC license to
 `app/src/main/assets/licenses`; the license generator lists it. The animated
 Project folder (`avd_project_folder`) adapts the Lucide `folder` and
-`folder-open` paths. Launcher shortcuts still use Material Symbols Outlined
-and retain the Apache-2.0 notice.
+`folder-open` paths. Launcher shortcuts are also generated from the `shortcuts`
+section of `icons.json` as `108dp` adaptive foreground VectorDrawables (centered
+`44dp` Lucide glyphs in `#653E00`).
 
 Render vectors with `Icon(painterResource(...))` at the role sizes in the
 [Android Design System](android-design-system.md#iconography) (`20dp` in bars,
