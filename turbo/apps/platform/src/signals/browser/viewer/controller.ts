@@ -878,7 +878,7 @@ function createControllerState(
       ? createTabCreation(client, directory, {
           native,
           windowId: connection.windowId,
-          current$: available$,
+          assertAvailable$,
         })
       : null;
   });

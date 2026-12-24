@@ -1,4 +1,4 @@
-import { command, type Computed } from "ccstate";
+import { command, type Command } from "ccstate";
 import type {
   OkouBrowserClient,
   NativeTab,
@@ -29,7 +29,7 @@ export class CreatedTabFault extends CdpFault {
 interface CreationOptions {
   readonly native: OkouBrowserClient;
   readonly windowId: number;
-  readonly current$: Computed<boolean>;
+  readonly assertAvailable$: Command<void, [AbortSignal]>;
 }
 interface CreationResources extends CreationOptions {
   readonly client: CdpClient;
@@ -151,16 +151,14 @@ function observeNative(attempt: CreationAttempt, event: NativeEvent): void {
 function createCreationEvidence(resources: CreationResources) {
   const check$ = command(
     (
-      { get },
+      { set },
       attempt: CreationAttempt,
       sequence: number | undefined,
       signal: AbortSignal,
     ) => {
-      const { native, client, current$ } = resources;
-      signal.throwIfAborted();
-      if (!get(current$) || native.signal.aborted || client.signal.aborted) {
-        throw new CdpFault("tab", "The tab action is no longer current.");
-      }
+      set(resources.assertAvailable$, signal);
+      resources.native.signal.throwIfAborted();
+      resources.client.signal.throwIfAborted();
       if (attempt.candidates.size > 1) {
         throw new CdpFault(
           "tab",

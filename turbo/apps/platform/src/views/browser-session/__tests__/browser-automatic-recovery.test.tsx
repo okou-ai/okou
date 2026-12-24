@@ -5,6 +5,7 @@ import { expect, test, vi } from "vitest";
 import type { BrowserTarget } from "../../../__tests__/browser-cdp-fixture.ts";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { mockMonotonicNow } from "../../../lib/time.ts";
 import {
   arrangeNativePage,
@@ -517,6 +518,59 @@ test("browser-automatic-recovery-105 Closing Other while hidden resumes on Notes
   });
   visibility.changeTo("visible");
   await expectSuccessor(live, notes);
+});
+test("A paused last-tab close keeps Ledger and lets a fresh close use the prepared blank", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const live = await online([primary, foreign]);
+  initSentry();
+  const preparation = live.cdp.holdNext("Page.navigate");
+  click(screen.getByLabelText("Close Ledger"));
+  await preparation.received;
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  await act(async () => {
+    await preparation.release();
+  });
+  visibility.changeTo("visible");
+  await expectStreamingAt(primary.url);
+  expect(pageTab("New tab")).toHaveAttribute("aria-selected", "false");
+  expect(live.errors.reports).toStrictEqual([]);
+  expect(
+    screen.queryByText(/The browser action could not be completed/),
+  ).toBeNull();
+
+  click(screen.getByLabelText("Close Ledger"));
+  await expectStreamingAt("");
+  expect(live.cdp.targets).toStrictEqual([
+    foreign,
+    expect.objectContaining({ url: "about:blank", windowId: primary.windowId }),
+  ]);
+});
+test("A viewer replacement during a last-tab close removes only the marked blank", async () => {
+  const live = await online([primary, foreign]);
+  initSentry();
+  const creation = live.cdp.holdNextNative("createTab");
+  click(screen.getByLabelText("Close Ledger"));
+  await creation.received;
+  const descriptor = await refreshWhileStreaming(live, "replacement");
+  await creation.release();
+  await waitFor(() => {
+    expect(live.cdp.targets).toStrictEqual([primary, foreign]);
+  });
+  await descriptor.release();
+  await expectStreamingAt(primary.url);
+  await write(live, "x");
+  expect(live.errors.reports).toStrictEqual([]);
+});
+test("A failed last-tab replacement reports the failure and leaves Ledger usable", async () => {
+  const live = await online([primary]);
+  initSentry();
+  live.cdp.failNext("Page.navigate", "Navigation failed");
+  click(screen.getByLabelText("Close Ledger"));
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(primary.url);
+  expect(live.cdp.targets).toStrictEqual([primary]);
+  expect(live.errors.reports).toMatchObject([{ type: "exception" }]);
 });
 test("browser-automatic-recovery-106 Closing the last tab during revalidation keeps its left neighbor before destruction", async () => {
   const { live, close } = await closingCrashedTab(notes);
