@@ -3,6 +3,7 @@ import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { buildRunModel } from "./chat-model-builders.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
 import {
   assistantEvent,
@@ -16,6 +17,7 @@ import { mockChatLifecycle } from "./chat-test-helpers.ts";
 const context = testContext();
 const claude = "claude-sonnet-5";
 const gpt = "gpt-5.6-luna";
+const gemini = "gemini-4-neon";
 
 async function openReplies(
   enabled: boolean,
@@ -27,7 +29,15 @@ async function openReplies(
   }[],
 ) {
   const threadId = crypto.randomUUID();
-  accountModels(context, [claude, gpt], gpt);
+  const { rows } = accountModels(context, [claude, gpt], gpt);
+  context.mocks.data.availableRunModels([
+    ...rows,
+    buildRunModel({
+      model: gemini,
+      modelLabel: "Gemini 4 Neon",
+      providerType: "antigravity",
+    }),
+  ]);
   mockChatLifecycle(context, {
     threadId,
     selectedModel: gpt,
@@ -85,7 +95,7 @@ async function replyAvatar(text: string) {
   return findFastControl("button", "My Okou", group);
 }
 
-test("An optimistic reply shows the model logo without flashing the Okou portrait", async () => {
+test("An optimistic reply keeps the Okou portrait before acknowledgement", async () => {
   const threadId = crypto.randomUUID();
   const gate = context.mocks.deferred<void>();
   accountModels(context, [gpt], gpt);
@@ -100,54 +110,41 @@ test("An optimistic reply shows the model logo without flashing the Okou portrai
     featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: true },
   });
 
-  // A settled logo alone cannot tell us which image was mounted first.
-  const thread = document.querySelector(
-    `[data-chat-thread-container-id="${threadId}"]`,
-  )!;
-  const portraits: Element[] = [];
-  const observer = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.removedNodes) {
-        if (
-          node instanceof Element &&
-          (node.matches("[data-okou-avatar]") ||
-            node.querySelector("[data-okou-avatar]"))
-        ) {
-          portraits.push(node);
-        }
-      }
-    }
-  });
-  observer.observe(thread, { childList: true, subtree: true });
   try {
     await sendText("Check totals");
     const avatar = await replyAvatar("Thinking...");
-    await within(avatar).findByRole("img", { name: "GPT 5.6 Luna" });
-    expect(portraits).toHaveLength(0);
+    expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
   } finally {
-    observer.disconnect();
     gate.resolve();
   }
 });
 
-test("Each reply shows its own model logo and still opens My Okou", async () => {
-  await openReplies(true, [{ model: claude }, { model: gpt, duration: 57 }]);
+async function workRow(timer: string | RegExp) {
+  const label = await screen.findByText(timer);
+  return label.closest<HTMLElement>("[data-chat-run-work]")!;
+}
+
+test("Each timer shows its own model logo and the portrait still opens My Okou", async () => {
+  await openReplies(true, [
+    { model: claude },
+    { model: gemini },
+    { model: gpt, duration: 57 },
+  ]);
   const first = await replyAvatar("Answer 0");
-  const second = await replyAvatar("Answer 1");
-  const claudeLogo = await within(first).findByRole("img", {
+  expect(first.querySelector("img")?.src).toContain("/okou-avatar/");
+  const claudeRow = await workRow("Sonnet 5 worked for 2 sec");
+  const geminiRow = await workRow("Neon worked for 2 sec");
+  const gptRow = await workRow("5.6 Luna worked for 57 sec");
+  const claudeLogo = within(claudeRow).getByRole("img", {
     name: "Claude Sonnet 5",
   });
-  const gptLogo = await within(second).findByRole("img", {
-    name: "GPT 5.6 Luna",
+  const gptLogo = within(gptRow).getByRole("img", { name: "GPT 5.6 Luna" });
+  const geminiLogo = within(geminiRow).getByRole("img", {
+    name: "Gemini 4 Neon",
   });
   expect(claudeLogo.querySelector("img")?.src).toContain("/anthropic-");
   expect(gptLogo.querySelector("img")?.src).toContain("/openai-");
-  await expect(
-    screen.findByText("Sonnet 5 worked for 2 sec"),
-  ).resolves.toBeVisible();
-  await expect(
-    screen.findByText("5.6 Luna worked for 57 sec"),
-  ).resolves.toBeVisible();
+  expect(geminiLogo.querySelector("img")?.src).toContain("/gemini-");
   click(first);
   await expect(
     screen.findByRole("dialog", { name: "Settings" }),
@@ -158,26 +155,31 @@ test("Replies retain the Okou portrait when model logos are disabled", async () 
   await openReplies(false, [{ model: claude }]);
   const avatar = await replyAvatar("Answer 0");
   expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
-  expect(screen.getByText("Worked for 2 sec")).toBeVisible();
+  expect(
+    (await workRow("Worked for 2 sec")).querySelector("svg"),
+  ).toBeInTheDocument();
 });
 
 test("A reply without model attribution keeps its portrait beside an attributed reply", async () => {
   await openReplies(true, [{}, { model: gpt }]);
   const first = await replyAvatar("Answer 0");
-  const second = await replyAvatar("Answer 1");
-  await expect(
-    within(second).findByRole("img", { name: "GPT 5.6 Luna" }),
-  ).resolves.toBeInTheDocument();
+  const attributed = await workRow("5.6 Luna worked for 2 sec");
+  expect(
+    within(attributed).getByRole("img", { name: "GPT 5.6 Luna" }),
+  ).toBeInTheDocument();
   expect(first.querySelector("img")?.src).toContain("/okou-avatar/");
-  expect(screen.getByText("Worked for 2 sec")).toBeVisible();
-  expect(screen.getByText("5.6 Luna worked for 2 sec")).toBeVisible();
+  expect(
+    (await workRow("Worked for 2 sec")).querySelector("svg"),
+  ).toBeInTheDocument();
 });
 
 test("Okou keeps its portrait when model logos are enabled", async () => {
   await openReplies(true, [{ model: "auto" }]);
   const avatar = await replyAvatar("Answer 0");
   expect(avatar.querySelector("img")?.src).toContain("/okou-avatar/");
-  expect(screen.getByText("Okou worked for 2 sec")).toBeVisible();
+  expect(
+    (await workRow("Okou worked for 2 sec")).querySelector("svg"),
+  ).toBeInTheDocument();
 });
 
 test.each([
@@ -218,7 +220,11 @@ test.each([
       path: `/chats/${threadId}`,
       featureSwitches: { [FeatureSwitchKey.ChatReplyModelAvatar]: enabled },
     });
-    await expect(screen.findByText(active)).resolves.toBeVisible();
+    const row = await workRow(active);
+    const icon = enabled
+      ? within(row).getByRole("img", { name: "Claude Sonnet 5" })
+      : row.querySelector("svg");
+    expect(icon).toBeInTheDocument();
     service.completeRun("Totals checked");
     await expect(screen.findByText(done)).resolves.toBeVisible();
   },
