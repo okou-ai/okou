@@ -1018,6 +1018,26 @@ files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
 validates the archive with the same checks as readers before uploading it with
 `inputs` object metadata via an atomic R2 `PutObject`.
 
+To avoid repeated per-file unit-test and Robolectric SDK downloads without
+bloating `dependencies-v2` for device or release jobs, `gradle-cache.py` also
+manages two supplemental overlays under the same 14-day lifecycle prefix,
+published solely by `build` on a successful main push (`publish-test`):
+
+- `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
+  `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
+  lint dependencies, restored in parallel on `build-test`, `build`, `lint`, and
+  `play-bundle` via non-overwriting merge. On a main refresh `build` skips
+  unpacking the stale overlay so obsolete versions do not accumulate, and only
+  publishes when `dependencies-v2` was restored and recorded its baseline file
+  manifest.
+- `android-gradle-dependencies/robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst`:
+  preinstrumented Robolectric Android SDK JARs unpacked into `~/.m2/repository`
+  (keyed by the `robolectric` version in `android/gradle/libs.versions.toml`),
+  restored in parallel on `build-test` and `build`. Republished on main when
+  missing, aging (>= 7d), or when `build` resolves an additional SDK JAR. Any
+  unseeded SDK or version bump falls back transparently through
+  `robolectric.dependency.repo.url`.
+
 Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
 `inputs` metadata differs from the current `GRADLE_INPUTS`, restore still
@@ -1086,11 +1106,13 @@ For `/maven-central/` requests (`GET` and `HEAD` only; client `PUT`s are
 rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 
 1. Local `$GRADLE_USER_HOME/caches/modules-2/files-2.1/` (serving restored
-   `dependencies-v2` artifacts and computed checksums locally with zero R2 or
-   upstream traffic).
-2. Immutable per-artifact R2 objects under
+   `dependencies-v2` and `unit-test-v1` artifacts and computed checksums locally
+   with zero R2 or upstream traffic, including KMP `-android.aar` artifacts
+   whose Gradle Module Metadata `.module` `url` maps to a shorter local `name`).
+2. For `GET`, immutable per-artifact R2 objects under
    `android-gradle-dependencies/maven-central-v1/<path>` (14-day lifecycle,
-   streamed up to 512 MiB, written with `If-None-Match: *`).
+   streamed up to 512 MiB, written with `If-None-Match: *`). `HEAD` local
+   misses bypass R2 directly to upstream since `HEAD` never populates R2.
 3. Upstream `https://repo.maven.apache.org/maven2/`, following safe HTTPS
    redirects and falling back to
    `https://maven-central.storage-download.googleapis.com/maven2/` on HTTP 429,

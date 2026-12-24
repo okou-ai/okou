@@ -455,6 +455,19 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
         assert writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.inputs }}'
     else:
         assert not writers
+    test_writers = [s for s in steps if s.get('id') == 'publish-gradle-test']
+    if consumer is android['build']:
+        test_writer, = test_writers
+        assert test_writer['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        assert not test_writer.get('continue-on-error', False)
+        assert credentials.items() <= test_writer['env'].items()
+        assert test_writer['env']['GRADLE_INPUTS'] == '${{ steps.gradle-r2.outputs.test-inputs }}'
+        assert test_writer['env']['GRADLE_TEST_REFRESH'] == '${{ steps.gradle-r2.outputs.test-refresh }}'
+        assert test_writer['env']['ROBOLECTRIC_REFRESH'] == '${{ steps.gradle-r2.outputs.robolectric-refresh }}'
+        assert test_writer['run'] == 'python3 -I android/scripts/gradle-cache.py publish-test'
+    else:
+        assert not test_writers
+        assert all('gradle-cache.py publish-test' not in str(s) for s in steps)
     r2_gradle_proxies = [s for s in steps if s.get('id') == 'r2-gradle-cache']
     if consumer in [android[name] for name in validation_jobs] + [capture_job]:
         assert len(r2_gradle_proxies) == 1
@@ -468,6 +481,7 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
             and step is not capture_authorize_gmd
             and step is not publish_gmd_avd
             and step not in writers
+            and step not in test_writers
             and step not in r2_gradle_proxies
         ):
             assert 'secrets.R2_' not in str(step)

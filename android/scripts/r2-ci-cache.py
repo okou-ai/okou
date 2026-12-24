@@ -55,6 +55,7 @@ MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
 MAX_MAVEN_ENTRY_BYTES = 512 * 1024 * 1024
 MAX_DRAIN_BYTES = 512 * 1024 * 1024
 MAX_MAVEN_PATH_LEN = 1024
+MAX_MODULE_METADATA_BYTES = 1024 * 1024
 STREAM_CHUNK_BYTES = 64 * 1024
 HTTP_TIMEOUT_SECONDS = 30
 POOL_SIZE = 16
@@ -163,6 +164,77 @@ def _maven_content_type(relpath: str) -> str:
     return "application/octet-stream"
 
 
+def _find_unique_local_file(
+    version_dir: Path, resolved_root: Path, filename: str
+) -> tuple[str, Path | None]:
+    matches: list[Path] = []
+    for entry in version_dir.iterdir():
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        candidate = entry / filename
+        if not os.path.lexists(candidate):
+            continue
+        if candidate.is_symlink() or not candidate.is_file():
+            return "invalid", None
+        if not candidate.resolve(strict=True).is_relative_to(resolved_root):
+            return "invalid", None
+        matches.append(candidate)
+        if len(matches) > 1:
+            return "invalid", None
+    if len(matches) == 1:
+        return "found", matches[0]
+    return "missing", None
+
+
+def _resolve_module_local_name(
+    version_dir: Path, resolved_root: Path, artifact: str, version: str, base_name: str
+) -> str | None:
+    module_filename = f"{artifact}-{version}.module"
+    if base_name == module_filename:
+        return None
+    state, module_path = _find_unique_local_file(version_dir, resolved_root, module_filename)
+    if state != "found" or module_path is None:
+        return None
+    try:
+        with module_path.open("rb") as source:
+            raw = source.read(MAX_MODULE_METADATA_BYTES + 1)
+    except OSError:
+        return None
+    if len(raw) > MAX_MODULE_METADATA_BYTES:
+        return None
+    try:
+        metadata = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(metadata, dict):
+        return None
+    variants = metadata.get("variants")
+    if not isinstance(variants, list):
+        return None
+    mapped_names: set[str] = set()
+    for variant in variants:
+        if not isinstance(variant, dict):
+            continue
+        files = variant.get("files")
+        if not isinstance(files, list):
+            continue
+        for file_entry in files:
+            if not isinstance(file_entry, dict) or file_entry.get("url") != base_name:
+                continue
+            name = file_entry.get("name")
+            if (
+                not isinstance(name, str)
+                or name in ("", ".", "..")
+                or not MAVEN_SEGMENT_PATTERN.fullmatch(name)
+            ):
+                return None
+            mapped_names.add(name)
+    if len(mapped_names) != 1:
+        return None
+    local_name = next(iter(mapped_names))
+    return None if local_name == base_name else local_name
+
+
 def resolve_local_gradle_artifact(
     files_root: Path | None, relpath: str
 ) -> tuple[Path, str | None] | None:
@@ -193,25 +265,24 @@ def resolve_local_gradle_artifact(
             return None
         if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
             return None
-        matches: list[Path] = []
-        for entry in version_dir.iterdir():
-            if entry.is_symlink() or not entry.is_dir():
-                continue
-            candidate = entry / base_name
-            if not os.path.lexists(candidate):
-                continue
-            if candidate.is_symlink() or not candidate.is_file():
-                return None
-            if not candidate.resolve(strict=True).is_relative_to(resolved_root):
-                return None
-            matches.append(candidate)
-            if len(matches) > 1:
-                return None
+        state, matched = _find_unique_local_file(version_dir, resolved_root, base_name)
+        if state == "found" and matched is not None:
+            return matched, hash_alg
+        if state != "missing":
+            return None
+        # KMP Android artifacts publish a distinct Gradle Module Metadata `name` (e.g. coil.aar)
+        # while requesting the Maven `url` (e.g. coil-android-3.6.3.aar).
+        local_name = _resolve_module_local_name(
+            version_dir, resolved_root, artifact, version, base_name
+        )
+        if local_name is None:
+            return None
+        state, matched = _find_unique_local_file(version_dir, resolved_root, local_name)
     except OSError:
         return None
-    if len(matches) != 1:
+    if state != "found" or matched is None:
         return None
-    return matches[0], hash_alg
+    return matched, hash_alg
 
 
 def _parse_content_length(headers: dict[str, str]) -> int | None:
@@ -454,43 +525,6 @@ class R2Client:
         self, key: str, *, max_bytes: int
     ) -> tuple[int, dict[str, str], bytes]:
         return self._request("GET", key, max_response_bytes=max_bytes)
-
-    def head_object(self, key: str) -> tuple[int, dict[str, str]]:
-        uri = self._canonical_uri(key)
-        last_error: Exception | None = None
-        for attempt in range(2):
-            headers = sigv4_sign(
-                "HEAD",
-                self.host_header,
-                uri,
-                EMPTY_SHA256,
-                self.access_key,
-                self.secret_key,
-            )
-            conn = self._acquire(fresh=attempt > 0)
-            resp: http.client.HTTPResponse | None = None
-            reusable = False
-            try:
-                conn.request("HEAD", uri, headers=headers)
-                resp = conn.getresponse()
-                status = resp.status
-                if status in RETRYABLE_STATUSES and attempt == 0:
-                    continue
-                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-                _parse_content_length(resp_headers)
-                resp.read()
-                reusable = resp.isclosed() and not resp.will_close
-                return status, resp_headers
-            except (http.client.HTTPException, OSError) as exc:
-                last_error = exc
-                if attempt == 0 and not isinstance(exc, TimeoutError):
-                    continue
-                raise
-            finally:
-                if resp is not None and not reusable:
-                    resp.close()
-                self._release(conn, reusable=reusable)
-        raise last_error or OSError("R2 HEAD failed")
 
     @contextlib.contextmanager
     def open_object_stream(
@@ -1144,33 +1178,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                 return True
             return False
 
-    def _try_serve_maven_from_r2(self, r2_key: str, relpath: str, *, head_only: bool) -> bool:
-        if head_only:
-            try:
-                status, headers = self.server.r2_client.head_object(r2_key)
-            except (http.client.HTTPException, OSError, ValueError):
-                self.server.record_upstream_error()
-                return False
-            if status == 200:
-                declared = _parse_content_length(headers)
-                if declared is None:
-                    self.server.record_upstream_error()
-                    return False
-                self.server.record_upstream_success()
-                self.server.bump("maven_r2_hits")
-                self._send(
-                    200,
-                    content_type=_maven_content_type(relpath),
-                    head_only=True,
-                    content_length=declared,
-                )
-                return True
-            if status == 404:
-                self.server.record_upstream_success()
-                return False
-            self.server.record_upstream_error(immediate=status in AUTH_ERROR_STATUSES)
-            return False
-
+    def _try_serve_maven_from_r2(self, r2_key: str, relpath: str) -> bool:
         headers_sent = False
         try:
             with self.server.r2_client.open_object_stream(
@@ -1290,14 +1298,21 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
     def _handle_maven_request(self, relpath: str, *, head_only: bool) -> None:
         if self._try_serve_maven_from_local(relpath, head_only=head_only):
             return
+        if head_only:
+            # HEAD never populates R2; bypass R2 HeadObject to avoid repeated 404 probes
+            # and an extra RTT on uncached existence checks.
+            self._fetch_and_serve_maven_upstream(
+                relpath, "", cacheable=False, head_only=True
+            )
+            return
         cacheable = is_cacheable_maven_path(relpath)
         r2_key = f"{MAVEN_PREFIX}/{relpath}"
         if cacheable and not self.server.is_circuit_open():
-            if self._try_serve_maven_from_r2(r2_key, relpath, head_only=head_only):
+            if self._try_serve_maven_from_r2(r2_key, relpath):
                 return
-        if head_only or not cacheable:
+        if not cacheable:
             self._fetch_and_serve_maven_upstream(
-                relpath, r2_key, cacheable=False, head_only=head_only
+                relpath, r2_key, cacheable=False, head_only=False
             )
             return
 
@@ -1322,7 +1337,7 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                         self._store_maven_in_r2(r2_key, temp_file, fetched_size, sha256)
             if waiter_retry_r2:
                 if not self.server.is_circuit_open() and self._try_serve_maven_from_r2(
-                    r2_key, relpath, head_only=False
+                    r2_key, relpath
                 ):
                     return
                 self._fetch_and_serve_maven_upstream(

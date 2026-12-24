@@ -243,6 +243,18 @@ jobs:
           android/feature/settings/build/test-results/testDebugUnitTest
           android/feature/updates/build/test-results/testDebugUnitTest
           android/feature/workflows/build/test-results/testDebugUnitTest
+      - name: Refresh Android unit-test dependencies in R2
+        id: publish-gradle-test
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GRADLE_INPUTS: ${{ steps.gradle-r2.outputs.test-inputs }}
+          GRADLE_TEST_REFRESH: ${{ steps.gradle-r2.outputs.test-refresh }}
+          ROBOLECTRIC_REFRESH: ${{ steps.gradle-r2.outputs.robolectric-refresh }}
+        run: python3 -I android/scripts/gradle-cache.py publish-test
       - *report-r2-gradle-cache
 
   lint:
