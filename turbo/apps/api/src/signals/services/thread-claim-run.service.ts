@@ -189,8 +189,8 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import type { ImageModel } from "@okouai/core/image-model-catalog";
 import type {
-  AgentRunFullLaunchSnapshot,
   AgentRunLaunchSnapshot,
+  AgentRunLaunchSnapshotV5,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
@@ -2772,7 +2772,7 @@ interface ThreadRunPersistenceContext {
     };
   readonly content: ThreadRunContent;
   readonly selectedImageModel: ImageModel | null;
-  readonly launchSnapshot: AgentRunFullLaunchSnapshot;
+  readonly launchSnapshot: AgentRunLaunchSnapshotV5;
   readonly modelProvider: Pick<
     ResolvedModelProviderEnvironment,
     "id" | "type" | "builtInModelRuntimeRoute" | "upstreamModel"
@@ -2903,7 +2903,9 @@ function prepareAtomicLaunchPersistence(
     agentRunMetadata: commit.createArgs.agentRunMetadata,
     apiStartTime: commit.createArgs.apiStartTime,
     runnerGroup: commit.launch.runnerGroup,
-    launchSnapshot: commit.context.launchSnapshot,
+    launchSnapshot: commit.launch.facts.debugRun
+      ? { ...commit.context.launchSnapshot, debugRun: true }
+      : commit.context.launchSnapshot,
   };
   return {
     rows: { rowsArgs, metadata: launchRunMetadataValues(rowsArgs) },

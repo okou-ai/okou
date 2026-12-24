@@ -27,6 +27,7 @@ import {
 } from "drizzle-orm";
 import {
   nullableDriverValueDecoder,
+  pgBooleanDecoder,
   pgInt8ToSafeIntegerDecoder,
   pgTextDecoder,
 } from "../../lib/db-structured-result";
@@ -142,6 +143,10 @@ const activeTerminalRunFields = {
   userId: activeAgentRuns.userId,
   chatThreadId: activeAgentRuns.chatThreadId,
   status: activeAgentRuns.status,
+  debugRun:
+    sql`(${activeAgentRuns.launchSnapshot}->'debugRun' = 'true'::jsonb) IS TRUE`
+      .mapWith(pgBooleanDecoder)
+      .as("debug_run"),
   framework: sql`${activeAgentRuns.launchSnapshot}->>'framework'`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("launch_framework"),
@@ -185,6 +190,7 @@ function runCompletionMetadata(
     orgId: run.orgId,
     chatThreadId: run.chatThreadId,
     failureReason,
+    debugRun: run.debugRun,
     framework: run.framework,
     triggerSource: run.triggerSource,
     modelProvider: run.modelProvider,

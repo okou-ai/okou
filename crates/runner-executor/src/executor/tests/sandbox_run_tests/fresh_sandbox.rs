@@ -910,6 +910,20 @@ async fn fresh_archive_planning_failure_emits_failed_storage_mounts_unless_cance
         artifacts: vec![artifact],
     });
 
+    let mut ordinary_telemetry = test_telemetry(&config, &ctx);
+    assert!(
+        crate::executor::sandbox_run::prepare_storage(
+            &ctx,
+            None,
+            &config,
+            &CancellationToken::new(),
+            &mut ordinary_telemetry,
+        )
+        .await
+        .is_err()
+    );
+
+    ctx.debug_run = true;
     let cancelled = CancellationToken::new();
     cancelled.cancel();
     let mut cancelled_telemetry = test_telemetry(&config, &ctx);
