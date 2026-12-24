@@ -157,6 +157,31 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
 
     @Test
+    fun aLateWorkflowWithTheSameNameKeepsTheKeyboardSelectedSkill() =
+        withTouchMode(false) {
+            val catalog = LatchGate()
+            app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
+                catalog.hold()
+                null
+            }
+            releaseLatches(catalog.release) {
+                openProjectChat()
+                val model = checkNotNull(editor)
+                input().performClick().performTextInput("/review")
+                awaitConversation { catalog.started.count == 0L }
+                waitExists(hasText("Workspace skill"))
+                input().performKeyInput { pressKey(Key.DirectionDown) }
+                catalog.release.countDown()
+                waitExists(hasText("Workflow"))
+                input().performKeyInput { pressKey(Key.Enter) }
+                awaitConversation {
+                    model.uiState.value.mentions(target).singleOrNull()?.target == workspace
+                }
+                assertTrue(app.fixture.inputs.isEmpty())
+            }
+        }
+
+    @Test
     fun theActiveNoteAndGapKeepTheirOwnChoicesWhenSwitchingEditors() {
         openProjectChat()
         val model = checkNotNull(editor)

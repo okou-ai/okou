@@ -243,14 +243,10 @@ internal fun ComposerSuggestionsHost(
         SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
     }
     val workflowPosition = rememberLazyListState()
-    var highlightedWorkflow by
-        remember(
-            workflowOpen,
-            workflowPresentation,
-            workflowState.accessGeneration,
-            displayedWorkflowState.snapshot,
-        ) {
-            mutableStateOf<String?>(null)
+    // A late catalog can insert rows ahead of the choice. Keep only an unchanged match.
+    var highlightedSlash by
+        remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+            mutableStateOf<SlashMatch?>(null)
         }
     LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
         if (workflowOpen) workflowPosition.requestScrollToItem(0)
@@ -382,7 +378,7 @@ internal fun ComposerSuggestionsHost(
     }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
-            highlightedWorkflow = null
+            highlightedSlash = null
             highlightedMention = null
         }
     }
@@ -409,8 +405,8 @@ internal fun ComposerSuggestionsHost(
             workflowCandidates = workflowCandidates,
             workflowPosition = workflowPosition,
             workflowToken = workflowToken,
-            highlightedWorkflow = highlightedWorkflow,
-            onHighlightWorkflow = { highlightedWorkflow = it },
+            highlightedSlash = highlightedSlash,
+            onHighlightSlash = { highlightedSlash = it },
             onChooseSlash = ::chooseSlash,
             onDismiss = ::dismissSuggestions,
         )
@@ -423,7 +419,7 @@ internal fun ComposerSuggestionsHost(
                     state = displayedWorkflowState,
                     candidates = workflowCandidates,
                     position = workflowPosition,
-                    highlighted = highlightedWorkflow,
+                    highlighted = highlightedSlash?.takeIf { it in workflowCandidates.rows }?.id,
                     token = workflowToken,
                 )
             mentionOpen && mentionSource != null && mentionPosition != null ->
@@ -488,8 +484,8 @@ private fun handleSuggestionKeyEvent(
     workflowCandidates: WorkflowCandidates,
     workflowPosition: LazyListState,
     workflowToken: WorkflowToken?,
-    highlightedWorkflow: String?,
-    onHighlightWorkflow: (String?) -> Unit,
+    highlightedSlash: SlashMatch?,
+    onHighlightSlash: (SlashMatch?) -> Unit,
     onChooseSlash: (SlashMatch, WorkflowToken) -> Unit,
     onDismiss: () -> Unit,
 ): Boolean {
@@ -517,7 +513,7 @@ private fun handleSuggestionKeyEvent(
         return true
     }
     val rows = workflowCandidates.rows
-    val index = rows.indexOfFirst { it.id == highlightedWorkflow }
+    val index = rows.indexOfFirst { it == highlightedSlash }
     when (event.key) {
         Key.Enter,
         Key.NumPadEnter -> {
@@ -528,7 +524,7 @@ private fun handleSuggestionKeyEvent(
         Key.DirectionUp -> {
             if (rows.isEmpty()) return false
             val next = nextCandidate(index, rows.size, event.key)
-            onHighlightWorkflow(rows[next].id)
+            onHighlightSlash(rows[next])
             val headings =
                 if (workflowCandidates.recent.isEmpty()) 0
                 else if (next < workflowCandidates.recent.size) 1 else 2

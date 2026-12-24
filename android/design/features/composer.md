@@ -418,9 +418,10 @@ The server returns one skill per case-insensitive name. A workspace skill
 overrides a personal skill with the same name. Keep workflows separate.
 Use the selected active Project for New Chat. For replies, use the chat’s
 current Project, including one in the archive. Read on opening a slash
-query and filter locally. Discard the
-list when the workspace, target editor or visit changes. While results arrive,
-keep the list at the top until the user navigates or scrolls. Keep workflows
+query and filter locally. Discard the list when the workspace, target editor
+or visit changes. While results arrive, keep the list at the top until the
+user navigates or scrolls. Preserve a keyboard choice if the same result is
+still present, even if a same-name workflow appears above it. Keep workflows
 available while skills load or if access fails. Show `Loading skills` only
 when the connected folder is known. An unavailable workspace (404) keeps
 the ordinary workflow picker. Show `Couldn’t load skills` for other read
