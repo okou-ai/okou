@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">किसी आइटम का उल्लेख करें</string>
+    <string name="composer_paths_search">चैट, प्रोजेक्ट और पाथ खोजें</string>
+    <string name="composer_paths_searching">फ़ाइलें और फ़ोल्डर खोजे जा रहे हैं…</string>
+    <string name="composer_paths_empty">कोई मेल खाती फ़ाइल या फ़ोल्डर नहीं मिला</string>
+    <string name="composer_paths_unavailable">फ़ाइलें और फ़ोल्डर नहीं खोजे जा सके</string>
+</resources>

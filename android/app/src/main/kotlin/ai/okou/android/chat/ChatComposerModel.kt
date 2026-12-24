@@ -48,6 +48,7 @@ internal constructor(
     onMessageAccepted: () -> Unit = {},
     internal val mentionSource: ComposerMentions? = null,
     internal val workflowCatalog: WorkflowRepository? = null,
+    internal val workspaceFiles: ComposerWorkspaceFiles? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null

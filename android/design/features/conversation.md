@@ -117,6 +117,9 @@ no transcript notice.
   selected browser profile names), `Artifact` (`description`), `Template`
   (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
   with the full path, and `Skill` (`extension`) with its slash name.
+  Keep the workspace path relative to the selected Project in pending,
+  failed and confirmed messages, including notes. Keep a typed path plain.
+  Reading a file or folder reference never contacts the computer.
   Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
   Leave line spacing and adjacent prose clear when a long label wraps. Keep
   the editor’s normal line breaking so a short label can move with its symbol.
@@ -606,6 +609,10 @@ the full-page empty state when no rules deliver here.
 - System-managed rules are read-only.
 
 ## Verification
+
+- Compare a folder-only message and a mixed message with a long file path
+  before and after retry. Check the same names and types after a draft
+  edit on another device, including when the computer is disconnected.
 
 - Verify explicit Report and chart-only messages after reload, including
   mixed languages, wrapped labels, light/dark themes and large text.

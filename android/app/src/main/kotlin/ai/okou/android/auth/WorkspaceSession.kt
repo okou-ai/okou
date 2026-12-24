@@ -71,6 +71,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.VoiceService
 import ai.okou.android.chat.WorkspaceConversationActionService
+import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
 import ai.okou.android.chat.markdownTimeFormat
@@ -174,6 +175,9 @@ interface WorkspaceSession :
         get() = null
 
     val remoteDeviceDirectory: RemoteDeviceDirectoryService?
+        get() = null
+
+    val workspaceFileSearch: WorkspaceFileSearch?
         get() = null
 
     val androidNodeHost: AndroidNodeHostController?
@@ -375,6 +379,11 @@ private constructor(
             reverify = api::reverify,
             workspaceResources = remoteDeviceWorkspaceResources,
         )
+    override val workspaceFileSearch = WorkspaceFileSearch { host, root, query, checkOwner ->
+        checkNotNull(remoteDeviceDirectory.sessions)
+            .searchWorkspaceFiles(imageContext(), host, root, query, checkOwner)
+    }
+
     override val androidNodeHost: AndroidNodeHostController =
         AndroidNodeHostController.create(
             contextProvider = imageContext,

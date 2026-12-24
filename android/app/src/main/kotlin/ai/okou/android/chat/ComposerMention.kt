@@ -17,7 +17,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 sealed interface ComposerMentionTarget {
     val title: String
 
-    /** Only these references are offered by the local @ picker. */
+    /** References offered by the @ picker. */
     @Serializable sealed interface Suggestion : ComposerMentionTarget
 
     @Serializable
@@ -51,7 +51,7 @@ sealed interface ComposerMentionTarget {
     @Serializable
     @SerialName("workspace_file")
     data class WorkspaceFile(val workspaceId: String, val path: String, val entryKind: String) :
-        ComposerMentionTarget {
+        Suggestion {
         override val title: String
             get() = path
     }
