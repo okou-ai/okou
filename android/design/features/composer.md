@@ -435,8 +435,9 @@ Both the popup and full-screen picker keep the displayed labels, hints,
 grouping and order for the current query. Background updates populate the
 cache. Apply new matches and ranking when the user commits a changed query
 (including deleting text) or reopens the picker. Scrolling, highlighting and
-IME composition do not adopt new matches. If a source has no snapshot yet,
-allow its first results to appear once input is committed. Append them after
+uncommitted IME edits do not adopt new matches. If a source has no snapshot
+yet, show its first results for committed input even if the keyboard marks
+the same word again without editing it. Append them after
 any matches already shown and reserve the popup height so tap targets stay
 in place. Keep the highlighted choice and reading position. Never keep a
 revoked or removed target. A skill changing path or scope loses its old row

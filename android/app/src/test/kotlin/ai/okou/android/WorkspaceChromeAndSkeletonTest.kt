@@ -472,11 +472,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             compose.runOnIdle {
                 // Removing another command must not reset the committed result during composition.
                 currentRows.set(listOf(updated))
+                skills = ComposerSkills.Loaded(listOf(skill))
                 catalog.refresh()
             }
             awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
             assertDisplayed("/deploy-alpha", "Alpha workflow")
             assertMissing("Updated workflow")
+            assertMissing("/deploy-now")
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
                 nodeCount(hasText("Updated workflow")) == 1
@@ -491,7 +493,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             awaitCatalogIdle()
             compose.runOnIdle {
                 currentRows.set(listOf(unrelated, latest))
-                skills = ComposerSkills.Loaded(listOf(skill))
+                skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
                 catalog.refresh()
             }
             awaitCatalogIdle {
@@ -499,10 +501,11 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             }
             assertDisplayed("Updated workflow")
             assertMissing("Latest workflow")
-            assertMissing("/deploy-now")
+            assertDisplayed("/deploy-now")
+            assertMissing("New detail")
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
             waitExists(hasText("Latest workflow"), 5_000)
-            assertDisplayed("/deploy-now")
+            assertDisplayed("New detail")
         } finally {
             scope.cancel()
         }

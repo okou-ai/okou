@@ -228,7 +228,8 @@ internal fun ComposerSuggestionsHost(
             remember(workflowCatalog, activeController, workflowToken, skills?.project) {
                 WorkflowSuggestionPresentation(workflowQuery)
             }
-    val pendingInput = activeInput.composition != null
+    // A keyboard can mark an already committed word to show suggestions without editing it.
+    val pendingInput = liveWorkflowToken != workflowToken
     val displayed =
         remember(workflowPresentation, workflowState, skills, pendingInput) {
             workflowPresentation?.display(workflowState, skills?.state, pendingInput)
