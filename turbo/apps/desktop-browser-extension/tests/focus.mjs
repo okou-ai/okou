@@ -338,6 +338,33 @@ function connectHost(base) {
     if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
       throw Error("User draft changed");
   }
+  async function backgroundPage() {
+    const binding = crypto.randomUUID();
+    await request("bind", binding, { newTab: true, title: "Research" });
+    const cdp = async (method, params = {}) =>
+      (await request("cdp", binding, { method, params })).result;
+    await cdp("Runtime.enable");
+    return { binding, cdp };
+  }
+  async function takeover(editorId) {
+    const { binding, cdp } = await backgroundPage();
+    await cdp("Page.navigate", { url: base + "/compose" });
+    await replaceField(cdp, "textbox", "initial");
+    await pressEnter(cdp);
+    const [compose] = await chrome.tabs.query({ url: base + "/compose" });
+    if (compose.active || !(await chrome.tabs.get(editorId)).active)
+      throw Error("Form Enter activated its tab");
+    // User takeover is permanent for this binding, including after a new
+    // navigation and even after the tab is back in the background.
+    await chrome.tabs.update(compose.id, { active: true });
+    await chrome.tabs.update(editorId, { active: true });
+    await cdp("Page.navigate", { url: base + "/compose" });
+    await replaceField(cdp, "textbox", "review");
+    await rejected(() => pressEnter(cdp), "FORM_ENTER_UNSUPPORTED");
+    if ((await chrome.tabs.get(compose.id)).title !== "Draft")
+      throw Error("A previously active tab submitted a form");
+    await request("release", binding);
+  }
   async function exercise(hello) {
     const { before } = await chrome.storage.local.get("before");
     if (before) {
@@ -349,6 +376,8 @@ function connectHost(base) {
       });
       if (active.id !== before.editor || !(await verifyEditor(active.id)))
         throw Error("Reload interrupted the editor");
+      // Deliberately switching tabs ends the uninterrupted editing test.
+      await takeover(active.id);
       return fetch(base + "/pass", { method: "POST" });
     }
     const editor = await chrome.tabs.create({
@@ -357,30 +386,10 @@ function connectHost(base) {
     });
     while ((await chrome.tabs.get(editor.id)).status !== "complete")
       await new Promise((resolve) => setTimeout(resolve, 30));
-    const binding = crypto.randomUUID();
-    await request("bind", binding, { newTab: true, title: "Research" });
-    const cdp = async (method, params = {}) =>
-      (await request("cdp", binding, { method, params })).result;
-    await cdp("Runtime.enable");
+    const { cdp } = await backgroundPage();
     await billing(cdp);
     await numbers(cdp);
     await search(cdp);
-    await formEnter(cdp);
-    const [compose] = await chrome.tabs.query({ url: base + "/compose" });
-    if (compose.active || !(await chrome.tabs.get(editor.id)).active)
-      throw Error("Form Enter activated its tab");
-    // User takeover is permanent for this binding, including after a new
-    // navigation and even after the tab is back in the background.
-    await chrome.tabs.update(compose.id, { active: true });
-    await chrome.tabs.update(editor.id, { active: true });
-    await cdp("Page.navigate", { url: base + "/compose" });
-    await replaceField(cdp, "textbox", "review");
-    await rejected(() => pressEnter(cdp), "FORM_ENTER_UNSUPPORTED");
-    if ((await chrome.tabs.get(compose.id)).title !== "Draft")
-      throw Error("A previously active tab submitted a form");
-    await cdp("Page.navigate", { url: base + "/source" });
-    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
-    const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
     await chrome.scripting.executeScript({
       target: { tabId: editor.id },
       func: () => {
@@ -397,6 +406,15 @@ function connectHost(base) {
     });
     if (!(await verifyEditor(editor.id)))
       throw Error("Editor did not acquire focus");
+    await formEnter(cdp);
+    if (
+      !(await verifyEditor(editor.id)) ||
+      !(await chrome.tabs.get(editor.id)).active
+    )
+      throw Error("Form Enter interrupted the foreground editor");
+    await cdp("Page.navigate", { url: base + "/source" });
+    const tab = (await request("tabs")).tabs.find((t) => t.busy).id;
+    const source = (await chrome.tabs.query({ url: base + "/source" }))[0];
     // Keep the panel closed throughout. A moved or relabeled field must
     // reject the in-flight upload even when name, id and accept still match.
     async function attach(change) {

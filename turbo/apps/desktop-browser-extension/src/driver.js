@@ -1,4 +1,11 @@
-import { ActionError, bytesToBase64, list, text, webOrigin } from "./common.js";
+import {
+  ActionError,
+  bytesToBase64,
+  list,
+  renderInputFrame,
+  text,
+  webOrigin,
+} from "./common.js";
 import {
   choose,
   controlValue,
@@ -675,14 +682,7 @@ export function controller(
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
         const target = candidate;
         candidate = pressed = undefined;
-        // A hidden Chrome window can acknowledge both mouse events without
-        // delivering either. Ask the compositor for one frame before the final
-        // hit test. Discard the pixel locally and never retry the actual press.
-        if (target.needsFrame)
-          await send("Page.captureScreenshot", {
-            format: "png",
-            clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
-          });
+        if (target.needsFrame) await renderInputFrame(send);
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) break;

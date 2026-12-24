@@ -1,4 +1,4 @@
-import { ActionError } from "./common.js";
+import { ActionError, renderInputFrame } from "./common.js";
 
 // Chrome targets the focused widget, not a DOM node. Run before page scripts
 // so even a window capture handler cannot submit a different form on keydown.
@@ -40,6 +40,18 @@ function installEnterGuard() {
       button?.matches(":disabled"),
     ];
   }
+  function unchanged(press) {
+    const { field, form, button } = press;
+    return (
+      !press.blocked &&
+      field.isConnected &&
+      field.form === form &&
+      field.type === press.type &&
+      !field.matches(":disabled,[readonly],[aria-disabled=true]") &&
+      submitter(form) === button &&
+      route(form, button).every((value, i) => value === press.route[i])
+    );
+  }
   function guard(event) {
     const press = pending;
     if (!press || press.up || !event.isTrusted || !document.hidden) return;
@@ -56,15 +68,9 @@ function installEnterGuard() {
     const { field, form, button } = press;
     const target = type === "click" ? button : type === "submit" ? form : field;
     if (
-      press.blocked ||
       node !== target ||
-      !field.isConnected ||
-      field.form !== form ||
-      field.type !== press.type ||
-      field.matches(":disabled,[readonly],[aria-disabled=true]") ||
       (type === "submit" && event.submitter !== (button ?? null)) ||
-      submitter(form) !== button ||
-      route(form, button).some((value, i) => value !== press.route[i])
+      !unchanged(press)
     ) {
       press.blocked = true;
       event.preventDefault();
@@ -122,14 +128,15 @@ function installEnterGuard() {
       // Keep protection through a slow renderer. Keyup, takeover or teardown
       // ends the guard. A wall-clock timeout could let a late key through.
       field.focus({ preventScroll: true });
-      if (
-        document.activeElement === field &&
+      return true;
+    },
+    ready() {
+      return (
+        !!pending &&
         document.hidden &&
-        field.isConnected
-      )
-        return true;
-      pending = undefined;
-      return false;
+        document.activeElement === pending.field &&
+        unchanged(pending)
+      );
     },
     finish() {
       const press = pending;
@@ -184,6 +191,14 @@ export async function pressEnter(
       return globalThis.okouEnter.arm(this);
     });
     if (!armed || !eligible()) throw new ActionError("FORM_ENTER_UNSUPPORTED");
+
+    // Rendering can run page handlers and move focus. Recheck the same
+    // document, field and route before dispatch, with capture still armed.
+    await renderInputFrame(send);
+    const ready = await invoke(function () {
+      return globalThis.okouEnter.ready();
+    });
+    if (!ready || !eligible()) throw new ActionError("FORM_ENTER_UNSUPPORTED");
 
     // Never forward caller-supplied text, editing commands or key codes.
     const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
