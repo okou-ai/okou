@@ -32,8 +32,10 @@ enum NativeKeyboardTestEnvironment {
     warmUp()
   }
 
-  /// Gives every UIKit text input an empty input view, unless it already has its own, just
-  /// before it becomes first responder.
+  /// Gives every UIKit text input an empty input view, unless it already has its own, and disables
+  /// system text-checking, prediction and assistant bar lookups just before it becomes first
+  /// responder. Without disabling these traits, UIKit still queries kbd/UAFAssetProvider
+  /// (`com.apple.linguisticdata`) on `insertText`, stalling the simulator main run loop for 3-8s.
   private static func attachEmptyInputViews() {
     let selector = #selector(UIResponder.becomeFirstResponder)
     for inputClass in [UITextView.self, UITextField.self] as [AnyClass] {
@@ -44,11 +46,33 @@ enum NativeKeyboardTestEnvironment {
       let original = unsafeBitCast(
         method_getImplementation(method), to: BecomeFirstResponder.self)
       let replacement: @convention(block) (UIResponder) -> Bool = { responder in
-        if let view = responder as? UITextView, view.inputView == nil {
-          view.inputView = UIView(frame: .zero)
+        if let view = responder as? UITextView {
+          if view.inputView == nil {
+            view.inputView = UIView(frame: .zero)
+          }
+          view.autocorrectionType = .no
+          view.spellCheckingType = .no
+          view.smartQuotesType = .no
+          view.smartDashesType = .no
+          view.smartInsertDeleteType = .no
+          view.inlinePredictionType = .no
+          view.writingToolsBehavior = .none
+          view.inputAssistantItem.leadingBarButtonGroups = []
+          view.inputAssistantItem.trailingBarButtonGroups = []
         }
-        if let field = responder as? UITextField, field.inputView == nil {
-          field.inputView = UIView(frame: .zero)
+        if let field = responder as? UITextField {
+          if field.inputView == nil {
+            field.inputView = UIView(frame: .zero)
+          }
+          field.autocorrectionType = .no
+          field.spellCheckingType = .no
+          field.smartQuotesType = .no
+          field.smartDashesType = .no
+          field.smartInsertDeleteType = .no
+          field.inlinePredictionType = .no
+          field.writingToolsBehavior = .none
+          field.inputAssistantItem.leadingBarButtonGroups = []
+          field.inputAssistantItem.trailingBarButtonGroups = []
         }
         return original(responder, selector)
       }
