@@ -222,6 +222,25 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun aFailedRefreshDoesNotMoveOrRemoveTheOnlyVisibleSkill() {
+        openProjectChat()
+        input().performClick().performTextInput("/review")
+        waitExists(hasText("Workflow"))
+        waitExists(hasText("Personal skill"))
+        input().performTextReplacement("/review-m")
+        val row = awaitLabel("Personal skill")
+        val bounds = row.getUnclippedBoundsInRoot()
+        app.fixture.chats.interceptCommandPath(SKILLS) {
+            errorResponse("BAD_REQUEST", "Unavailable", 400)
+        }
+        (app.realtimeService as TestRealtimeService).invalidate(ChatChanges(workspaceSkills = true))
+        waitExists(hasText("Couldn’t load skills"))
+        assertEquals(bounds, row.getUnclippedBoundsInRoot())
+        row.performClick()
+        assertEquals(personal, checkNotNull(editor).uiState.value.mentions(target).single().target)
+    }
+
+    @Test
     fun aLiveAccessLossRetiresCachedSkillsButLeavesTheWorkflowUsable() {
         openProjectChat()
         input().performClick().performTextInput("/review")

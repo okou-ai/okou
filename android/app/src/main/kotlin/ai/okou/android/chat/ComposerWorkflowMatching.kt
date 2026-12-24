@@ -158,6 +158,7 @@ internal data class WorkflowCandidates(
     val order: SlashOrder = SlashOrder.Ranked,
 ) {
     val rows = recent + all
+    val skillRefreshFailed = (skills as? ComposerSkills.Loaded)?.refreshFailed == true
 }
 
 internal fun ComposerWorkflowSnapshot?.slashCandidates(
@@ -177,7 +178,7 @@ internal fun ComposerWorkflowSnapshot?.slashCandidates(
                     SkillMatch(skill, emptyList(), 3)
                 else null
             }
-            .sortedBy { it.name }
+            .sortedWith(compareBy({ it.rank }, { it.name }))
     // A late first response can fill the tail, but cannot insert a row or heading above a hit.
     return when (order) {
         SlashOrder.Ranked ->

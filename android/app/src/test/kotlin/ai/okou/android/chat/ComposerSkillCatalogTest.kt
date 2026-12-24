@@ -164,6 +164,27 @@ internal class ComposerSkillCatalogTest {
     }
 
     @Test
+    fun lateWorkflowsCannotAlphabetizeSkillsAlreadyRankedByMatch() {
+        val partial = ComposerSkill(target.copy(name = "a-review"))
+        val exact = ComposerSkill(target)
+        val skills = ComposerSkills.Loaded(listOf(partial, exact))
+        val picker = WorkflowSuggestionPresentation("review")
+        val first = picker.display(WorkflowDirectoryState(), skills)
+        assertEquals(listOf("review", "a-review"), first.candidates.rows.map { it.name })
+        picker.commit(first, visible = true)
+        val directory =
+            WorkflowDirectoryState(
+                ComposerWorkflowSnapshot(
+                    listOf(ComposerWorkflow("workflow", "review", null, null)),
+                    emptyList(),
+                ),
+            )
+        val loaded = picker.display(directory, skills)
+        assertEquals(first.candidates.rows, loaded.candidates.rows.take(2))
+        assertEquals("workflow", loaded.candidates.rows.last().id)
+    }
+
+    @Test
     fun confirmedEmptySkillsDoNotPopulateUntilTheNextQuery() {
         val picker = WorkflowSuggestionPresentation("rev")
         val directory = WorkflowDirectoryState()

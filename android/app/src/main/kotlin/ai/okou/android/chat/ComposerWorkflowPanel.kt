@@ -326,9 +326,8 @@ internal fun <T : Any> ComposerSuggestionPopup(
 }
 
 /**
- * iOS `OkouSuggestionPanel`, drawn flat: the card surface at the card radius with the floating
- * controls' edge and no shadow. Its title names what the list holds, and ✕ closes it while the
- * editor keeps focus. The title and the rows' text start 16 dp from the edge.
+ * The borderless floating panel keeps focus in the editor. Its title and rows start 16 dp from the
+ * edge.
  */
 @Composable
 internal fun ComposerSuggestionPanel(
@@ -513,8 +512,7 @@ internal fun ComposerWorkflowRows(
     val status =
         when {
             candidates.skills == ComposerSkills.Failed ||
-                (candidates.skills as? ComposerSkills.Loaded)?.refreshFailed == true ->
-                R.string.composer_skills_failed
+                (focusableRows && candidates.skillRefreshFailed) -> R.string.composer_skills_failed
             candidates.skills == ComposerSkills.Loading -> R.string.composer_skills_loading
             snapshot == null && state.failed -> R.string.composer_workflow_read_failed
             snapshot == null -> R.string.composer_workflow_loading

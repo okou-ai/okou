@@ -428,7 +428,8 @@ shared across Projects. A denied or unavailable Project loses its skill rows
 and cache immediately. Keep workflows available. Show `Loading skills` only
 for a known connection. A 404 leaves the ordinary workflow picker. For other
 failures, keep any still-authorized choices and show `Couldn’t load skills`
-once in the list, since a Snackbar would dismiss the popup.
+in the picker, since a Snackbar would dismiss the popup. Use the popup header
+for a failed background refresh so the rows stay in place.
 
 Both the popup and full-screen picker keep the displayed labels, hints,
 grouping and order for the current query. Background updates populate the
