@@ -1,3 +1,4 @@
+import ChatDomain
 import SwiftUI
 
 /// Hosted row measurements running for the requested width, category, and environment.
@@ -23,10 +24,10 @@ final class ConversationRowPreparations {
   func isRunning(_ id: UUID) -> Bool { running[id] != nil }
 
   /// Sizes the rows can reuse at the layout: displayed first, then just measured, then cached.
-  func reusableMeasurements(
+  func reusableMeasurements<Content: View>(
     for rows: [ConversationCollectionRow], layout: ConversationMeasurementLayout,
     displayed: [String: ConversationMeasurementCache.Measurement],
-    cache: ConversationMeasurementCache
+    source: ConversationCollectionView<Content>
   ) -> [String: ConversationMeasurementCache.Measurement] {
     var result: [String: ConversationMeasurementCache.Measurement] = [:]
     for row in rows {
@@ -34,11 +35,23 @@ final class ConversationRowPreparations {
         $0.row.hasSameMeasuredLayout(as: row) && $0.width == layout.width
           && $0.category == layout.category && $0.environment == layout.environment
       }
-      result[row.id] =
-        current?.withRow(row)
-        ?? cache.measurement(
+      if let current {
+        result[row.id] = current.withRow(row)
+        continue
+      }
+      guard
+        let cached = source.measurements.measurement(
           for: row, width: layout.width, category: layout.category,
           environment: layout.environment)
+      else { continue }
+      // A returning row's height can outlive its Markdown. Re-enter preparation once
+      // on a miss, even for rows that are too large for the workspace cache.
+      if let message = row.message, message.role == .assistant,
+        source.markdown.cachedPlan(for: message.text, context: source.renderContext(message)) == nil
+      {
+        continue
+      }
+      result[row.id] = cached
     }
     return result
   }

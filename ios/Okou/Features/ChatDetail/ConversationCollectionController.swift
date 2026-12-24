@@ -266,7 +266,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     preparedRows = nil
     let rows = requestedRows
     var preparedMeasurements = preparations.reusableMeasurements(
-      for: rows, layout: layout, displayed: measurements, cache: source.measurements)
+      for: rows, layout: layout, displayed: measurements, source: source)
     let missing = rows.filter { preparedMeasurements[$0.id] == nil }
     let validIDs = Set(rows.map(\.id)).subtracting(missing.map(\.id))
     heightObservations.prune(validIDs: validIDs)
@@ -448,6 +448,18 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     guard let id = dataSource.itemIdentifier(for: indexPath), let measurement = measurements[id]
     else { preconditionFailure("Every collection item must have a measured conversation row") }
     return CGSize(width: collectionView.bounds.width, height: measurement.height)
+  }
+
+  func collectionView(
+    _ collectionView: UICollectionView,
+    targetContentOffsetForProposedContentOffset proposedContentOffset: CGPoint
+  ) -> CGPoint {
+    // UIKit asks for the new viewport before presenting the batch. Waiting for the
+    // diffable completion alone exposes the prepended rows at the old offset.
+    guard appliesRows, !isScrolling, scrolling.pendingScroll == nil,
+      source.sendTransition?.isActive != true
+    else { return proposedContentOffset }
+    return scrolling.targetContentOffset(proposedContentOffset)
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
