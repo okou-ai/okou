@@ -23,10 +23,10 @@ final class ArtifactZipPreviewTests: XCTestCase {
   func testTooManyRecordsRejectsThePreviewButKeepsTheOriginalDownload() async throws {
     let bytes = storedArchive(count: 2_001)
     let viewer = try await openArchive(bytes)
-    let result = try await artifactPreviewTask(viewer).result
-    XCTAssertThrowsError(try result.get()) { error in
-      XCTAssertEqual(error as? ArtifactZipLimit, .tooManyEntries)
-    }
+    let content = try await artifactPreviewTask(viewer).value
+    XCTAssertEqual(content.zipLimit, .tooManyEntries)
+    XCTAssertNil(content.zipArchive)
+    XCTAssertTrue(content.downloadAllowed)
     let preview = try XCTUnwrap(viewer.preview)
     viewer.downloadForSharing(previewID: preview.id)
     let download = try await preview.store.get(preview.download).value
@@ -35,14 +35,36 @@ final class ArtifactZipPreviewTests: XCTestCase {
   }
 
   func testOversizedArchiveIsRejectedBeforeFetchingFileContents() async throws {
-    let viewer = try await openArchive(nil)
-    let result = try await artifactPreviewTask(viewer).result
+    let viewer = try await openArchive(nil, downloadAllowed: false)
+    let content = try await artifactPreviewTask(viewer).value
+    XCTAssertEqual(content.zipLimit, .archiveTooLarge)
+    XCTAssertNil(content.zipArchive)
+    XCTAssertFalse(content.downloadAllowed)
+  }
+
+  func testPreviewOnlyArchiveOpensWithoutProvidingAShareableFile() async throws {
+    let viewer = try await openArchive(storedArchive(count: 400), downloadAllowed: false)
+    let content = try await artifactPreviewTask(viewer).value
+    XCTAssertFalse(content.downloadAllowed)
+    XCTAssertNil(content.file)
+    let archive = try XCTUnwrap(content.zipArchive)
+    XCTAssertEqual(archive.entries.count, 400)
+    let file = try XCTUnwrap(archive.files(matching: "RELEASE/").first)
+    let data = try await ArtifactZipReader.shared.extract(file, from: archive)
+    XCTAssertEqual(data, Data("ok".utf8))
+    let preview = try XCTUnwrap(viewer.preview)
+    viewer.downloadForSharing(previewID: preview.id)
+    let result = try await preview.store.get(preview.download).result
     XCTAssertThrowsError(try result.get()) { error in
-      XCTAssertEqual(error as? ArtifactZipLimit, .archiveTooLarge)
+      guard case .downloadFailed(status: 403) = error as? APIClientError else {
+        return XCTFail("Expected the preview grant to deny downloads, got \(error)")
+      }
     }
   }
 
-  private func openArchive(_ bytes: Data?) async throws -> MessageArtifactStore {
+  private func openArchive(_ bytes: Data?, downloadAllowed: Bool = true) async throws
+    -> MessageArtifactStore
+  {
     let server = try ChatFileHTTPServer(paths: ["/bundle"]) { _ in
       guard let bytes else {
         XCTFail("An oversized archive should not be fetched for preview")
@@ -52,6 +74,7 @@ final class ArtifactZipPreviewTests: XCTestCase {
     }
     addTeardownBlock { await server.stop() }
     let origin = try await server.start()
+    let downloadPath = downloadAllowed ? "bundle" : "restricted"
     let size = bytes?.count ?? (32 * 1024 * 1024 + 1)
     let http = ChatHTTPFixture.api { request in
       if matchesChatRequest(
@@ -69,7 +92,8 @@ final class ArtifactZipPreviewTests: XCTestCase {
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
         body: """
-          {"url":"\(origin)/bundle","downloadUrl":"\(origin)/bundle","filename":"bundle.zip",
+          {"url":"\(origin)/bundle","downloadUrl":"\(origin)/\(downloadPath)","downloadAllowed":\(downloadAllowed),
+           "filename":"bundle.zip",
            "contentType":"application/zip","target":{"kind":"file","id":"87000000-0000-4000-8000-000000000001"}}
           """)
     }

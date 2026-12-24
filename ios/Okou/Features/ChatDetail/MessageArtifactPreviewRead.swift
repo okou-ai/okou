@@ -14,6 +14,8 @@ final class MessageArtifactPreviewRead: Identifiable {
     var htmlExpiresAt: Date?
     var text: ArtifactTextContent?
     var zipArchive: ArtifactZipArchive?
+    var zipLimit: ArtifactZipLimit?
+    var downloadAllowed = true
 
     func image(_ direction: Int) -> ChatArtifact? {
       guard let index = images.firstIndex(where: { $0.id == artifact.id }),
@@ -198,14 +200,23 @@ final class MessageArtifactPreviewRead: Identifiable {
     -> Content
   {
     let limit = ArtifactZipReader.maximumBytes
-    if let size = resolved.artifact.size, size > limit { throw ArtifactZipLimit.archiveTooLarge }
+    var content = Content(
+      artifact: resolved.artifact, images: images, downloadAllowed: resolved.downloadAllowed)
     do {
-      let (artifact, file) = try await service.download(resolved, maximumSize: limit)
-      let archive = try await ArtifactZipReader.shared.readArchive(at: file.url)
-      return Content(artifact: artifact, images: images, file: file, zipArchive: archive)
+      if let size = resolved.artifact.size, size > limit { throw ArtifactZipLimit.archiveTooLarge }
+      let (access, file) = try await service.previewArchive(resolved, maximumSize: limit)
+      content = Content(
+        artifact: access.artifact, images: images, downloadAllowed: access.downloadAllowed)
+      var archive = try await ArtifactZipReader.shared.readArchive(at: file.url)
+      archive.previewFile = file
+      content.zipArchive = archive
+      if access.downloadAllowed { content.file = file }
+    } catch let reason as ArtifactZipLimit {
+      content.zipLimit = reason
     } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
-      throw ArtifactZipLimit.archiveTooLarge
+      content.zipLimit = .archiveTooLarge
     }
+    return content
   }
 
   func start() throws {

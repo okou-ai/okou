@@ -159,15 +159,17 @@ private struct ArtifactPreviewContent: View {
           OkouToolbarIcon("share")
         }
         .accessibilityLabel("Share or save to Files")
-      } else if case .loading = download {
-        ProgressView().accessibilityLabel("Downloading file")
-      } else {
-        Button {
-          viewer.downloadForSharing(previewID: preview.id, retry: download.error != nil)
-        } label: {
-          OkouToolbarIcon("download")
+      } else if artifact.kind != .zip || value.data?.downloadAllowed == true {
+        if case .loading = download {
+          ProgressView().accessibilityLabel("Downloading file")
+        } else {
+          Button {
+            viewer.downloadForSharing(previewID: preview.id, retry: download.error != nil)
+          } label: {
+            OkouToolbarIcon("download")
+          }
+          .accessibilityLabel("Download file to share or save")
         }
-        .accessibilityLabel("Download file to share or save")
       }
     }
     .task(id: imageGroup?.artifact.id) { await prepareImageCovers() }
@@ -180,7 +182,7 @@ private struct ArtifactPreviewContent: View {
         error: MessageArtifactStore.message(for: error),
         canRetry: ChatRequestFailure.canRetry(error),
         retry: viewer.retry)
-    } else if let limit = value.error as? ArtifactZipLimit {
+    } else if let limit = value.data?.zipLimit {
       OkouEmptyState(
         "Unable to preview file", icon: "file-archive",
         description: Text(verbatim: limit.localizedDescription))

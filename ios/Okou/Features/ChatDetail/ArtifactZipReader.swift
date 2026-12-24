@@ -35,6 +35,8 @@ struct ArtifactZipEntry: Hashable, Identifiable, Sendable {
 struct ArtifactZipArchive: Sendable {
   let fileURL: URL
   let entries: [ArtifactZipEntry]
+  // Keep the temporary bytes alive for entry reads, including uncached, preview-only files.
+  var previewFile: ChatAttachmentFile?
 
   func files(matching query: String) -> [ArtifactZipEntry] {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
