@@ -1,6 +1,6 @@
 import { command, computed, state } from "ccstate";
 import type { UserMessageRequest } from "./send-raw-event.ts";
-import { deletingChatThreadIds$ } from "./chat-thread-submission.ts";
+import { inFlightChatThreadIds$ } from "./chat-thread-submission.ts";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
 import type {
   OptimisticChatEvent,
@@ -127,7 +127,7 @@ export const takeFailedUserMessage$ = command(
     });
     if (
       !failed?.failedRequest ||
-      get(deletingChatThreadIds$).has(failed.threadId)
+      get(inFlightChatThreadIds$).has(failed.threadId)
     ) {
       return;
     }

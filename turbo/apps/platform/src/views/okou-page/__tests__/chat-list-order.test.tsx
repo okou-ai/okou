@@ -515,10 +515,7 @@ test("An early list confirmation cannot enable actions during creation, first se
   );
 });
 
-test("A failed first input stays retryable after a rejected deletion", async () => {
-  const deleting = context.mocks.deferred<void>();
-  const finishDelete = context.mocks.deferred<void>();
-  const inputs: unknown[] = [];
+function installConfirmedChatCreation() {
   createChatRunFixtures(context).installRunChat({
     onThreadCreate: ({ clientThreadId, eventId }) => {
       if (!clientThreadId || !eventId) {
@@ -533,6 +530,53 @@ test("A failed first input stays retryable after a rejected deletion", async () 
     },
   });
   const stream = installChatListStream(context, { caseId: 295, snapshot: [] });
+}
+
+test("A failed follow-up waits for the first message retry in the same chat", async () => {
+  const retrying = context.mocks.deferred<void>();
+  const finish = context.mocks.deferred<void>();
+  const inputs: unknown[] = [];
+  installConfirmedChatCreation();
+  context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+    inputs.push(body);
+    if (inputs.length <= 2) {
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+      });
+    }
+    if (inputs.length === 3) {
+      retrying.resolve();
+      await finish.promise;
+    }
+    return respond(201, { threadId: body.threadId! });
+  });
+  await setupPage({ context, path: "/" });
+  const label = "Retry sending message";
+  await sendText("First message");
+  const first = await findEnabledButton(label);
+  await sendText("Follow-up");
+  const followUp = await screen.findByText("Follow-up");
+  const row = followUp.closest('[data-role="user"]')!;
+  const next = await findEnabledButton(label, row);
+  try {
+    click(first);
+    await retrying.promise;
+    expect(inputs[2]).toStrictEqual(inputs[0]);
+    expect(next).toBeDisabled();
+  } finally {
+    finish.resolve();
+  }
+  click(await findEnabledButton(label));
+  await waitFor(() => {
+    expect(inputs[3]).toStrictEqual(inputs[1]);
+  });
+});
+
+test("A failed first input stays retryable after a rejected deletion", async () => {
+  const deleting = context.mocks.deferred<void>();
+  const finishDelete = context.mocks.deferred<void>();
+  const inputs: unknown[] = [];
+  installConfirmedChatCreation();
   context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
     inputs.push(body);
     if (inputs.length > 1) {

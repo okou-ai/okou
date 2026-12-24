@@ -14,27 +14,21 @@ interface ThreadOperation {
 }
 const operations$ = state<readonly ThreadOperation[]>([]);
 
-// An unconfirmed creation may itself need a retry. Only deletion prevents it.
-export const deletingChatThreadIds$ = computed((get): ReadonlySet<string> => {
-  return new Set(
-    get(operations$).flatMap((operation) => {
-      return operation.kind === "delete" ? [operation.threadId] : [];
-    }),
-  );
+// A failed creation may itself need a retry before the list confirms it.
+// Only an active submission or deletion blocks that retry.
+export const inFlightChatThreadIds$ = computed((get): ReadonlySet<string> => {
+  const ids = new Set<string>();
+  for (const operation of get(operations$)) {
+    ids.add(operation.threadId);
+  }
+  return ids;
 });
 
 export const pendingChatThreadActions$ = computed(
   (get): ReadonlySet<string> => {
     const creating = get(optimisticChatThreadCreateIds$);
-    const operations = get(operations$);
-    if (!operations.length) {
-      return creating;
-    }
-    const pending = new Set(creating);
-    for (const operation of operations) {
-      pending.add(operation.threadId);
-    }
-    return pending;
+    const inFlight = get(inFlightChatThreadIds$);
+    return inFlight.size ? new Set([...creating, ...inFlight]) : creating;
   },
 );
 

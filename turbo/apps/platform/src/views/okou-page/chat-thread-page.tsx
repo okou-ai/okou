@@ -307,7 +307,7 @@ import type {
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
-import { deletingChatThreadIds$ } from "../../signals/chat-page/chat-thread-submission.ts";
+import { inFlightChatThreadIds$ } from "../../signals/chat-page/chat-thread-submission.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
@@ -6496,7 +6496,7 @@ function inputPromptRunAnchor(inputEvent: ChatInputEvent | undefined) {
 function RetryUserMessage({ event }: { event: EnrichedChatEvent }) {
   const { t } = useTranslation();
   const retry = useSet(retryUserMessage$);
-  const deleting = useGet(deletingChatThreadIds$).has(event.threadId);
+  const blocked = useGet(inFlightChatThreadIds$).has(event.threadId);
   const rootSignal = useGet(rootSignal$);
   const label = t(($) => {
     return $.chat.messageDocument.retrySend;
@@ -6504,7 +6504,7 @@ function RetryUserMessage({ event }: { event: EnrichedChatEvent }) {
   return (
     <button
       type="button"
-      disabled={deleting}
+      disabled={blocked}
       aria-label={label}
       title={label}
       className="group/retry -mx-1.5 flex size-6.5 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
