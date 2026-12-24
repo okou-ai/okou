@@ -104,10 +104,11 @@ and reuse the same cards and image stacks inside the shared
 - **Other files:** A spreadsheet, data file, archive, database, audio, or text
   file uses the compact card without a cover (up to `400` units wide).
 - **Pictures and videos:** Use the fixed `200 × 180` tile that fits the whole
-  picture on a neutral ground. Loading and failure keep that size (on Android, a
-  failed tile shows its error state and retries on tap; on iOS, a failed tile
-  shows its placeholder glyph, tapping opens the viewer, and long-pressing
-  offers `Retry preview`). Consecutive pictures form an image stack.
+  picture on a neutral ground. Loading keeps that size with the loading shimmer
+  and kind glyph; failure keeps that size with the centered kind placeholder
+  glyph and tapping still opens the viewer on both platforms (with iOS
+  additionally offering `Retry preview` via long-press). Consecutive pictures
+  form an image stack.
 - **Collapsed-work Deliverables rail & sheet:** When collapsed earlier replies
   in a turn contain artifacts absent from the final answer: `0` renders nothing,
   `1` renders the standard inline result card, `2+` plain images render one

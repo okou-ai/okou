@@ -197,12 +197,12 @@ Instructions, and workflow editors.
   the [video viewer](media-viewers.md#video-and-audio-playback) and starts
   playback immediately.
 
-| Status                      | Frame body and action                                                                                                                                                      |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                                             |
-| Thumbnail or poster ready   | Fit the media or show the long-page crop described above. Keep the Play (or Android `GIF`) badge where applicable. Clear loading semantics and enable authorized actions.  |
-| Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.                           |
-| Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                                               |
+| Status                      | Frame body, semantics, and action                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Waiting                     | Shimmer loading ground with the centered media-kind glyph (no visible words); on Android, TalkBack announces `Loading image…` / `Loading video…` and exposes the authorized original/link action.                                    |
+| Thumbnail or poster ready   | Fit the media or show the long-page crop described above. Keep the Play (or Android `GIF`) badge where applicable. Clear loading semantics and enable authorized actions.                                                            |
+| Missing or failed thumbnail | Keep the frame with its centered media-kind glyph alone (no visible words; videos still open playback on tap). On Android, TalkBack announces `No thumbnail` and `View original`, `Open link`, or `Play` as the click action label.  |
+| Restricted or invalid       | Keep the non-interactive frame with its centered media-kind glyph alone; hide restricted paths and metadata. On Android, TalkBack announces the public description with `Image unavailable` or `Video unavailable`.                    |
 
 ### Platform differences (Inline images and video)
 
@@ -216,15 +216,13 @@ Instructions, and workflow editors.
     releasing input/accessibility focus on exit; reversing interrupted fades
     from current opacity; skipping fades and animated paging under reduced
     motion).
-  - **Standard tiles, compact table placeholders & GIF badge:** Uses a `10:9`
-    frame up to `240dp` wide (`>= 144dp` in table cells), start-aligned with
-    `12dp` peer gaps, `12dp` corners, `SurfaceContainerHigh` surface, `1dp`
-    `OutlineVariant` border, `>= 48 × 48dp` target, and `2dp` `OnSurface`
-    focus/Find outline offset `2dp`. Below `10em` width uses compact
-    placeholder layout (`8dp` padding, single-line description, short `Loading`
-    / `No thumbnail` / `Image unavailable`, no icon; below `6em` prioritizes
-    status and action). External-link badge sits `8dp` from top-end (`24dp`
-    `FloatingControl` circle, `16dp` glyph). Multi-frame animated thumbnails
+  - **Standard tiles & GIF badge:** Uses a `10:9` frame up to `200dp` wide
+    (`200 × 180` at full width; `>= 144dp` in table cells), start-aligned with
+    `12dp` peer gaps, `16dp` corners, `SurfaceContainerHigh` surface, `0.5dp`
+    `OutlineVariant` hairline border, `>= 48 × 48dp` target, and `2dp`
+    `OnSurface` focus/Find outline offset `3dp`. External-link badge sits `8dp`
+    from top-end (`24dp` `FloatingControl` circle, `16dp` glyph). Multi-frame
+    animated thumbnails
     (GIF, Animated WebP, Animated HEIF, and other OS-supported animated
     formats) stay static inline with a compact `GIF` badge `8dp` from
     bottom-start (merging `Animated image` into TalkBack state description).
@@ -241,8 +239,8 @@ Instructions, and workflow editors.
   - **Local cover generation:** In addition to server previews, generates
     off-screen `1280 × 720` website snapshots and Quick Look PDF/deck cover
     thumbnails when a server cover is absent.
-  - **Current scope:** Inline `GIF` badges on animated thumbnails and compact
-    `< 10em` / `< 6em` table-cell media placeholders are currently Android-only.
+  - **Current scope:** Inline `GIF` badges on animated thumbnails are currently
+    Android-only.
 
 ## Code and diagrams
 
@@ -348,7 +346,7 @@ highlighting, and original indentation/line endings/LTR whitespace preserved).
     swatches, and inline/display LaTeX across light/dark, RTL, Find highlights,
     Copy, and `200%` font scale.
   - Verify table `Copy table` TalkBack action, `GIF` badges on animated inline
-    media, compact `< 10em` / `< 6em` table-cell media placeholders, gallery
+    media, `144dp` minimum inline images in scrollable table cells, gallery
     `150ms` strip fades, adjacent preloading sharpness during swipes, and
     individual tiles with galleries disabled.
   - Verify 12-line code truncation, Full Code expand/collapse and Back focus,

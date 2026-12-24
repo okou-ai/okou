@@ -120,9 +120,13 @@ published/public files without account credentials. Both recognize official
 templates by complete catalog URL (showing social images, brand guide covers and
 pages, and illustration references as images; opening official HTML embeds as
 published sites; keeping other files on the same static host as ordinary links),
-show in-chat artifact cards with immediate thumbnail-to-original image upgrades,
-display the open filename as the single-line toolbar title, and offer single-tap
-retry on retryable load failures.
+show in-chat artifact cards (including shared collapsed-work `Deliverables (N)`
++ `View all` rails and sheets; see
+[Result cards](conversation-cards.md#result-cards) and
+[Run activity and turn summaries](conversation.md#run-activity-and-turn-summaries))
+with immediate thumbnail-to-original image upgrades, display the open filename
+as the single-line toolbar title, and offer single-tap retry on retryable load
+failures.
 
 ### Platform differences (Preview framing and containers)
 
@@ -222,11 +226,6 @@ retry on retryable load failures.
     [Presentation viewer](media-viewers.md#presentation-viewer)) with off-screen
     website cover snapshotting powering in-chat website cards, rather than a
     static cover-only preview.
-  - **Collapsed-work deliverables:** Deliverables produced inside collapsed
-    intermediate steps that do not already appear in the final answer stay
-    hidden at `0`, show a single inline result card at `1`, and render a compact
-    horizontal rail titled `Deliverables (N)` with a `View all` trigger opening
-    a native sheet when `2` or more exist.
   - **Metadata disclosure & copy differences:** When supplemental artifact
     metadata fails to load without blocking preview content, iOS shows a quiet
     bottom `File details unavailable` disclosure (`Some file details could not
@@ -394,7 +393,8 @@ conversation's [composer draft](composer.md#quoted-passages).
 
 - Verify shared artifact URL recognition (canonical, authenticated uploads, CDN,
   hosted sites, official templates), `Search` placeholder in Workspace Search
-  `Artifacts` on both platforms, filename toolbar titles, thumbnail-to-original
+  `Artifacts` on both platforms, shared collapsed-work `Deliverables (N)` +
+  `View all` rails and sheets, filename toolbar titles, thumbnail-to-original
   image upgrades, and single-tap retry on retryable read errors.
 - On Android:
   - Verify previews in light and dark themes: code and JSON blocks and CSV/TSV
@@ -440,8 +440,7 @@ conversation's [composer draft](composer.md#quoted-passages).
     `Share website link`, `chevron-left`/`chevron-right` for image galleries,
     trailing `x`), and preview-only ZIP hiding download/share when disallowed.
   - Verify embedded ephemeral web viewer for hosted websites, off-screen
-    website cover snapshots on chat cards, `Deliverables (N)` + `View all` rail
-    and sheet for collapsed intermediate work, `File details unavailable`
+    website cover snapshots on chat cards, `File details unavailable`
     disclosure, image-only pager with `2 / 5` count on uploaded attachments
     only, and shipped loading/error copy (`Loading result…`, `Loading page…`,
     `Unable to open result`, `Preview unavailable`, `Retry`,
