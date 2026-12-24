@@ -24,7 +24,6 @@ import ai.okou.android.preferences.MemberPreferences
 import android.app.Activity
 import android.content.Intent
 import android.os.Looper
-import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -58,7 +57,6 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 
 open class ComposerRootApplication : TestOkouApplication() {
     lateinit var fixture: ComposerApiFixture
@@ -195,11 +193,6 @@ internal fun ChatComposerRootTestFixture.clickPickerBack() =
 internal fun ChatComposerRootTestFixture.dismissSheet() =
     node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
         .performSemanticsAction(SemanticsActions.Dismiss)
-
-internal fun ChatComposerRootTestFixture.pressDialogBack() = compose.runOnIdle {
-    val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
-    dialog.onBackPressedDispatcher.onBackPressed()
-}
 
 internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
     compose.runOnIdle {
