@@ -472,6 +472,10 @@ fn agy_settings_path(home: &Path) -> PathBuf {
         .join("settings.json")
 }
 
+fn agy_event_is_grouped(event: &str) -> bool {
+    matches!(event, "PreToolUse" | "PostToolUse")
+}
+
 fn inspect_antigravity(home: &Path, exe: &str) -> HookInstallStatus {
     if !cli_installed("agy", &home.join(".gemini/antigravity-cli"))
         && !home.join(".gemini/config").exists()
@@ -490,9 +494,16 @@ fn inspect_antigravity(home: &Path, exe: &str) -> HookInstallStatus {
             .get(event)
             .and_then(Value::as_array)
             .and_then(|arr| arr.first())
-            .and_then(|g| g.get("hooks"))
-            .and_then(Value::as_array)
-            .and_then(|hs| hs.first())
+            .and_then(|first| {
+                if agy_event_is_grouped(event) {
+                    first
+                        .get("hooks")
+                        .and_then(Value::as_array)
+                        .and_then(|hs| hs.first())
+                } else {
+                    Some(first)
+                }
+            })
             .and_then(|h| h.get("command"))
             .and_then(Value::as_str);
         if found != Some(expected.as_str()) {
@@ -509,10 +520,14 @@ pub fn install_antigravity(home: &Path, exe: &str) -> io::Result<()> {
     bundle.insert("enabled".into(), Value::Bool(true));
     for &event in ANTIGRAVITY_EVENTS {
         let cmd = relay_command(exe, Harness::Antigravity, Some(event));
-        let entry = if matches!(event, "PreToolUse" | "PostToolUse") {
+        // Antigravity requires grouped `{ matcher, hooks }` entries for tool
+        // events and flat handler arrays for lifecycle events; wrapping
+        // lifecycle events in `{ hooks: [...] }` causes agy to reject the whole
+        // hooks.json file.
+        let entry = if agy_event_is_grouped(event) {
             json!([{ "matcher": ".*", "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }] }])
         } else {
-            json!([{ "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }] }])
+            json!([{ "type": "command", "command": cmd, "timeout": 10 }])
         };
         bundle.insert(event.into(), entry);
     }
@@ -649,6 +664,22 @@ mod tests {
         assert_eq!(inspect_codex(home, exe), HookInstallStatus::Ready);
         assert_eq!(inspect_antigravity(home, exe), HookInstallStatus::Ready);
 
+        // Antigravity lifecycle events must be flat handler arrays, while tool
+        // events stay grouped under `{ matcher, hooks }`.
+        let agy_doc = read_json_object(&agy_hooks_path(home)).unwrap();
+        let agy_bundle = agy_doc[ANTIGRAVITY_BUNDLE_KEY].as_object().unwrap();
+        for event in ["SessionStart", "PreInvocation", "PostInvocation", "Stop"] {
+            let first = &agy_bundle[event].as_array().unwrap()[0];
+            assert_eq!(first["type"], "command");
+            assert!(first["command"].as_str().is_some());
+            assert!(first.get("hooks").is_none());
+        }
+        for event in ["PreToolUse", "PostToolUse"] {
+            let first = &agy_bundle[event].as_array().unwrap()[0];
+            assert_eq!(first["matcher"], ".*");
+            assert!(first["hooks"][0]["command"].as_str().is_some());
+        }
+
         // User's custom Claude hook and theme must survive.
         let claude_doc = read_json_object(&claude_path).unwrap();
         assert_eq!(claude_doc["theme"], "dark");
@@ -663,5 +694,34 @@ mod tests {
         assert_eq!(inspect_claude(home, exe), HookInstallStatus::Missing);
         assert_eq!(inspect_codex(home, exe), HookInstallStatus::Missing);
         assert_eq!(inspect_antigravity(home, exe), HookInstallStatus::Missing);
+    }
+
+    #[test]
+    fn legacy_grouped_antigravity_lifecycle_hooks_report_outdated() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        fs::create_dir_all(home.join(".gemini/antigravity-cli")).unwrap();
+        let exe = "/usr/local/bin/okou-node";
+        let path = agy_hooks_path(home);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut bundle = Map::new();
+        bundle.insert("enabled".into(), Value::Bool(true));
+        for &event in ANTIGRAVITY_EVENTS {
+            let cmd = relay_command(exe, Harness::Antigravity, Some(event));
+            let entry = if agy_event_is_grouped(event) {
+                json!([{ "matcher": ".*", "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }] }])
+            } else {
+                json!([{ "hooks": [{ "type": "command", "command": cmd, "timeout": 10 }] }])
+            };
+            bundle.insert(event.into(), entry);
+        }
+        let mut root = Map::new();
+        root.insert(ANTIGRAVITY_BUNDLE_KEY.into(), Value::Object(bundle));
+        write_json_atomic(&path, &Value::Object(root)).unwrap();
+
+        assert_eq!(inspect_antigravity(home, exe), HookInstallStatus::Outdated);
+
+        install_antigravity(home, exe).unwrap();
+        assert_eq!(inspect_antigravity(home, exe), HookInstallStatus::Ready);
     }
 }

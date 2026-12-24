@@ -1589,8 +1589,8 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
               sessionId: "sess-clean",
               cwd: local.path,
               status: "running",
-              startedAtMs: now() - 5000,
-              updatedAtMs: now(),
+              startedAtMs: now() - 65_000,
+              updatedAtMs: now() - 65_000,
               activity: "Reading docs/readme.md",
               canApprove: true,
               subagents: [],
@@ -1606,7 +1606,9 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
   });
 
   // Smart default selects Agents automatically when working tree is clean and an agent is active.
+  // Session elapsed time reflects updatedAtMs even when there are no pending approvals.
   await screen.findByText("Reading docs/readme.md");
+  expect(screen.getByText("1m")).toBeInTheDocument();
   await expect(findFastControl("radio", /Agents/)).resolves.toHaveAttribute(
     "aria-checked",
     "true",

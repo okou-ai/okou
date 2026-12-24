@@ -118,7 +118,7 @@ impl Hub {
     }
 
     /// Ingest a non-blocking status event (or replay from spool).
-    /// Returns optional `(session_key, transcript_path)` when a Stop event
+    /// Returns optional `(session_key, transcript_path)` when an event
     /// should trigger an async transcript summary lookup.
     pub fn ingest_status(&self, env: &RelayEnvelope) -> Option<(String, String)> {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -127,9 +127,11 @@ impl Hub {
         } else {
             now_ms()
         };
-        let (key, transcript) = apply_event(&mut guard, env, observed, None);
-        self.bump_locked(&mut guard);
-        transcript.map(|t| (key, t))
+        let outcome = apply_event(&mut guard, env, observed, None);
+        if outcome.changed {
+            self.bump_locked(&mut guard);
+        }
+        outcome.transcript_path.map(|t| (outcome.session_key, t))
     }
 
     /// Register a pending approval hold for a Claude Code or Codex `PermissionRequest`.
@@ -145,7 +147,7 @@ impl Hub {
         };
         let approval_id = format!("apv_{}", uuid::Uuid::new_v4().simple());
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let (session_key, _) = apply_event(&mut guard, env, observed, Some(&approval_id));
+        let session_key = apply_event(&mut guard, env, observed, Some(&approval_id)).session_key;
 
         let cwd = guard
             .sessions
@@ -489,22 +491,26 @@ fn record_resolution(
     }
 }
 
+struct ApplyOutcome {
+    session_key: String,
+    changed: bool,
+    transcript_path: Option<String>,
+}
+
 fn apply_event(
     inner: &mut Inner,
     env: &RelayEnvelope,
     observed_at_ms: u64,
     _pending_approval_id: Option<&str>,
-) -> (String, Option<String>) {
+) -> ApplyOutcome {
     let payload = &env.payload;
 
     // Antigravity subagents share `rootConversationId` with their parent session.
     if env.harness == Harness::Antigravity
         && let (Some(conv_id), Some(root_id)) = (
-            str_field(payload, "conversationId"),
-            str_field(payload, "rootConversationId"),
+            non_empty_str_field(payload, "conversationId"),
+            non_empty_str_field(payload, "rootConversationId"),
         )
-        && !conv_id.is_empty()
-        && !root_id.is_empty()
         && conv_id != root_id
     {
         let parent_key = format!("antigravity:{root_id}");
@@ -533,11 +539,28 @@ fn apply_event(
                     });
             }
             parent.updated_at_ms = observed_at_ms;
-            return (parent_key, None);
+            return ApplyOutcome {
+                session_key: parent_key,
+                changed: true,
+                transcript_path: None,
+            };
         }
     }
 
-    let session_id = extract_session_id(env.harness, payload);
+    // `agy` runs statusLine during startup/auth before a conversation exists
+    // (`conversation_id: ""`). Ignore empty-ID StatusLine frames so they do
+    // not leave a blank ghost session alongside the real conversation UUID.
+    let session_id = match extract_session_id_opt(env.harness, payload) {
+        Some(id) => id,
+        None if env.event == "StatusLine" => {
+            return ApplyOutcome {
+                session_key: String::new(),
+                changed: false,
+                transcript_path: None,
+            };
+        }
+        None => "default".to_string(),
+    };
     let key = format!("{}:{session_id}", env.harness.as_str());
     let raw_cwd = extract_cwd(env.harness, payload);
     let cwd = if raw_cwd.is_empty() {
@@ -551,8 +574,12 @@ fn apply_event(
     };
 
     if env.event == "SessionEnd" {
-        inner.sessions.remove(&key);
-        return (key, None);
+        let removed = inner.sessions.remove(&key).is_some();
+        return ApplyOutcome {
+            session_key: key,
+            changed: removed,
+            transcript_path: None,
+        };
     }
 
     // Claude PostToolBatch / PostToolUse releases any stale PermissionRequest on this session.
@@ -584,6 +611,7 @@ fn apply_event(
         }
     }
 
+    let is_new = !inner.sessions.contains_key(&key);
     let record = inner
         .sessions
         .entry(key.clone())
@@ -600,33 +628,61 @@ fn apply_event(
             subagents: HashMap::new(),
         });
 
+    let cwd_changed = !cwd.is_empty() && record.cwd != cwd;
     if !cwd.is_empty() {
         record.cwd = cwd;
     }
     if env.ppid > 1 {
         record.agent_pid = env.ppid;
     }
+
+    if env.event == "StatusLine" {
+        let mut changed = is_new || cwd_changed;
+        if str_field(payload, "agent_state") == Some("idle")
+            && matches!(
+                record.status,
+                SessionStatus::Running | SessionStatus::WaitingApproval
+            )
+        {
+            record.status = SessionStatus::Idle;
+            changed = true;
+        }
+        let mut transcript = None;
+        if record.activity.is_empty() {
+            if let Some(title) = non_empty_str_field(payload, "conversation_title") {
+                record.activity = truncate_chars(title, MAX_ACTIVITY_CHARS);
+                changed = true;
+            } else if is_new {
+                transcript = non_empty_str_field(payload, "transcript_path")
+                    .or_else(|| non_empty_str_field(payload, "transcriptPath"))
+                    .map(str::to_string);
+            }
+        }
+        if changed {
+            record.updated_at_ms = observed_at_ms;
+        }
+        return ApplyOutcome {
+            session_key: key,
+            changed,
+            transcript_path: transcript,
+        };
+    }
+
     record.updated_at_ms = observed_at_ms;
 
     match env.event.as_str() {
         "SessionStart" => {
             record.status = SessionStatus::Idle;
         }
-        "StatusLine" => {
-            if str_field(payload, "agent_state") == Some("idle") {
-                record.status = SessionStatus::Idle;
-            }
-        }
         "UserPromptSubmit" | "PreInvocation" => {
             if record.status != SessionStatus::Running {
                 record.started_at_ms = observed_at_ms;
             }
             record.status = SessionStatus::Running;
-            if let Some(prompt) = str_field(payload, "prompt")
-                .or_else(|| str_field(payload, "lastUserInput"))
-                .filter(|p| !p.trim().is_empty())
+            if let Some(prompt) = non_empty_str_field(payload, "prompt")
+                .or_else(|| non_empty_str_field(payload, "lastUserInput"))
             {
-                record.activity = truncate_chars(prompt.trim(), MAX_ACTIVITY_CHARS);
+                record.activity = truncate_chars(prompt, MAX_ACTIVITY_CHARS);
             }
         }
         "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "PostToolBatch"
@@ -651,14 +707,14 @@ fn apply_event(
             );
         }
         "SubagentStart" => {
-            let sub_id = str_field(payload, "agent_id")
-                .or_else(|| str_field(payload, "subagent_id"))
-                .or_else(|| str_field(payload, "tool_use_id"))
+            let sub_id = non_empty_str_field(payload, "agent_id")
+                .or_else(|| non_empty_str_field(payload, "subagent_id"))
+                .or_else(|| non_empty_str_field(payload, "tool_use_id"))
                 .unwrap_or("subagent")
                 .to_string();
-            let sub_name = str_field(payload, "agent_type")
-                .or_else(|| str_field(payload, "subagent_type"))
-                .or_else(|| str_field(payload, "description"))
+            let sub_name = non_empty_str_field(payload, "agent_type")
+                .or_else(|| non_empty_str_field(payload, "subagent_type"))
+                .or_else(|| non_empty_str_field(payload, "description"))
                 .unwrap_or(&sub_id)
                 .to_string();
             record.subagents.insert(
@@ -672,9 +728,9 @@ fn apply_event(
             );
         }
         "SubagentStop" => {
-            if let Some(sub_id) = str_field(payload, "agent_id")
-                .or_else(|| str_field(payload, "subagent_id"))
-                .or_else(|| str_field(payload, "tool_use_id"))
+            if let Some(sub_id) = non_empty_str_field(payload, "agent_id")
+                .or_else(|| non_empty_str_field(payload, "subagent_id"))
+                .or_else(|| non_empty_str_field(payload, "tool_use_id"))
             {
                 record.subagents.remove(sub_id);
             } else {
@@ -686,61 +742,99 @@ fn apply_event(
             record.subagents.clear();
         }
         "Stop" | "StopFailure" => {
-            record.status = if env.event == "StopFailure" {
+            let is_error = env.event == "StopFailure"
+                || (env.harness == Harness::Antigravity
+                    && str_field(payload, "terminationReason") == Some("ERROR"));
+            record.status = if is_error {
                 SessionStatus::Error
             } else {
                 SessionStatus::Done
             };
             record.subagents.clear();
-            if let Some(msg) = str_field(payload, "last_assistant_message")
-                .or_else(|| str_field(payload, "assistantMessage"))
-                .filter(|m| !m.trim().is_empty())
-            {
-                record.activity = truncate_chars(msg.trim(), MAX_ACTIVITY_CHARS);
-                return (key, None);
+            if is_error && let Some(err_msg) = non_empty_str_field(payload, "error") {
+                record.activity = truncate_chars(err_msg, MAX_ACTIVITY_CHARS);
+                return ApplyOutcome {
+                    session_key: key,
+                    changed: true,
+                    transcript_path: None,
+                };
             }
-            let transcript = str_field(payload, "transcript_path")
-                .or_else(|| str_field(payload, "transcriptPath"))
-                .filter(|p| !p.trim().is_empty())
+            if let Some(msg) = non_empty_str_field(payload, "last_assistant_message")
+                .or_else(|| non_empty_str_field(payload, "assistantMessage"))
+            {
+                record.activity = truncate_chars(msg, MAX_ACTIVITY_CHARS);
+                return ApplyOutcome {
+                    session_key: key,
+                    changed: true,
+                    transcript_path: None,
+                };
+            }
+            let transcript = non_empty_str_field(payload, "transcript_path")
+                .or_else(|| non_empty_str_field(payload, "transcriptPath"))
                 .map(str::to_string);
-            return (key, transcript);
+            return ApplyOutcome {
+                session_key: key,
+                changed: true,
+                transcript_path: transcript,
+            };
         }
         _ => {}
     }
 
-    (key, None)
+    ApplyOutcome {
+        session_key: key,
+        changed: true,
+        transcript_path: None,
+    }
 }
 
 fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
 
-fn extract_session_id(harness: Harness, payload: &Value) -> String {
+fn non_empty_str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
+    str_field(value, key)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn extract_session_id_opt(harness: Harness, payload: &Value) -> Option<String> {
     match harness {
-        Harness::Antigravity => str_field(payload, "rootConversationId")
-            .or_else(|| str_field(payload, "conversationId"))
-            .or_else(|| str_field(payload, "conversation_id"))
-            .unwrap_or("default")
-            .to_string(),
-        Harness::Claude | Harness::Codex => str_field(payload, "session_id")
-            .or_else(|| str_field(payload, "thread_id"))
-            .unwrap_or("default")
-            .to_string(),
+        Harness::Antigravity => non_empty_str_field(payload, "rootConversationId")
+            .or_else(|| non_empty_str_field(payload, "conversationId"))
+            .or_else(|| non_empty_str_field(payload, "conversation_id"))
+            .map(str::to_string),
+        Harness::Claude | Harness::Codex => non_empty_str_field(payload, "session_id")
+            .or_else(|| non_empty_str_field(payload, "thread_id"))
+            .map(str::to_string),
     }
 }
 
+fn extract_session_id(harness: Harness, payload: &Value) -> String {
+    extract_session_id_opt(harness, payload).unwrap_or_else(|| "default".to_string())
+}
+
 fn extract_cwd(harness: Harness, payload: &Value) -> String {
-    if let Some(cwd) = str_field(payload, "cwd").filter(|s| !s.trim().is_empty()) {
+    if let Some(cwd) = non_empty_str_field(payload, "cwd") {
         return cwd.to_string();
     }
-    if harness == Harness::Antigravity
-        && let Some(first) = payload
+    if harness == Harness::Antigravity {
+        if let Some(first) = payload
             .get("workspacePaths")
             .and_then(Value::as_array)
             .and_then(|arr| arr.first())
             .and_then(Value::as_str)
-    {
-        return first.to_string();
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return first.to_string();
+        }
+        if let Some(workspace) = payload.get("workspace")
+            && let Some(dir) = non_empty_str_field(workspace, "project_dir")
+                .or_else(|| non_empty_str_field(workspace, "current_dir"))
+        {
+            return dir.to_string();
+        }
     }
     String::new()
 }
@@ -759,7 +853,11 @@ fn extract_tool_and_command(harness: Harness, payload: &Value) -> (String, Strin
                 a.get("CommandLine")
                     .or_else(|| a.get("command"))
                     .or_else(|| a.get("Path"))
+                    .or_else(|| a.get("AbsolutePath"))
                     .or_else(|| a.get("TargetFile"))
+                    .or_else(|| a.get("FilePath"))
+                    .or_else(|| a.get("SearchPath"))
+                    .or_else(|| a.get("DirectoryPath"))
                     .or_else(|| a.get("Query"))
             })
             .and_then(Value::as_str)
@@ -841,6 +939,12 @@ fn extract_assistant_text(val: &Value) -> Option<String> {
                 return Some(text.to_string());
             }
         }
+    }
+    // Antigravity (`agy`) JSONL shape: {"type":"PLANNER_RESPONSE","content":"..."}
+    if val.get("type").and_then(Value::as_str) == Some("PLANNER_RESPONSE")
+        && let Some(text) = val.get("content").and_then(Value::as_str)
+    {
+        return Some(text.to_string());
     }
     // Codex / generic JSONL shape: {"role":"assistant","content":"..."} or {"type":"agent_message","text":"..."}
     if let Some(text) = val.get("text").and_then(Value::as_str)
@@ -1021,6 +1125,134 @@ mod tests {
         assert_eq!(
             snap.last_resolution.as_ref().map(|r| r.outcome),
             Some(ResolutionOutcome::Terminal)
+        );
+    }
+
+    #[test]
+    fn antigravity_statusline_ignores_empty_conversation_id_and_uses_title_without_duplicating() {
+        let hub = Hub::with_liveness_probe(|_| true);
+
+        // Startup StatusLine before any conversation exists emits empty conversation_id.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 1_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "session_id": "",
+                    "conversation_id": "",
+                    "agent_state": "authenticating"
+                }),
+            )
+        });
+        assert!(
+            hub.sessions_snapshot("/tmp/coffee-watch")
+                .sessions
+                .is_empty()
+        );
+
+        // Real conversation starts via PreInvocation with empty rootConversationId.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 2_000,
+            ..env(
+                Harness::Antigravity,
+                "PreInvocation",
+                json!({
+                    "rootConversationId": "",
+                    "conversationId": "conv-1",
+                    "cwd": "/tmp/coffee-watch",
+                    "lastUserInput": "Check espresso recipe"
+                }),
+            )
+        });
+        let running = hub.sessions_snapshot("/tmp/coffee-watch");
+        assert_eq!(running.sessions.len(), 1);
+        assert_eq!(running.sessions[0].key, "antigravity:conv-1");
+        assert_eq!(running.sessions[0].status, SessionStatus::Running);
+        assert_eq!(running.sessions[0].activity, "Check espresso recipe");
+
+        // Subsequent StatusLine on the same conversation keeps a single session,
+        // preserves existing activity, and does not reset updated_at_ms on no-op refreshes.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 5_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "conversation_id": "conv-1",
+                    "conversation_title": "Espresso recipe",
+                    "agent_state": "idle"
+                }),
+            )
+        });
+        let idle = hub.sessions_snapshot("/tmp/coffee-watch");
+        assert_eq!(idle.sessions.len(), 1);
+        assert_eq!(idle.sessions[0].status, SessionStatus::Idle);
+        assert_eq!(idle.sessions[0].activity, "Check espresso recipe");
+        assert_eq!(idle.sessions[0].updated_at_ms, 5_000);
+
+        let rev_before_noop = idle.revision;
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 9_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "conversation_id": "conv-1",
+                    "conversation_title": "Espresso recipe",
+                    "agent_state": "idle"
+                }),
+            )
+        });
+        let after_noop = hub.sessions_snapshot("/tmp/coffee-watch");
+        assert_eq!(after_noop.revision, rev_before_noop);
+        assert_eq!(after_noop.sessions[0].updated_at_ms, 5_000);
+
+        // Resumed session seen first via StatusLine populates activity from conversation_title.
+        hub.ingest_status(&RelayEnvelope {
+            observed_at_ms: 10_000,
+            ..env(
+                Harness::Antigravity,
+                "StatusLine",
+                json!({
+                    "cwd": "/tmp/coffee-watch",
+                    "conversation_id": "conv-2",
+                    "conversation_title": "Dial in grinder",
+                    "agent_state": "idle"
+                }),
+            )
+        });
+        let resumed = hub.sessions_snapshot("/tmp/coffee-watch");
+        let conv2 = resumed
+            .sessions
+            .iter()
+            .find(|s| s.session_id == "conv-2")
+            .expect("resumed session");
+        assert_eq!(conv2.activity, "Dial in grinder");
+    }
+
+    #[test]
+    fn reads_antigravity_planner_response_from_transcript_jsonl() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("transcript.jsonl");
+        std::fs::write(
+            &path,
+            concat!(
+                r#"{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"Checking","tool_calls":[{"name":"read_file"}]}"#,
+                "\n",
+                r#"{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","content":"Fixed the Antigravity hook format."}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+
+        let summary = read_last_assistant_summary(path.to_str().unwrap());
+        assert_eq!(
+            summary.as_deref(),
+            Some("Fixed the Antigravity hook format.")
         );
     }
 }
