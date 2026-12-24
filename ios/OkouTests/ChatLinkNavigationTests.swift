@@ -30,30 +30,47 @@ final class ChatLinkNavigationTests: XCTestCase {
     XCTAssertNil(try approval(in: "43"))
   }
 
-  func testOnlyCanonicalChatAndWorkflowLinksUseNativeNavigation() throws {
+  func testOnlyCanonicalChatLinksUseNativeNavigation() throws {
     let web = URL(string: "https://app.example.invalid")!
     let chat = web.appending(path: "chats/\(ChatLinkFixture.sourceID)")
     XCTAssertEqual(
       ChatLinkDestination(url: chat, webURL: web),
-      .thread(id: ChatLinkFixture.sourceID, runID: nil))
+      ChatLinkDestination(threadID: ChatLinkFixture.sourceID))
     XCTAssertEqual(
       ChatLinkDestination(
         url: URL(string: chat.absoluteString + "#run-\(ChatLinkFixture.runID(1))")!, webURL: web),
-      .thread(id: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(1)))
-    // External origins, external source links, and settings routes retain system handling.
+      ChatLinkDestination(threadID: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(1)))
+    // External origins and external source links retain system handling.
     for link in [
       chat.absoluteString + "?tracking=foreign", chat.absoluteString + "#run-invalid",
       chat.absoluteString.replacingOccurrences(of: "https://", with: "https://user@"),
       "https://app.example.invalid.evil/chats/\(ChatLinkFixture.sourceID)",
       "https://app.example.invalid:8443/chats/\(ChatLinkFixture.sourceID)",
-      "https://example.slack.com/archives/C1/p1",
-      "https://app.example.invalid/workflows/\(ChatLinkFixture.workflowID)/automations"
+      "https://example.slack.com/archives/C1/p1"
     ] {
       XCTAssertNil(ChatLinkDestination(url: try XCTUnwrap(URL(string: link)), webURL: web))
     }
   }
 
-  func testWorkflowAndRunLinksOpenNativeChatAndRestoreTheOriginalInput() async throws {
+  func testWorkflowSourceOpensWebAutomationSettingsOutsideNativeChatNavigation() throws {
+    let web = try XCTUnwrap(URL(string: "https://app.example.invalid"))
+    let message = ChatUserMessage(parts: [
+      .init(
+        type: "automation", workflowName: "Recurring source", workflowId: ChatLinkFixture.workflowID
+      ),
+      .init(type: "text", text: "Daily summary")
+    ])
+    let url = try XCTUnwrap(message.annotation?.sourceURL(webURL: web))
+    XCTAssertEqual(
+      url.absoluteString,
+      "https://app.example.invalid/workflows/\(ChatLinkFixture.workflowID)/automations")
+    XCTAssertNil(ChatLinkDestination(url: url, webURL: web))
+
+    let legacy = ChatUserMessage.Part(type: "automation", workflowName: "Recurring source")
+    XCTAssertNil(legacy.sourceURL(webURL: web))
+  }
+
+  func testChatAndRunLinksOpenNativeChatAndRestoreTheOriginalInput() async throws {
     let fixture = ChatLinkFixture()
     let store = fixture.workspace()
     defer { await store.close().value }
@@ -61,8 +78,8 @@ final class ChatLinkNavigationTests: XCTestCase {
     store.selectChat(ChatLinkFixture.homeID)
     try XCTUnwrap(store.selectedConversation).draft = "Keep my unsent reply"
 
-    let openedWorkflow = await store.openChatLink(.workflow(id: ChatLinkFixture.workflowID))
-    XCTAssertTrue(openedWorkflow)
+    let openedChat = await store.openChatLink(.init(threadID: ChatLinkFixture.sourceID))
+    XCTAssertTrue(openedChat)
     XCTAssertEqual(store.selectedThreadID, ChatLinkFixture.sourceID)
     let source = try XCTUnwrap(store.selectedConversation)
     await source.refresh()
@@ -89,7 +106,7 @@ final class ChatLinkNavigationTests: XCTestCase {
 
     // A second link in the current chat changes the reading target without losing the draft.
     let openedAnotherRun = await store.openChatLink(
-      .thread(id: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(8)))
+      .init(threadID: ChatLinkFixture.sourceID, runID: ChatLinkFixture.runID(8)))
     XCTAssertTrue(openedAnotherRun)
     let nextRun = try XCTUnwrap(store.selectedConversation)
     XCTAssertEqual(nextRun.readingPosition?.messageID, ChatLinkFixture.eventID(22))
@@ -106,13 +123,11 @@ final class ChatLinkNavigationTests: XCTestCase {
 
   func testLeavingOrClosingTheWorkspaceCancelsAPendingSourceNavigation() async throws {
     for close in [false, true] {
-      let started = expectation(description: "Workflow source lookup started")
+      let started = expectation(description: "Chat snapshot lookup started")
       let gate = HTTPResponseGate()
-      let fixture = ChatLinkFixture(workflow: { _ in
+      let fixture = ChatLinkFixture(beforeSnapshot: {
         started.fulfill()
         await gate.wait()
-        return ChatHTTPResponse(
-          body: "{\"automations\":[{\"chatThreadId\":\"\(ChatLinkFixture.sourceID)\"}]}")
       })
       let store = fixture.workspace()
       defer {
@@ -120,9 +135,7 @@ final class ChatLinkNavigationTests: XCTestCase {
         gate.open()
         await closing.value
       }
-      await store.refresh()
-      store.selectChat(ChatLinkFixture.homeID)
-      let opening = Task { await store.openChatLink(.workflow(id: ChatLinkFixture.workflowID)) }
+      let opening = Task { await store.openChatLink(.init(threadID: ChatLinkFixture.sourceID)) }
       await fulfillment(of: [started], timeout: 2)
       var closing: Task<Void, Never>?
       if close {
@@ -134,7 +147,7 @@ final class ChatLinkNavigationTests: XCTestCase {
       let opened = await opening.value
       await closing?.value
       XCTAssertFalse(opened)
-      XCTAssertEqual(store.selectedThreadID, close ? ChatLinkFixture.homeID : nil)
+      XCTAssertNil(store.selectedThreadID)
       XCTAssertNil(store.chatLinkError)
     }
   }
@@ -147,12 +160,12 @@ final class ChatLinkFixture: Sendable {
   let requests = HistoryRequests()
   let http: ChatHTTPFixture
 
-  init(workflow: ChatHTTPFixture.Handler? = nil) {
+  init(beforeSnapshot: (@Sendable () async -> Void)? = nil) {
     let count = 60
     let requests = requests
     http = ChatHTTPFixture.api(
       onHandledRequest: { request in
-        requests.values.withLock { $0.append("GET " + request.url!.path) }
+        requests.values.withLock { $0.append("\(request.httpMethod!) \(request.url!.path)") }
       },
       handler: { request in
         guard request.httpMethod == "GET" else { throw URLError(.unsupportedURL) }
@@ -172,13 +185,8 @@ final class ChatLinkFixture: Sendable {
         switch path {
         case "/api/v2/models", "/api/feature-switches/enabled":
           return try ModelHTTPFixtures.response(request)
-        case "/api/workflows/\(Self.workflowID)":
-          if let workflow { return try await workflow(request) }
-          return ChatHTTPResponse(
-            body: """
-              {"automations":[{"chatThreadId":"\(Self.sourceID)"},{"chatThreadId":"\(Self.sourceID)"}]}
-              """)
         case "/api/chat-threads/snapshot":
+          await beforeSnapshot?()
           let identities = [Self.homeID, Self.sourceID]
           let threads = identities.map { id in
             """
