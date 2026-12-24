@@ -43,8 +43,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
     private fun sampleFill(tag: String, xOffset: Dp? = null): Color {
         val pixels = compose.onNodeWithTag(tag).captureToImage().toPixelMap()
         val x =
-            if (xOffset != null) with(compose.density) { xOffset.roundToPx() }
-            else pixels.width / 2
+            if (xOffset != null) with(compose.density) { xOffset.roundToPx() } else pixels.width / 2
         return pixels[x, pixels.height / 2]
     }
 
