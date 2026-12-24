@@ -1,4 +1,4 @@
-import { command, computed, state, type State } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import {
   readDownloadBlob,
   type DownloadProgress,
@@ -39,8 +39,10 @@ type AttachmentDownload = {
   readonly onProgress?: DownloadProgress;
 };
 
+type TransferProgress = Computed<number | null>;
+
 // Each transfer removes its own measurement when its read ends.
-const transfers$ = state<ReadonlyMap<State<number | null>, string>>(new Map());
+const transfers$ = state<ReadonlyMap<TransferProgress, string>>(new Map());
 
 export const idleAttachmentProgress$ = computed((): number | null => {
   return null;
@@ -48,15 +50,15 @@ export const idleAttachmentProgress$ = computed((): number | null => {
 
 // Only registration and removal change this index. Each transfer publishes
 // measurements independently, even for overlapping reads of the same URL.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Map>
-export const attachmentDownloadProgress$ = computed((get) => {
-  const transfers = get(transfers$);
-  return new Map(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[]
-    Array.from(transfers, ([percent$, url]) => {
-      return [url, percent$] as const;
-    }),
-  );
+export const attachmentDownloadProgress$ = computed<
+  ReadonlyMap<string, TransferProgress>
+>((get) => {
+  const byUrl = new Map<string, TransferProgress>();
+  // Insertion order gives the most recently registered live transfer priority.
+  for (const [progress$, url] of get(transfers$)) {
+    byUrl.set(url, progress$);
+  }
+  return byUrl;
 });
 
 function hostedPublicationUrl(url: string): URL | null {
@@ -469,6 +471,9 @@ export const downloadAttachmentContent$ = command(
     signal: AbortSignal,
   ) => {
     const percent$ = state<number | null>(null);
+    const progress$ = computed((get) => {
+      return get(percent$);
+    });
     return await set(
       performAttachmentDownload$,
       {
@@ -477,21 +482,20 @@ export const downloadAttachmentContent$ = command(
           signal.throwIfAborted();
           set(percent$, percent);
           const transfers = get(transfers$);
-          if (!transfers.has(percent$)) {
-            set(transfers$, new Map(transfers).set(percent$, attachment.url));
+          if (!transfers.has(progress$)) {
+            set(transfers$, new Map(transfers).set(progress$, attachment.url));
           }
         },
       },
       audience,
       signal,
     ).finally(() => {
-      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<ReadonlyMap>
       set(transfers$, (current) => {
-        if (!current.has(percent$)) {
+        if (!current.has(progress$)) {
           return current;
         }
         const remaining = new Map(current);
-        remaining.delete(percent$);
+        remaining.delete(progress$);
         return remaining;
       });
     });
