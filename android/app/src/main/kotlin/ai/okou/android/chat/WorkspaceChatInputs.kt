@@ -15,6 +15,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -70,7 +71,6 @@ internal fun composerChromeProfiles(
             deviceId: String,
             isRequestCurrent: () -> Boolean,
         ): Flow<ComposerChromeProfileRead> = channelFlow {
-            send(ComposerChromeProfileRead.Loading)
             val active = AtomicBoolean(true)
             val publishLock = Any()
             val stop = CompletableDeferred<Unit>()
@@ -102,32 +102,57 @@ internal fun composerChromeProfiles(
                 if (stopped) stop.complete(Unit)
             }
 
+            fun retireWithoutUnavailable() {
+                val stopped = synchronized(publishLock) { active.compareAndSet(true, false) }
+                if (stopped) stop.complete(Unit)
+            }
+
             if (!current()) {
-                invalidate()
+                send(ComposerChromeProfileRead.Unavailable)
                 return@channelFlow
             }
 
-            val invalidationJob = launch {
-                deviceInvalidations.collect { invalidate() }
-            }
-            val switchJob = launch {
-                switches.snapshot.collect { snapshot ->
-                    if (!authorized() || snapshot[ChromeExtensionSwitch] != true) {
-                        invalidate()
+            // Subscribe before emitting Loading or starting work so hot invalidations cannot race.
+            val invalidationJob =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    deviceInvalidations.collect { invalidate() }
+                }
+            val switchJob =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    switches.snapshot.collect { snapshot ->
+                        if (!authorized() || snapshot[ChromeExtensionSwitch] != true) {
+                            invalidate()
+                        }
                     }
                 }
-            }
-            val expiryJob = launch {
-                val deadline = grantExpiry.await()
-                while (true) {
-                    val currentTime = now()
-                    if (currentTime >= deadline) {
-                        invalidate()
-                        break
+            val expiryJob =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    val deadline = grantExpiry.await()
+                    while (true) {
+                        val currentTime = now()
+                        if (currentTime >= deadline) {
+                            invalidate()
+                            break
+                        }
+                        delay(minOf(1.minutes, deadline - currentTime))
                     }
-                    delay(minOf(1.minutes, deadline - currentTime))
                 }
+            val publishedLoading =
+                synchronized(publishLock) {
+                    if (active.get()) {
+                        trySend(ComposerChromeProfileRead.Loading)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            if (!publishedLoading) {
+                invalidationJob.cancel()
+                switchJob.cancel()
+                expiryJob.cancel()
+                return@channelFlow
             }
+
             val workJob = launch {
                 try {
                     val directory = computers.listDevices()
@@ -164,7 +189,10 @@ internal fun composerChromeProfiles(
                     }
                     val requestCurrent =
                         withContext(Dispatchers.Main.immediate) { isRequestCurrent() }
-                    if (!requestCurrent) return@launch
+                    if (!requestCurrent) {
+                        retireWithoutUnavailable()
+                        return@launch
+                    }
                     val published =
                         synchronized(publishLock) {
                             if (active.get() && current()) {
@@ -176,8 +204,8 @@ internal fun composerChromeProfiles(
                         }
                     if (!published) invalidate()
                 } catch (cancelled: CancellationException) {
-                    if (currentCoroutineContext().isActive && !current()) {
-                        invalidate()
+                    if (currentCoroutineContext().isActive) {
+                        if (!current()) invalidate() else retireWithoutUnavailable()
                     }
                     throw cancelled
                 } catch (error: Exception) {

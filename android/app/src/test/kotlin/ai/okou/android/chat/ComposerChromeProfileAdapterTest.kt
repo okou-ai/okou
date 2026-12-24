@@ -407,4 +407,46 @@ internal class ComposerChromeProfileAdapterTest {
             }
         }
     }
+
+    @Test
+    fun invalidationUponLoadingAndRetiredRequestStopObservationCleanly() {
+        val directoryGate = CompletableDeferred<Unit>()
+        withAdapter(
+            devices = {
+                directoryGate.await()
+                listOf(allowedDevice())
+            },
+        ) { adapter, _, invalidations, _ ->
+            adapter.ensureEnabled()
+            val earlyStates = mutableListOf<ComposerChromeProfileRead>()
+            val earlyJob = launch {
+                adapter.observeProfiles(MentionDeviceId).collect { read ->
+                    earlyStates += read
+                    if (read == ComposerChromeProfileRead.Loading) {
+                        assertTrue(invalidations.tryEmit(ChatChanges(remoteDevices = true)))
+                    }
+                }
+            }
+            try {
+                runCurrent()
+                assertEquals(
+                    listOf(
+                        ComposerChromeProfileRead.Loading,
+                        ComposerChromeProfileRead.Unavailable,
+                    ),
+                    earlyStates,
+                )
+                assertTrue(earlyJob.isCompleted)
+            } finally {
+                earlyJob.cancel()
+            }
+
+            directoryGate.complete(Unit)
+            val retiredStates = mutableListOf<ComposerChromeProfileRead>()
+            adapter
+                .observeProfiles(MentionDeviceId, isRequestCurrent = { false })
+                .collect(retiredStates::add)
+            assertEquals(listOf(ComposerChromeProfileRead.Loading), retiredStates)
+        }
+    }
 }
