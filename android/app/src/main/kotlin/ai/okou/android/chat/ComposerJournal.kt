@@ -160,6 +160,10 @@ data class ComposerEntry(
 @Serializable
 data class DraftSendDestination(val projectId: String? = null, val projectName: String? = null)
 
+// An explicit Outside projects choice also overrides a project supplied by the entry point.
+internal fun ComposerEntry.destinationFor(target: ComposerTarget): DraftSendDestination =
+    sendDestination ?: DraftSendDestination(target.projectId)
+
 @Serializable
 data class DraftVisualization(
     val selection: VisualizationSelection,

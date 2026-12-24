@@ -1458,7 +1458,7 @@ internal class ChatComposerOwner(
         )
             return false
         val selected = current.sendDestination
-        val effectiveProjectId = if (selected != null) selected.projectId else target.projectId
+        val effectiveProjectId = current.destinationFor(target).projectId
         fun needsRecovery(id: String): Boolean =
             id !in journal.awaitingProjectChildren && isDeleted(id)
         val deletedProjectId =
@@ -1662,7 +1662,7 @@ internal class ChatComposerOwner(
                 .let { input ->
                     if (target.threadId != null) input
                     else {
-                        val choice = entry.sendDestination ?: DraftSendDestination(target.projectId)
+                        val choice = entry.destinationFor(target)
                         val model = draftModel?.applyTo(CreateThreadRequest(), options)
                         val destination =
                             when {

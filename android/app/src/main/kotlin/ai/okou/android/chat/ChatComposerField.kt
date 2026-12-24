@@ -311,11 +311,12 @@ internal class ComposerTextController(
 private data class ComposerSendContext(
     val target: ComposerTarget,
     val draftKey: String,
-    val projectChoice: DraftSendDestination?,
+    val destination: DraftSendDestination,
     val contextVersion: String?,
 ) {
     fun matchesDraft(state: ComposerState): Boolean =
-        state.draftKey(target) == draftKey && state.entry(target).sendDestination == projectChoice
+        state.draftKey(target) == draftKey &&
+            state.entry(target).destinationFor(target) == destination
 }
 
 private class AttachmentSendConfirmation(
@@ -427,7 +428,7 @@ internal fun ChatComposerField(
         !imeVisible || window.height.dp - imeHeight >= OpenSurfaceMinimumVisibleHeight
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
-    val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
+    val selectedDestination = entry.destinationFor(target)
     var destinationPanel by
         if (sendProjects != null) rememberComposerDestinationPanel(target.key)
         else remember { mutableStateOf<ComposerDestinationPanel?>(null) }
@@ -881,8 +882,7 @@ internal fun ChatComposerField(
         onBack = ::dismissSuggestions,
     )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
-    val sendContext =
-        ComposerSendContext(target, draftKey, entry.sendDestination, sendContextVersion)
+    val sendContext = ComposerSendContext(target, draftKey, selectedDestination, sendContextVersion)
     var attachmentConfirmation by
         remember(model, sendContext) { mutableStateOf<AttachmentSendConfirmation?>(null) }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }

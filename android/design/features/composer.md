@@ -561,9 +561,10 @@ clipboard/drag grants survive slow uploads or cold start).
 
 Only the active editor can start a send. A tap or confirmation from a covered,
 departing or replaced editor cannot send the draft now on screen. Changing
-the selected project keeps the draft but cancels pending taps and attachment
-confirmations. This also applies when a deleted project’s draft returns to
-the workspace. Opening a draft attachment preview immediately blocks sending
+the selected project keeps the draft but cancels pending taps, attachment
+confirmations and automatic sending of a voice clip. The clip stays in the
+draft. This also applies when a deleted project’s draft returns to the
+workspace. Opening a draft attachment preview immediately blocks sending
 and retrying, including when a reply fork shows the preview in a dialog.
 Returning to a draft keeps its unsent content. Leaving after submission lets
 that send finish for its original destination.
