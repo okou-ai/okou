@@ -185,23 +185,27 @@ test(
   },
 );
 
-test(
-  "AGY capture fails when a background redirect leaves the HTTPS tunnel",
-  { timeout: 30_000 },
-  async ({ signal }) => {
-    const target = "http://quota.invalid/summary";
-    await assert.rejects(
-      prompt(signal, reconnect, {
-        redirect(pathname) {
-          if (pathname === quotaPath) {
-            return `${target}?ignored=1`;
-          }
-        },
-      }),
-      { message: `Unhandled CLI requests: POST ${target}` },
-    );
-  },
-);
+for (const [target, expected] of [
+  ["http://quota.invalid/summary", "POST http://quota.invalid/summary"],
+  ["https://quota.invalid/summary", "CONNECT quota.invalid:443"],
+]) {
+  test(
+    `AGY capture fails on an unhandled background redirect to ${target}`,
+    { timeout: 30_000 },
+    async ({ signal }) => {
+      await assert.rejects(
+        prompt(signal, reconnect, {
+          redirect(pathname) {
+            if (pathname === quotaPath) {
+              return `${target}?ignored=1`;
+            }
+          },
+        }),
+        { message: `Unhandled CLI requests: ${expected}` },
+      );
+    },
+  );
+}
 
 test(
   "AGY capture reports a model selection failure alongside a missing fixture",

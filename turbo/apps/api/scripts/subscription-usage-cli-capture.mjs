@@ -16,7 +16,7 @@ import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { clearTimeout, setTimeout } from "node:timers";
-import { createSecureContext, TLSSocket } from "node:tls";
+import { checkServerIdentity, createSecureContext, TLSSocket } from "node:tls";
 import { fileURLToPath, URL } from "node:url";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -437,11 +437,7 @@ async function withConnectMitmProxy(tlsMaterial, options, capture) {
   });
 
   proxyServer.on("connect", (req, clientSocket, head) => {
-    sockets.add(clientSocket);
-    clientSocket.once("close", () => {
-      sockets.delete(clientSocket);
-    });
-    const targetHost = (req.url ?? "").replace(/:443$/, "");
+    const target = new URL(`https://${req.url}`);
     clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
     if (head.length > 0) {
       clientSocket.unshift(head);
@@ -451,7 +447,14 @@ async function withConnectMitmProxy(tlsMaterial, options, capture) {
       isServer: true,
       secureContext: tlsMaterial.secureContext,
     });
-    tlsSocket.__targetHost = targetHost;
+    // AGY can ignore a certificate mismatch before sending any HTTP request.
+    if (
+      strict &&
+      checkServerIdentity(target.hostname, tlsSocket.getCertificate())
+    ) {
+      unhandled.add(`CONNECT ${target.hostname}:${target.port || 443}`);
+    }
+    tlsSocket.__targetHost = target.host;
     sockets.add(tlsSocket);
     tlsSocket.once("close", () => {
       sockets.delete(tlsSocket);
