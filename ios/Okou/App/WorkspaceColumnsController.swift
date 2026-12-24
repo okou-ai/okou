@@ -4,6 +4,7 @@ import UIKit
 /// navigation controller stays attached, including its keyboard, edit selection and sheets.
 final class WorkspaceColumnsController: UIViewController {
   let navigation = WorkspaceNavigationController()
+  var display = WorkspaceDisplay()
   var reconcile: ((SidebarInteraction.Layout) -> UIViewController?)?
   private let separator = UIView()
   private weak var leading: UIViewController?
@@ -22,6 +23,9 @@ final class WorkspaceColumnsController: UIViewController {
     super.viewDidLayoutSubviews()
     let bounds = view.bounds
     guard !bounds.isEmpty else { return }
+    // Do not replace the stack in the middle of a swipe, including a cancelled one.
+    // didShow requests another layout once the transition settles.
+    guard navigation.popPan.transition == nil else { return }
     let layout = columnLayout
     let list = reconcile?(layout.mode)
     if let list, list.parent == nil {
@@ -46,17 +50,12 @@ final class WorkspaceColumnsController: UIViewController {
   }
 
   private var columnLayout: WorkspaceColumns {
-    var division: CGRect?
-    var verticalBar = false
-    if #available(iOS 27.1, *) {
-      division = view.reservedRegions(kind: .division).first?.frame
-      verticalBar = traitCollection.verticalBarEdge != .unspecified
-    }
-    return WorkspaceColumns(
-      bounds: view.bounds, insets: view.safeAreaInsets, division: division,
-      regular: traitCollection.horizontalSizeClass == .regular,
+    WorkspaceColumns(
+      bounds: view.bounds, insets: view.safeAreaInsets, division: display.division,
+      regular: display.regular,
       accessibility: traitCollection.preferredContentSizeCategory.isAccessibilityCategory,
-      verticalBar: verticalBar, rtl: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
+      verticalBar: display.barEdge != nil,
+      rtl: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
       scale: traitCollection.displayScale)
   }
 }

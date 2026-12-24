@@ -21,6 +21,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
 
   func updateUIViewController(_ container: WorkspaceColumnsController, context: Context) {
     let navigation = container.navigation
+    container.display = context.environment.workspaceDisplay
     let coordinator = context.coordinator
     updatePages(coordinator, environment: context.environment)
     let onDeck = sidebar.path.last == .forYou
@@ -37,8 +38,10 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
         .environment(\.self, environment))
     coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
     coordinator.chat.rootView = AnyView(
-      chat().environment(\.self, environment)
-        .environment(\.workspaceChatPresentation, coordinator.presentation))
+      chat()
+        .environment(\.workspaceChatPresentation, coordinator.presentation)
+        .environment(\.chatReadingHeight, environment.workspaceDisplay.readingHeight)
+        .environment(\.self, environment))
   }
 
   static func dismantleUIViewController(
@@ -66,7 +69,9 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       let presentation = WorkspaceChatPresentation()
       self.sidebar = sidebar
       self.presentation = presentation
-      presentation.sidebar = sidebar
+      presentation.didBeginEditing = { [weak sidebar] in
+        if let sidebar, sidebar.hasListColumn && sidebar.isOpen { sidebar.setOpen(false) }
+      }
       chat = WorkspaceChatHostingController(presentation: presentation)
       forYou.view.backgroundColor = UIColor(ForYouCover.ground)
       // The chat's keyboard must not move the sidebar's list or footer during navigation.
@@ -141,8 +146,8 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       // Commit a gesture only after UIKit settles. A cancelled swipe keeps the same visit,
       // and a newer notification or deep link still gets its turn in the next layout.
       if sidebar.path == pathAtTransitionStart {
-        let settled: [WorkspacePage] = navigationController.viewControllers.compactMap {
-          controller in
+        let stack = navigationController.viewControllers
+        let settled: [WorkspacePage] = stack.compactMap { controller in
           if controller === list { return nil }
           return controller === forYou ? .forYou : .chat
         }

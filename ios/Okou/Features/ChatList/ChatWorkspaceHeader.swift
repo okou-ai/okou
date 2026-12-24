@@ -2,13 +2,6 @@ import CCStateSwiftUI
 import ChatDomain
 import SwiftUI
 
-extension EnvironmentValues {
-  var workspaceBarEdge: HorizontalEdge? {
-    if #available(iOS 27.1, *) { return toolbarVerticalEdge }
-    return nil
-  }
-}
-
 /// Keep the same glass controls and native menu on both axes. Selection mode needs
 /// a horizontal bar for its count, including when the system prefers a vertical bar.
 struct ChatWorkspaceHeader: View {

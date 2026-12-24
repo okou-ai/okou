@@ -8,7 +8,7 @@ final class WorkspaceChatPresentation {
   private(set) var allowsFocus = false
   private(set) var isTransitioning = false
   private(set) var keepsComposerExpanded = false
-  @ObservationIgnored weak var sidebar: SidebarInteraction?
+  @ObservationIgnored var didBeginEditing: (() -> Void)?
   @ObservationIgnored private weak var focusedInput: ComposerTextView?
   @ObservationIgnored private weak var deferredInput: ComposerTextView?
   @ObservationIgnored private weak var departingInput: ComposerTextView?
@@ -20,7 +20,7 @@ final class WorkspaceChatPresentation {
   func didFocus(_ input: ComposerTextView) {
     focusedInput = input
     // Editing a detail first shown alongside the list should keep it in front on collapse.
-    if let sidebar, sidebar.hasListColumn && sidebar.isOpen { sidebar.setOpen(false) }
+    didBeginEditing?()
   }
 
   func beginTransition(showsChat: Bool) {

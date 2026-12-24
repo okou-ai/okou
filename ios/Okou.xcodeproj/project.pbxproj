@@ -154,6 +154,7 @@
 				Features/ChatDetail/ChatComposerLayout.swift,
 				Features/ChatDetail/ChatComposerPrimaryAction.swift,
 				Features/ChatDetail/ChatComposerTextInput.swift,
+				Features/ChatDetail/ChatReadingPane.swift,
 				Features/ChatDetail/ComposerAttachment.swift,
 				Features/ChatDetail/ComposerAttributedDocument.swift,
 				Features/ChatDetail/ComposerEditor.swift,

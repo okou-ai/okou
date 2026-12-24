@@ -182,6 +182,7 @@ struct AppRootView: View {
             workspaceID: workspaceID, userID: userID,
             accountError: $accountError, lifecycle: workspace, notifications: notifications
           )
+          .modifier(WorkspaceDisplayReader())
           .id(scopeID)
         } else {
           OkouColor.background.ignoresSafeArea()
@@ -225,8 +226,7 @@ private struct WorkspaceRootView: View {
   private var store: WorkspaceStore { lifecycle.store }
   private var sidebar: SidebarInteraction { store.sidebarInteraction }
   @State private var topContentHeight: CGFloat = 0
-  @Environment(\.workspaceBarEdge) private var barEdge
-  @State private var cameraClearance: CGFloat = 0
+  @Environment(\.workspaceDisplay) private var display
   @State private var taglineIndex = Int.random(in: 0..<64)
   @Binding private var accountError: String?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -319,7 +319,7 @@ private struct WorkspaceRootView: View {
   }
 
   private func chatPage(selected: ConversationStore?) -> some View {
-    let edge = selected?.sharing.isSelecting == true ? nil : barEdge
+    let edge = selected?.sharing.isSelecting == true ? nil : display.barEdge
     return Group {
       if let conversation = selected {
         WorkspaceChatDetail(
@@ -353,16 +353,8 @@ private struct WorkspaceRootView: View {
     .safeAreaInset(edge: edge ?? .trailing, alignment: .top, spacing: 0) {
       if edge != nil {
         ChatWorkspaceHeader(store: store, height: headerHeight, vertical: true)
-          .padding(.top, cameraClearance + OkouSpace.md)
+          .padding(.top, display.cameraClearance + OkouSpace.md)
       }
-    }
-    .onGeometryChange(for: CGFloat.self) { proxy in
-      guard #available(iOS 27.1, *), let edge else { return 0 }
-      return proxy.reservedRegions(kind: .occlusion).map(\.frame)
-        .filter { ($0.midX < proxy.size.width / 2) == (edge == .leading) }
-        .map(\.maxY).max() ?? 0
-    } action: {
-      cameraClearance = $0
     }
     .background { OkouColor.background.ignoresSafeArea() }
     .modifier(WorkspaceForkPresentation(store: store))
