@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -55,7 +56,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             text("Research").performClick()
             waitTag("chat_$CHAT_IN_PROJECT")
             tag("chat_$CHAT_IN_PROJECT").performClick()
-        } else text(str(R.string.chat_new_message)).performClick()
+        } else text(str(ChatListR.string.chat_new_message)).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
         if (!existingChat) destination(CHAT_PROJECT)
@@ -177,8 +178,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         awaitConversation { model.uiState.value.mentions(newChat) == listOf(replacement) }
         input.assertIsFocused()
         desc("Back").performClick()
-        waitExists(hasText(str(R.string.chat_new_message)))
-        text(str(R.string.chat_new_message)).performClick()
+        waitExists(hasText(str(ChatListR.string.chat_new_message)))
+        text(str(ChatListR.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         input().assertTextContains("Weekly", substring = true)
         sendButton().performClick()
@@ -232,8 +233,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun compactSearchExcludesPhonesAndUnlinkedComputersAndPicksTheBoundDevice() {
         app.contextGate.countDown()
-        waitExists(hasText(str(R.string.chat_new_message)))
-        text(str(R.string.chat_new_message)).performClick()
+        waitExists(hasText(str(ChatListR.string.chat_new_message)))
+        text(str(ChatListR.string.chat_new_message)).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         val input = input()
         input.performClick().performTextInput("@spare")
@@ -375,8 +376,8 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             (app.authentication as TestAuthentication).state.value =
                 testAuthenticationState(workspace = "org-b")
             awaitConversation { session.uiState.value.ready?.identity?.workspaceId == "org-b" }
-            waitExists(hasText(str(R.string.chat_new_message)))
-            text(str(R.string.chat_new_message)).performClick()
+            waitExists(hasText(str(ChatListR.string.chat_new_message)))
+            text(str(ChatListR.string.chat_new_message)).performClick()
             captureOwners()
             waitExists(hasTestTag("message_input") and isEnabled())
             input().performClick().performTextReplacement("@wee")

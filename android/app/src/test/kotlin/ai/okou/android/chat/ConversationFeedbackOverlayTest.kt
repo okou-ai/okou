@@ -83,16 +83,18 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
+        fixture.installArchiveCommands(thread)
         val clipboard = ConversationTestClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
         val feedback = SnackbarHostState()
-        val listState = mutableStateOf(ChatListUiState())
+        lateinit var chats: ChatListModel
         openOkouRoute(thread) { model, list ->
+            chats = model.list
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 WorkspaceChatFeedback(
                     chats = model.list,
                     history = model.history,
-                    listState = listState,
+                    listState = list,
                     listSnackbar = remember { SnackbarHostState() },
                     conversationSnackbar = feedback,
                     showChatList = false,
@@ -136,13 +138,11 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         assertEquals(reply, clipboard.clipText())
         compose.runOnIdle {
-            listState.value =
-                ChatListUiState(
-                    conversationUndo = ChatRowUndo(thread, ChatRowAction.MarkRead, sequence = 1L),
-                )
+            chats.performRowAction(thread, ChatRowAction.Archive, fromConversation = true)
             clipboard.rejection = RuntimeException(TransactionTooLargeException())
         }
         val undo = text("Undo")
+        waitText("Undo")
         undo.assertIsDisplayed()
         copy.performClick()
         val failure = text("Couldn’t copy reply.")
@@ -152,7 +152,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         waitText("Undo")
         compose.runOnIdle {
-            listState.value = ChatListUiState()
+            feedback.currentSnackbarData?.dismiss()
             clipboard.rejection = CancellationException("Copy cancelled")
         }
         copy.performClick()
@@ -395,9 +395,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
         waitIdle("model write rolled back") {
-            model.list.uiState.value.conversationModelEdits[CHAT_PERSONAL]
-                ?.failures
-                ?.isNotEmpty() == true
+            model.list.uiState.value.conversationModelEdits(CHAT_PERSONAL)?.hasFailures == true
         }
         partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())

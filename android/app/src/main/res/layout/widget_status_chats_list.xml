@@ -38,7 +38,7 @@
                 android:paddingTop="6dp"
                 android:paddingEnd="13dp"
                 android:paddingBottom="6dp"
-                android:src="@drawable/ic_edit_square"
+                android:src="@drawable/okou_ic_edit_square"
                 android:tint="@color/okou_widget_on_primary_container"
                 tools:ignore="UseAppTint" />
         </FrameLayout>

@@ -8,6 +8,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -543,9 +544,9 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         )
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitMainText("Open reply A", substring = true)
-            val renameLabel = app.getString(R.string.chat_rename_confirm)
+            val renameLabel = app.getString(ChatListR.string.chat_rename_confirm)
             desc("Chat actions").performClick()
-            val manageLabel = app.getString(R.string.chat_manage)
+            val manageLabel = app.getString(ChatListR.string.chat_manage)
             awaitMainMatch(hasText(manageLabel)).performClick()
             awaitMainMatch(hasText(renameLabel)).assertIsDisplayed()
             secondRunReady = true

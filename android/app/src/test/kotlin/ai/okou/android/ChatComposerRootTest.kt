@@ -1574,9 +1574,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         node(undo).gone()
         clickThrough(actions, text("Manage chat"))
         node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
-        awaitConversation {
-            ready.chats.uiState.value.rowActionFailures.any { !it.action.updatesChat }
-        }
+        awaitConversation { ready.chats.uiState.value.hasRowActionFailures }
         val secondError = hasText("Couldn’t update the read status.") and conversationHost
         node(failure).shown()
         node(secondError).gone()

@@ -32,7 +32,6 @@
     <string name="composer_message">Nachricht</string>
     <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
     <string name="composer_send_to">Senden an</string>
-    <string name="composer_use_project_name">Diesen Namen verwenden</string>
     <string name="composer_project_target_unavailable">Dieses Projekt ist nicht verfügbar. Wähle ein anderes Ziel.</string>
     <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
     <string name="composer_project_destination">%1$s. Senden an %2$s</string>

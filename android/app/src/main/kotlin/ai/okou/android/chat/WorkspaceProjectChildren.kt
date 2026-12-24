@@ -25,17 +25,6 @@ internal fun deleteWorkspaceProject(
     }
 }
 
-internal fun ProjectListUiState.isDeletedForDraft(id: String): Boolean {
-    if (isDeleting(id)) return true
-    if (source != ChatListSource.Network || phase != ChatReadPhase.Ready) return false
-    if (
-        creation?.id == id &&
-            (creation.phase.inProgress || creation.phase == ProjectCreatePhase.Unconfirmed)
-    )
-        return false
-    return rows.none { it.id == id }
-}
-
 internal fun ChatComposerModel.observeProjectDraftRecovery(
     target: ComposerTarget,
     chats: ChatListModel,

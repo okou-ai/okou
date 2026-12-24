@@ -144,4 +144,6 @@
     <string name="conversation_approval_loading">Loading request…</string>
     <string name="conversation_approval_continues">The chat will continue after confirmation.</string>
     <string name="conversation_action_cancel_request">Cancel request</string>
+    <string name="for_you">For you</string>
+    <string name="recovery_retry">Retry</string>
 </resources>

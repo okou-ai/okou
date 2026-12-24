@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.ChatThreadMetadata
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouModel
@@ -242,13 +243,18 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val inboxProject = awaitProjectBounds()
         assertEquals(OkouControl.listRow, forYou.bottom - forYou.top)
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
-        val showAll = text(label(R.string.chat_show_all))
+        val showAll = text(label(ChatListR.string.chat_show_all))
         showAll.assertDoesNotExist()
-        for (filter in listOf(R.string.chat_unread, R.string.chat_archived, R.string.chat_muted)) {
+        for (filter in
+            listOf(
+                ChatListR.string.chat_unread,
+                ChatListR.string.chat_archived,
+                ChatListR.string.chat_muted,
+            )) {
             selectFilter(filter)
             assertEquals(forYou, awaitForYouEntry())
             showAll.assertIsDisplayed()
-            if (filter == R.string.chat_unread)
+            if (filter == ChatListR.string.chat_unread)
                 assertEquals(inboxProject.top, awaitProjectBounds().top)
         }
         showAll.performClick()
@@ -268,10 +274,13 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             forYou.bottom - forYou.top > OkouControl.listRow,
         )
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
-        selectFilter(R.string.chat_unread)
+        selectFilter(ChatListR.string.chat_unread)
         assertEquals(forYou, awaitForYouEntry())
         assertEquals(inboxProject.top, awaitProjectBounds().top)
-        assertEquals(1, unmergedText(label(R.string.chat_show_all)).textLayoutResult().lineCount)
+        assertEquals(
+            1,
+            unmergedText(label(ChatListR.string.chat_show_all)).textLayoutResult().lineCount,
+        )
     }
 
     @Test

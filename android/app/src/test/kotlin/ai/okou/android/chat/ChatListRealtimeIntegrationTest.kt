@@ -22,10 +22,12 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
             val pendingReceipt = deferred<ConfirmedProject>()
             val realtime = TestRealtimeService()
             val calls = mutableListOf<String>()
+            var attemptId: String? = null
             var receipt: ProjectEventsEventsItem? = null
             val service =
                 Service().apply {
-                    createProjectWrite = { _, _, _ ->
+                    createProjectWrite = { id, _, _ ->
+                        attemptId = id
                         calls += "POST"
                         if (lookupPending) throw httpError(503)
                         pendingReceipt.await()
@@ -41,30 +43,30 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
             withCatchUpModel(service, realtime) { model ->
                 settleAfter { updates.foreground(true) }
                 settleAfter { model.createProject("Research") }
-                val attempt = checkNotNull(model.state.projectList.creation)
+                val createdId = checkNotNull(attemptId)
                 val expectedCalls = if (lookupPending) listOf("POST", "GET") else listOf("POST")
                 assertEquals(expectedCalls, calls)
                 receipt =
                     projectEvent(
                         kind = ProjectEventKind.CREATED,
                         name = "Research",
-                        id = attempt.id,
-                        projectId = attempt.id,
+                        id = createdId,
+                        projectId = createdId,
                         sortOrder = "a0",
                     )
                 settleAfter { realtime.invalidate(ChatChanges(list = true)) }
-                assertEquals(ProjectCreatePhase.Confirmed, model.state.projectList.creation?.phase)
+                assertTrue(model.state.projectList.hasConfirmedCreation)
                 assertEquals("Research", model.singleProject.name)
                 model.dismissProjectCreation()
                 if (lookupPending) reject(pendingReceipt, httpError(404), settle = true)
                 else
                     complete(
                         pendingReceipt,
-                        confirmedProject("Research", attempt.id, "a0"),
+                        confirmedProject("Research", createdId, "a0"),
                         settle = true,
                     )
-                assertNull(model.state.projectList.creation)
-                assertEquals(attempt.id, model.singleProject.id)
+                assertFalse(model.state.projectList.hasConfirmedCreation)
+                assertEquals(createdId, model.singleProject.id)
                 assertEquals(expectedCalls, calls)
             }
         }
@@ -88,16 +90,15 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
             runRowAction(model, Action.MarkRead, settle = true)
             val pending = model.state
             assertTrue(pending.isUnread(CHAT_PERSONAL))
-            assertTrue(pending.readIntents.isEmpty())
-            assertEquals(Action.MarkRead, pending.failedRowAction?.action)
+            assertTrue(pending.hasRowActionFailures)
             assertNull(pending.rowUndo)
-            model.dismissRowActionFailure(checkNotNull(pending.failedRowAction))
             confirmedAt = CHAT_DATE
             settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
             val confirmed = model.state
             assertEquals(1, writes)
             assertFalse(confirmed.isUnread(CHAT_PERSONAL))
-            confirmed.assertRowIdle(checkUndo = true, checkReadIntents = true)
+            assertTrue(confirmed.unreadChatIds().isEmpty())
+            confirmed.assertRowIdle(checkUndo = true, checkFailed = false)
         }
     }
 

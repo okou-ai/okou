@@ -8,6 +8,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.share.IncomingShare
@@ -213,7 +214,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         val message = str(R.string.for_you_read_failed)
         waitExists(hasText(message))
         val row = text(message).displayedBounds()
-        val topBar = text(str(R.string.for_you)).displayedBounds()
+        val topBar = text(str(UiR.string.for_you)).displayedBounds()
         assertTrue(row.top >= topBar.bottom)
         val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
         forYouApp.feed.cardsFailureStatus = null
@@ -320,7 +321,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
             (sessionOpening() as? OpeningWorkspace.Authorized)?.chats?.uiState?.value?.source ==
                 ChatListSource.Network
         }
-        val empty = str(R.string.chat_empty)
+        val empty = str(ChatListR.string.chat_empty)
         entry.assertIsDisplayed().assertIsEnabled()
         text(empty).assertDoesNotExist()
         compose.runOnIdle { forYouApp.projectResponse.complete(Unit) }
@@ -451,7 +452,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
             (sessionOpening() as? OpeningWorkspace.Authorized)?.chats?.uiState?.value?.listPhase ==
                 ChatReadPhase.Loading
         }
-        val loading = str(R.string.chat_loading)
+        val loading = str(ChatListR.string.chat_loading)
         waitExists(hasText(loading))
         entry.assertIsDisplayed().assertIsEnabled()
     }

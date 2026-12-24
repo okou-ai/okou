@@ -12,6 +12,7 @@ import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.designsystem.foundations.*
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.PaletteSelectionSheet
@@ -113,7 +114,9 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     enabled = true,
                     onClick = {},
                     modifier = Modifier.testTag("choice-action"),
-                    leading = { Icon(painterResource(R.drawable.ic_create_new_folder), null) },
+                    leading = {
+                        Icon(painterResource(UiR.drawable.okou_ic_create_new_folder), null)
+                    },
                     selectable = false,
                 )
                 OkouCheckRow(
@@ -500,7 +503,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val height = mutableStateOf(360.dp)
         compose.setOkouContent {
             ContentEmpty(
-                R.string.chat_empty_unread,
+                ChatListR.string.chat_empty_unread,
                 viewportHeight = height.value,
                 modifier = Modifier.width(300.dp).height(height.value).testTag("empty_viewport"),
                 horizontalInset = 16.dp,

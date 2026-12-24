@@ -25,6 +25,8 @@ fun Char.isWebWhitespace() =
         this in '\u2000'..'\u200a' ||
         this in " \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff"
 
+fun String.trimJsWhitespace(): String = trim(Char::isWebWhitespace)
+
 // The public schemas count Unicode code points. Most strings fit without a second pass.
 fun String.hasAtMostCodePoints(limit: Int): Boolean =
     length <= limit || codePointCount(0, length) <= limit

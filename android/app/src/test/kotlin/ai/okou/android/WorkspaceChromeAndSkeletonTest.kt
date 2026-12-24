@@ -9,6 +9,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.settings.*
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
@@ -683,7 +684,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         )
         assertDrawsKeyboardFocusOutline(
             hostTag = "conversation_overflow_host",
-            target = desc(compose.activity.getString(R.string.chat_actions)),
+            target = desc(compose.activity.getString(ChatListR.string.chat_actions)),
             targetArgb = onSurfaceArgb,
             message =
                 "ConversationToolbarActions overflow button should draw a keyboard focus outline",

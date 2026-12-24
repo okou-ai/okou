@@ -9,6 +9,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.restoreFocusIfKeyboard
@@ -54,7 +55,7 @@ internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocus
 internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OkouFloatingIconButton(
         icon = UiR.drawable.okou_ic_more_vert,
-        contentDescription = stringResource(R.string.chat_actions),
+        contentDescription = stringResource(ChatListR.string.chat_actions),
         onClick = onClick,
         modifier = modifier,
     )

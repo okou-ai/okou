@@ -32,7 +32,6 @@
     <string name="composer_message">Message</string>
     <string name="composer_empty_prompt">What can I help with?</string>
     <string name="composer_send_to">Send to</string>
-    <string name="composer_use_project_name">Use this name</string>
     <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
     <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
     <string name="composer_project_destination">%1$s. Send to %2$s</string>

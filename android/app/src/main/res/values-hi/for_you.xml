@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">आपके लिए</string>
     <string name="for_you_write">अपना निर्देश लिखें</string>
     <string name="for_you_feedback_title">Okou को कारण बताएँ। इससे आगे के सुझाव बेहतर होते हैं।</string>
     <string name="for_you_feedback_done">हो गया</string>
@@ -24,7 +23,6 @@
     <string name="for_you_loading">सुझाव लोड हो रहे हैं</string>
     <string name="for_you_draft_option">मौजूदा चैट में ड्राफ़्ट तैयार करें</string>
     <string name="for_you_new_option">नई चैट में भेजें</string>
-    <plurals name="for_you_unread"><item quantity="one">%s अपठित कार्ड</item><item quantity="other">%s अपठित कार्ड</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">लगातार %d बार ठीक से पूरा न होने पर हमने यह ऑटोमेशन रोक दिया। इससे आपको दोबारा चलने से पहले यह देखने का समय मिलता है कि क्या हुआ।</item><item quantity="other">लगातार %d बार ठीक से पूरा न होने पर हमने यह ऑटोमेशन रोक दिया। इससे आपको दोबारा चलने से पहले यह देखने का समय मिलता है कि क्या हुआ।</item></plurals>
     <string name="for_you_credit_expiry_week">खरीदे गए क्रेडिट 7 दिनों के भीतर समाप्त हो जाएंगे</string>
     <string name="for_you_credit_expiry_last_day">खरीदे गए क्रेडिट 24 घंटों के भीतर समाप्त हो जाएंगे</string>

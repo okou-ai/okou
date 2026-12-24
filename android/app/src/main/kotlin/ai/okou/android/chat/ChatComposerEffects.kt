@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.JournalEditor
@@ -96,12 +97,13 @@ internal fun resolveComposerDestination(
                             stringResource(R.string.composer_no_project)
                         } else {
                             projects.firstOrNull { it.id == projectId }?.name
-                                ?: stringResource(R.string.chat_project_name)
+                                ?: stringResource(ChatListR.string.chat_project_name)
                         }
                 ComposerDestination(
                     name,
                     when {
-                        selectedDestination.projectName != null -> R.drawable.ic_create_new_folder
+                        selectedDestination.projectName != null ->
+                            UiR.drawable.okou_ic_create_new_folder
                         projectId != null -> UiR.drawable.okou_ic_folder
                         else -> null
                     },
@@ -173,15 +175,13 @@ internal fun ComposerDestinationHost(
                     },
                 )
             is ComposerDestinationPanel.NewProject ->
-                CreateProjectDialog(
+                CreateProjectNameDialog(
                     panel.editor,
-                    phase = null,
                     create = {
                         model.selectDestination(target, DraftSendDestination(projectName = it))
                         destinationState.panel.value = null
                     },
                     dismiss = { destinationState.panel.value = null },
-                    useNameOnly = true,
                 )
             null -> Unit
         }

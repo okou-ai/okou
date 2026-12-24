@@ -106,6 +106,8 @@ include(":feature:banking")
 
 include(":feature:browser")
 
+include(":feature:chat-list")
+
 include(":feature:connectors")
 
 include(":feature:mail")

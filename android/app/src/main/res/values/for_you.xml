@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">For you</string>
     <string name="for_you_source">View source</string>
     <string name="for_you_write">Write your own direction</string>
     <string name="for_you_note">What do you have in mind?</string>
@@ -20,7 +19,6 @@
     <string name="for_you_action_failed">Couldn’t complete this action.</string>
     <string name="for_you_pending_action">Retry the previous action to confirm its result.</string>
     <string name="for_you_automation_enabled">Automation enabled</string>
-    <plurals name="for_you_unread"><item quantity="one">%s unread card</item><item quantity="other">%s unread cards</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">We paused this automation after %d consecutive run attempt didn’t complete successfully. This gives you time to review what happened before it runs again.</item><item quantity="other">We paused this automation after %d consecutive run attempts didn’t complete successfully. This gives you time to review what happened before it runs again.</item></plurals>
     <string name="for_you_source_named">View source · %1$s</string>
     <string name="for_you_empty_detail">Okou will bring the next thing here when there is something worth your time.</string>

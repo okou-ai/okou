@@ -615,7 +615,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         refreshWorkspaceChats()
         waitFor {
             val state = currentList() ?: return@waitFor false
-            state.projectList.creation == null && state.projects.count { it.id == id.get() } == 1
+            !state.projectList.hasCreation && state.projects.count { it.id == id.get() } == 1
         }
         field.assertTextContains("Another draft")
         confirmCreate().assertIsEnabled()

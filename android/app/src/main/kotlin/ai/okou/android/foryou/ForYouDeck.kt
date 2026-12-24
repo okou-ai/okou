@@ -756,7 +756,7 @@ internal fun ForYouDock(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         OkouFloatingCapsule(
-            icon = R.drawable.ic_edit_square,
+            icon = UiR.drawable.okou_ic_edit_square,
             label = stringResource(R.string.for_you_note),
             onClick = openDirection,
             enabled = enabled,

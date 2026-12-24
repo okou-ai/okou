@@ -942,7 +942,6 @@ internal fun TestChatListScreen(
             perform = { performRowAction(active.target.id, it).let {} },
             rename = { null },
             setStatus = { null },
-            clearFailure = {},
             move = {},
             nameProject = {},
         )

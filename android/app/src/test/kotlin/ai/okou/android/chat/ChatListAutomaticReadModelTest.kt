@@ -44,7 +44,7 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     }
 
     private fun ChatListModel.assertNoRowActionFailures() =
-        assertTrue(uiState.value.rowActionFailures.isEmpty())
+        assertFalse(uiState.value.hasRowActionFailures)
 
     private fun TestScope.advanceRetry() = advanceAndRun(3_000)
 

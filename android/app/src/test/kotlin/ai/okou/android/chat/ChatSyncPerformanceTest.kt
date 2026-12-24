@@ -332,7 +332,9 @@ class ChatSyncPerformanceTest {
             val mutedThreads =
                 incremental.threads.map { if (it.id == uuid(2)) it.copy(muted = true) else it }
             assertFalse(
-                state.copy(threads = mutedThreads, indicators = unread(uuid(2))).canMarkAllRead(),
+                state
+                    .withUpdates(threads = mutedThreads, indicators = unread(uuid(2)))
+                    .canMarkAllRead(),
             )
             assertEquals(
                 setOf(uuid(1), uuid(2)),

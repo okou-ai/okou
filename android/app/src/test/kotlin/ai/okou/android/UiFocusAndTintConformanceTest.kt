@@ -7,6 +7,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -216,7 +217,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         row.assert(
             SemanticsMatcher.expectValue(
                 SemanticsProperties.StateDescription,
-                listOf(R.string.chat_muted, R.string.chat_has_draft).joinToString {
+                listOf(ChatListR.string.chat_muted, ChatListR.string.chat_has_draft).joinToString {
                     compose.activity.getString(it)
                 },
             ),
@@ -591,7 +592,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             ViewModelProvider(compose.activity, factory)[ProjectExpansionModel::class.java]
         }
         renderChatListScreen(
-            state = { projectList(child).copy(indicators = indicators) },
+            state = { projectList(child).withUpdates(indicators = indicators) },
             projectExpansion = expansion,
             platformScale = animationScale,
             layoutDirection = direction,
@@ -827,7 +828,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                         ),
                     phase = ChatReadPhase.Ready,
                     source = ChatListSource.Network,
-                    hasArchiveMetadata = true,
                 ),
         )
 

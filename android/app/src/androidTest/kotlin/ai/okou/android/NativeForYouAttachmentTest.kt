@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityWindowInfo
@@ -143,7 +144,7 @@ class NativeForYouAttachmentTest {
                         "originals=${gallery.originalReads}"
                 }
             }
-            text(R.string.for_you).click()
+            text(UiR.string.for_you).click()
             // The dock asks its question; "Write your own direction" only names its click.
             val write =
                 app.pkgSelector()

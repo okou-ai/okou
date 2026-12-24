@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">Untuk Anda</string>
     <string name="for_you_write">Tulis arahan sendiri</string>
     <string name="for_you_feedback_title">Beri tahu Okou alasannya. Ini menentukan saran berikutnya.</string>
     <string name="for_you_feedback_done">Selesai</string>
@@ -24,7 +23,6 @@
     <string name="for_you_loading">Memuat saran</string>
     <string name="for_you_draft_option">Siapkan draf di chat yang ada</string>
     <string name="for_you_new_option">Kirim ke chat baru</string>
-    <plurals name="for_you_unread"><item quantity="other">%s kartu belum dibaca</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="other">Kami menjeda otomatisasi ini setelah %d kali berturut-turut tidak berhasil dijalankan. Anda punya waktu untuk meninjau apa yang terjadi sebelum otomatisasi berjalan lagi.</item></plurals>
     <string name="for_you_credit_expiry_week">Kredit yang dibeli akan kedaluwarsa dalam 7 hari</string>
     <string name="for_you_credit_expiry_last_day">Kredit yang dibeli akan kedaluwarsa dalam 24 jam</string>

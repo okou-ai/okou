@@ -19,6 +19,7 @@ import ai.okou.android.designsystem.components.statusandfeedback.OkouChatSkeleto
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.isKeyboardFocus
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
@@ -435,7 +436,7 @@ internal fun ConversationRoute(
                     PaneFeedbackRetry(
                         feedback,
                         streak,
-                        stringResource(R.string.chat_sync_failed),
+                        stringResource(ChatListR.string.chat_sync_failed),
                         retry = model::retry,
                         onDismissed = { acknowledged = true },
                     )
@@ -2078,7 +2079,7 @@ internal fun rememberConversationRow(
     return remember(list, threadId) {
         derivedStateOf(structuralEqualityPolicy()) {
             val state = list.value
-            ConversationRow(chat, state.conversationModelEdits[threadId], state.isUnread(threadId))
+            ConversationRow(chat, state.conversationModelEdits(threadId), state.isUnread(threadId))
         }
     }
 }

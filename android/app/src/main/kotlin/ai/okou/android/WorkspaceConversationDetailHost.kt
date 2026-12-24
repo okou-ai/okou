@@ -166,7 +166,7 @@ internal fun rememberWorkspaceDetailBarMetrics(
             val edits by
                 remember(models.listState, actionableThread.id) {
                     derivedStateOf(structuralEqualityPolicy()) {
-                        models.listState.value.conversationModelEdits[actionableThread.id]
+                        models.listState.value.conversationModelEdits(actionableThread.id)
                     }
                 }
             ConversationModelControls(models.chats, actionableThread, edits)
@@ -347,7 +347,7 @@ internal fun detailTitle(
     when (target) {
         WorkspaceTarget.List ->
             stringResource(if (wideWelcome) UiR.string.composer_new else UiR.string.app_name)
-        WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
+        WorkspaceTarget.ForYou -> stringResource(UiR.string.for_you)
         is WorkspaceTarget.Chat ->
             thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
         is WorkspaceTarget.NewChat -> stringResource(UiR.string.composer_new)

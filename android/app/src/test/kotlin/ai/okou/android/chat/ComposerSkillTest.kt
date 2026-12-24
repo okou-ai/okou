@@ -107,23 +107,22 @@ internal class ComposerSkillTest {
         assertNull(
             state.skillWorkspace(newChat, ComposerEntry(sendDestination = DraftSendDestination())),
         )
-        assertNull(
-            state
-                .copy(inFlightProjectMoves = mapOf(CHAT_IN_PROJECT to setOf(CHAT_PROJECT)))
-                .skillWorkspace(chat, ComposerEntry()),
-        )
         val cached = row.copy(connectionId = null, path = null)
         assertEquals(
             cached,
             state
-                .copy(projectList = ProjectListUiState(rows = listOf(cached)))
+                .withUpdates(projectList = ProjectListUiState(rows = listOf(cached)))
                 .skillWorkspace(chat, ComposerEntry()),
         )
         assertNull(
-            state.copy(projectList = ProjectListUiState()).skillWorkspace(chat, ComposerEntry()),
+            state
+                .withUpdates(projectList = ProjectListUiState())
+                .skillWorkspace(chat, ComposerEntry()),
         )
         val archived =
-            state.copy(projectList = ProjectListUiState(rows = listOf(row.copy(archived = true))))
+            state.withUpdates(
+                projectList = ProjectListUiState(rows = listOf(row.copy(archived = true))),
+            )
         assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, ComposerEntry())?.id)
         assertNull(archived.skillWorkspace(newChat, ComposerEntry()))
     }

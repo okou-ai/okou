@@ -1666,7 +1666,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             val cached = model.state.opening as OpeningWorkspace.Cached
             val lease = checkNotNull(model.workspaceCache)
             assertEquals(chat.id, cached.chats.uiState.value.threads.single().id)
-            assertEquals(unread, cached.chats.uiState.value.cachedUnread)
+            assertEquals(unread.unreadAt, cached.chats.uiState.value.displayUnreadAt)
 
             open(verification)
             assertSame(cached.chats, model.readyWorkspace().chats)
