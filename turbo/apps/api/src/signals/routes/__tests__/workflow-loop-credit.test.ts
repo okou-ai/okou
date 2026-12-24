@@ -487,6 +487,11 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       return (await accept(client.get({ headers: session(), params }), [200]))
         .body;
     },
+    async enable() {
+      return (
+        await accept(client.enable({ headers: session(), params }), [200])
+      ).body;
+    },
     async disable() {
       await accept(client.disable({ headers: session(), params }), [200]);
     },
@@ -641,5 +646,25 @@ test(
     scene.at(7);
     await finishReplacement();
     expect((await scene.read()).nextRunAt).toBe("2019-01-01T12:12:00.000Z");
+  },
+);
+
+test(
+  "repeated enable preserves an active loop and its interval after completion",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    scene.at(1);
+    const active = await scene.enable();
+    scene.at(4);
+    await finish();
+    expect(active.nextRunAt).toBeNull();
+    const next = "2019-01-01T12:09:00.000Z";
+    expect((await scene.read()).nextRunAt).toBe(next);
+    scene.at(6);
+    expect((await scene.enable()).nextRunAt).toBe(next);
+    expect((await scene.read()).nextRunAt).toBe(next);
   },
 );
