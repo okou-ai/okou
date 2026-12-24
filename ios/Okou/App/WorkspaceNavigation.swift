@@ -130,12 +130,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     ) {
       pathAtTransitionStart = sidebar.path
       sidebar.setTransitioning(true)
-      let showsChat = viewController === chat
-      presentation.beginTransition(showsChat: showsChat)
-      let transition = navigationController.transitionCoordinator
-      transition?.notifyWhenInteractionChanges { [weak self] context in
-        if !showsChat && context.isCancelled { self?.presentation.cancelDeparture() }
-      }
+      presentation.beginTransition(showsChat: viewController === chat)
     }
 
     func navigationController(

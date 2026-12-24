@@ -30,6 +30,9 @@ final class WorkspaceChatPresentation {
       keepsComposerExpanded = departingInput != nil
       deferredInput = nil
       allowsFocus = false
+      // Resign while the editor still has a window. After the pop, a retained text view
+      // cannot dismiss the keyboard or release the area over the list's bottom controls.
+      departingInput?.setFocused(false)
     }
   }
 
@@ -43,7 +46,9 @@ final class WorkspaceChatPresentation {
   func finishTransition(showsChat: Bool) {
     allowsFocus = showsChat
     if showsChat {
-      cancelDeparture()
+      // A cancelled pop has settled. Restore the same editor and its native selection
+      // once, after UIKit has finished rolling back the keyboard transition.
+      departingInput?.setFocused(true)
     } else {
       focusedInput?.setFocused(false)
       deferredInput = nil
@@ -51,12 +56,6 @@ final class WorkspaceChatPresentation {
     departingInput = nil
     keepsComposerExpanded = false
     isTransitioning = false
-  }
-
-  func cancelDeparture() {
-    // Restore focus as UIKit starts the interactive rollback, keeping the native selection.
-    allowsFocus = true
-    departingInput?.setFocused(true)
   }
 
   func disappear() {

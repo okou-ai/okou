@@ -270,9 +270,9 @@ and restores focus while active write locks hold the panel open.
     and VoiceOver's escape gesture from the sidebar back to the chat.
   - Content that scrolls sideways (code blocks, tables) keeps its pan away from
     the leading edge so horizontal scrolling does not fight the return gesture.
-    Return actions coordinate keyboard dismissal with the pop; a cancelled
-    interactive swipe restores the same editor and selection through the
-    transition coordinator.
+    Return actions release keyboard focus before the page leaves its window.
+    A cancelled swipe restores the same editor and selection when navigation
+    settles. A completed swipe leaves the list footer ready for input.
   - With a hardware keyboard, `⌘1`–`⌘9` jump to the first nine chats outside
     Projects.
 
