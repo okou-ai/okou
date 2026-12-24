@@ -3,13 +3,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from email.utils import format_datetime
-import hashlib
-import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
-import io
 import os
 from pathlib import Path
 import re
@@ -21,7 +18,6 @@ import tempfile
 import threading
 import time
 import unittest
-import zipfile
 
 CORE_PATH = Path(__file__).resolve().parents[1] / "r2_cache_core.py"
 SPEC = importlib.util.spec_from_file_location("r2_cache_core", CORE_PATH)
@@ -35,16 +31,6 @@ ACCOUNT = "0123456789abcdef0123456789abcdef"
 ACCESS_KEY = "test-access-key-id"
 SECRET_KEY = "test-secret-access-key"
 HEX_KEY_RE = re.compile(r"[a-f0-9]{32}")
-
-
-def make_zip(entries: dict[str, bytes], *, compression: int = zipfile.ZIP_STORED) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, mode="w", compression=compression) as zf:
-        for name, data in entries.items():
-            info = zipfile.ZipInfo(filename=name, date_time=CORE.ZIP_FIXED_DATE_TIME)
-            info.compress_type = compression
-            zf.writestr(info, data, compress_type=compression)
-    return buf.getvalue()
 
 
 class FakeR2(ThreadingHTTPServer):
