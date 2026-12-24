@@ -48,6 +48,11 @@ import {
 
 const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 
+// A completed read can return null for a missing draft. Only undefined is idle.
+export const idleBatchDetail$ = computed(() => {
+  return undefined;
+});
+
 // Shared previews outlive their route. The panel registry can bind a shorter
 // selection lifetime. Neither owner should capture a particular session's client.
 function createBatchReader(signal: AbortSignal) {
