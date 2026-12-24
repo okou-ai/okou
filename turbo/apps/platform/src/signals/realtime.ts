@@ -14,6 +14,7 @@ import type {
   RealtimeChannel,
 } from "ably";
 import { createAblyRealtime, type AblyRealtime } from "../lib/ably-realtime.ts";
+import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedIdentity$ } from "./auth.ts";
 import { createAblyAuthCallback } from "../lib/ably-auth.ts";
@@ -22,6 +23,7 @@ import {
   detach,
   onRejection,
   Reason,
+  resetSignal,
   settle,
   waitLoopUntil,
   throwIfAbort,
@@ -707,17 +709,36 @@ interface ConnectedRealtimeClient {
   readonly channels: ConnectedRealtimeChannels;
 }
 
+// One client per app. A retry replaces a stalled read, including any token
+// exchange that would otherwise start when an uncancellable Clerk read returns.
+const resetTokenRequest$ = resetSignal();
+const fetchRealtimeToken$ = command(
+  async ({ get, set }, owner: AbortSignal) => {
+    const signal = set(resetTokenRequest$, owner);
+    const client = get(apiClient$)(platformRealtimeTokenContract);
+    const res = await accept(
+      client.get({ fetchOptions: { signal } }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    return res.body.token;
+  },
+);
+
 // A token renewal rotates the private answer namespace. Never open a second
 // realtime connection or wait for the first connection on the tunnel path.
 const connectRealtimeClient$ = command(
-  async ({ get }, signal: AbortSignal): Promise<ConnectedRealtimeClient> => {
+  async (
+    { get, set },
+    signal: AbortSignal,
+  ): Promise<ConnectedRealtimeClient> => {
     const identity = await get(authenticatedIdentity$);
     signal.throwIfAborted();
-    const createClient = get(apiClient$);
     let closed = false;
     const ably: AblyRealtime = createAblyRealtime({
       authCallback: createAblyAuthCallback(() => {
-        return createClient(platformRealtimeTokenContract);
+        return set(fetchRealtimeToken$, signal);
       }, signal),
       autoConnect: true,
       // A canceled navigation or back/forward cache restore can reuse the

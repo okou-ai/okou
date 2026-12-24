@@ -102,7 +102,13 @@ manual retries, and catch-all empty results. Use `useLoadable` or
 Route setup owns `pageSignal$`. Read it in the component and pass the owner's
 signal as the final positional argument to asynchronous commands. Use the client's
 `fetchOptions.signal` at the HTTP boundary. After an uncancellable await,
-call `signal.throwIfAborted()` before committing effects.
+call `signal.throwIfAborted()` before starting more work or committing effects.
+
+Do not add arbitrary application deadlines or wrap requests in `Promise.race`
+to simulate cancellation. A race can stop the caller waiting while the
+underlying work continues. Propagate the owner's `AbortSignal` to each
+cancellable operation. Keep protocol timeouts in the transport or SDK that
+owns retries.
 
 Use a stable `resetSignal()` command for replaceable work. Starting with
 `set(reset$, pageSignal)` cancels the previous attempt and binds the new one

@@ -3,7 +3,6 @@ import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import {
@@ -16,11 +15,10 @@ type CreatePasskey = () => Promise<{ id: string }>;
 const setup = "Set up a passkey";
 const ready = "Let’s start your first task";
 
-async function finishCapabilities({
+async function openCapabilities({
   admin = false,
   enabled = true,
   policyError = false,
-  policyDelay = Promise.resolve(),
   stall = false,
   existing = false,
   supported = true,
@@ -35,12 +33,13 @@ async function finishCapabilities({
     needsOnboarding: true,
     onboardingComplete: false,
   });
+  const stalled = stall ? context.mocks.deferred<AbortSignal>() : undefined;
   context.mocks.api(
     orgContract.reverification,
-    async ({ withSignal, respond }) => {
-      if (stall) {
-        mockMonotonicNow(1500, context.signal);
-        await withSignal(policyDelay);
+    ({ request, never, respond }) => {
+      if (stalled) {
+        stalled.resolve(request.signal);
+        return never();
       }
       if (policyError) {
         return respond(403, {
@@ -74,23 +73,22 @@ async function finishCapabilities({
       },
     },
   });
-  await waitFor(() => {
-    expect(getAction("button", "Continue")).not.toHaveAttribute(
-      "aria-busy",
-      "true",
-    );
-  });
+  return stalled?.promise;
+}
+
+async function openPasskeyOffer(createPasskey?: CreatePasskey) {
+  await openCapabilities({ createPasskey });
+  await screen.findAllByLabelText("Step 5 of 7");
   click(getAction("button", "Continue"));
 }
 
-test("a stalled optional policy check cannot block the first task", async () => {
-  mockMonotonicNow(0, context.signal);
-  const policy = context.mocks.deferred<void>();
-  await finishCapabilities({ policyDelay: policy.promise, stall: true });
-  policy.resolve();
+test("continuing to the first task cancels a stalled optional policy check", async () => {
+  const policy = await openCapabilities({ stall: true });
+  click(await findAction("button", "Continue"));
   await expect(
     screen.findByRole("heading", { name: ready }),
   ).resolves.toBeInTheDocument();
+  expect(policy?.aborted).toBeTruthy();
 });
 
 test.each([
@@ -103,7 +101,8 @@ test.each([
 ] as const)(
   "goes directly to the first task when %s",
   async (_name, options) => {
-    await finishCapabilities(options);
+    await openCapabilities(options);
+    click(await findAction("button", "Continue"));
     await expect(
       screen.findByRole("heading", { name: ready }),
     ).resolves.toBeInTheDocument();
@@ -114,7 +113,7 @@ test("a newly verified member can go back or skip without opening Clerk", async 
   const createPasskey = vi.fn<CreatePasskey>(() => {
     return Promise.resolve({ id: "passkey" });
   });
-  await finishCapabilities({ createPasskey });
+  await openPasskeyOffer(createPasskey);
   await screen.findByRole("heading", { name: "Verify with a passkey" });
   expect(
     screen.getByText(/^Your admin requires you to verify your identity/u),
@@ -138,7 +137,7 @@ test("on a phone the administrator's verification policy still leaves passkey se
   context.mocks.browser.matchMedia((query) => {
     return query === "(width < 640px)";
   });
-  await finishCapabilities();
+  await openPasskeyOffer();
   await screen.findByText(
     /^Your admin requires verification for sensitive actions/u,
   );
@@ -152,7 +151,7 @@ test("Clerk starts on a member click and only confirmed setup advances to the fi
   const createPasskey = vi.fn<CreatePasskey>(() => {
     return native.promise;
   });
-  await finishCapabilities({ createPasskey });
+  await openPasskeyOffer(createPasskey);
   const action = await findAction("button", setup);
   expect(createPasskey).not.toHaveBeenCalled();
   click(action);
@@ -187,7 +186,7 @@ test("dismissing the native prompt allows retry and a failed retry still allows 
     .mockRejectedValueOnce(
       new ClerkWebAuthnError("Failed", { code: "passkey_registration_failed" }),
     );
-  await finishCapabilities({ createPasskey });
+  await openPasskeyOffer(createPasskey);
   click(await findAction("button", setup));
   await waitFor(() => {
     expect(createPasskey).toHaveBeenCalledOnce();
