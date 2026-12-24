@@ -15,10 +15,9 @@ and the title on the chat titles' edge (`10`-unit gap).
   the `8`-unit sky `Running` unread dot (the shared chat-row unread mark; no
   numeric badge). On Android, the row's state description names the count (for
   example `3 unread cards`). Inbox `Mark all as read` does not affect For You.
-- Show the row above `Your chats will appear here.` on a confirmed empty Inbox
-  (and on Android once Inbox has a usable cache or network confirmation; on iOS
-  `For you` leads the Sidebar list in every state). Tapping opens For You
-  immediately while the feed loads independently.
+- `For you` leads the list in every state from the first frame on both platforms
+  (including above `Your chats will appear here.` on a confirmed empty Inbox).
+  Tapping opens For You immediately while the feed loads independently.
 
 ## Detail, deck, and dock
 

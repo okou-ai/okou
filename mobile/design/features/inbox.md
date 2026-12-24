@@ -184,7 +184,7 @@ regular (`400`).
     the header's edge (`12dp` list inset on large phones, `4dp` otherwise, plus
     the row's own padding). The `22dp` status column is always present (`18sp`
     emoji or `20dp` `message-circle`, centered and scaling with text). Current
-    two-pane chats use `SecondaryContainer` / `OnSecondaryContainer`. Live
+    two-pane chats use `state-selected` with ordinary foreground colors. Live
     same-chat title updates use the
     [200ms vertical title crossfade](../shared/motion.md#in-place-transitions).
   - Row state description names status (`Active`, `Unread`, or `Muted`),

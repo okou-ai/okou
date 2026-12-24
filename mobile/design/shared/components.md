@@ -129,7 +129,7 @@ is recorded here or in
       inner text starts at `32dp`).
     - Separate consecutive rows in a group by Material 3's segmented gap
       (`2dp`) with outer `16dp` corners and inner `4dp` corners, using
-      `SurfaceContainerLow` resting/disabled containers on `Background`
+      `GroupedRow` resting/disabled containers
       ([color exceptions](foundations.md#color-exceptions)).
     - **Group heading rhythm:** `titleSmall` headings aligned at `16dp`, with
       `8dp` top padding on the first heading, `12dp` top padding on subsequent

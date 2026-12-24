@@ -47,8 +47,8 @@ with input controls and navigation transitions.
 ## App bars
 
 Inbox/Sidebar has no traditional top bar background or divider: its header
-holds the workspace switcher at the start and one floating capsule at the end
-combining the list menu and the return-to-chat control, while account/Settings,
+holds the workspace switcher at the start and a floating trailing capsule for
+the list menu (joined by `Back to chat` on Android phones), while account/Settings,
 `New Message`, and search sit in a thumb-reach bottom bar
 ([Inbox](../features/inbox.md#home-toolbar)). Conversation
 headers float over the transcript with no bar background or divider, and
@@ -73,9 +73,8 @@ clear of them at rest.
     bottom bar stand `8–12dp` apart.
   - **Conversation bar:** Back and the `⋮` overflow are
     [floating controls](components.md#floating-controls) over the transcript,
-    with no divider under the bar; the title stays between them because the
-    model picker opens from it. Share mode keeps a plain bar with Close and a
-    divider
+    with no divider under the bar; the title and optional Project subtitle sit
+    between them. Share mode keeps a plain bar with Close and a divider
     ([Conversation](../features/conversation.md#transcript-and-app-bar)).
   - **Behind floating bars:** The Inbox header, chat header, and composer have
     no ground of their own. The list runs on for `32dp` behind them and

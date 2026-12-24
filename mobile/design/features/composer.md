@@ -340,7 +340,8 @@ deletion behavior.
 ## Project target
 
 - **Android:** Currently implements the floating `Send to` selector chip in New
-  Chat: a selected Material 3 `InputChip` (`SecondaryContainer`, `6dp` above
+  Chat: a selected Material 3 `InputChip` (`FloatingControl` fill with
+  `OnSurface` label and `OnSurfaceVariant` icons, `6dp` above
   the composer frame aligned to frame start, following IME without shifting
   layout) displaying `No project` (no icon), `Send to <Project>` (`folder`), or
   `Send to <Pending name>` (`folder-plus`) with trailing chevron.

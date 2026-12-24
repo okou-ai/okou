@@ -517,9 +517,9 @@ table links inline):
   through the single-overlay host with two-line radio rows displaying each
   option’s label and optional description (auto-closing and returning focus on
   selection or settlement).
-- **Preview & note:** Render the active option’s Markdown inside a
-  `SurfaceContainerLow` (`12dp` corners, `12dp` padding, `320dp` max height
-  with vertical scroll resetting on option switch) with raw HTML kept literal
+- **Preview & note:** Render the active option’s Markdown inside a `FieldFill`
+  surface (`8dp` corners, `12dp` padding, `320dp` max height with vertical
+  scroll resetting on option switch) with raw HTML kept literal
   and nested action/artifact/HTML-preview cards disabled. Highlight non-blank
   `{{template variable}}` spans outside code with `TertiaryContainer` /
   `OnTertiaryContainer` (`Medium` weight; see
