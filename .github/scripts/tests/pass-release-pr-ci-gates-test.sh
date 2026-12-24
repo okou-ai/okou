@@ -216,7 +216,8 @@ case "${1:-} ${2:-}" in
     printf '[{"jobs":[{"name":"build-test","conclusion":"success","steps":[{"name":"Build app and run isolated simulator tests","conclusion":"success"}]},{"name":"test-packages","conclusion":"success","steps":[{"name":"Run isolated Swift package tests","conclusion":"success"}]}]}]\n'
     ;;
   "api repos/okou-ai/okou/actions/runs/123/attempts/1")
-    printf '{"head_sha":"%s","event":"merge_group","path":".github/workflows/ios.yml","head_branch":"gh-readonly-queue/main/pr-1"}\n' "$MOCK_MAIN_HEAD"
+    printf '{"id":%s,"run_attempt":%s,"head_sha":"%s","event":"merge_group","path":".github/workflows/ios.yml","head_branch":"gh-readonly-queue/main/pr-1"}\n' \
+      "${MOCK_IOS_RUN_ID:-123}" "${MOCK_IOS_RUN_ATTEMPT:-1}" "$MOCK_MAIN_HEAD"
     ;;
   "api repos/okou-ai/okou/check-runs")
     printf '%s\n' "$*" >>"$MOCK_GH_LOG"
@@ -404,6 +405,18 @@ metadata_output=$(MOCK_MAIN_IOS_PROOF=true run_gates "$IOS_METADATA_HEAD" 2>&1) 
 grep -Eq 'name=ci-gate-ios .*conclusion=success' "$GH_LOG" || fail "verified metadata should reuse main tests"
 assert_contains "$(cat "$GH_LOG")" "Release metadata verified against main tests"
 if grep -Fq 'workflow run' "$GH_LOG"; then fail "verified metadata dispatched native validation"; fi
+
+# A successful job from a different run or attempt cannot authorize reuse.
+for identity in 124:1 123:2; do
+  : >"$GH_LOG"
+  if output=$(MOCK_MAIN_IOS_PROOF=true MOCK_IOS_RUN_ID="${identity%:*}" MOCK_IOS_RUN_ATTEMPT="${identity#*:}" run_gates "$IOS_METADATA_HEAD" 2>&1); then
+    fail "mismatched iOS producer $identity passed the release gate"
+  fi
+  assert_contains "$output" "Unexpected producer run or attempt"
+  if grep -Eq 'name=ci-gate-ios .*conclusion=success' "$GH_LOG"; then
+    fail "mismatched iOS producer $identity received a passing iOS gate"
+  fi
+done
 
 : >"$GH_LOG"
 run_gates "$IOS_METADATA_HEAD" >/dev/null 2>&1
