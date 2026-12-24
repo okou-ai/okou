@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">Dieses Konto ist nicht mehr verfügbar.</string>
     <string name="connector_unavailable">Dieses Konto kann zurzeit nicht autorisiert werden.</string>
     <string name="connector_no_method">Für diesen Dienst ist hier keine Kontoeinrichtung verfügbar.</string>
+    <string name="connector_setup_instructions">Anleitung zur Einrichtung</string>
+    <string name="connector_field_required">Erforderlich</string>
+    <string name="connector_field_optional">Optional</string>
     <string name="connector_authorize_browser">Wähle auf der Seite des Anbieters ein Konto und prüfe die Zugriffsrechte.</string>
     <string name="connector_authorize_no_auth">Dieser Dienst lässt sich ohne Anmeldung beim Anbieter aktivieren.</string>
     <string name="connector_continue_provider">Weiter zum Anbieter</string>

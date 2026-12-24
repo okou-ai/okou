@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">Esta cuenta ya no está disponible.</string>
     <string name="connector_unavailable">No se puede autorizar esta cuenta.</string>
     <string name="connector_no_method">Aquí no se puede configurar una cuenta para este servicio.</string>
+    <string name="connector_setup_instructions">Instrucciones de configuración</string>
+    <string name="connector_field_required">Obligatorio</string>
+    <string name="connector_field_optional">Opcional</string>
     <string name="connector_authorize_browser">Elige una cuenta y revisa el acceso en la página del proveedor.</string>
     <string name="connector_authorize_no_auth">Puedes habilitar este servicio sin iniciar sesión con el proveedor.</string>
     <string name="connector_continue_provider">Continuar al proveedor</string>

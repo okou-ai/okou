@@ -20,6 +20,7 @@ import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.connectors.R
@@ -37,6 +38,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -56,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import okhttp3.HttpUrl
 
 @Composable
 fun ConnectorRenameSheet(
@@ -429,6 +434,10 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     method.startOptions.all { !it.required || !options[it.id].isNullOrBlank() }
             else -> canContinue
         }
+    var helpProblem by
+        remember(service, account?.id, method?.id, step, idle) {
+            mutableStateOf<ConnectorProblem?>(null)
+        }
     val usesFooterStatus = externalCodeSessionId == null && submitLabel != null
     return ConnectorSheetSpec(
         title = title,
@@ -449,7 +458,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     if (usesFooterStatus) connectorAuthorizationStatusLabels else emptyList(),
                 modifier = Modifier.testTag("connector-authorization-actions"),
                 status = {
-                    val problem = action?.problem
+                    val problem = action?.problem ?: helpProblem
                     if (usesFooterStatus && idle && problem != null) {
                         ConnectorAuthorizationFeedback(
                             problem,
@@ -622,6 +631,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                         fields,
                         options,
                         onChooseOption = { id, value -> chosenOptions[id] = value },
+                        openGuide = { url ->
+                            helpProblem =
+                                if (openWebLink(context, url)) null
+                                else ConnectorProblem.BrowserUnavailable
+                        },
                     )
                 }
             is ConnectorAuthorization.External,
@@ -725,24 +739,50 @@ private fun ConnectorMethodFields(
     fields: Map<String, TextFieldState>,
     options: Map<String, String>,
     onChooseOption: (String, String) -> Unit,
+    openGuide: (HttpUrl) -> Unit,
 ) {
-    val description = method.description
-    if (!description.isNullOrBlank()) SettingsSheetDescription(description)
-    when (method.grantKind) {
-        ConnectorAuthGrantKind.Manual ->
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                for (field in method.manualFields) {
-                    key(field.id) {
-                        ConnectorInput(
-                            field.label,
-                            fields.getValue(field.id),
-                            readOnly = !enabled,
-                            secret = field.inputType == ConnectorManualFieldInputType.Password,
-                            placeholder = field.placeholder,
+    val manual = method.grantKind == ConnectorAuthGrantKind.Manual
+    val hasFields = manual && method.manualFields.isNotEmpty()
+    if (hasFields) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (field in method.manualFields) {
+                key(field.id) {
+                    val hint =
+                        stringResource(
+                            if (field.required) R.string.connector_field_required
+                            else R.string.connector_field_optional,
                         )
+                    val example = field.placeholder
+                    val reveal = remember { BringIntoViewRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    if (focused) {
+                        // The IME can leave the caret visible but clip the field at the pinned
+                        // footer.
+                        LaunchedEffect(currentSettingsSheetBodyHeight()) { reveal.bringIntoView() }
                     }
+                    ConnectorInput(
+                        field.label,
+                        fields.getValue(field.id),
+                        readOnly = !enabled,
+                        modifier =
+                            Modifier.bringIntoViewRequester(reveal).onFocusChanged {
+                                focused = it.hasFocus
+                            },
+                        secret = field.inputType == ConnectorManualFieldInputType.Password,
+                        placeholder =
+                            if (example.isNullOrBlank()) hint
+                            else stringResource(UiR.string.okou_metadata, hint, example),
+                    )
                 }
             }
+        }
+    }
+    val description = method.description
+    if (!description.isNullOrBlank()) {
+        key(method.id) { ConnectorSetupInstructions(description, hasFields, openGuide) }
+    }
+    when (method.grantKind) {
+        ConnectorAuthGrantKind.Manual -> Unit
         ConnectorAuthGrantKind.None ->
             SettingsSheetDescription(stringResource(R.string.connector_authorize_no_auth))
         else -> {
