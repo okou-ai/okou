@@ -61,6 +61,7 @@ import {
   MIN_SPLIT,
   MAX_SPLIT,
 } from "../../signals/projects/project-git-split.ts";
+import { PatchPreview } from "../components/patch-preview.tsx";
 import { folderBasename } from "./composer-project.tsx";
 
 function Branch({ status }: { status: GitSummary }) {
@@ -638,13 +639,19 @@ function FilePreview({ raw }: { raw: boolean }) {
             })}
           />
         </div>
+      ) : result.data.patch ? (
+        <PatchPreview signals={result.data.patch} />
+      ) : result.data.diff ? (
+        <pre className="m-0! p-3 whitespace-pre-wrap! wrap-anywhere!">
+          {result.data.diff}
+        </pre>
       ) : result.data.tree ? (
         <MarkdownEventBody
           tree={result.data.tree}
           mediaPreview={false}
           className={cn(
             "[&_pre]:rounded-none! [&_pre]:border-0! [&_pre]:bg-transparent! [&_pre]:text-xs!",
-            raw && "[&_code]:whitespace-pre-wrap! [&_code]:wrap-anywhere!",
+            "[&_code]:whitespace-pre-wrap! [&_code]:wrap-anywhere!",
           )}
         />
       ) : (

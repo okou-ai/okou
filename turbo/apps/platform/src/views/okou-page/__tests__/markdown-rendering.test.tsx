@@ -209,6 +209,56 @@ test("Long bare URLs show a short label and retain their destination", async () 
   expect(getAction("link", name)).toHaveAttribute("href", long);
 });
 
+test("a Markdown patch shows each file and copies the original diff", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const patch = [
+    "diff --git a/a.ts b/a.ts",
+    "--- a/a.ts",
+    "+++ b/a.ts",
+    "@@ -1 +1 @@",
+    "-const x = 1;",
+    "+const x = 2;",
+    "diff --git a/b.ts b/b.ts",
+    "--- a/b.ts",
+    "+++ b/b.ts",
+    "@@ -1 +1 @@",
+    "-old",
+    "+new",
+  ].join("\n");
+  await read(
+    ["~~~diff", patch, "~~~", "", "~~~diff", "-before", "+after", "~~~"].join(
+      "\n",
+    ),
+  );
+  await waitFor(() => {
+    const files = document.querySelectorAll("diffs-container");
+    expect(files).toHaveLength(2);
+    expect(files[0].shadowRoot?.querySelector("pre")).toHaveTextContent(
+      "const x = 2;",
+    );
+    expect(files[1].shadowRoot?.querySelector("pre")).toHaveTextContent("new");
+  });
+  expect(
+    document.querySelector("[data-patch-preview] > pre"),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("code")).toHaveTextContent("-before +after");
+  const buttons = screen.getAllByLabelText("Copy to clipboard");
+  click(buttons[0]);
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([patch + "\n"]);
+  });
+});
+
+test("an incomplete patch keeps its original text available", async () => {
+  const patch =
+    "--- a/notes.txt\n+++ b/notes.txt\n@@ -1,8 +1,8 @@\n-before\n+after";
+  await read(["~~~diff", patch, "~~~"].join("\n"));
+  const source = await screen.findByRole("code");
+  expect(source).toHaveTextContent("@@ -1,8 +1,8 @@");
+  expect(source).toHaveTextContent("-before +after");
+  expect(source).toBeVisible();
+});
+
 test("markdown-interactions-001 copying the second snippet writes its exact text to the clipboard", async () => {
   const sample = 'const second = "beta";';
   const clipboard = context.mocks.browser.clipboardWriteText();

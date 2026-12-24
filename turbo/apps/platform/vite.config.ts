@@ -8,6 +8,7 @@ import platformPackage from "./package.json";
 import { applicationResourcePriorityHtmlPlugin } from "./scripts/app-resource-priority-html.ts";
 import { clientDescriptorsPlugin } from "./scripts/check-client-descriptors.ts";
 import { clerkCoreHtmlPlugin } from "./scripts/clerk-html.ts";
+import { diffRuntimePlugin } from "./scripts/diff-runtime.ts";
 import { clerkUiAssetPlugin } from "./scripts/clerk-ui.ts";
 import {
   MESSAGE_PDF_WORKER_FILE_PATTERN,
@@ -93,6 +94,7 @@ export default defineConfig(({ command }) => ({
     devArtifactFetchProxy(),
     clerkCoreHtmlPlugin(),
     clerkUiAssetPlugin(),
+    diffRuntimePlugin(),
     runtimeBuildInfoHtmlPlugin,
     vendor.plugin,
     applicationJavaScriptBundlePlugin(VENDOR_GROUP_IDS.length),

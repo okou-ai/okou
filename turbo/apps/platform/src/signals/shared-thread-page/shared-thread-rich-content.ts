@@ -26,6 +26,10 @@ import {
   createMermaidDiagramRegistry,
   embedMermaidSignals,
 } from "../mermaid-diagram.ts";
+import {
+  createPatchPreviewRegistry,
+  embedPatchPreviews,
+} from "../patch-preview.ts";
 import type { PublicArtifactPreviewSignals } from "../public-artifact-preview.ts";
 
 export interface SharedThreadRichContentSignals {
@@ -87,6 +91,7 @@ export function createSharedThreadRichContentSignals(
         );
       }) && (await get(featureSwitches$))[FeatureSwitchKey.MarkdownHtmlPreview];
     const diagrams = createMermaidDiagramRegistry(viewer.openDiagram$);
+    const patches = createPatchPreviewRegistry();
     const resolveImageLoad = createScopedResolver(() => {
       return createImageLoadSignals();
     });
@@ -112,7 +117,10 @@ export function createSharedThreadRichContentSignals(
       if (preview) {
         embedMarkdownHtmlPreviews(tree, location.href);
       }
-      embedMermaidSignals(tree, diagrams.register);
+      await Promise.all([
+        embedMermaidSignals(tree, diagrams.prepare),
+        embedPatchPreviews(tree, patches.prepare),
+      ]);
       embedHostedSiteCards(tree);
       embedImageLoadSignals(tree, resolveImageLoad);
       visit(tree, "element", (node) => {
