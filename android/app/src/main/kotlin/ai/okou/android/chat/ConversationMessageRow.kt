@@ -264,13 +264,14 @@ internal fun ConversationMessageRow(
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
                 // A tap belongs to the reply even if a new result moves the artifact to the footer.
                 val pendingMedia = rememberPendingInteraction<ReplyMediaOpen>(entry.key)
-                Column(Modifier.fillMaxWidth().padding(start = ReplyBodyInset)) {
+                Column(Modifier.fillMaxWidth()) {
                     for ((index, result) in entry.results.withIndex()) {
                         val last = result === message
                         key(result.id) {
                             MessageBody(
                                 result,
                                 followsCard = index > 0,
+                                proseStartInset = ReplyBodyInset,
                                 artifactActions = if (last) replyActions else null,
                                 artifactTurnKey = entry.key,
                                 pendingMedia = pendingMedia,
@@ -594,6 +595,7 @@ private fun MessageBody(
     compact: Boolean = false,
     earlierReply: Boolean = false,
     followsCard: Boolean = false,
+    proseStartInset: Dp = 0.dp,
     artifactActions: ChatArtifactActions? = null,
     artifactTurnKey: String = message.id,
     pendingMedia: MutableState<ReplyMediaOpen?> = rememberPendingInteraction(artifactTurnKey),
@@ -801,17 +803,22 @@ private fun MessageBody(
                         },
                 )
             } else {
+                val proseModifier =
+                    if (proseStartInset > 0.dp) Modifier.padding(start = proseStartInset)
+                    else Modifier
                 for ((index, block) in (markdown?.blocks ?: message.blocks).withIndex()) {
                     when (block.kind) {
                         HistoryBlockKind.Unsupported ->
                             ConversationMeta(
                                 stringResource(R.string.history_unsupported),
+                                proseModifier,
                                 color = mutedForeground,
                             )
                         HistoryBlockKind.Reference,
                         HistoryBlockKind.Feedback ->
                             ConversationMeta(
                                 block.title ?: stringResource(R.string.history_reference),
+                                proseModifier,
                                 color = mutedForeground,
                             )
                         HistoryBlockKind.QuestionAnswer ->
@@ -820,13 +827,14 @@ private fun MessageBody(
                                 bodyStyle = style,
                                 foreground = foreground,
                                 mutedForeground = mutedForeground,
+                                modifier = proseModifier,
                             )
                         HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
                         HistoryBlockKind.WorkflowRecap ->
                             WorkflowRecapCard(checkNotNull(block.workflowRecap), message.id, links)
                         HistoryBlockKind.Attachment -> Unit
                         HistoryBlockKind.Error ->
-                            Text(block.text, style = style, color = foreground)
+                            Text(block.text, proseModifier, style = style, color = foreground)
                         HistoryBlockKind.Text ->
                             if (markdown != null)
                                 markdown.Content(
@@ -851,8 +859,9 @@ private fun MessageBody(
                                             )
                                         },
                                     restoreLinkReply = restoreLinkReply,
+                                    proseStartInset = proseStartInset,
                                 )
-                            else Text(block.text, style = style, color = foreground)
+                            else Text(block.text, proseModifier, style = style, color = foreground)
                     }
                 }
             }
@@ -1095,11 +1104,12 @@ private fun UserQuestionAnswerBlock(
     bodyStyle: TextStyle,
     foreground: Color,
     mutedForeground: Color,
+    modifier: Modifier = Modifier,
 ) {
     val questionStyle = MaterialTheme.typography.bodySmall
     val answerStyle = bodyStyle.copy(fontWeight = FontWeight.Medium)
     Column(
-        modifier = Modifier.testTag("user_question_answer"),
+        modifier = modifier.testTag("user_question_answer"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         for (item in answer.items) {
