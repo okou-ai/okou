@@ -586,7 +586,7 @@ bubble with a `14dp` `OnSurfaceVariant` circular spinner (`Sending…`, static a
 reduced motion) in a `16dp` outer-start slot (`8dp` gap, on the bubble's
 first line) while keeping the
 composer editable. Reconcile unknown outcomes with
-[shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries)
+[shared ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries)
 in process memory using original deduplication IDs until accepted, definitively
 rejected, access-lost, or process exit.
 

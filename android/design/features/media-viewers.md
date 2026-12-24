@@ -5,10 +5,10 @@ in [Artifacts](artifacts.md). Document, code, diff, archive, and database
 viewers live in [Document viewers](document-viewers.md).
 
 All media viewers reuse the application-owned
-[disposable media cache](../shared/state-and-feedback.md#data-patterns)
+[disposable media cache](../../../mobile/design/shared/state-and-feedback.md#data-patterns)
 (ignoring rotating URL signatures while honoring canonical file versions and
 access revocation) and the
-[full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons).
+[full-screen media skeleton](../../../mobile/design/shared/state-and-feedback.md#full-screen-media-skeletons).
 
 ## Image viewer
 

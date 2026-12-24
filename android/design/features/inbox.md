@@ -280,7 +280,7 @@ the heading. Start at the top even when the originating menu was scrolled.
   dismissal and repeat actions. Close on confirmation.
 - On failure, keep the panel open for retry against the latest title. Show
   `Couldn’t confirm the change to chat status.` once in the panel’s
-  [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo), even if
+  [Snackbar](../../../mobile/design/shared/state-and-feedback.md#floating-feedback-and-undo), even if
   resizing hides the originating pane. Reserve no space for an absent
   message. Keep choices reachable at large font sizes and in short windows.
   Retrying or closing the panel clears the notice.
@@ -289,8 +289,8 @@ the heading. Start at the top even when the originating menu was scrolled.
 
 Show scoped cached chats, Projects, and unread snapshots immediately on entry
 or resume regardless of age, syncing list and indicators independently with
-[ongoing backoff](../shared/state-and-feedback.md#automatic-retries) and
-[list refresh priority](../shared/state-and-feedback.md#refresh-priority).
+[ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries) and
+[list refresh priority](../../../mobile/design/shared/state-and-feedback.md#refresh-priority).
 Persist Project expansion and scroll positions locally per account and
 workspace (defaulting to `Inbox` with collapsed Projects); local persistence
 errors stay silent while preserving in-memory state.

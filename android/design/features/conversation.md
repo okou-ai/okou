@@ -220,7 +220,7 @@ no transcript notice.
 - **Cache-first & access revocation:** Show local history immediately
   (including background-saved replies while foreground refresh is pending),
   using the two-turn skeleton on cold uncached opens and
-  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Sync
+  [ongoing retry](../../../mobile/design/shared/state-and-feedback.md#automatic-retries). Sync
   validated snapshots and forward incremental updates while holding the visible
   anchor. Confirmed deletion or access denial immediately clears history and
   saved position (never overridden by stale saves or list omissions of hidden
@@ -364,7 +364,7 @@ the end (`8dp` gaps).
 
 The suggested next message stands in the empty [composer](composer.md), never in
 the transcript. Fetch it once per eligible reply and retain it in the workspace
-[process-memory cache](../shared/state-and-feedback.md#data-patterns), so
+[process-memory cache](../../../mobile/design/shared/state-and-feedback.md#data-patterns), so
 reopening offers it at once and its arrival never moves the conversation. Remove
 the completion footer as soon as the next send, queued trigger, or turn starts.
 
@@ -531,7 +531,7 @@ Only a pending submission freezes the form.
   `Additional feedback (optional)` field and a character count up to 2,000.
 - `Cancel` or dismissal leaves the existing rating unchanged. `Submit feedback`
   accepts even an empty form. Follow [editing and
-  saving](../shared/state-and-feedback.md#editing-and-saving) while submitting.
+  saving](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving) while submitting.
   Close on confirmation. On failure show `Couldn’t save feedback.` above the
   actions and keep the form editable with all input intact.
 
@@ -543,7 +543,7 @@ non-interactive `72dp`-wide slot (no skeleton) and fade the total in over
 `150ms` decelerating when loaded (or release width silently on empty/failed
 reads without shifting row height or sibling icons; drop the row if no other
 actions remain). Reuse cached totals immediately from
-[process memory](../shared/state-and-feedback.md#data-patterns). Tapping opens
+[process memory](../../../mobile/design/shared/state-and-feedback.md#data-patterns). Tapping opens
 the shared adaptive panel titled `Credit usage` with `Total credits` and
 grouped breakdowns (grouping default/preset model keys under `Okou`, using
 [read-only stacking](../shared/components.md#read-only-detail-cards)).
@@ -606,7 +606,7 @@ differ from the delivery chat.
 Group by workflow in server order. Use the workflow name as a heading and
 the [automation row](workflows.md#automations) for each rule, including the
 last run when available. Back the per-chat list with the
-[ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache),
+[ten-minute memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache),
 loading only while the page is open. A remote rule change invalidates the
 affected chat's cached list. Reconnecting invalidates all cached chat lists.
 Keep the open list visible during refresh and read closed chats only when

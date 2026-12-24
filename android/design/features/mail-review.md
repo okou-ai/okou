@@ -40,7 +40,7 @@ opening the same native review on tap.
 ### Gmail read timeouts
 
 As an explicit manual-retry exception to
-[Automatic retries](../shared/state-and-feedback.md#automatic-retries), when
+[Automatic retries](../../../mobile/design/shared/state-and-feedback.md#automatic-retries), when
 Gmail times out while reading a single draft:
 
 - Show `Couldn’t load draft` (`OnSurface`) and `Gmail took too long to respond.`
@@ -183,7 +183,7 @@ visible; Back returns to the batch at the same scroll position and row focus
   first-party Okou web URLs to the authenticated WebView when supported),
   `mailto:` in email, `tel:` in dialer (keeping embedded-credential or
   other-scheme links plain text). Give failed launches
-  [error priority](../shared/state-and-feedback.md#snackbar-and-undo) in the
+  [error priority](../../../mobile/design/shared/state-and-feedback.md#floating-feedback-and-undo) in the
   panel Snackbar.
 - **Inline CID images & attachments:** Load authenticated inline draft images
   up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled

@@ -325,6 +325,10 @@ cross-platform lookup for engineers maintaining mobile parity.
 
 #### Status and feedback
 
+For normative cross-platform caching, retry, reconciliation, loading, feedback,
+and error-copy contracts, see
+[State and feedback](../../mobile/design/shared/state-and-feedback.md).
+
 | Android (`designsystem/components/statusandfeedback/`)                                    | Source                                                      | iOS counterpart                          | Engineering role                                                    |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------- |
 | Hollow four-petal animated thinking mark (`app`)                                          | `Okou`                                                      | `OkouThinkingMark`                       | Active run status mark                                              |

@@ -6,7 +6,7 @@ The unified mobile product design specification and master index now live in
 
 The remaining `shared/` and `features/` chapters in this directory are indexed
 in [`mobile/design/README.md`](../../mobile/design/README.md) and remain
-authoritative for Android until unified across iOS and Android in
+authoritative for Android until unified across Android and iOS in
 `mobile/design/`. Do not add new chapters here or duplicate a chapter that
 has already moved to `mobile/design/`.
 

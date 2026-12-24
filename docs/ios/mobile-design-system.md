@@ -452,6 +452,10 @@ Reusable views, grouped by what they do. Each group is a folder in
 
 ### Status and feedback
 
+Normative cross-platform caching, retry, reconciliation, loading, feedback, and
+English error-copy rules live in
+[State and feedback](../../mobile/design/shared/state-and-feedback.md).
+
 Problems are quiet, degraded service is described as status, a confirmation is a
 single floating line, and colour is a small accent for status only.
 

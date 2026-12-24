@@ -149,7 +149,7 @@ submitted can finish for its original destination.
   - While submitting or unresolved, keep card, destination, text, and
     attachments visible with editing, `+`, `Send`, and attachment removal
     disabled while reconciling under
-    [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries).
+    [shared ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries).
     On definitive failure, restore editing and ordinary `Send` with one
     actionless Snackbar (`Couldn’t send. Your draft is kept.`) above the
     editor. Confirmed acceptance clears the card draft and advances the deck.
@@ -191,7 +191,7 @@ restores `Got it`.
 
 ## Loading, empty, and access
 
-Follow [shared read rules](../shared/state-and-feedback.md#content-reads). While
+Follow [shared read rules](../../../mobile/design/shared/state-and-feedback.md#content-reads). While
 the first cards load (after the shared `250ms` delay), a skeleton stands in the
 card's exact place and height, drawn as the card it stands for: two title lines,
 four reason lines, and two direction boxes at the foot, shimmering as one

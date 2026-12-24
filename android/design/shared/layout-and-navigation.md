@@ -95,7 +95,7 @@ verify authorization outcomes against the original attempt on return.
   originating conversation Snackbar.
 - **Launch failures:** If Android cannot open a browser link, show
   `Couldn’t open a browser.` ([shared error
-  copy](state-and-feedback.md#error-copy-and-formatting)) in the originating
+  copy](../../../mobile/design/shared/state-and-feedback.md#error-copy-and-formatting)) in the originating
   Snackbar for conversations, Settings (including child pages), and previews. On
   full-screen entry screens and the connector authorization panel (which have no
   Snackbar host), display the message inline in their operation status area
