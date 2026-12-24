@@ -1315,6 +1315,36 @@ test("A current New tab failure reports the error and keeps the prepared blank",
   expect(created(remote).url).toBe("about:blank");
   expect(errors.reports).toMatchObject([{ type: "exception" }]);
 });
+test("Example takes input again after its session detaches and New tab fails", async () => {
+  const { remote, info, errors } = await holdNewTabInfo();
+  const sessionId = remote.pageSession("main");
+  await act(() => {
+    remote.event("Target.detachedFromTarget", { sessionId });
+  });
+  await info.reject("Target lookup failed");
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "after failure");
+  expect(errors.reports).toMatchObject([{ type: "exception" }]);
+});
+test("Closing New tab after Other moves restores input on Example", async () => {
+  const { remote, info, errors } = await holdNewTabInfo();
+  remote.move("notes", 1);
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  click(screen.getByLabelText("Close New tab"));
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close New tab")).toBeNull();
+  });
+  await act(async () => {
+    await info.release();
+  });
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "after close");
+  expect(remote.targets).toStrictEqual([primary, sibling]);
+  expect(errors.reports).toStrictEqual([]);
+});
 test.each(["New tab", "Close Example"])(
   "Pausing %s before its final window check fails keeps Example usable",
   async (action) => {

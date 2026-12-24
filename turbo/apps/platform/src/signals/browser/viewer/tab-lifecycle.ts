@@ -242,11 +242,7 @@ function createTabPublication(context: TabActions) {
         assertCurrent();
         member = set(discovery.creationMembership$, observation);
       }
-      // Hand off to selection before it retires the previous session.
-      set(creationOwner$, null);
       if (member !== true) {
-        // Discovery deferred restoring the previous page while creation was pending.
-        set(get(links$).discoveryChanged$, client.signal);
         if (member === "retired") {
           throw cancelled();
         }
@@ -261,6 +257,8 @@ function createTabPublication(context: TabActions) {
           "The new tab is no longer available in this scope.",
         );
       }
+      // Only a verified handoff takes over from the pending creation.
+      set(creationOwner$, null);
       set(targetRevision$, (value) => {
         return value + 1;
       });
@@ -321,13 +319,14 @@ function createTabCreationGraph(context: TabActions) {
       using _creation = {
         [Symbol.dispose]: () => {
           set(model.cancelAddressCreation$, creation);
-          if (get(creationOwner$) === creation) {
+          const deferred = get(creationOwner$) === creation;
+          if (deferred) {
             set(creationOwner$, null);
           }
-          // A page can become eligible without a new browser event when
-          // cleanup leaves it in the window and the old selection is gone.
+          // Discovery defers attachment during creation. The selected tab can
+          // lose its session without losing its ID, or disappear altogether.
           if (
-            !get(model.selectedTabId$) &&
+            (deferred || !get(model.selectedTabId$)) &&
             get(model.inventory$).status === "complete"
           ) {
             set(get(links$).discoveryChanged$, client.signal);
