@@ -5,6 +5,7 @@ import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -21,11 +22,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -185,6 +188,9 @@ class SharedSheetAndRowTest {
             assertTrue("$tag reaches its pressed fill", fill(tag).sum() <= pressed.sum() + 0.01f)
             button.performTouchInput { up() }
             compose.mainClock.advanceTimeBy(1_000)
+            // Material's Android RippleDrawable fades out on the main Looper/SystemClock rather
+            // than Compose's virtual mainClock, so advance both clocks before sampling pixels.
+            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS) }
             compose.waitForIdle()
             assertEquals(tag, rest.toArgb(), fill(tag).toArgb())
         }
