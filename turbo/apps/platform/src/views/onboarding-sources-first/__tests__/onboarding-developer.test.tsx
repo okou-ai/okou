@@ -1,5 +1,8 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
-import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  type RemoteDeviceWireItem,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
@@ -267,41 +270,51 @@ test("the disabled developer switch keeps the standard onboarding entry", async 
   expect(screen.getAllByLabelText("Step 1 of 6").length).toBeGreaterThan(0);
 });
 
-function serveComputer() {
+function directoryDevice(
+  displayName: string,
+  hostKind?: "standalone" | "android",
+): RemoteDeviceWireItem {
   const id = crypto.randomUUID();
-  const displayName = "Studio Mac";
+  return {
+    id,
+    displayName,
+    sharedWithMe: false,
+    accessAllowed: false,
+    accessExpiresAt: null,
+    connections: [
+      {
+        id,
+        displayName,
+        kind: "desktop",
+        hostKind,
+        sshDependencyIds: [],
+        lastSeenAt: null,
+      },
+    ],
+  };
+}
+
+function serveDevices(...devices: RemoteDeviceWireItem[]) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id,
-          displayName,
-          sharedWithMe: false,
-          accessAllowed: false,
-          accessExpiresAt: null,
-          connections: [
-            {
-              id,
-              displayName,
-              kind: "desktop",
-              sshDependencyIds: [],
-              lastSeenAt: null,
-            },
-          ],
-        },
-      ],
-    });
+    return respond(200, { devices });
   });
 }
 
-async function finishWithComputer() {
+function computers() {
+  return [
+    directoryDevice("Studio Mac"),
+    directoryDevice("Linux workstation", "standalone"),
+  ];
+}
+
+async function finishWithComputer(computer: RemoteDeviceWireItem) {
   newcomer();
   const events = context.mocks.posthog().events;
-  serveComputer();
+  serveDevices(computer);
   await setupPage({ context, path });
   click(await screen.findByText("Codex"));
   click(await findAction("button", "Continue"));
-  await screen.findByText("Studio Mac is linked to your account");
+  await screen.findByText(`${computer.displayName} is linked to your account`);
   click(await findAction("button", "Continue"));
   const composer = await screen.findByRole("textbox", { name: "Message" });
   expect(events).toContainEqual(
@@ -313,28 +326,36 @@ async function finishWithComputer() {
       }),
     }),
   );
-  expect(JSON.stringify(events)).not.toContain("Studio Mac");
+  expect(JSON.stringify(events)).not.toContain(computer.displayName);
   return composer;
 }
 
-test("a local project starts with the computer picker", async () => {
-  await finishWithComputer();
-  click(await findAction("button", "Create a local project"));
-  const dialog = await screen.findByRole("dialog", { name: "Choose computer" });
-  await expect(
-    within(dialog).findByText("Studio Mac"),
-  ).resolves.toBeInTheDocument();
-});
+test.each(computers())(
+  "a local project lists $displayName in the computer picker",
+  async (computer) => {
+    await finishWithComputer(computer);
+    click(await findAction("button", "Create a local project"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Choose computer",
+    });
+    await expect(
+      within(dialog).findByText(computer.displayName),
+    ).resolves.toBeInTheDocument();
+  },
+);
 
-test("the computer shortcut opens the mention menu in the first composer", async () => {
-  const composer = await finishWithComputer();
-  click(await findAction("button", "Mention your computer"));
-  expect(composer).toHaveTextContent("@");
-  const menu = await screen.findByTestId("chat-thread-suggestion-menu");
-  await expect(
-    within(menu).findByText("Studio Mac"),
-  ).resolves.toBeInTheDocument();
-});
+test.each(computers())(
+  "the computer shortcut shows $displayName in the mention menu",
+  async (computer) => {
+    const composer = await finishWithComputer(computer);
+    click(await findAction("button", "Mention your computer"));
+    expect(composer).toHaveTextContent("@");
+    const menu = await screen.findByTestId("chat-thread-suggestion-menu");
+    await expect(
+      within(menu).findByText(computer.displayName),
+    ).resolves.toBeInTheDocument();
+  },
+);
 
 test("an older Skills draft resumes at computer setup and opens the mobile composer", async () => {
   newcomer();
@@ -368,8 +389,13 @@ test("an older Skills draft resumes at computer setup and opens the mobile compo
   await screen.findByRole("dialog", { name: "Add node" });
 });
 
-test("linking a computer after skipping setup updates the empty composer", async () => {
+test("only linking a personal computer after skipping setup enables the shortcuts", async () => {
   newcomer();
+  serveDevices(
+    { ...directoryDevice("Shared computer", "standalone"), sharedWithMe: true },
+    directoryDevice("Phone", "android"),
+    { ...directoryDevice("No connection"), connections: [] },
+  );
   await setupPage({ context, path });
   click(await screen.findByText("Claude Code"));
   click(await findAction("button", "Continue"));
@@ -381,7 +407,7 @@ test("linking a computer after skipping setup updates the empty composer", async
       context.mocks.ably.hasSubscription("remoteDevicesChanged"),
     ).toBeTruthy();
   });
-  serveComputer();
+  serveDevices(directoryDevice("Linux workstation", "standalone"));
   context.mocks.ably.trigger("remoteDevicesChanged");
   await expect(
     findAction("button", "Create a local project"),

@@ -8,17 +8,12 @@ import {
 import { pathname$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 
-// Registration is separate from presence. A shared computer or phone does
-// not mean the user has installed a client of their own.
+// The computer directory already filters out phones. Count personal desktop
+// and standalone clients even when they're offline.
 export const onboardingComputer$ = computed(async (get) => {
   const devices = await get(remoteDeviceDirectory$);
   return devices.find((device) => {
-    return (
-      !device.sharedWithMe &&
-      device.connections.some((connection) => {
-        return connection.kind === "desktop";
-      })
-    );
+    return !device.sharedWithMe && device.connections.length > 0;
   });
 });
 
