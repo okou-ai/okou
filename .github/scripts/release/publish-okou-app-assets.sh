@@ -23,7 +23,7 @@ content_type_for_app_asset() {
   case "${1,,}" in
     *.js) printf '%s\n' 'application/javascript' ;;
     *.css) printf '%s\n' 'text/css; charset=utf-8' ;;
-    *.json | *.map) printf '%s\n' 'application/json' ;;
+    *.json) printf '%s\n' 'application/json' ;;
     *.wasm) printf '%s\n' 'application/wasm' ;;
     *.svg) printf '%s\n' 'image/svg+xml' ;;
     *.png) printf '%s\n' 'image/png' ;;
@@ -83,17 +83,20 @@ asset_count=0
 find "$OKOU_APP_ASSETS_DIRECTORY" -type f -print0 | sort -z > "$sorted_assets"
 while IFS= read -r -d '' source_path; do
   relative_path="${source_path#"$OKOU_APP_ASSETS_DIRECTORY"/}"
-  asset_name="${relative_path##*/}"
 
-  if [[ "$relative_path" == *.map ]] &&
-    [[ ! "$asset_name" =~ -[[:alnum:]_-]{8,}\.[^.]+\.map$ ]]; then
-    echo "Skipping unhashed source map: $relative_path"
+  if [[ "${relative_path,,}" == *.map ]]; then
+    echo "Skipping source map: $relative_path"
     continue
   fi
 
   printf '%s\0' "$source_path" >> "$pending_assets"
   asset_count=$((asset_count + 1))
 done < "$sorted_assets"
+
+if (( asset_count == 0 )); then
+  echo "app assets directory contains no publishable assets: $OKOU_APP_ASSETS_DIRECTORY" >&2
+  exit 1
+fi
 
 # Conditional creates protect existing bytes, including another publisher
 # winning the same key. Work is bounded by this build, not retained history.
