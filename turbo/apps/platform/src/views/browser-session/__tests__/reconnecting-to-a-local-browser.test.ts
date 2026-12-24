@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
-import { mockMonotonicNow } from "../../../lib/time.ts";
+import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
 import {
   arrangeNativePage,
   expectStreamingAt,
@@ -24,16 +24,15 @@ const address = () => {
 function viewer(
   options: NonNullable<Parameters<typeof arrangeNativePage>[1]> = {},
 ) {
-  mockMonotonicNow(() => {
-    return performance.now() * 10;
-  }, context.signal);
-  return arrangeNativePage(context, {
+  const advance = browserRecoveryClock(context.signal);
+  const page = arrangeNativePage(context, {
     ...options,
     targets: [
       { targetId: "origin", title: "Original", url: origin, windowId: 101 },
       { targetId: "other", title: "Other", url: otherUrl, windowId: 101 },
     ],
   });
+  return { ...page, advance };
 }
 type Browser = ReturnType<typeof viewer>["cdp"];
 async function typeRemote(cdp: Browser, id: string, message: string) {
@@ -94,7 +93,7 @@ test("browser-automatic-recovery-070 A name-resolution rejection is reported and
   expect(reports).toHaveLength(1);
 });
 test("browser-automatic-recovery-051 Reconnect remains unavailable during a transient service failure and the restored viewer accepts input", async () => {
-  const { openPage, viewer: local, cdp } = viewer();
+  const { openPage, viewer: local, cdp, advance } = viewer();
   let status: 403 | 500 | 200 = 403;
   const held = context.mocks.deferred<void>(),
     entered = context.mocks.deferred<void>();
@@ -125,6 +124,7 @@ test("browser-automatic-recovery-051 Reconnect remains unavailable during a tran
     await waitFor(() => {
       return expect(pending).toBeDisabled();
     });
+    advance(2000);
     await waitFor(() => {
       return expect(input()).toBeEnabled();
     });
@@ -137,7 +137,7 @@ test("browser-automatic-recovery-051 Reconnect remains unavailable during a tran
   }
 });
 test("browser-automatic-recovery-039 Authorization denial during recovery removes the displayed picture and leaves the viewer terminal", async () => {
-  const { openPage, viewer: local, cdp } = viewer();
+  const { openPage, viewer: local, cdp, advance } = viewer();
   let deny = false;
   const entered = context.mocks.deferred<void>(),
     hold = context.mocks.deferred<void>();
@@ -160,6 +160,8 @@ test("browser-automatic-recovery-039 Authorization denial during recovery remove
     await expectStreamingAt(origin);
     deny = true;
     disconnect(cdp);
+    await screen.findByText("Reconnecting…");
+    advance(1000);
     await entered.promise;
     expect(
       screen.getByRole("img", { name: "Live browser view" }),
@@ -186,11 +188,13 @@ test("browser-automatic-recovery-039 Authorization denial during recovery remove
   }
 });
 test("browser-automatic-recovery-032 An address entered before tab admission can be submitted once its page becomes ready", async () => {
-  const { openPage, cdp } = viewer();
+  const { openPage, cdp, advance } = viewer();
   await openPage();
   await expectStreamingAt(origin);
   const membership = cdp.holdNextMembership("origin");
   disconnect(cdp);
+  await screen.findByText("Reconnecting…");
+  advance(1000);
   await membership.received;
   const location = address();
   await fill(location, "resumed.example");
@@ -241,6 +245,8 @@ function changingWindow() {
     async loseConnection() {
       waiting = true;
       disconnect(page.cdp);
+      await screen.findByText("Reconnecting…");
+      page.advance(1000);
       await entered.promise;
     },
     resume(replaced: boolean) {

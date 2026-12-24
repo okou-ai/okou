@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
 import { click, fill } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, mockNow } from "../../../lib/time.ts";
+import { mockNow } from "../../../lib/time.ts";
 import { initSentry } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
@@ -20,9 +20,7 @@ const context = testContext();
 const first = "https://example.com",
   second = "https://other.example";
 function desktop() {
-  mockMonotonicNow(() => {
-    return performance.now() * 10;
-  }, context.signal);
+  const advance = browserRecoveryClock(context.signal);
   const reports = context.mocks.sentry().reports;
   initSentry();
   const page = arrangeNativePage(context, {
@@ -31,7 +29,7 @@ function desktop() {
       { targetId: "notes-tab", title: "Other", url: second, windowId: 101 },
     ],
   });
-  return { ...page, reports };
+  return { ...page, reports, advance };
 }
 type Desktop = ReturnType<typeof desktop>;
 const input = () => {
@@ -79,7 +77,7 @@ function refresh(d: Desktop) {
 
 test("browser-automatic-recovery-043 Exhausted service errors expose manual reconnect and the restored service accepts input", async () => {
   const d = desktop();
-  const advance = browserRecoveryClock(context.signal);
+  const { advance } = d;
   const attempts = [
     { interval: 1000, code: "BOOTING_DESKTOP" },
     { interval: 2000, code: "RESUMING_STORAGE" },
@@ -201,6 +199,7 @@ test("browser-automatic-recovery-066 A transient native tab read leaves the sele
   });
   await read.release();
   await screen.findByText("Reconnecting…");
+  d.advance(1000);
   await waitFor(() => {
     return expect(screen.queryByText("Reconnecting…")).toBeNull();
   });
@@ -218,6 +217,8 @@ test("browser-automatic-recovery-074 Native selection remains active after an im
   await ready(d);
   const pending = d.cdp.holdTargetFrames("main-tab");
   imageError(d);
+  await screen.findByText("Reconnecting…");
+  d.advance(1000);
   await pending.received;
   const target = d.cdp.targets.find((t) => {
     return t.targetId === "notes-tab";
@@ -228,6 +229,8 @@ test("browser-automatic-recovery-074 Native selection remains active after an im
   });
   const admission = d.cdp.holdNextMembership("notes-tab");
   lost(d);
+  await screen.findByText("Reconnecting…");
+  d.advance(1000);
   await admission.received;
   await admission.release();
   await expectStreamingAt(second);
@@ -239,6 +242,8 @@ test("browser-automatic-recovery-053 A delayed frame from the former selected ta
   await ready(d);
   const stale = d.cdp.holdTargetFrames("main-tab");
   imageError(d);
+  await screen.findByText("Reconnecting…");
+  d.advance(1000);
   await stale.received;
   click(tab("Other"));
   await expectStreamingAt(second);
@@ -276,6 +281,8 @@ test.each([
     await receipt.received;
     const replacement = d.cdp.holdNextMembership("main-tab");
     lost(d);
+    await screen.findByText("Reconnecting…");
+    d.advance(1000);
     await replacement.received;
     await replacement.release();
     await expectStreamingAt("https://next.example/");
@@ -307,10 +314,6 @@ test.each([
 
 test("browser-automatic-recovery-018 A retained connection admits input only when both the refreshed descriptor and its tab are ready", async () => {
   const d = desktop();
-  let elapsed = 0;
-  mockMonotonicNow(() => {
-    return elapsed + performance.now() * 10;
-  }, context.signal);
   let revalidating = false;
   const entered = context.mocks.deferred<void>(),
     release = context.mocks.deferred<void>();
@@ -335,13 +338,15 @@ test("browser-automatic-recovery-018 A retained connection admits input only whe
     d.cdp.setAutoOpen(false);
     const replacement = d.cdp.holdTargetFrames("main-tab");
     imageError(d);
+    await screen.findByText("Reconnecting…");
+    d.advance(1000);
     await replacement.received;
     expect(input()).toBeDisabled();
     revalidating = true;
     refresh(d);
     await entered.promise;
     expect(input()).toBeDisabled();
-    elapsed += 15_000;
+    d.advance(15_000);
     release.resolve();
     expect(input()).toBeDisabled();
     replacement.release();
@@ -366,14 +371,11 @@ test("browser-automatic-recovery-018 A retained connection admits input only whe
 });
 test("browser-automatic-recovery-019 A locally edited address survives settings and retained-tab readmission during image recovery", async () => {
   const d = desktop();
-  const lease = context.mocks.deferred<void>();
-  context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
-    await lease.promise;
-    return respond(200, { browser: d.viewer.browser });
-  });
   await ready(d);
   const pending = d.cdp.holdTargetFrames("main-tab");
   imageError(d);
+  await screen.findByText("Reconnecting…");
+  d.advance(1000);
   await pending.received;
   d.cdp.setAutoOpen(false);
   const member = d.cdp.holdNextMembership("main-tab");
@@ -394,6 +396,8 @@ test("browser-automatic-recovery-019 A locally edited address survives settings 
   await typeOn(d, "main-tab", "After settings");
   const recovered = d.cdp.holdTargetFrames("main-tab");
   imageError(d);
+  await screen.findByText("Reconnecting…");
+  d.advance(1000);
   await recovered.received;
   recovered.release();
   await waitFor(() => {
