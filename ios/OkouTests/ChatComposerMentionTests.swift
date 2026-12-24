@@ -72,6 +72,51 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertEqual(workspace.newComposer.document.parts.filter { $0 == target.part }, [target.part])
   }
 
+  func testTabKeepsTheChosenChatWhenProjectFilesArriveAheadOfIt() async throws {
+    try await withLateProjectFiles(count: 2) { input, host, composer in
+      try mentionKey("\t", input: input, host: host)
+      try await waitForBusinessResult(watching: composer) {
+        composer.document.parts.first?["threadId"]?.string == MentionNavigationFixture.thread(34)
+      }
+    }
+  }
+
+  func testReturnDoesNotReplaceAChatPushedOutOfTheMenuWithAnotherReference() async throws {
+    try await withLateProjectFiles(count: 8) { input, _, composer in
+      input.insertText("\n")
+      try await waitForBusinessResult(watching: composer) {
+        composer.text == "@pinned\n"
+      }
+    }
+  }
+
+  private func withLateProjectFiles(
+    count: Int,
+    check: @MainActor (ComposerTextView, UIView, ComposerDraftStore) async throws -> Void
+  ) async throws {
+    let workspace = try await MentionNavigationFixture().workspace()
+    defer { await workspace.close().value }
+    let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    let composer = workspace.newComposer
+    input.insertText("@pinned")
+    try await waitForMentionRows(composer.editor, input: input, host: host.view)
+    try mentionKey(UIKeyCommand.inputDownArrow, input: input, host: host.view)
+
+    // Deliver the table's next snapshot between the two native key events.
+    let files = (1...count).map { index in
+      ComposerMentionSuggestion(
+        referenceID: MentionNavigationFixture.thread(99), title: "pinned/\(index).md", kind: .file)
+    }
+    composer.editor.registerMentions(
+      host, query: "pinned",
+      suggestions: workspace.mentionTestSource.suggestions(for: "pinned", files: files))
+    try await check(input, host.view, composer)
+  }
+
   func testFirstSendMovesAChatReferenceIntoTheCreatedConversationAndRetainsFailedDelivery()
     async throws
   {
