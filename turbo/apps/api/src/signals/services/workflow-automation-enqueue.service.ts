@@ -201,7 +201,7 @@ export function workflowAutomationQueueEventPlan(
   };
 }
 
-/** The user-visible schedule when Run now was requested, before any queue delay. */
+/** Earlier manual runs can move the next time without changing these settings. */
 export function manualRunSchedule(automation: AutomationRow) {
   return {
     scheduleType: automation.scheduleType,
@@ -209,7 +209,6 @@ export function manualRunSchedule(automation: AutomationRow) {
     intervalSeconds: automation.intervalSeconds,
     timezone: automation.timezone,
     atTime: automation.atTime?.toISOString() ?? null,
-    nextRunAt: automation.nextRunAt?.toISOString() ?? null,
   };
 }
 
@@ -217,6 +216,7 @@ export function manualRunSchedule(automation: AutomationRow) {
 export function manualRecurrenceCondition(
   automation: AutomationRow,
   inputId: string | null,
+  runId: string,
 ) {
   if (inputId === null) {
     return sql`false`;
@@ -226,9 +226,10 @@ export function manualRecurrenceCondition(
     chatAutomationContext.eventPayload,
   );
   return and(
-    automation.nextRunAt === null
-      ? isNull(workflowAutomations.nextRunAt)
-      : eq(workflowAutomations.nextRunAt, automation.nextRunAt),
+    // The launch records both timestamps together. An edit during the run
+    // changes updatedAt even when the owner restores the original settings.
+    eq(workflowAutomations.lastRunId, runId),
+    eq(workflowAutomations.lastRunAt, workflowAutomations.updatedAt),
     exists(
       new QueryBuilder()
         .select({ id: chatAutomationContext.id })
@@ -247,7 +248,8 @@ export function manualRecurrenceCondition(
 /** Recheck ownership after the Runner handoff, including an edit during dispatch. */
 export function onceScheduleInputCondition(inputId: string) {
   const requested = sql`${chatAutomationContext.eventPayload} -> 'schedule'`;
-  // Older manual inputs only recorded the request time.
+  // Keep the request-time check for old API inputs until those queues drain
+  // and the older writers are no longer serving or eligible for rollback.
   const manual = and(
     eq(chatAutomationContext.eventType, "manual"),
     or(

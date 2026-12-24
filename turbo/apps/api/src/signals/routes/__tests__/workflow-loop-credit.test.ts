@@ -550,6 +550,9 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
     startManual,
     update,
     requestEnable,
+    registerRunner() {
+      return runs.registerDirectRunner(owner.runnerGroup);
+    },
     at(minute: number) {
       mockNow(start + minute * 60_000);
     },
@@ -751,6 +754,57 @@ test(
     const finish = await scene.nextRun();
     await finish();
     expect((await scene.read()).nextRunAt).toBe("2019-01-01T12:10:00.000Z");
+  },
+);
+
+test(
+  "restoring the original cron while a manual run is active preserves the reselected time",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(cron);
+    const manual = await scene.startManual();
+    scene.at(1);
+    await scene.edit(laterCron);
+    scene.at(2);
+    const restored = await scene.edit(cron);
+    expect(restored.nextRunAt).toBe("2019-01-01T12:05:00.000Z");
+    scene.at(6);
+    await manual.finish();
+    expect((await scene.read()).nextRunAt).toBe(restored.nextRunAt);
+  },
+);
+
+test.each([cron, loop])(
+  "three queued manual failures pause an unchanged $type even as earlier runs advance it",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async (schedule) => {
+    const scene = await recurringSchedule(schedule);
+    const first = await scene.startManual();
+    scene.at(1);
+    await scene.queueManual();
+    scene.at(2);
+    await scene.queueManual();
+    scene.at(6);
+    await scene.registerRunner();
+    await first.finish("failed");
+    const second = await scene.nextRun();
+    scene.at(7);
+    await scene.registerRunner();
+    await second("failed");
+    const third = await scene.nextRun();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt:
+        schedule.type === "loop"
+          ? "2019-01-01T12:12:00.000Z"
+          : "2019-01-01T12:10:00.000Z",
+    });
+    scene.at(8);
+    await third("failed");
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+    });
   },
 );
 

@@ -2493,15 +2493,17 @@ export function createThreadClaimRunObjects(
         }
         const database = set(writeDb$);
         const lastRunFields = () => {
+          // Manual settlement checks that this launch is still the latest write.
+          const launchedAt = nowDate();
           return {
             ...(launched.recordLastRunId
               ? { lastRunId: pending.admittedLaunch.run.id }
               : {}),
-            ...(launched.recordLastRunAt ? { lastRunAt: nowDate() } : {}),
+            ...(launched.recordLastRunAt ? { lastRunAt: launchedAt } : {}),
             ...(launched.disableClaimedOnceSchedule
               ? { enabled: false, pendingScheduleEventId: null }
               : {}),
-            updatedAt: nowDate(),
+            updatedAt: launchedAt,
           };
         };
         if (

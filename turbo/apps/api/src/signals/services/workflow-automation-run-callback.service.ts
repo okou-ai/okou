@@ -83,7 +83,7 @@ export const advanceRecurringWorkflowSchedule$ = command(
     args: {
       readonly automation: AutomationRow;
       readonly scheduleEventId: string | null;
-      readonly manual?: boolean;
+      readonly manualRunId?: string;
       readonly outcome: "completed" | "failed" | "skipped";
     },
     signal: AbortSignal,
@@ -103,7 +103,7 @@ export const advanceRecurringWorkflowSchedule$ = command(
       automation.officialBlueprintKey === MORNING_BRIEF_OFFICIAL_BLUEPRINT_KEY;
     // A manual Run can advance an idle schedule, but cannot consume a queued
     // occurrence. An edit or a prior settlement wins over a scheduled Run.
-    const requireEmptySlot = isMorningBrief || !args.manual;
+    const requireEmptySlot = isMorningBrief || !args.manualRunId;
     if (requireEmptySlot && automation.nextRunAt !== null) {
       return false;
     }
@@ -154,8 +154,12 @@ export const advanceRecurringWorkflowSchedule$ = command(
         },
         where: and(
           inFlightScheduleAdvanceCondition(advance),
-          args.manual
-            ? manualRecurrenceCondition(automation, scheduleEventId)
+          args.manualRunId
+            ? manualRecurrenceCondition(
+                automation,
+                scheduleEventId,
+                args.manualRunId,
+              )
             : undefined,
           automation.pendingScheduleEventId === null
             ? isNull(workflowAutomations.pendingScheduleEventId)
@@ -301,7 +305,7 @@ export const settleWorkflowAutomationRun$ = command(
       {
         automation,
         scheduleEventId,
-        manual,
+        manualRunId: manual ? input.runId : undefined,
         outcome: skipped ? "skipped" : settlement,
       },
       signal,
