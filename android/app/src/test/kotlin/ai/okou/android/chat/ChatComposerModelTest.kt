@@ -1575,21 +1575,19 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         )
 
     @Test
-    fun computerWithChromeProfileKeepsItsMarkerWhenAnOlderSendSucceeds() =
-        checkReadOnlyReplacement(profileDraft(inQuote = false))
+    fun malformedChromeProfileKeepsItsMarkerWhenAnOlderSendSucceeds() =
+        checkReadOnlyReplacement(malformedProfileDraft(inQuote = false))
 
     @Test
-    fun chromeProfileInAQuoteKeepsItsMarkerThroughRejectionAndRetry() =
-        checkReadOnlyReplacement(profileDraft(inQuote = true), retry = true)
+    fun malformedProfileInAQuoteKeepsItsMarkerThroughRejectionAndRetry() =
+        checkReadOnlyReplacement(malformedProfileDraft(inQuote = true), retry = true)
 
-    private fun profileDraft(inQuote: Boolean): JsonObject {
+    private fun malformedProfileDraft(inQuote: Boolean): JsonObject {
         val computer =
             """{"type":"text","text":"@Work Mac","remoteDeviceId":"$CHAT_PERSONAL",
-                "chromeProfiles":[{"profileId":"$CHAT_EVENT","name":"Work"}]}"""
+                "chromeProfiles":[{"profileId":"invalid","name":"Work"}]}"""
         val part =
-            if (inQuote)
-                """{"type":"feedback","quote":"Try","eventId":"$CHAT_EVENT","note":[$computer]}"""
-            else computer
+            if (inQuote) """{"type":"feedback","quote":"Try","note":[$computer]}""" else computer
         return Json.parseToJsonElement(
                 """{"draftUserMessage":{"version":1,"parts":[$part]},"draftAttachments":null}""",
             )

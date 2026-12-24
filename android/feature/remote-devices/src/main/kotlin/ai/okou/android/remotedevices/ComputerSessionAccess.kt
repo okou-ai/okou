@@ -83,6 +83,21 @@ internal constructor(
             }
         }
 
+    suspend fun chromeProfiles(
+        context: Context,
+        host: String,
+        checkOwner: suspend () -> Unit,
+    ): List<ChromeProfile> =
+        withControl(
+            host,
+            checkOwner,
+            interactive = false,
+            services = listOf(ConnectComputerRequestServicesItem.SVC_CHROME_PROFILES),
+            context = context,
+        ) { connection, _ ->
+            connection.withStream { stream -> handshake { stream.readChromeProfiles() } }
+        }
+
     suspend fun searchWorkspaceFiles(
         context: Context,
         host: String,

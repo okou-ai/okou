@@ -12,6 +12,7 @@ import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.hasTableCopy
+import ai.okou.android.remotedevices.ChromeProfile
 import ai.okou.android.resolvePalette
 import ai.okou.android.setOkouContent
 import ai.okou.android.testHistoryEvent
@@ -445,7 +446,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                         HistoryInlineReference.Computer(
                             CHAT_PERSONAL,
                             listOf(
-                                HistoryInlineReference.Profile(CHAT_PERSONAL, "Private profile"),
+                                ChromeProfile(CHAT_PERSONAL, "Private profile"),
                             ),
                         ),
                     ),

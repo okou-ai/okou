@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">資料夾</string>
     <string name="inline_reference_skill">技能</string>
     <string name="composer_suggestions_dismiss">關閉建議</string>
+    <string name="composer_chrome_profiles">Chrome 個人資料</string>
+    <string name="composer_chrome_apply">套用</string>
+    <string name="composer_chrome_unavailable">請檢查電腦控制權限，並在 Okou 桌面版連結 Chrome 個人資料。</string>
+    <string name="composer_chrome_missing">%1$s · 無法使用</string>
+    <string name="composer_chrome_changed">草稿已變更，請重新開啟「加入對話」。</string>
 </resources>
