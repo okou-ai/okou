@@ -48,9 +48,9 @@ Timing context
 --------------
 - ``HTTP_REQUEST_START_MONOTONIC``: ``float`` from ``time.monotonic()``,
   written when a request first reaches a registered-sandbox HTTP path, including
-  header-phase streaming and local auth.base rejection paths. Popped by
-  ``response()`` or ``error()`` when computing HTTP latency, and removed on
-  request failures.
+  header-phase streaming and local auth.base rejection paths. Consumed by
+  ``response()`` or ``error()`` for latency, then popped at terminal cleanup
+  even on cancellation. Also removed on request failures.
 - ``TCP_START_MONOTONIC``: ``float`` from ``time.monotonic()``, written by
   ``tcp_start()``. Read by TCP end/error logging; it is not popped.
 

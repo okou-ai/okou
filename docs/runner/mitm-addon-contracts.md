@@ -545,6 +545,19 @@ Registered TCP flows drain messages into bounded byte counters on the addon
 loop. Close and error drain the remaining messages before optional logging,
 even when a deferred drain is already scheduled.
 
+The first terminal hook for each HTTP request or TCP flow records directional
+sizes and elapsed time using the logging measurement rules. HTTP sizing follows
+connector diagnostic replacement and precedes optional logging. If inspection
+is cancelled, cleanup counts bytes already received before releasing the streams.
+A flow-local marker prevents duplicate terminal callbacks from counting the
+transfer again. The four Run counters retain no request details. After the first observation,
+the private `usage.snapshot` response includes `traffic` with `netTxBytes`,
+`netRxBytes`, positive `connCount` and `maxConnDurationMs`. Each is an integer
+between zero and 2^53 - 1. Unknown Runs and lost generations supply no traffic.
+Runner reads the counters alongside first dispatch at final telemetry flush,
+including for Runs that never reached Agent readiness. Traffic alone does
+not advance the inference and diagnostics revision or change token coverage.
+
 ### Cumulative per-run inference observations
 
 `usage.snapshot` takes exactly `{"runId":"<run identifier>"}` and returns an
@@ -562,7 +575,7 @@ a run with `for_run(run_id)` before calling `snapshot()`.
 Available data contains `runId`, `revision`, `sampledAtMs`, `observedResponses`,
 `outstandingResponses`, `complete`, `reasons` and `totals`. Totals contain disjoint
 `input`, `cacheRead`, `cacheCreation`, `output` and their `total`; exact integers
-are bounded by 2^53 - 1. The revision changes with observed state; sampling time
+are bounded by 2^53 - 1. The revision tracks inference and diagnostics state. Sampling time
 is wall-clock milliseconds at the coherent read. Explicit provider zero counts
 as an observed response. Missing categories contribute no fabricated quantities
 and make coverage partial. A registered run before its first inference can have

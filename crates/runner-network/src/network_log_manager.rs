@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[cfg(test)]
@@ -34,6 +34,28 @@ use writer::DEFAULT_MAX_BATCH_BYTES;
 #[derive(Clone, Default)]
 pub struct NetworkLogManager {
     inner: Arc<Inner>,
+}
+
+/// Shared across a Run's source registrations, including abandoned attempts.
+/// The kernel only reports outbound, rate-limited non-TCP packets.
+#[derive(Default)]
+pub struct NonTcpTraffic {
+    tx_bytes: AtomicU64,
+    partial: AtomicBool,
+}
+
+impl NonTcpTraffic {
+    pub fn observe_packet(&self, bytes: u16) {
+        self.tx_bytes.fetch_add(u64::from(bytes), Ordering::Relaxed);
+    }
+
+    pub fn tx_bytes(&self) -> u64 {
+        self.tx_bytes.load(Ordering::Relaxed)
+    }
+
+    pub fn is_partial(&self) -> bool {
+        self.partial.load(Ordering::Relaxed)
+    }
 }
 
 #[derive(Default)]
@@ -168,6 +190,14 @@ impl NetworkLogSession {
                 .inner
                 .state
                 .finalize_session(&self.source_ip, &self.path, self.generation);
+        if let Some(source) = &source
+            && !matches!(
+                drain.outcome("kmsg"),
+                Some(NetworkLogDrainOutcome::Acknowledged)
+            )
+        {
+            source.non_tcp.partial.store(true, Ordering::Relaxed);
+        }
         #[cfg(any(test, feature = "test-support"))]
         self.manager.before_close_upload_flush_for_test().await;
         {
@@ -206,10 +236,14 @@ impl Drop for NetworkLogSession {
             return;
         }
 
-        self.manager
-            .inner
-            .state
-            .finalize_session(&self.source_ip, &self.path, self.generation);
+        if let Some(source) =
+            self.manager
+                .inner
+                .state
+                .finalize_session(&self.source_ip, &self.path, self.generation)
+        {
+            source.non_tcp.partial.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -280,12 +314,25 @@ impl NetworkLogManager {
         )
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn register_source_ip(
         &self,
         source_ip: impl Into<String>,
         path: PathBuf,
     ) -> NetworkLogSession {
-        let registration = self.inner.state.register_source_ip(source_ip.into(), path);
+        self.register_run_source(source_ip, path, Arc::default())
+    }
+
+    pub fn register_run_source(
+        &self,
+        source_ip: impl Into<String>,
+        path: PathBuf,
+        non_tcp: Arc<NonTcpTraffic>,
+    ) -> NetworkLogSession {
+        let registration = self
+            .inner
+            .state
+            .register_source_ip(source_ip.into(), path, non_tcp);
         NetworkLogSession {
             manager: self.clone(),
             source_ip: registration.source_ip,
@@ -310,6 +357,18 @@ impl NetworkLogManager {
     /// `flush_path` does not close source acceptance; use `NetworkLogSession`
     /// when preparing a per-run file for upload.
     pub async fn append_for_ip(&self, source_ip: &str, row: serde_json::Value) -> bool {
+        self.record_for_ip(source_ip, None, row).await
+    }
+
+    pub(crate) async fn record_for_ip(
+        &self,
+        source_ip: &str,
+        packet_size: Option<u16>,
+        row: serde_json::Value,
+    ) -> bool {
+        let Some(snapshot) = self.inner.state.observe_source(source_ip, packet_size) else {
+            return false;
+        };
         let line = match serde_json::to_string(&row) {
             Ok(mut line) => {
                 line.push('\n');
@@ -321,9 +380,6 @@ impl NetworkLogManager {
             }
         };
 
-        let Some(snapshot) = self.inner.state.source_snapshot(source_ip) else {
-            return false;
-        };
         let writer_pool = self.writer_pool();
         let Some(sender) = writer_pool.sender_for_path(&snapshot.path) else {
             warn!("network log writer pool has no shards");

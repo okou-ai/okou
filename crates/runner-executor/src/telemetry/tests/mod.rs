@@ -1,4 +1,7 @@
 use super::*;
+use runner_network::proxy::ProxyRegistryHandle;
+use serde_json::{Value, json};
+use tokio::net::UnixListener;
 
 #[test]
 fn session_restore_counts_acknowledged_gets_separately_from_startup() {
@@ -19,14 +22,8 @@ fn session_restore_counts_acknowledged_gets_separately_from_startup() {
     }
 }
 
-#[tokio::test]
-async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrupted() {
+fn proxy_control() -> (tempfile::TempDir, UnixListener, ProxyRegistryHandle) {
     use std::os::unix::fs::PermissionsExt;
-
-    use runner_network::proxy::ProxyRegistryHandle;
-    use serde_json::{Value, json};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::UnixListener;
 
     let directory = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -36,6 +33,43 @@ async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrup
     let listener = UnixListener::bind(root.join("control.sock")).unwrap();
     let registry = ProxyRegistryHandle::new(root.join("registry"), root.join("lock"));
     registry.set_control_target_for_test(root.into(), "generation-1".into());
+    (directory, listener, registry)
+}
+
+async fn reply_to_snapshot(
+    listener: &UnixListener,
+    run_id: RunId,
+    request: Option<u64>,
+    traffic: Value,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut bytes = vec![0; stream.read_u32().await.unwrap() as usize];
+    stream.read_exact(&mut bytes).await.unwrap();
+    let query: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(query["method"], "usage.snapshot");
+    assert_eq!(query["params"]["runId"], run_id.to_string());
+    let reply = serde_json::to_vec(&json!({
+        "type": "result", "requestId": query["requestId"], "generation": "generation-1",
+        "data": {
+            "state": "available", "runId": run_id, "revision": 3,
+            "sampledAtMs": 1_700_000_005_000_u64, "firstLlmRequestAtMs": request,
+            "traffic": traffic,
+            "observedResponses": 0, "outstandingResponses": 0,
+            "complete": false, "reasons": ["interrupted"],
+            "totals": {"input": 0, "cacheRead": 0, "cacheCreation": 0, "output": 0, "total": 0}
+        }
+    }))
+    .unwrap();
+    stream.write_u32(reply.len() as u32).await.unwrap();
+    stream.write_all(&reply).await.unwrap();
+    stream.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrupted() {
+    let (_dir, listener, registry) = proxy_control();
     let spawn = 1_700_000_000_000_u64;
     for (api_start, request, expected) in [
         (Some(spawn - 250), Some(spawn + 800), 2),
@@ -46,31 +80,12 @@ async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrup
     ] {
         let run_id = RunId::new_v4();
         let mut telemetry = JobTelemetry::new(run_id, None);
-        telemetry.track_first_llm_request(registry.run_usage(run_id), spawn, api_start);
+        telemetry.track_network(registry.run_usage(run_id));
+        telemetry.track_first_llm_request(spawn, api_start);
         telemetry.record("agent_execute", Duration::from_secs(5), false, None);
-        let addon = async {
-            let (mut stream, _) = listener.accept().await.unwrap();
-            let mut bytes = vec![0; stream.read_u32().await.unwrap() as usize];
-            stream.read_exact(&mut bytes).await.unwrap();
-            let query: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(query["method"], "usage.snapshot");
-            assert_eq!(query["params"]["runId"], run_id.to_string());
-            let reply = serde_json::to_vec(&json!({
-                "type": "result", "requestId": query["requestId"], "generation": "generation-1",
-                "data": {
-                    "state": "available", "runId": run_id, "revision": 3,
-                    "sampledAtMs": spawn + 5000, "firstLlmRequestAtMs": request,
-                    "observedResponses": 0, "outstandingResponses": 0,
-                    "complete": false, "reasons": ["interrupted"],
-                    "totals": {"input": 0, "cacheRead": 0, "cacheCreation": 0, "output": 0, "total": 0}
-                }
-            })).unwrap();
-            stream.write_u32(reply.len() as u32).await.unwrap();
-            stream.write_all(&reply).await.unwrap();
-            stream.shutdown().await.unwrap();
-        };
+        let addon = reply_to_snapshot(&listener, run_id, request, Value::Null);
         let ((), served) = tokio::join!(
-            telemetry.record_first_llm_request(),
+            telemetry.record_network(),
             tokio::time::timeout(Duration::from_secs(5), addon)
         );
         served.unwrap();
@@ -87,6 +102,130 @@ async fn first_llm_request_uses_dispatch_time_even_when_the_response_is_interrup
             assert_eq!(ops[2]["action_type"], "api_to_first_llm_request");
             assert_eq!(ops[2]["duration_ms"], 1050);
             assert_eq!(ops[2]["ts"], ops[1]["ts"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn final_traffic_is_independent_of_raw_files_batches_and_receipts() {
+    use raw_http_test_support::raw_http::{RawHttpAction, RawHttpTestServer, json_response};
+    use runner_network::network_logs::{NetworkLogUploadSessionOutcome, upload_network_logs};
+    use runner_remote::telemetry::Sink;
+    use runner_types::types::SubscriptionUsageIdentity;
+
+    let (dir, listener, registry) = proxy_control();
+    let receipt = |ingested| {
+        RawHttpAction::Respond(json_response(
+            "200 OK",
+            &json!({"ingested": ingested, "failed": 0}).to_string(),
+        ))
+    };
+    for raw_receipts in [vec![], vec![receipt(1), receipt(1)], vec![receipt(0)]] {
+        let batches = raw_receipts.len();
+        let server =
+            RawHttpTestServer::spawn(raw_receipts.into_iter().chain([receipt(1)]).collect()).await;
+        let run_id = RunId::new_v4();
+        let mut context = runner_types::test_fixtures::execution_context_for_test(run_id);
+        context.cli_agent_type = "codex".into();
+        context.subscription_usage_identity = Some(SubscriptionUsageIdentity {
+            user_id: "owner".into(),
+            org_id: "org".into(),
+            provider_type: None,
+            account_id: None,
+        });
+        let direct = Sink::for_test(&server.url())
+            .unwrap()
+            .for_job(&context, "v1")
+            .unwrap();
+        let mut telemetry = JobTelemetry::new(run_id, None);
+        telemetry.direct = Some(direct.clone());
+        // A Blank registration followed by another attempt, with no Agent ready event.
+        {
+            let mut phase = telemetry.concurrent_phase();
+            let (_, proxy) = phase.collectors();
+            proxy
+                .track_network(registry.run_usage(run_id))
+                .observe_packet(11);
+        }
+        telemetry
+            .track_network(registry.run_usage(run_id))
+            .observe_packet(13);
+
+        let path = dir.path().join(format!("network-{run_id}.jsonl"));
+        if batches > 0 {
+            // Each input record consumes more than half the upload batch budget.
+            let row = json!({
+                "timestamp": "2026-12-10T01:02:04Z", "type": "http", "request_size": 5,
+                "response_size": 7, "latency_ms": 30, "padding": "x".repeat(530 * 1024)
+            });
+            std::fs::write(&path, format!("{row}\n{row}\n")).unwrap();
+        }
+        let result = upload_network_logs(&direct, run_id, &path).await;
+        assert_eq!(
+            result,
+            if batches == 2 {
+                NetworkLogUploadSessionOutcome::Success
+            } else {
+                NetworkLogUploadSessionOutcome::Excluded
+            }
+        );
+
+        let traffic = json!({
+            "netTxBytes": 10, "netRxBytes": 14, "connCount": 2, "maxConnDurationMs": 30,
+        });
+        let addon = reply_to_snapshot(&listener, run_id, None, traffic);
+        let ((), served) = tokio::join!(
+            telemetry.flush(),
+            tokio::time::timeout(Duration::from_secs(5), addon)
+        );
+        served.unwrap();
+        let requests = server.assert_finished_with_requests().await;
+        assert_eq!(requests.len(), batches + 1);
+        let (operations, network) = requests.split_last().unwrap();
+        assert!(
+            network
+                .iter()
+                .all(|r| r
+                    .starts_with("POST /v1/datasets/vm0-sandbox-telemetry-network-dev/ingest "))
+        );
+        assert!(operations.starts_with("POST /v1/datasets/vm0-sandbox-op-log-dev/ingest "));
+        let [summary]: [Value; 1] =
+            serde_json::from_str(operations.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(summary["op_type"], "sandbox_network_summary");
+        assert_eq!(summary["run_id"], run_id.to_string());
+        assert_eq!(summary["user_id"], "owner");
+        assert_eq!(summary["success"], true);
+        assert_eq!(summary["net_tx_bytes"], 34);
+        assert_eq!(summary["net_rx_bytes"], 14);
+        assert_eq!(summary["conn_count"], 2);
+        assert_eq!(summary["max_conn_duration_ms"], 30);
+        assert_eq!(summary["duration_ms"], 30);
+    }
+}
+
+#[tokio::test]
+async fn unavailable_proxy_preserves_only_observed_packet_bytes() {
+    let directory = tempfile::tempdir().unwrap();
+    let registry = ProxyRegistryHandle::new(
+        directory.path().join("registry"),
+        directory.path().join("lock"),
+    );
+    for bytes in [0, 63] {
+        let run = RunId::new_v4();
+        let mut telemetry = JobTelemetry::new(run, None);
+        let packets = telemetry.track_network(registry.run_usage(run));
+        if bytes != 0 {
+            packets.observe_packet(bytes);
+        }
+        telemetry.record_network().await;
+        let ops = telemetry.pending_rows();
+        if bytes == 0 {
+            assert_eq!(ops, json!([]));
+        } else {
+            assert_eq!(ops[0]["net_tx_bytes"], bytes);
+            assert_eq!(ops[0]["conn_count"], 0);
+            assert_eq!(ops[0]["success"], false);
+            assert_eq!(ops[0]["outcome"], "partial");
         }
     }
 }
@@ -116,6 +255,7 @@ fn sandbox_op_serializes_base_observations() {
         runner_resource_budget_memory_utilization_bucket: None,
         runner_resource_budget_lease_count_bucket: None,
         dns_readiness: None,
+        traffic: None,
         storage_batch: None,
         storage_stage_write: None,
         archive_size_mismatch: None,

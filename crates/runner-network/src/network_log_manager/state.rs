@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use super::{DnsReadinessCounts, DnsReadinessEvent};
+use super::{DnsReadinessCounts, DnsReadinessEvent, NonTcpTraffic};
 use tokio::sync::Notify;
 use tracing::warn;
 
@@ -23,6 +23,7 @@ struct State {
 pub(super) struct SourceState {
     path: Arc<Path>,
     generation: u64,
+    pub(super) non_tcp: Arc<NonTcpTraffic>,
     pub(super) writer_backpressure_observed: bool,
     pub(super) readiness: Option<DnsReadinessCounts>,
     writer_failed: Arc<AtomicBool>,
@@ -135,22 +136,27 @@ impl NetworkLogState {
         &self,
         source_ip: String,
         path: PathBuf,
+        non_tcp: Arc<NonTcpTraffic>,
     ) -> SourceRegistration {
         let mut state = self.lock();
         state.next_generation += 1;
         let generation = state.next_generation;
         let path: Arc<Path> = path.into();
         let writer_failed = Arc::new(AtomicBool::new(false));
-        state.source_paths.insert(
+        if let Some(replaced) = state.source_paths.insert(
             source_ip.clone(),
             SourceState {
                 path: Arc::clone(&path),
                 generation,
+                non_tcp,
                 writer_backpressure_observed: false,
                 readiness: None,
                 writer_failed: Arc::clone(&writer_failed),
             },
-        );
+        ) {
+            // The previous session can no longer drain this source.
+            replaced.non_tcp.partial.store(true, Ordering::Relaxed);
+        }
         SourceRegistration {
             source_ip,
             path,
@@ -186,16 +192,22 @@ impl NetworkLogState {
         Arc::ptr_eq(&source.path, pending_path)
     }
 
-    pub(super) fn source_snapshot(&self, source_ip: &str) -> Option<SourceSnapshot> {
+    pub(super) fn observe_source(
+        &self,
+        source_ip: &str,
+        packet_size: Option<u16>,
+    ) -> Option<SourceSnapshot> {
         let state = self.lock();
-        state
-            .source_paths
-            .get(source_ip)
-            .map(|source| SourceSnapshot {
-                path: Arc::clone(&source.path),
-                generation: source.generation,
-                writer_failed: Arc::clone(&source.writer_failed),
-            })
+        let source = state.source_paths.get(source_ip)?;
+        // Freeze packet attribution before a writer can block, fail or lose its IP mapping.
+        if let Some(bytes) = packet_size {
+            source.non_tcp.observe_packet(bytes);
+        }
+        Some(SourceSnapshot {
+            path: Arc::clone(&source.path),
+            generation: source.generation,
+            writer_failed: Arc::clone(&source.writer_failed),
+        })
     }
 
     pub(super) fn try_accept_snapshot(

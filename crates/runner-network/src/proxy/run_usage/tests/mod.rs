@@ -62,9 +62,16 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     proxy.set_control_directory_for_test(directory.path().join("replacement"));
     let mut valid = snapshot(reader.run_id);
     valid["firstLlmRequestAtMs"] = json!(1);
+    valid["traffic"] = json!({
+        "netTxBytes": 5, "netRxBytes": 7, "connCount": 1, "maxConnDurationMs": 27
+    });
     valid["liveRates"] = json!({"tps": vec![55.0; 30], "averageTtftMs": 234});
     valid["connectors"] = json!(["axiom", "clerk"]);
     let defects = [
+        ("/traffic/netTxBytes", json!(1_u64 << 53)),
+        ("/traffic/netRxBytes", json!(-1)),
+        ("/traffic/connCount", json!(0)),
+        ("/traffic/maxConnDurationMs", json!(1.5)),
         ("/firstLlmRequestAtMs", json!(0)),
         ("/firstLlmRequestAtMs", json!(2)),
         ("/connectors", json!(vec!["axiom"; 33])),
@@ -116,6 +123,7 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     };
     assert_eq!(observed.connectors, ["axiom", "clerk"]);
     assert_eq!(observed.first_llm_request_at_ms, Some(1));
+    assert_eq!(observed.traffic.as_ref().unwrap().net_rx_bytes, 7);
     assert_eq!(observed.totals.total, 70);
     assert_eq!(observed.live_rates.unwrap().average_ttft_ms, Some(234));
     for _ in 1..count {
@@ -242,7 +250,7 @@ async fn real_python_registry_and_socket_round_trip() {
         r#"
 import json, sys
 from pathlib import Path
-import registry, run_usage
+import flow_metadata_keys, registry, run_usage
 from runner_control import ControlServer
 directory = Path(sys.argv[1])
 run_usage.initialize('generation-1')
@@ -252,6 +260,7 @@ path.write_text(json.dumps({'sandboxes': {'10.200.0.1': {
     'billableFirewalls': [], 'usageGeneration': 'generation-1'
 }}}))
 registry.load_registry_state(str(path))
+run_usage.observe_traffic({flow_metadata_keys.SANDBOX_RUN_ID: sys.argv[2]}, 7, 11, 20)
 server = ControlServer(directory, 'generation-1', usage_snapshot=run_usage.snapshot,
                        network_snapshot=run_usage.network_snapshot)
 server.start()
@@ -287,6 +296,9 @@ finally:
     };
     assert_eq!(observed.totals.total, 0);
     assert_eq!(observed.observed_responses, 0);
+    let traffic = observed.traffic.unwrap();
+    assert_eq!((traffic.net_tx_bytes, traffic.net_rx_bytes), (7, 11));
+    assert_eq!((traffic.conn_count, traffic.max_conn_duration_ms), (1, 20));
     assert!(observed.complete);
     let network = reader.network_snapshot().await.unwrap().unwrap();
     assert_eq!(network.codex, None);
