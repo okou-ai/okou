@@ -280,10 +280,11 @@ Platform surface treatments:
     and details, Settings, and Find messages; `768dp` for conversations,
     composer, conversation resources, and reading artifact previews. Detail
     bodies use `20dp` horizontal insets in one pane and `32dp` in two panes.
-  - **Directory rows & cards:** Segmented directory rows use `40 × 40dp`
-    leading icon/thumbnail tiles (`12dp` corners, `20dp` symbol, `12dp` gap to
-    title); centered empty-detail guidance uses `bodyMedium` `OnSurfaceVariant`
-    with `16dp` padding. Workflow and connector directory cards use `CardFill`
+  - **Directory rows & cards:** Segmented directory rows use `44 × 44dp`
+    leading icon/thumbnail tiles (`27%` corners, `20dp` symbol, `12dp` gap to
+    title, `16dp` trailing chevron); centered empty-detail guidance uses
+    `bodyMedium` `OnSurfaceVariant` with `16dp` padding. Workflow and connector
+    directory cards use `CardFill`
     (`20dp` corners, `8dp` apart, no footer rule, end-aligned natural-width
     buttons) with a `32dp` `TonalFill` `+` tile (`8dp` corners) or `16dp`
     chevron.

@@ -165,7 +165,7 @@ and foreground return.
   local choice with `Couldn’t sync appearance. Applied it to this device.`.
 - **Proactive / For You source rows (Android):** Read on entry and foreground
   return once workspace scope is available. With no cache, show per-row `250ms`
-  static skeletons, falling back to `Couldn’t load this setting.` on terminal
+  skeletons, falling back to `Couldn’t load this setting.` on terminal
   read failure (or keeping switches usable with supporting text `Couldn’t
   refresh. Showing the last loaded setting.` when cached). Save each source
   switch independently with optimistic coalescing (`Couldn’t confirm the change

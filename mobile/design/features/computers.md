@@ -226,7 +226,7 @@ probes.
 
 - **Android:**
   - Full screen on phone with
-    [250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
+    [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
     right pane on wide two-pane layouts with `Select a computer` placeholder
     when none is selected. The top bar shares `GroupedBackground` and holds the
     `Manage computer` overflow menu (on wide panes too, without Back).
@@ -343,7 +343,7 @@ iOS, outdated computers surface the Help card message
   - **Sharing panel:** Mixed form sheet with one grouped card of check rows for
     `Only me`, `Workspace`, and `Selected members` (expanding a multi-select
     leading-control `Checkbox` list of other workspace members loaded on open
-    with a `250ms`-delayed static skeleton, or showing `Couldn’t load members`
+    with a `250ms`-delayed skeleton, or showing `Couldn’t load members`
     on read failure). Enable `Save` only when the audience changed and is valid
     (at least one member selected for `Selected members`). Trigger
     reverification only when expanding the audience (`Only me` → members/org,

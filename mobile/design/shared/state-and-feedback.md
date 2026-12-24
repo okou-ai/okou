@@ -95,7 +95,10 @@ are explicitly limited to:
 3. [App update checks and
    downloads](../platform/android/app-updates.md#check-and-download-states),
 4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts),
-5. [Sent image attachment reads](../features/conversation.md#sent-attachments).
+5. [Sent image attachment reads](../features/conversation.md#sent-attachments),
+6. [Inbox list load and refresh recovery](../features/inbox.md#reads-and-local-state),
+7. [For You first-read failure](../features/for-you.md#loading-empty-and-access),
+8. [Gmail workflow trigger read failures](../features/conversation-cards.md#gmail-workflow-triggers).
 
 This restriction does not apply to **interactive external sessions and explicit
 user-initiated restarts** that intentionally do not reconnect or poll in the
@@ -129,7 +132,7 @@ an actionless feedback bar on definitive failure.
 
 - **Android:** Bounded retries wait `3s` before each retry (`3` attempts total)
   and replace the default wait with a valid `Retry-After` delay. Standard
-  content reads omit manual retry buttons outside the five exceptions and
+  content reads omit manual retry buttons outside the explicit exceptions and
   interactive sessions listed above.
 - **iOS:** Bounded read retries wait `1s` then `3s` (`3` attempts total) and
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
@@ -183,8 +186,8 @@ entry or pager settle. Adjacent pager placeholders stay static and silent.
   heights using the Web `skeleton` grey. Conversation skeletons show two
   exchanges `24` apart: trailing `40`-tall user bubbles (`60%` / `45%` wide,
   `14` corners) and reply blocks under a `28` avatar block (`8` corners) with
-  `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `40dp`
-  tool tile placeholders (`12dp` corners, `12dp` gap) and `24dp` detail title
+  `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
+  tool tile placeholders (`27%` corners, `12dp` gap) and `24dp` detail title
   bars.
 - **Shimmer (shared):** Every skeleton block on screen shimmers as one: a soft
   band of the page's `Background` (`40%` width, `60%` lift), slanted `12°`,

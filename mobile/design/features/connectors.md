@@ -120,14 +120,15 @@ connected/attention status).
 
 Service detail displays the connector's purpose, linked accounts, facts, and
 hero actions: `Connect` (compact primary filled amber, `plug` glyph) for the
-first account or `Add account` (compact **outline**, `plus` glyph) thereafter,
-and **outline** `Permissions` (`shield-check` glyph) when a built-in service
-exposes firewall rules (omitted for custom connectors).
+first account or `Add account` (compact secondary—tonal on Android, outline on
+iOS—`plus` glyph) thereafter, and secondary `Permissions` (`shield-check`
+glyph) when a built-in service exposes firewall rules (omitted for custom
+connectors).
 
 | Region                 | Specification                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Service mark and title | Catalog: `44 × 44` logo tile with a `24` mark. Detail: `64 × 64` logo tile with a `36` mark. Both tiles use `FieldFill` with corners at `27%` of the tile. Invert only brand marks designated for dark inversion; reserve slot on error (`150ms` fade on first load on Android; `plug` / `puzzle` fallback on iOS). Custom connector marks see [Custom connectors](custom-connectors.md#catalog-and-detail-presentation).                      |
-| Hero card              | Borderless `CardFill` card (`20` corners, `20` padding, centered, `12` between groups). Inside: the `64` tile; the name in `Title 3` (`20` SemiBold) over the muted description (`4` gap; text-selectable on iOS); then the actions `8` below (`Connect` primary amber or `Add account` outline, plus outline `Permissions` when applicable), each with a `16` glyph (`plug`, `plus`, `shield-check`).                                        |
+| Hero card              | Borderless `CardFill` card (`20` corners, `20` padding, centered, `12` between groups). Inside: the `64` tile; the name in `Title 3` (`20` SemiBold) over the muted description (`4` gap; text-selectable on iOS); then the actions `8` below (`Connect` primary amber or `Add account` secondary, plus secondary `Permissions` when applicable), each with a `16` glyph (`plug`, `plus`, `shield-check`).                                    |
 | Facts card             | Borderless `CardFill` card listing `Status` (`Connected` / `Not connected`), the full `Category` name, and `Sign in with`: label leading, value trailing.                                                                                                                                                                                                                                                                               |
 | Account management     | Supports `Reconnect`, `Rename` (trimmed nonblank `<= 255` characters; blank clears custom display name on iOS), destructive disconnect with confirmation showing explicit chat-selection count when positive, and workspace-wide member access policies (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`, `Allow always`, `Deny`). Removing the last account leaves service detail open.                                        |
 
@@ -135,14 +136,14 @@ exposes firewall rules (omitted for custom connectors).
 
 - **Android:**
   - Direct opens from a workflow use
-    [250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
+    [360ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back).
     Keep
     [notification switch failures](notifications.md#tap-routing-and-tray-sync)
     in the open detail or Permissions pane, including while content is loading
     or unavailable. Returning to the workflow dismisses that pane's Snackbar.
   - **Hero actions:** Equal-width buttons `8dp` apart, stacking above `1.3×`
-    font scale (`Connect` filled primary amber, `Add account` outline,
-    `Permissions` outline). `Permissions` appears whenever a built-in service
+    font scale (`Connect` filled primary amber, `Add account` tonal,
+    `Permissions` tonal). `Permissions` appears whenever a built-in service
     has firewall rules, even before an account is connected (opening read-only
     preview).
   - **Accounts card:** An `Accounts` section header sits `16dp` below the hero,
@@ -225,7 +226,7 @@ a local staged draft, `Reset` back to catalog defaults, and a pinned bottom
 
 - **Android:**
   - Child page with `Permissions` `TopAppBar`, `720dp` cap,
-    [250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
+    [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
     and predictive Back when clean/read-only (discard confirmation when dirty;
     saving locks exit). Any saved account enables editing (even if needing
     repair or denied); without a saved account, read catalog defaults read-only
@@ -387,7 +388,8 @@ closing and reopening a modal:
 
 - Verify shared detail hero presentation in light and dark on both Android and
   iOS: `64` logo tile, `Title 3` name, primary filled amber `Connect` vs.
-  **outline** `Add account` and **outline** `Permissions`, `Facts` card
+  secondary `Add account` and `Permissions` (tonal on Android, outline on iOS),
+  `Facts` card
   (`Status`, full `Category`, `Sign in with`), and no red on failed reads.
 - Verify account management on both platforms: `Reconnect`, `Rename` (`<= 255`
   chars), destructive disconnect showing explicit chat-selection count when

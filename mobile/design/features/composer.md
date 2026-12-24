@@ -618,7 +618,7 @@ cold starts.
     files up to `256 KiB` open in shared full-screen / detail-pane viewers (or
     full-window over the modal in reply forks); unpreviewable or oversized
     files open in the shared adaptive panel showing the shared result card
-    (name, kind, size, why unpreviewable) with outline `Save` beside filled
+    (name, kind, size, why unpreviewable) with tonal `Save` beside filled
     `Open with` (windows `< 480dp` tall move the filename into the panel header
     so save confirmation cannot cover it). Discard pending taps if another
     screen or Share selection takes over.

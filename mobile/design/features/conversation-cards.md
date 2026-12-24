@@ -65,16 +65,17 @@ with `16`-unit corners and `0` elevation at full reply width.
     round only the top two corners of the target, ripple, and focus outline to
     `16dp` so the lower edge meets the body squarely while keeping the outer
     card rounded on all sides and the body outside the open action.
-  - **Header & status roles:** `>= 60dp` tall, `12dp` horizontal / `8dp`
-    vertical padding, `8dp` gaps, `20dp` leading icon or `32 × 32dp` thumbnail
-    (`8dp` corners on `SurfaceContainerHigh`), wrapping `bodyMedium` SemiBold
-    (`600`) title, `2dp` gap to wrapping `bodySmall` supporting text, trailing
-    `24dp` `chevron-right` (in-app) or `20dp` `arrow-up-right` (browser) in
-    `OnSurfaceVariant`. Uses `OnSurfaceVariant` for supporting text, stopped
-    states, and temporary read failures; `Primary` for live status; `Error` for
-    actionable account/auth issues and confirmed email bounces (`Bounced`).
+  - **Header & status roles:** `>= 48dp` tall, `16dp` horizontal / `12dp`
+    vertical padding, `10dp` leading-glyph gap / `12dp` trailing gap, `16dp`
+    leading glyph or `40 × 40dp` provider tile (`27%` corners on `FieldFill`),
+    wrapping `Callout` (`16sp`) Medium title, `2dp` gap to wrapping `bodyMedium`
+    (`15sp`) supporting text, trailing `16dp` `chevron-right` (in-app) or
+    `arrow-up-right` (browser) in `OnSurfaceVariant`. Uses `OnSurfaceVariant`
+    for supporting text, stopped states, and temporary read failures; `Primary`
+    for live status; `Error` for actionable account/auth issues and confirmed
+    email bounces (`Bounced`).
   - **Cold-start cached history:** Reserve valid standalone mail and Cloud
-    Browser card slots with the `250ms` static skeleton (no open action) until
+    Browser card slots with the `250ms` skeleton (no open action) until
     workspace access settles.
 - **iOS:** Uses the shared `CardFill` card surface (`16pt` corners) with
   leading icon, title, supporting subtitle/status line, and trailing disclosure
@@ -136,9 +137,9 @@ intact.
   public catalog name when already available (otherwise a readable name such as
   `GitHub`), reusing the same name on each step and in share previews without
   loading the catalog for a recap.
-- Number steps in `bodyMedium` with `OnSurfaceVariant` text; use `OnSurface`
-  for the workflow symbol and step titles and `OnSurfaceVariant` for optional
-  `bodyMedium` descriptions, following
+- Number steps in `bodyMedium` with `OnSurfaceVariant` text; use
+  `OnSurfaceVariant` for the workflow symbol, `OnSurface` for step titles, and
+  `OnSurfaceVariant` for optional `bodyMedium` descriptions, following
   [recap typography](../shared/foundations.md#registered-typography-exceptions)
   and [read-only label colors](../shared/foundations.md#color-exceptions).
   Separate distinct outputs with a divider and show each with a check mark;
@@ -186,7 +187,7 @@ pickers) use the shared inline action card.
     unsent form drafts while submitted writes and verifications may still
     settle.
   - **Loading & status semantics:** First uncached reads stay blank until
-    `250ms` then show a static skeleton bar with a localized accessibility
+    `250ms` then show a skeleton bar with a localized accessibility
     label; refreshes keep usable details visible. Use `OnSurfaceVariant` for
     descriptions, read failures, and pending/expired/stale statuses, and
     `Error` for write failures/rejections and actionable account errors.
@@ -668,7 +669,7 @@ and a primary filled `Choose file` button:
     URL and keeping `Compare plans` available on limited free workspaces
     (absent/malformed upgrade links follow standard availability).
   - **Link Wallet cards (consent, spend approval, hosted verification):** Show
-    the `250ms` static skeleton (`Checking request…`) before first status, open
+    the `250ms` skeleton (`Checking request…`) before first status, open
     the provider link in Custom Tabs (`Open Link` for fallback/hosted actions),
     and recheck on return or wallet updates. On uncached read error show
     `Couldn’t check authorization.` while keeping the link reachable (disabling

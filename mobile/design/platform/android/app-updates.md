@@ -35,8 +35,9 @@ described under [Check and download states](#check-and-download-states).
 
 ### Action and progress appearance
 
-Use the primary treatment for download and install, and the outline treatment
-for checks. Replace the action in place while it works. Use tabular progress and
+Use the primary treatment for download and install, and the secondary tonal
+treatment for checks. Replace the action in place while it works. Use tabular
+progress and
 the [registered progress treatment](../../shared/foundations.md#color-exceptions).
 Show transferred size, total and a fraction only with a known positive total.
 Keep an indeterminate state while waiting. Never start another download from a

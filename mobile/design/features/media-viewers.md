@@ -181,7 +181,7 @@ without overlaying `Preview only` on PDF pages.
   - **Passwords & links:** Prompt for locked PDFs via the shared confirmation
     dialog with masked input and visibility toggle
     (`Incorrect password. Try again.` inline; cancelling shows the preview empty
-    state with the `lock` glyph and an outline `Unlock` action; devices without
+    state with the `lock` glyph and a tonal `Unlock` action; devices without
     platform support show
     `Password-protected PDFs aren’t supported on this device`). Confirm
     validated web/email links behind an `Open link?` dialog before handing off

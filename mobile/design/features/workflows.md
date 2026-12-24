@@ -98,7 +98,7 @@ visible and manageable with its existing permissions.
   and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
   (full screen on phone, detail pane on wide screens;
-  [250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
+  [360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
   for direct entries, `Use in chat`, and editor transitions). Show name in
   Title 3 (`20sp` SemiBold), purpose in `bodyLarge` `OnSurfaceVariant`,
   read-only command badge (`OnSurface` on the neutral `SurfaceContainerHigh`

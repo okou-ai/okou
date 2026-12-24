@@ -37,7 +37,7 @@ own top-level paragraph to a full-width
   - Keeps mail links inside prose, lists, quotes, and tables inline while
     opening the same native review on tap.
   - **Batch capability:** While batch review availability is loading, shows the
-    `250ms` static skeleton on standalone cards and waits before routing tapped
+    `250ms` skeleton on standalone cards and waits before routing tapped
     inline links. Falls back to an ordinary external link when batch review is
     disabled or the batch is confirmed unavailable (without re-checking while
     confirmed). A failed capability check shows a load failure and retries on
@@ -295,7 +295,7 @@ that stops being ready.
     [error priority](../shared/state-and-feedback.md#floating-feedback-and-undo)
     in the panel Snackbar.
   - **Inline CID images & attachments:** Load authenticated inline draft images
-    up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled
+    up to `280dp` tall (`250ms` skeleton `Loading image…`, styled
     `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure),
     caching Outlook inline parts while unchanged and reloading Gmail inline
     images/previews whenever Gmail replaces the draft message. Open previewable

@@ -494,7 +494,7 @@ superseded the turn.
     `12dp` corners, `16dp` horizontal / `12dp` vertical padding), `16dp`
     `OnSurfaceVariant` glyph on the title's first line (`10dp` gap, no tile),
     `bodyLarge` Medium title and `bodyMedium` `OnSurfaceVariant` description
-    `2dp` below. Uses a `250ms` static skeleton (`Loading recovery options…`) on
+    `2dp` below. Uses a `250ms` skeleton (`Loading recovery options…`) on
     cold server-backed recovery reads, refreshing in place on return. Every
     action is a neutral `OutlinedButton` (`8dp` wrapping gaps) in order:
     `Switch model`, `Retry` or `Continue`, then the usage reset.
@@ -697,7 +697,7 @@ built-in default/preset model aliases under `Okou`.
 ## Find messages
 
 Currently implemented on Android. Opens via the standard
-[250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
+[360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
 (clipped to the detail pane on wide windows; predictive Back returns to the chat
 while keeping Workspace Search priority on wide windows when both are open).
 Uses the `56dp`-minimum integrated
@@ -721,10 +721,11 @@ cap) above `16dp`-inset
 ## Conversation resources
 
 Currently implemented on Android. Opens from the `⋮` overflow via
-[250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
+[360ms slide-over](../shared/motion.md#page-transitions-and-predictive-back)
 (`768dp` cap) using
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
-(`40dp` leading tile, `24dp` trailing icon) in section order: `Artifacts`
+(`44dp` leading tile with `27%` corners, `16dp` trailing chevron) in section
+order: `Artifacts`
 (newest-first with tail pagination and the same
 [live updates](artifacts.md#artifact-catalog) and
 [artifact actions](artifacts.md#favorites-and-deletion) as the directory),
