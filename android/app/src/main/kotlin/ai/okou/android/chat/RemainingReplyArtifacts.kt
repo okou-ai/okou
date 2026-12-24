@@ -115,7 +115,7 @@ internal fun RemainingReplyArtifacts(
                         CompactResult(
                             card.displayTitle(null),
                             result,
-                            Modifier.resultFocus(actions) { it == focusKey },
+                            Modifier.resultFocus(actions, focusKey),
                         ) {
                             if (interactive) open(card)
                         }

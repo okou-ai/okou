@@ -1,7 +1,10 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouRunningSpinnerClock
 import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinnerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinnerClockDriver
 import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
 import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClockDriver
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -215,6 +218,10 @@ fun OkouTheme(
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
     val shimmerClock = remember { OkouShimmerClock() }
+    val parentSpinnerClock = LocalOkouRunningSpinnerClock.current
+    val ownSpinnerClock =
+        if (parentSpinnerClock == null) remember { OkouRunningSpinnerClock() } else null
+    val spinnerClock = parentSpinnerClock ?: checkNotNull(ownSpinnerClock)
     MaterialTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.standard(),
@@ -226,8 +233,10 @@ fun OkouTheme(
                 LocalOkouColors provides okouColors(dark),
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
                 LocalOkouShimmerClock provides shimmerClock,
+                LocalOkouRunningSpinnerClock provides spinnerClock,
             ) {
                 OkouShimmerClockDriver(shimmerClock)
+                if (ownSpinnerClock != null) OkouRunningSpinnerClockDriver(ownSpinnerClock)
                 WithButtonFocusOutline(colors.onSurface, content = content)
             }
         },
