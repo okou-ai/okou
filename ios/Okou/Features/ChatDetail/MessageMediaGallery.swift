@@ -3,6 +3,12 @@ import ChatData
 import ChatDomain
 import SwiftUI
 
+private let minimumGalleryRatio: CGFloat = 9.0 / 20
+
+private func galleryFrameRatio(_ ratio: CGFloat) -> CGFloat {
+  min(8, max(minimumGalleryRatio, ratio))
+}
+
 extension MessageArtifactBody {
   struct MediaRow: Identifiable {
     let id: ChatArtifact.Source
@@ -19,7 +25,7 @@ extension MessageArtifactBody {
     var narrowest = CGFloat.infinity
     var widest: CGFloat = 0
     for item in items {
-      let ratio = (item.ratio ?? ratios[item.id]).map { min(8, max(9.0 / 16, $0)) }
+      let ratio = (item.ratio ?? ratios[item.id]).map(galleryFrameRatio)
       if let ratio {
         narrowest = min(narrowest, ratio)
         widest = max(widest, ratio)
@@ -202,10 +208,8 @@ private struct GalleryPages: View {
       value.data?.thumbnail ?? (value.state == .loading ? placeholder.data?.thumbnail : nil)
     let image = data.flatMap(UIImage.init(data:))
     let standalone = items.count == 1 ? image?.size : nil
-    let ratio = min(
-      8,
-      max(
-        9.0 / 16, rowRatio ?? standalone.map { $0.width / max(1, $0.height) } ?? 16.0 / 9))
+    let ratio = galleryFrameRatio(
+      rowRatio ?? standalone.map { $0.width / max(1, $0.height) } ?? 16.0 / 9)
     Color.clear.aspectRatio(displayedRatio ?? ratio, contentMode: .fit)
       .overlay {
         if items.count == 1 {
@@ -303,7 +307,9 @@ private struct GalleryPicture: View {
   let loading: Bool
 
   var body: some View {
-    let crop = thumbnail || (image.map { $0.size.width * 16 < $0.size.height * 9 } ?? false)
+    let crop =
+      thumbnail || (image.map { $0.size.width < $0.size.height * minimumGalleryRatio } ?? false)
+    let alignment: Alignment = image != nil && resource.kind == .image ? .leading : .center
     let outline = RoundedRectangle(cornerRadius: thumbnail ? OkouRadius.small : OkouRadius.chat)
     Group {
       if thumbnail {
@@ -312,7 +318,7 @@ private struct GalleryPicture: View {
         if image == nil { OkouColor.stateHover } else { Color.clear }
       }
     }
-    .overlay(alignment: crop ? .top : .center) {
+    .overlay(alignment: crop ? .top : alignment) {
       if let image {
         Image(uiImage: image).resizable().aspectRatio(contentMode: crop ? .fill : .fit)
           .clipShape(outline)
