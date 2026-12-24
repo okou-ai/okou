@@ -950,10 +950,8 @@ target-scoped dependencies declared in workspace manifests, plus transitive
 external lockfile dependencies), so version or dependency changes in unrelated
 workspace crates (such as `runner-*`, `guest-*` or `api-contracts`) and
 dev-only crates (`cli-test-support`, `raw-http-test-support`, etc.) preserve
-the key. It omits `okou-node-android`'s `[package].version` (both in
-`crates/okou-node-android/Cargo.toml` and `crates/Cargo.lock`, since
-`okou-node-android` never embeds `CARGO_PKG_VERSION`) while retaining
-`okou-node` and `ably-subscriber` versions and all other manifest fields. This
+the key while retaining versions and lock entries for `okou-node-android`,
+`okou-node`, `ably-subscriber` and all reachable non-dev dependencies. This
 normalization runs in memory only. Native builds use the original manifests and
 lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
 for first-writer-wins immutability so PRs, merge groups, main pushes, captures

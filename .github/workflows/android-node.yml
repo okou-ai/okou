@@ -63,7 +63,7 @@ jobs:
           (github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository))
         env:
-          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', '!crates/okou-node-android/Cargo.toml', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+          SOURCES: ${{ hashFiles('rust-toolchain.toml', '.cargo/**', 'crates/.cargo/**', 'crates/Cargo.toml', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
         run: |
           set -euo pipefail
           [[ "$SOURCES" =~ ^[a-f0-9]{64}$ ]]
@@ -109,11 +109,6 @@ jobs:
                   matched = True
               if not matched:
                   raise SystemExit(f"Workspace member matched no Cargo.toml: {pattern}")
-
-          android_manifest = load_toml(crates_root / "okou-node-android" / "Cargo.toml")
-          if android_manifest["package"]["name"] != "okou-node-android":
-              raise SystemExit("Unexpected okou-node-android manifest package name")
-          del android_manifest["package"]["version"]
 
           def non_dev_dep_names(manifest: dict) -> set[str]:
               tables = [
@@ -188,8 +183,6 @@ jobs:
                   entry["dependencies"] = sorted(deps)
               else:
                   entry.pop("dependencies", None)
-              if is_local and pkg["name"] == "okou-node-android":
-                  del entry["version"]
               visited[idx] = entry
               for dep in deps:
                   for dep_idx, dep_pkg in resolve_dep(dep):
@@ -203,7 +196,6 @@ jobs:
           inputs = json.dumps(
               [
                   os.environ["SOURCES"],
-                  android_manifest,
                   lock.get("version"),
                   lock.get("metadata"),
                   closure,

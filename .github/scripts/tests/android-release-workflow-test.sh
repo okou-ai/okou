@@ -1152,7 +1152,6 @@ inputs = node_inputs['env']['SOURCES']
 assert "'crates/Cargo.lock'" not in inputs
 assert "'rust-toolchain.toml'" in inputs and "'crates/Cargo.toml'" in inputs
 assert "'crates/okou-node-android/**'" in inputs
-assert "'!crates/okou-node-android/Cargo.toml'" in inputs
 for crate in ('okou-node', 'ably-subscriber'):
     for path in ('src/**', 'build.rs', 'Cargo.toml'):
         assert f"'crates/{crate}/{path}'" in inputs
@@ -1381,7 +1380,7 @@ checksum = "run1"
     digest = run_native_inputs(base_manifests, base_lock)
 
     # Unrelated root, unrelated referenced workspace library, dev-only local/external crates,
-    # dev-edge qualification, and okou-node-android version bumps all preserve the digest.
+    # and dev-edge qualification all preserve the digest.
     for mutate_manifests, mutate_lock in [
         ({}, lambda s: s.replace('0.283.2', '0.283.3')),
         (
@@ -1396,24 +1395,16 @@ checksum = "run1"
             {'crates/cli-test-support/Cargo.toml': base_manifests['crates/cli-test-support/Cargo.toml'].replace('0.2.0', '0.2.1')},
             lambda s: s.replace('name = "cli-test-support"\nversion = "0.2.0"', 'name = "cli-test-support"\nversion = "0.2.1"'),
         ),
-        (
-            {'crates/okou-node-android/Cargo.toml': base_manifests['crates/okou-node-android/Cargo.toml'].replace('0.2.0', '0.2.1')},
-            lambda s: s.replace('name = "okou-node-android"\nversion = "0.2.0"', 'name = "okou-node-android"\nversion = "0.2.1"'),
-        ),
     ]:
         manifests = dict(base_manifests, **mutate_manifests)
         assert run_native_inputs(manifests, mutate_lock(base_lock)) == digest
 
-    # Changes to SOURCES, okou-node-android non-version manifest fields, okou-node / ably-subscriber
-    # versions, reachable external deps (including target/build/renamed deps), and newly promoted
-    # local dependencies all invalidate the digest.
+    # Changes to SOURCES, compiled local crate versions (okou-node-android, okou-node,
+    # ably-subscriber), reachable external deps (including target/build/renamed deps), and newly
+    # promoted local dependencies all invalidate the digest.
     assert run_native_inputs(base_manifests, base_lock, 'b' * 64) != digest
-    android_extra_feature = dict(
-        base_manifests,
-        **{'crates/okou-node-android/Cargo.toml': base_manifests['crates/okou-node-android/Cargo.toml'] + '\n[features]\ndefault = []\n'},
-    )
-    assert run_native_inputs(android_extra_feature, base_lock) != digest
     for before, after in [
+        ('name = "okou-node-android"\nversion = "0.2.0"', 'name = "okou-node-android"\nversion = "0.2.1"'),
         ('1.40.0', '1.41.0'),
         ('2.4.0', '2.4.1'),
         ('checksum = "abc"', 'checksum = "def"'),
