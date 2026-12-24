@@ -24,6 +24,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     isStopped: { [weak self] in self?.stopped != false },
     didSettle: { [weak self] in self?.applyObservedHeights() })
 
+  let scrollActivity = OkouAvatarScrollActivity()
   private var keyboardTap: KeyboardDismissTap?
   private lazy var measurer = Measurer { [weak self] in
     guard let self else { return nil }
@@ -33,6 +34,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   }
   private lazy var content = ConversationCollectionContent<Content>(
     input: { [weak self] in self?.contentInput() },
+    scrollActivity: scrollActivity,
     didObserveHeight: { [weak self] height, measurement in
       self?.observeHeight(
         height, row: measurement.row, width: measurement.width, category: measurement.category,
@@ -104,6 +106,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       scrolling.pendingScroll = nil
       collection.stopScrollingAndZooming()
       scrolling.animatesScroll = false
+      scrollActivity.setScrolling(isScrolling)
       let insertion =
         dataSource.indexPath(for: "conversation-finished")
         ?? dataSource.indexPath(for: "conversation-bottom")
@@ -129,6 +132,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
       source.sendTransition?.cancel()
       scrolling.pendingScroll = nil
       scrolling.animatesScroll = true
+      scrollActivity.setScrolling(true)
       source.phaseChanged(.interacting)
     }
     let refresh = UIRefreshControl()
@@ -210,6 +214,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
 
   func stop() {
     stopped = true
+    scrollActivity.setScrolling(false)
     content.stop()
     measurer.close()
     source.sendTransition?.cancel()
@@ -433,6 +438,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   func scrollTo(_ id: String, anchor: UnitPoint, animated: Bool) {
     guard source.sendTransition?.isActive != true else { return }
     scrolling.scrollTo(id, anchor: anchor, animated: animated)
+    if scrolling.animatesScroll { scrollActivity.setScrolling(true) }
   }
 
   func collectionView(
@@ -445,6 +451,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    scrollActivity.setScrolling(true)
     content.cancelPrefetch()
     source.sendTransition?.cancel()
     scrolling.pendingScroll = nil
@@ -466,6 +473,7 @@ final class ConversationCollectionController<Content: View>: UIViewController,
 
   private func scrollingEnded() {
     scrolling.animatesScroll = false
+    scrollActivity.setScrolling(isScrolling)
     applyPreparedRows()
     applyObservedHeights()
     publishMetrics()
