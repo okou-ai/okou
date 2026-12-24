@@ -24,7 +24,6 @@ export function ResizeSeam({
   valueMax,
   valueNow,
   resizing,
-  widthKey,
   className,
 }: {
   readonly orientation?: "horizontal" | "vertical";
@@ -36,7 +35,6 @@ export function ResizeSeam({
   readonly valueMax?: number;
   readonly valueNow: number | null;
   readonly resizing: boolean;
-  readonly widthKey?: string;
   readonly className?: string;
 }) {
   return (
@@ -51,7 +49,6 @@ export function ResizeSeam({
       aria-valuemin={valueMin}
       aria-valuemax={valueMax}
       aria-valuenow={valueNow ?? undefined}
-      data-width-key={widthKey}
       data-resizing={resizing ? "" : undefined}
       className={cn(
         "relative shrink-0 touch-none outline-none before:pointer-events-none before:absolute before:transition-colors before:delay-0 before:duration-150 after:absolute",
