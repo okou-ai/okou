@@ -33,12 +33,13 @@ import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import { sideChatId$ } from "./panel-location.ts";
 import {
-  pendingChatThreadActions$,
+  chatThreadActionTarget$,
   withPendingChatThreadActions,
 } from "./chat-thread-submission.ts";
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
+  chatThreadMetaMap$,
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
 } from "./chat-thread-event-sourcing.ts";
@@ -261,7 +262,7 @@ export const setChatThreadPinned$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (get(pendingChatThreadActions$).has(threadId)) {
+    if (!set(chatThreadActionTarget$, threadId)) {
       return;
     }
     const threads = get(eventDrivenChatThreads$);
@@ -289,6 +290,11 @@ export const setChatThreadPinned$ = command(
     if (after) {
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       await settle(after, signal);
+      // This click is already reflected locally. A pending delete may fail,
+      // but a confirmed removal leaves nothing for the queued save to update.
+      if (!get(chatThreadMetaMap$).has(threadId)) {
+        return;
+      }
     }
     signal.throwIfAborted();
     if (pinned) {
@@ -411,7 +417,7 @@ export const renameChatThread$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (get(pendingChatThreadActions$).has(threadId)) {
+    if (!set(chatThreadActionTarget$, threadId)) {
       return;
     }
     const eventId = crypto.randomUUID();

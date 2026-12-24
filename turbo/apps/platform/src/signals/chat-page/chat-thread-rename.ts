@@ -13,12 +13,7 @@ import {
   emojiMenu$,
 } from "../okou-page/sidebar-state.ts";
 import { renameChatThread$ } from "./chat-event.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
-
-export interface RenameChatThreadDialogRequest {
-  readonly threadId: string;
-  readonly title?: string | null;
-}
+import { chatThreadActionTarget$ } from "./chat-thread-submission.ts";
 
 /**
  * Saves a title typed into the Rename dialog or the sidebar's in-place field.
@@ -40,33 +35,12 @@ export const renameChatThreadFromInput$ = command(
   },
 );
 
-export const openRenameChatThreadDialogFromThreadMeta$ = command(
-  (
-    { get, set },
-    request: RenameChatThreadDialogRequest,
-    _signal: AbortSignal,
-  ) => {
-    if (get(pendingChatThreadActions$).has(request.threadId)) {
-      return;
-    }
-    set(openRenameChatThreadDialog$, {
-      threadId: request.threadId,
-      title: request.title,
-    });
-  },
-);
-
 export const openRenameChatThreadDialogForThreadId$ = command(
-  ({ get, set }, threadId: string, signal: AbortSignal) => {
-    const meta = get(chatThreadMetaMap$).get(threadId) ?? null;
-    set(
-      openRenameChatThreadDialogFromThreadMeta$,
-      {
-        threadId,
-        title: meta?.title,
-      },
-      signal,
-    );
+  ({ set }, threadId: string, _signal: AbortSignal) => {
+    const meta = set(chatThreadActionTarget$, threadId);
+    if (meta) {
+      set(openRenameChatThreadDialog$, { threadId, title: meta.title });
+    }
   },
 );
 

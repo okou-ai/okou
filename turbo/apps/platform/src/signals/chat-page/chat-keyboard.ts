@@ -11,13 +11,13 @@ import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { setChatThreadArchivedWithFeedback$ } from "./chat-thread-archive.ts";
 import {
   changeThreadEmoji$,
-  openRenameChatThreadDialogFromThreadMeta$,
+  openRenameChatThreadDialogForThreadId$,
 } from "./chat-thread-rename.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
+import { chatThreadActionTarget$ } from "./chat-thread-submission.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import {
@@ -175,30 +175,23 @@ const setupChatPageShortcutActions$ = command(
           }
         },
         openEmojiMenu: () => {
-          const thread = focusedThread();
-          if (thread && !get(pendingChatThreadActions$).has(thread.threadId)) {
+          const threadId = focusedThread()?.threadId;
+          const meta = threadId && set(chatThreadActionTarget$, threadId);
+          if (meta) {
             set(openChatThreadEmojiMenu$, {
-              threadId: thread.threadId,
-              title: get(thread.threadMeta$)?.title,
+              threadId: meta.id,
+              title: meta.title,
             });
           }
         },
-        renameThread: async (event) => {
+        renameThread: (event) => {
           const thread = focusedThread();
           const threadId =
             menuThreadId(event.target) ??
             thread?.threadId ??
             get(currentChatThreadId$);
           if (threadId) {
-            const threadMeta =
-              thread?.threadId === threadId
-                ? get(thread.threadMeta$)
-                : (get(chatThreadMetaMap$).get(threadId) ?? null);
-            await set(
-              openRenameChatThreadDialogFromThreadMeta$,
-              { threadId, title: threadMeta?.title },
-              signal,
-            );
+            set(openRenameChatThreadDialogForThreadId$, threadId, signal);
           }
         },
         navigateNext: () => {

@@ -153,7 +153,9 @@ function InviteButtonLeaf() {
 function useCurrentThread() {
   const leftThread = useGet(currentLeftThread$);
   const rightThread = useGet(currentRightThread$);
-  return leftThread ?? rightThread;
+  const thread = leftThread ?? rightThread;
+  const exists = useGet(thread?.threadExists$ ?? emptyTarget$);
+  return exists ? thread : null;
 }
 
 function MobileResourcesButtonLeaf() {

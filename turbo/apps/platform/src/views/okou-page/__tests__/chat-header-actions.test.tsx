@@ -418,15 +418,73 @@ test("chat-thread-header-actions-006 undoing archive returns to the original mob
   );
 });
 
-test("Undoing a mobile archive stays on the list if the chat disappears before the response", async () => {
-  const requested = context.mocks.deferred<void>();
-  const finish = context.mocks.deferred<void>();
-  const next = chatListThread(12, nextTitle, { id: mailbox(false) });
+function removableChat(desktop: boolean) {
+  const next = chatListThread(12, nextTitle, { id: mailbox(desktop) });
   const current = chatListThread(11, firstTitle, { id: RUN_THREAD_ID });
   const stream = installChatListStream(context, {
     caseId: 864,
     snapshot: [current, next],
   });
+  const removed = chatListEvent(864, 2, "deleted", current.id);
+  return { stream, removed, next };
+}
+
+test.each([false, true])(
+  "A removed chat loses its header actions and shortcuts (desktop %s)",
+  async (desktop) => {
+    const { stream, removed } = removableChat(desktop);
+    const pins: string[] = [];
+    context.mocks.api(chatThreadPinContract.pin, ({ params, respond }) => {
+      pins.push(params.id);
+      return respond(204);
+    });
+    await enter();
+    await screen.findByTestId("chat-thread-header-title");
+    stream.setEvents([removed]);
+    context.mocks.ably.trigger("threadListChanged");
+    await screen.findByRole("heading", { name: "Chat thread not found" });
+    expect(queryButton("More actions")).toBeNull();
+    const user = userEvent.setup({ delay: null });
+    await user.keyboard("{Control>}{Shift>}d{/Shift}{/Control}{F2}");
+    expect(pins).toStrictEqual([]);
+    expect(screen.queryByRole("dialog", { name: "Rename chat" })).toBeNull();
+  },
+);
+
+test("A queued mobile unpin stops if the chat disappears before pinning finishes", async () => {
+  const { stream, removed } = removableChat(false);
+  const finish = context.mocks.deferred<void>();
+  const writes: string[] = [];
+  context.mocks.api(chatThreadPinContract.pin, async ({ respond }) => {
+    writes.push("pin");
+    await finish.promise;
+    return respond(400, {
+      error: { code: "BAD_REQUEST", message: "Pin rejected" },
+    });
+  });
+  context.mocks.api(chatThreadUnpinContract.unpin, ({ respond }) => {
+    writes.push("unpin");
+    return respond(204);
+  });
+  await enter();
+  click(await action("Pin"));
+  try {
+    click(await action("Unpin"));
+    expect(writes).toStrictEqual(["pin"]);
+    stream.setEvents([removed]);
+    context.mocks.ably.trigger("threadListChanged");
+    await screen.findByRole("heading", { name: "Chat thread not found" });
+  } finally {
+    finish.resolve();
+  }
+  await screen.findByText("Pin rejected");
+  expect(writes).toStrictEqual(["pin"]);
+});
+
+test("Undoing a mobile archive stays on the list if the chat disappears before the response", async () => {
+  const requested = context.mocks.deferred<void>();
+  const finish = context.mocks.deferred<void>();
+  const { stream, removed, next } = removableChat(false);
   context.mocks.api(chatThreadArchiveContract.archive, ({ respond }) => {
     return respond(204);
   });
@@ -441,7 +499,6 @@ test("Undoing a mobile archive stays on the list if the chat disappears before t
   await enter();
   click(await action("Archive"));
   click(await findButton("Undo"));
-  const removed = chatListEvent(864, 2, "deleted", current.id);
   try {
     await requested.promise;
     await screen.findByText(firstTitle);
