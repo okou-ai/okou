@@ -12,7 +12,7 @@ Host the artifact catalog inside the `Artifacts` category of [Workspace
 search](workspace-search.md) using the shared search bar (`Search artifacts`),
 [segmented directory
 rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations` in
 the trailing `list-filter` [secondary-filter
 menu](../shared/components.md#search-bars-and-filters).
@@ -43,7 +43,7 @@ menu](../shared/components.md#search-bars-and-filters).
 - **Directory:** Choose `Favorites` instead of a type in `Filter artifacts`.
   Keep the search keyword and group by local time added to Favorites, newest
   first. Show `No favorites yet` for an empty collection. Use the same
-  [catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  [catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
   and paging as the other filters. Skip unavailable items when browsing
   previews. An `Unavailable` favorite hides its previous name and image and
   offers only `Remove from favorites`. When any page confirms lost access,

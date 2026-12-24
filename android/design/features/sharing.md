@@ -92,7 +92,7 @@ future messages.
   so each viewer's own setting controls the shared page.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using
   the original share ID, selection, and audience under [shared write
-  rules](../shared/state-and-feedback.md#write-results-and-reconciliation) . On
+  rules](../../../mobile/design/shared/state-and-feedback.md#write-results-and-reconciliation) . On
   confirmation the panel shows `Link created`: the address, then grouped rows
   for `Who can view` with the confirmed scope, `Copy link`, and `Share link`
   (when others can view). A new link is copied once as it opens. `Who can view`

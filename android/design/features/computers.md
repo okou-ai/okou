@@ -9,7 +9,7 @@ Host the Computers directory inside the `Computers` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching device
 display names and connection names), [segmented directory
 rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Refresh an open directory once on foreground return, and invalidate immediately
 after realtime remote-device updates, owned host-presence changes, resync, or
 conversation approval card changes.

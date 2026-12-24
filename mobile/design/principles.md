@@ -58,7 +58,7 @@ available send/stop action.
 4. **Make state, feedback, and recovery explicit and safe.**
    Define when feedback appears, when writes take effect, and what the UI
    preserves while pending or on failure per
-   [State and feedback](../../android/design/shared/state-and-feedback.md), and
+   [State and feedback](shared/state-and-feedback.md), and
    document feature-specific exceptions explicitly. Run safe retries in the
    background. Explain required waits, observed outcomes, and next actions near
    their origin without guessing causes or hypothetical risks. Clearly state

@@ -39,7 +39,7 @@ state while waiting. Never start another download from a progress indicator.
 - Show progress both in Settings and in the open panel. Closing the panel
   keeps the transfer running. On failure replace progress with a recovery
   action. For a definitive result after dismissal, use the originating
-  pane's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
+  pane's [Snackbar](../../../mobile/design/shared/state-and-feedback.md#floating-feedback-and-undo).
   Offer installation directly for a verified download. Keep the result
   accessible in Settings after the message disappears. If installation
   fails, show the failure on the row even if the package remains available.
