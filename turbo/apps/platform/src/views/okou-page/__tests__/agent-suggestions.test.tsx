@@ -860,7 +860,7 @@ async function checkPendingDirection() {
 async function sendCustomDirection(
   confirmation:
     "event" | "snapshot" | "deleted" | "deleted-before-create-response",
-  firstInputError?: string,
+  firstRequestError?: string,
 ) {
   const launch = proposal("Launch plan", 40),
     second = proposal("Revisit estimates", 10);
@@ -891,6 +891,11 @@ async function sendCustomDirection(
     }
     if (delayedCreate) {
       await finishRequest.promise;
+      if (firstRequestError && creates.length === 1) {
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: firstRequestError },
+        });
+      }
     }
     return respond(201, {
       id: clientThreadId,
@@ -901,18 +906,21 @@ async function sendCustomDirection(
     });
   });
   context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+    if (!body.threadId) {
+      throw new Error("Missing follow-up thread ID");
+    }
     inputs.push(body);
     if (!wrote.settled()) {
       wrote.resolve(body.userMessage);
       await finishRequest.promise;
-      if (firstInputError) {
+      if (firstRequestError) {
         return respond(503, {
-          error: { code: "SERVICE_UNAVAILABLE", message: firstInputError },
+          error: { code: "SERVICE_UNAVAILABLE", message: firstRequestError },
         });
       }
     }
     return respond(201, {
-      threadId: (await created.promise).chatThreadId,
+      threadId: body.threadId,
       createdAt: "2026-08-01T02:00:10Z",
     });
   });
@@ -1029,6 +1037,13 @@ async function sendAcceptedDirection(
   expect(location.pathname).toBe("/for-you");
 }
 
+async function deleteLaunchPlan() {
+  openThreadMenu("Launch plan");
+  click(menuItemByText("Delete"));
+  const dialog = await screen.findByRole("dialog", { name: "Delete chat?" });
+  click(await findFastControl("button", "Delete", dialog));
+}
+
 test("A custom follow-up cannot resubmit during deletion and can retry after rejection", async () => {
   const deleting = context.mocks.deferred<string>();
   const finishDelete = context.mocks.deferred<void>();
@@ -1048,11 +1063,8 @@ test("A custom follow-up cannot resubmit during deletion and can retry after rej
     failure,
   );
   await screen.findByText(failure);
-  openThreadMenu("Launch plan");
-  click(menuItemByText("Delete"));
-  const dialog = await screen.findByRole("dialog", { name: "Delete chat?" });
   try {
-    click(await findFastControl("button", "Delete", dialog));
+    await deleteLaunchPlan();
     const threadId = await deleting.promise;
     click(await findFastControl("button", "Send", box));
     await screen.findByText("Deleting…");
@@ -1067,8 +1079,51 @@ test("A custom follow-up cannot resubmit during deletion and can retry after rej
   await screen.findByText("Chat thread not found");
   click(await findFastControl("button", "Send", box));
   await expect(activeCard(second)).resolves.toBeVisible();
-  expect(creates).toStrictEqual([creates[0], creates[0]]);
+  expect(creates).toStrictEqual([await deleting.promise]);
   expect(inputs).toStrictEqual([inputs[0], inputs[0]]);
+});
+
+test.each(["event", "snapshot"] as const)(
+  "A retained follow-up confirmed by a list %s cannot recreate a deleted chat",
+  async (confirmation) => {
+    context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+      return respond(204);
+    });
+    const failure = "Follow-up temporarily unavailable";
+    const { box, direction, second, creates, inputs } =
+      await sendCustomDirection(confirmation, failure);
+    await screen.findByText(failure);
+    await deleteLaunchPlan();
+    await screen.findByText("Chat deleted");
+    click(await findFastControl("button", "Send", box));
+    await screen.findByText("Chat thread not found");
+    expect(creates).toHaveLength(1);
+    expect(inputs).toHaveLength(1);
+    const editor = within(box).getByRole("textbox", { name: "Message" });
+    expect(editor).toHaveTextContent(direction);
+
+    await appendDirection(editor, " Include the updated estimates.");
+    click(await findFastControl("button", "Send", box));
+    await expect(activeCard(second)).resolves.toBeVisible();
+    expect(creates).toHaveLength(2);
+    expect(creates[1]).not.toBe(creates[0]);
+    expect(inputs).toHaveLength(2);
+    expect(inputs[1]).toMatchObject({ threadId: creates[1] });
+  },
+);
+
+test("A retained follow-up remembers a compacted creation even if its response failed", async () => {
+  const failure = "Creation temporarily unavailable";
+  const { box, creates, inputs } = await sendCustomDirection(
+    "deleted-before-create-response",
+    failure,
+  );
+  await screen.findByText(failure);
+  expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
+  click(await findFastControl("button", "Send", box));
+  await screen.findByText("Chat thread not found");
+  expect(creates).toHaveLength(1);
+  expect(inputs).toHaveLength(0);
 });
 
 test("A late creation response keeps the draft without sending to a concurrently deleted chat", async () => {

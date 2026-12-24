@@ -41,6 +41,7 @@ import {
   type AttachmentPreviewSignals,
 } from "../attachment-resource-url.ts";
 import { canonicalUserMessageFileUrl } from "../chat-page/user-message-files.ts";
+import { createThreadRegistration } from "../chat-page/chat-thread-event-sourcing.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 
 // ---------------------------------------------------------------------------
@@ -558,6 +559,7 @@ export interface DraftSignals {
   suggestionDirection$: Computed<SuggestionDirection | undefined>;
   reserveThreadIdentity$: Command<PendingThreadIdentity, [string]>;
   confirmThreadIdentity$: Command<void, [string]>;
+  ensureThreadCreated$: ReturnType<typeof createThreadRegistration>;
   hasLocalInput$: Computed<boolean>;
   input$: Computed<string>;
   hasInput$: Computed<boolean>;
@@ -1170,7 +1172,11 @@ function createDraftThreadIdentitySignals() {
       set(pendingIdentity$, null);
     }
   });
-  return { reserveThreadIdentity$, confirmThreadIdentity$ };
+  return {
+    reserveThreadIdentity$,
+    confirmThreadIdentity$,
+    ensureThreadCreated$: createThreadRegistration(),
+  };
 }
 
 function createDraftVoiceClipSignals(

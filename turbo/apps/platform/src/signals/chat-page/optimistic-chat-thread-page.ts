@@ -48,7 +48,6 @@ import type { ChatForwardContext } from "./chat-forward.ts";
 import {
   hasNewThreadTarget$,
   registerOptimisticChatThreadEvent$,
-  registerThreadAfterCreation$,
 } from "./chat-thread-event-sourcing.ts";
 import {
   apiServiceTierFromSelection,
@@ -383,7 +382,7 @@ const registerNewThread$ = command(
     { get, set },
     creation: ReturnType<typeof newThreadBody>,
     modelSettings: ModelProviderSelection["modelSettings"],
-    createFirst: boolean,
+    ensureThreadCreated$: DraftSignals["ensureThreadCreated$"] | undefined,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
@@ -398,14 +397,16 @@ const registerNewThread$ = command(
       serviceTier: creation.serviceTier,
       workspace: creation.workspace ?? null,
     };
-    if (!createFirst) {
+    if (!ensureThreadCreated$) {
       set(registerOptimisticChatThreadEvent$, event);
       return;
     }
     return set(
-      registerThreadAfterCreation$,
+      ensureThreadCreated$,
       event,
-      createNewThreadRecord(get(apiClient$), creation, signal),
+      () => {
+        return createNewThreadRecord(get(apiClient$), creation, signal);
+      },
       signal,
     );
   },
@@ -530,7 +531,9 @@ const submitNewThread$ = withFirstSubmission(
         registerNewThread$,
         creation,
         modelSettings,
-        Boolean(request.workspace || customDirection),
+        request.workspace || customDirection
+          ? draft.ensureThreadCreated$
+          : undefined,
         signal,
       );
       if (creationRequest) {

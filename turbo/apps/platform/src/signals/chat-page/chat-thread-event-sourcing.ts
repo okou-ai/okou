@@ -659,31 +659,45 @@ const releaseCreationRequest$ = command(
   },
 );
 
-export const registerThreadAfterCreation$ = command(
-  async (
-    { set },
-    event: OptimisticChatThreadEventInput & { readonly kind: "created" },
-    creation: Promise<void>,
-    signal: AbortSignal,
-  ) => {
-    const request: CreationRequest = {
-      kind: "creating",
-      id: event.id,
-      chatThreadId: event.chatThreadId,
-    };
-    set(threadEdits.append$, request);
-    set(reconcileThreadEdits$);
-    const [result] = await Promise.allSettled([creation]);
-    if (signal.aborted) {
-      set(releaseCreationRequest$, request);
-      signal.throwIfAborted();
-    }
-    const unmatched = set(releaseCreationRequest$, request);
-    if (result.status === "rejected") {
-      throw result.reason;
-    }
-    if (unmatched) {
-      set(registerOptimisticChatThreadEvent$, event);
-    }
-  },
-);
+export function createThreadRegistration() {
+  const createdThreadId$ = state<string | null>(null);
+  return command(
+    async (
+      { get, set },
+      event: OptimisticChatThreadEventInput & { readonly kind: "created" },
+      create: () => Promise<void>,
+      signal: AbortSignal,
+    ) => {
+      // A retained draft can outlive both its chat and the list receipt.
+      // Retry only the input once the server has created this exact thread.
+      if (get(createdThreadId$) === event.chatThreadId) {
+        return;
+      }
+      const request: CreationRequest = {
+        kind: "creating",
+        id: event.id,
+        chatThreadId: event.chatThreadId,
+      };
+      set(threadEdits.append$, request);
+      set(reconcileThreadEdits$);
+      const creation = get(threadEdits.edits$).includes(request)
+        ? create()
+        : undefined;
+      const [result] = await Promise.allSettled([creation]);
+      if (signal.aborted) {
+        set(releaseCreationRequest$, request);
+        signal.throwIfAborted();
+      }
+      const unmatched = set(releaseCreationRequest$, request);
+      if (!unmatched || result.status === "fulfilled") {
+        set(createdThreadId$, event.chatThreadId);
+      }
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+      if (unmatched) {
+        set(registerOptimisticChatThreadEvent$, event);
+      }
+    },
+  );
+}
