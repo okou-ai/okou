@@ -446,6 +446,9 @@ const updateAutomationInner$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (result.kind === "unchanged") {
+      return { status: 200 as const, body: result.summary };
+    }
     if (result.kind === "ok") {
       await set(
         publishThreadBoundWorkflowAutomationChanged$,
