@@ -5,8 +5,10 @@ import {
 } from "@okouai/core/auto-run-model";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { modelProviders } from "@okouai/db/schema/model-provider";
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderAccountSecrets } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+} from "@okouai/db/schema/model-provider-account";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
 import { computed } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";

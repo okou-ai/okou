@@ -29,6 +29,26 @@ PLUMBING_PATTERNS = (
         ),
     ),
     (
+        "app-private design/platform symbol",
+        re.compile(
+            r"\b(?:"
+            r"Okou[A-Z][A-Za-z0-9_]+|okou[A-Z][A-Za-z0-9_]+"
+            r"|LocalOkouColors|FloatingControlEdge"
+            r"|ComposerConnector[A-Za-z0-9_]*|ComposerAddSheet|ComposerSlot"
+            r"|ChatThreadMenu|ChatCardHeader|ChatCardSummary|ChatAttachmentChips|ChatForms"
+            r"|UserMessageView|UserMessageAnnotation|NewChatTagline|MessageActionBar"
+            r"|ConversationWorkHeader|ConversationDivider|ConversationApproval[A-Za-z0-9_]*"
+            r"|ConversationActionCard|ConversationModelChangeLabel|ConversationSendTransition"
+            r"|ConnectorAccountPolicyMenu|ForYouView|ForYouCover"
+            r"|SignInPage|SignInWordmark|EntryPage|WorkspaceSignInView|WorkspaceFilterRow"
+            r"|SettingsDivider|topScrollEdge|VoiceClip"
+            r"|ComputerActions|ComputerTrackpad|ComputerStatus|ComputerImage"
+            r"|ComputerDetails|ComputerAccessSheet"
+            r"|nestedFill|swipeActions|systemGroupedBackground|providerMark|writesDirection"
+            r")\b|core/ui/designsystem"
+        ),
+    ),
+    (
         "raw route or app URL scheme",
         re.compile(
             r"(?<![A-Za-z0-9_.-])(?:"
@@ -148,7 +168,7 @@ def violations(repo_root: Path) -> list[str]:
     for doc in design_files:
         errors.extend(_check_links_in_file(doc, repo_root, anchor_cache, design_only=False))
 
-    # 2. Validate links targeting android/design/ from android/README.md and docs/android/
+    # 2. Validate links targeting android/design/ from android/README.md, docs/android/, and docs/ios/
     external_docs: list[Path] = []
     android_readme = repo_root / "android/README.md"
     if android_readme.is_file():
@@ -156,6 +176,9 @@ def violations(repo_root: Path) -> list[str]:
     android_docs_dir = repo_root / "docs/android"
     if android_docs_dir.is_dir():
         external_docs.extend(sorted(android_docs_dir.rglob("*.md")))
+    ios_design_doc = repo_root / "docs/ios/mobile-design-system.md"
+    if ios_design_doc.is_file():
+        external_docs.append(ios_design_doc)
     for doc in external_docs:
         errors.extend(_check_links_in_file(doc, repo_root, anchor_cache, design_only=True))
 
@@ -191,6 +214,14 @@ def violations(repo_root: Path) -> list[str]:
         rel = doc.relative_to(repo_root)
         text = doc.read_text(encoding="utf-8")
         for lineno, line in iter_unmasked_lines(text):
+            heading_match = HEADING_RE.match(line)
+            if heading_match:
+                heading_text = heading_match.group(2).strip()
+                if re.match(r"^verification\s*[-:—–.(]", heading_text, re.IGNORECASE):
+                    errors.append(
+                        f"{rel}:{lineno}: malformed Verification heading `{heading_text}` "
+                        "(keep verification prose in bullets below `## Verification`)"
+                    )
             # Ignore Markdown link destination paths when scanning prose for routes/symbols.
             prose = LINK_RE.sub(lambda m: f"[{m.group(1)}]()", line)
             for kind, pattern in PLUMBING_PATTERNS:

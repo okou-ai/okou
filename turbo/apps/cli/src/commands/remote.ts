@@ -7,10 +7,7 @@ import {
 import { REMOTE_GUIDE } from "./remote-guide";
 import { randomUUID } from "node:crypto";
 import { isIPv6, type Server } from "node:net";
-import {
-  remoteDevicesContract,
-  runRemoteDirectoryReadSchema,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
 import {
   readDirectoryItem,
@@ -60,9 +57,8 @@ async function readDirectory(inspect?: string) {
   if (result.status !== 200) {
     handleError(result, "Cannot list remote devices");
   }
-  const { chatThreadId, devices } = runRemoteDirectoryReadSchema.parse(
-    result.body,
-  );
+  const { chatThreadId, devices } =
+    remoteDevicesContract.listForRun.responses[200].parse(result.body);
   const connections = devices.map((entry) => {
     const item = readDirectoryItem(entry);
     const [connection] = item.connections;

@@ -1646,6 +1646,7 @@ function createPagedEventResources({
     diagramCodesForEvents$,
     mermaidDiagrams,
     publicSignals: {
+      cardInputReceipts$: receipts$,
       cardArtifactDetails: artifactDetails,
       subscribeBrowserSessions$: browserSessionSignals.subscribe$,
     },
@@ -2860,6 +2861,7 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     retryAssistantError$: events.retryAssistantError$,
     resetCodexSubscriptionAndRetry$: events.resetCodexSubscriptionAndRetry$,
     imageNavigation: events.imageNavigation,
+    cardInputReceipts$: events.cardInputReceipts$,
     cardArtifactDetails: events.cardArtifactDetails,
     hasEvents$: events.hasEvents$,
     thinkingIndicatorsShown$: events.thinkingIndicatorsShown$,

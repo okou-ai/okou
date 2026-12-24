@@ -367,14 +367,12 @@ Add account and reconnect on a signed device when changing this integration.
 `.github/workflows/ios.yml` runs on pull requests, merge groups, pushes to main,
 and manual dispatch. Lightweight Linux jobs detect changes and test CI contracts
 on every run. Native jobs start after change detection while script checks run
-in parallel; archive publication and the required gate both require those checks.
+in parallel. Release test evidence and the required gate depend on those checks.
 Linux runs SwiftLint for selected iOS changes on PRs, main pushes, manual
 dispatch and merge groups without a full native worker. On the native path, `ci-gate-ios`
-and archive publication require successful lint, including when only test
-evidence is reused. Only a queued `chore: release` entry changing
-`ios/version.txt` builds and publishes an unsigned Release archive. The
-required gate rejects missing release artifacts and unexpected archive jobs
-on ordinary entries.
+and `publish-tests` require successful lint, including when simulator evidence
+is reused. Only a queued `chore: release` entry changing `ios/version.txt` must
+persist verified release test evidence. The queue never waits for a Release archive.
 On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
@@ -386,7 +384,7 @@ No approving review is required. Forks and outstanding change requests stay host
 GitHub runs the tests if the registered worker does not accept within
 20 seconds or reports a verified infrastructure failure. Build and test
 failures block the gate without an automatic retry.
-Main pushes consume verified archive evidence without repeating native jobs.
+Main pushes do not repeat the native test suites.
 The workflow owns the pinned toolchain and simulator configuration.
 Device archive builds, the optional archive proof, and TestFlight signing/export
 select the same Xcode version. Toolchain changes invalidate prior archive and
@@ -428,8 +426,8 @@ root files. Keep this selection in sync with native inputs. Merge groups retain
 the full checkout for historical evidence lookup.
 
 Manual runs compile on the simulator runner before booting, with package
-tests on their own runner. Queued iOS releases use hosted runners and build
-the archive in parallel with native validation.
+tests on their own runner. Queued iOS releases use hosted runners.
+After merge, the archive builds alongside the production deployment queue.
 The hosted `build-test` job has a 30-minute limit. The
 [simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
 limit, including setup and cleanup. Hosted package tests and device archiving each
@@ -458,7 +456,7 @@ this job. Download `ios-staging-<checkout-sha>-<attempt>` from the run's artifac
 or its summary; it contains `Okou-Staging.ipa`, the device archive, and a manifest
 with both the PR head and actual checkout SHA, environment, version, and SHA-256
 checksums. Artifacts expire after seven days. These QA archives are separate from
-the canonical merge-group archives consumed by production publication.
+the canonical Release archives built on main.
 
 Staging takes the same pinned Git revisions as the simulator from this run.
 A partial rerun fetches its own locked revisions. Staging restores only native
@@ -505,8 +503,8 @@ are separate milestones, so shell/Python startup is visible as well.
 iOS changes reach main. GitHub Actions Cache holds only their verification
 receipts. PRs and merge groups can restore these caches but never publish them.
 Same-repository runs that start `build-test` or `build-test-mini` refresh the
-simulator and Staging caches, including failed or cancelled builds. Only a merge group that
-reports missing locked sources or no compatible compiler cache requests a
+simulator and Staging caches, including failed or cancelled builds. Only a main
+release build reporting missing locked sources or no compatible compiler cache requests a
 Release refill on completion. A Linux check reads job metadata. Shared writers
 always check out the trusted main revision and consume no PR code or artifacts.
 Each writer finishes before the latest pending request rechecks exact hits.
@@ -565,10 +563,11 @@ RUNNER_TEMP="$(mktemp -d)" \
   bash ios/scripts/ci-test.sh
 ```
 
-iOS is registered as a release-please component. Its release job in
-`.github/workflows/release-please.yml` consumes the verified unsigned archive,
-signs and exports it, uploads to App Store Connect, and verifies availability in
-the configured internal testing group. It does not rebuild the release source.
+iOS is registered as a release-please component.
+`.github/workflows/release-please.yml` builds the unsigned archive from the
+merged iOS release commit and verifies the release target and queue evidence.
+The production job signs and exports it, uploads to App Store Connect and
+verifies availability in the configured internal testing group.
 Follow [TestFlight releases](TESTFLIGHT.md) and
 [archive promotion](ARCHIVE_PROMOTION.md) for signing, exact-input evidence,
 and failure recovery; a successful merge is separate from distribution.

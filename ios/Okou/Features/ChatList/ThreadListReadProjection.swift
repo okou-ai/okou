@@ -3,6 +3,21 @@ import ChatDomain
 import Foundation
 
 enum ThreadListReadProjection {
+  static func markingRead(_ snapshot: [ChatThread], through watermarks: [String: Date])
+    -> [ChatThread]
+  {
+    guard !watermarks.isEmpty else { return snapshot }
+    var result = snapshot
+    for (index, thread) in snapshot.enumerated() {
+      guard let unreadAt = thread.unreadAt, let watermark = watermarks[thread.id],
+        unreadAt <= watermark
+      else { continue }
+      result[index].unreadAt = nil
+      if thread.indicator == .unread { result[index].indicator = nil }
+    }
+    return result
+  }
+
   static func restoring(
     _ snapshot: [ChatThread], preserving current: [ChatThread]
   ) -> [ChatThread] {

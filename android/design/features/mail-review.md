@@ -8,15 +8,15 @@ the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmatio
 
 Promote a trusted single-draft or enabled batch link in its own top-level
 paragraph to a full-width [conversation resource
-card](conversation-cards.md#conversation-resource-cards). As iOS
-`ChatCardSummary`, a single draft leads with a `16dp` `mail` glyph in
-`OnSurfaceVariant` (no tile or provider mark) and ends with a `16dp`
+card](conversation-cards.md#conversation-resource-cards). A single draft uses
+the shared summary card layout: a `16dp` `mail` glyph in
+`OnSurfaceVariant` (no tile or provider mark) and a trailing `16dp`
 `OnSurfaceVariant` chevron; it shows the subject, recipients and status, and
 every detail line (recipients, status, `Bounced` included) stays `bodyMedium`
 `OnSurfaceVariant`, the review panel carrying status colour. Batches use a 40dp
 tile with the shared provider logo or a mail icon for mixed or unavailable
-providers. The tile is the iOS `OkouLogoTile`: the neutral `FieldFill` ground
-and a corner 27 % of its size, so provider marks of any shape line up. Pair the
+providers (`FieldFill` ground and a corner 27 % of its size, so provider marks
+of any shape line up). Pair the
 batch title with `Review N drafts` while all members are drafts, then show
 delivery progress. Wrap the summary below the title when they no longer fit
 together. Keep links inside prose, lists, quotes, and tables inline while
@@ -44,8 +44,8 @@ As an explicit manual-retry exception to
 Gmail times out while reading a single draft:
 
 - Show `Couldn’t load draft` (`OnSurface`) and `Gmail took too long to respond.`
-  (`OnSurfaceVariant`) with a filled primary `Try again` button (amber with an
-  ink label, as the iOS compact primary) on both the
+  (`OnSurfaceVariant`) with a compact filled primary `Try again` button (amber
+  with an ink label) on both the
   single-draft conversation card and the single-draft review panel. On the card,
   place `Try again` below the clickable card header inside the same card surface
   so opening the review panel and retrying stay separate targets and wrap
@@ -62,7 +62,7 @@ Gmail times out while reading a single draft:
 
 ## Review panel
 
-Group one draft as iOS does, in inset sections on the grouped ground: a status
+Group one draft in inset sections on the grouped ground: a status
 row when the draft is more than a draft (`Sent` with a check, `Bounced` in
 `Error`, `Queued` muted), then key-value rows for `From` (with the provider),
 `To`, `Cc`, `Bcc`, `Subject` and `Status`, omitting empty ones, then the body
@@ -77,7 +77,7 @@ draft in order when the selection includes Gmail. Keep the normal Send footer
 while submitting. For a Google approval, replace the actions in that same pinned
 footer with the message, title and description, plus the sender, recipients and
 subject for a batch. Keep the text scrollable. Use the returned labels for a
-tonal destructive denial (red label, as iOS draws Deny), a primary one-time
+tonal destructive denial (red label), a primary one-time
 approval and a More actions menu only for the persistent scopes Google offers.
 Keep the buttons in place and disabled while answering.
 
@@ -142,7 +142,7 @@ left` when `Drafts` has no remaining unsent items, `No matching emails`
   Automatically deselect any draft that stops being ready.
 - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
   running, a bulk outcome notice is shown, or a capability check failed. Places
-  a tonal destructive `Discard` (red label, as iOS draws a destructive role)
+  a tonal destructive `Discard` (red label)
   before filled `Send` / `Send N` (enabled when `>= 1` ready draft is selected
   and idle).
 - **Bulk Send:** Confirms in the [shared confirmation
@@ -219,10 +219,10 @@ before taking further action.`.
     and temporary send rejection notices (preserving the draft and waiting for
     explicit action or fresh invalidation before re-reading); use `Error` for
     confirmed write failures needing attention and for `Bounced` / `Failed`
-    deliveries in the panel. As iOS status rows, a `Sent` detail notice is
-    `success` green and a `Reconnect` status stays `OnSurfaceVariant`.
+    deliveries in the panel. A `Sent` detail notice uses `success` green and a
+    `Reconnect` status stays `OnSurfaceVariant`.
   - An unavailable inline image uses the neutral `FieldFill` ground at the small
-    `8dp` shape (iOS `OkouPictureLoading`).
+    `8dp` shape.
 
 ## Verification
 

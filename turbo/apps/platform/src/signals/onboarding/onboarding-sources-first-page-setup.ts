@@ -1,11 +1,14 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { featureSwitches$ } from "../external/feature-switch.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { onboardingPasskey$ } from "./onboarding-passkey.ts";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
-import { command, type Command } from "ccstate";
+import { command, computed, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
 import { OnboardingSkillsPage } from "../../views/onboarding-sources-first/onboarding-import-pages.tsx";
 import { OnboardingSlackPage } from "../../views/onboarding-sources-first/onboarding-chat-channels-page.tsx";
+import { OnboardingComputerPage } from "../../views/onboarding-sources-first/onboarding-computer-page.tsx";
 import { OnboardingReadyPage } from "../../views/onboarding-sources-first/onboarding-ready-page.tsx";
 import {
   OnboardingExperiencePage,
@@ -49,7 +52,8 @@ import {
   setSourcesFirstFlow$,
   SOURCES_FIRST_STEP_ROUTES,
   sourcesFirstDraft$,
-  sourcesFirstSteps,
+  sourcesFirstFlow$,
+  sourcesFirstSteps$,
   type SourcesFirstStep,
 } from "./onboarding-sources-first-state.ts";
 
@@ -73,12 +77,58 @@ interface SourcesFirstPageConfig {
 }
 
 /** Preserve the prefilled task as the visitor moves between onboarding steps. */
-const redirectTo$ = command(({ get, set }, path: RoutePath) => {
-  set(detachedNavigateTo$, path, {
-    searchParams: new URLSearchParams(get(searchParams$)),
-    replace: true,
-  });
+const redirectTo$ = command(
+  ({ get, set }, path: RoutePath, developer = false) => {
+    const searchParams = new URLSearchParams(get(searchParams$));
+    if (developer) {
+      searchParams.set("flow", "developer");
+    }
+    set(detachedNavigateTo$, path, {
+      searchParams,
+      replace: true,
+    });
+  },
+);
+
+// Home does not carry a flow parameter. An explicit link takes precedence
+// over the member's saved plan, and both respect the rollout switch.
+const developerOnboarding$ = computed(async (get) => {
+  const flow = get(searchParams$).get("flow") ?? get(sourcesFirstDraft$).flow;
+  return (
+    flow === "developer" &&
+    (await get(featureSwitches$))[FeatureSwitchKey.DeveloperOnboarding]
+  );
 });
+
+function resolveStep({
+  step,
+  steps,
+  developer,
+  resume,
+  hasProvider,
+}: {
+  readonly step: SourcesFirstStep;
+  readonly steps: readonly SourcesFirstStep[];
+  readonly developer: boolean;
+  readonly resume: SourcesFirstStep | null;
+  readonly hasProvider: boolean;
+}): SourcesFirstStep {
+  // Only the entry route resumes. Old developer drafts and bookmarks used
+  // Skills as the final step, which is now computer setup.
+  const requested = step === "industry" && resume ? resume : step;
+  if (developer) {
+    if (!hasProvider) {
+      return "experience";
+    }
+    if (requested === "skills") {
+      return "ready";
+    }
+  }
+  if (steps.includes(requested)) {
+    return requested;
+  }
+  return steps.includes(step) ? step : "experience";
+}
 
 function createSourcesFirstPageSetup(
   config: SourcesFirstPageConfig,
@@ -103,6 +153,10 @@ function createSourcesFirstPageSetup(
       set(continueToPromptOrHome$, get(searchParams$));
       return;
     }
+    const savedDeveloper = get(sourcesFirstFlow$).developer;
+    const developer = await get(developerOnboarding$);
+    signal.throwIfAborted();
+    set(setSourcesFirstFlow$, { isOwner: status.isAdmin, developer });
     if (await set(trySkipOnboarding$, signal)) {
       return;
     }
@@ -112,12 +166,15 @@ function createSourcesFirstPageSetup(
       set(redirectTo$, ROUTES.onboarding);
       return;
     }
-    if (
-      config.step === "industry" &&
-      resumeStep !== null &&
-      resumeStep !== "industry"
-    ) {
-      set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[resumeStep]);
+    const target = resolveStep({
+      step: config.step,
+      steps: get(sourcesFirstSteps$),
+      developer,
+      resume: savedDeveloper === developer ? resumeStep : null,
+      hasProvider: get(sourcesFirstDraft$).provider !== null,
+    });
+    if (target !== config.step) {
+      set(redirectTo$, SOURCES_FIRST_STEP_ROUTES[target], developer);
       return;
     }
     // The run started, whichever step this setup ended up on: a guard redirect
@@ -126,40 +183,33 @@ function createSourcesFirstPageSetup(
       set(sendAcquisitionEvent$, "onboarding-start");
     }
 
-    // Retain the role for funnel telemetry.
-    const flow = status.isAdmin ? "owner" : "member";
-    set(setSourcesFirstFlow$, flow);
-
     if (config.step !== "industry") {
       set(subscribeBuiltinConnectorChanges$, signal);
-    }
-
-    const draft = get(sourcesFirstDraft$);
-    if (!sourcesFirstSteps(draft.provider).includes(config.step)) {
-      // The optional skills step requires a selected subscription provider.
-      set(redirectTo$, ROUTES.onboardingExperience);
-      return;
     }
 
     if (config.step === "capabilities") {
       set(startOnboardingCapabilitiesDiscovery$, signal);
       set(get(onboardingPasskey$).startCheck$, signal);
     }
+    // The two plans share the final route, but only the standard plan
+    // recommends a task and subscribes to its generation job.
+    const page =
+      developer && config.step === "ready" ? developerReadyPage() : config;
     set(saveSourcesFirstStep$, config.step);
-    set(updatePage$, createElement(config.Page), "none");
-    set(updateDocumentTitle$, config.title());
+    set(updatePage$, createElement(page.Page), "none");
+    set(updateDocumentTitle$, page.title());
     // One integration's status decides what a step offers, never whether the
     // step opens: a daemon keeps a failing integration out of the flow's way,
     // and the step says what it could not reach.
-    for (const watch$ of config.watch ?? []) {
+    for (const watch$ of page.watch ?? []) {
       detach(set(watch$, signal), Reason.Daemon, "onboarding step status");
     }
     await set(hideAppSkeleton$, signal);
     set(captureSourceOnboardingStepViewed$, config.step);
     // The step is on screen first, so its own work is something the person
     // watches happen rather than something they wait through.
-    if (config.enter) {
-      await set(config.enter, signal);
+    if (page.enter) {
+      await set(page.enter, signal);
     }
   });
 }
@@ -278,6 +328,18 @@ export const setupOnboardingSlackPage$ = createSourcesFirstPageSetup({
   ],
   enter: enterOnboardingPhoneCode$,
 });
+
+function developerReadyPage(): SourcesFirstPageConfig {
+  return {
+    step: "ready",
+    title: () => {
+      return i18n.t(($) => {
+        return $.onboarding.sourcesFirst.computer.title;
+      });
+    },
+    Page: OnboardingComputerPage,
+  };
+}
 
 export const setupOnboardingReadyPage$ = createSourcesFirstPageSetup({
   step: "ready",

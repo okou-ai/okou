@@ -2142,6 +2142,13 @@
         "unknownDescription": "再試行する前にメールサービスで状態を確認してください。このメールが自動的に再送信されることはありません。"
       },
       "bcc": "BCC",
+      "bounceAccess": {
+        "account": "許可すると、{{email}} は Okou に接続されたままになります。",
+        "description": "Gmail で配信エラーを確認してもいいですか？",
+        "enable": "返送の確認を有効にする",
+        "enabled": "次回の確認からメールの返送をチェックします。",
+        "unconfirmed": "{{email}} へのアクセスを確認できませんでした。メールは送信済みです。"
+      },
       "bounceAll_other": "宛先 {{count}} 件すべてが配信失敗",
       "bounceMore_other": "ほか {{count}} 件のアドレスが配信失敗",
       "bounceReason": {
@@ -4493,6 +4500,14 @@
         "continue": "次へ",
         "notNow": "後で"
       },
+      "computer": {
+        "copy": "Mac または Linux に Okou をインストールし、このアカウントでログインすると、ローカルファイルを扱えます。後からでも設定できます。",
+        "hint": "接続後、ローカルフォルダからプロジェクトを作成するか、@ を入力してパソコンを選択できます。",
+        "mention": "パソコンをメンション",
+        "project": "ローカルプロジェクトを作成",
+        "registered": "{{name}} はこのアカウントに登録されています",
+        "title": "パソコンを接続"
+      },
       "documentTitles": {
         "experience": "始め方を選ぶ",
         "industry": "分野を選ぶ",
@@ -4502,6 +4517,8 @@
       },
       "experience": {
         "copy": "Okou ですぐに始めるか、お持ちの Codex または Claude Code のプランを接続できます。",
+        "developerCopy": "お持ちのサブスクリプションを連携すると、そのプランでタスクを実行できます。後からでも連携できます。",
+        "developerTitle": "どのコーディングエージェントをお使いですか？",
         "no": "Okou で始める",
         "noCopy": "最初のタスクを Okou がお手伝いします。",
         "title": "Okou をどう使い始めますか？",
@@ -5732,7 +5749,8 @@
           "reconnectAction": "ChatGPT を再接続する",
           "reconnectTitle": "Codex を再接続します",
           "signIn": "ChatGPT でサインインする"
-        }
+        },
+        "planUsageNotice": "このプランで実行したタスクはプランの利用枠にカウントされ、Okou クレジットは消費しません。"
       },
       "personal": {
         "accountFallback": "アカウント {{number}}",

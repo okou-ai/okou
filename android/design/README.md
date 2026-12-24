@@ -12,9 +12,11 @@ UI and user-facing behavior. The specification is organized into three layers:
    shipped English copy, feature-specific icons, and deliberate exceptions linked
    back to `shared/`.
 
-For engineering architecture, local storage, Compose state ownership, authenticated
-WebView isolation, manifest security, and testing conventions, see the
-[Android engineering guides](../../docs/docs.md#android).
+For engineering architecture, design-system code mapping, token/icon sync
+pipelines, local storage, Compose state ownership, authenticated WebView
+isolation, manifest security, and testing conventions, see the
+[Android engineering guides](../../docs/docs.md#android) and the
+[Android Design System](../../docs/android/android-design-system.md).
 
 ## Specification index
 
@@ -72,9 +74,10 @@ interaction contracts** that guide designers, engineers, and reviewers.
 | Belongs in `android/design/`                                                    | Belongs elsewhere                                                                                         | Authoritative home                                                                                |
 | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | Durable product and Android UX principles                                       | Engineering architecture, state-graph ownership, module layering, and concurrency rules                   | [`docs/android/`](../../docs/docs.md#android)                                                     |
+| Visual foundations, Material 3 component choices, and deliberate Okou overrides | Token/Lucide generation scripts, Compose package layout, composable-to-spec mapping, and Debug Catalog    | [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md)            |
 | Visual foundations, Material 3 component choices, and deliberate Okou overrides | Verbatim recitations of unmodified Material 3 library default dimensions, alphas, or internal tokens      | Material 3 library defaults and source                                                            |
 | User-facing flows, layout rules, copy, states, recovery, and accessibility      | HTTP endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes     | API contracts, server schemas, and source code                                                    |
-| Semantic component roles and product-level motion/timing intent                 | App-private Kotlin/Compose class, composable, modifier, drawable-file, or Android API/SDK symbol names    | Self-explanatory Kotlin source and comments                                                       |
+| Semantic component roles and product-level motion/timing intent                 | App-private Kotlin/Compose or iOS/Swift class, view, style, composable, modifier, drawable, or SDK names  | Self-explanatory source and [`docs/android/android-design-system.md`](../../docs/android/android-design-system.md) |
 | Disposable-cache user effects (e.g., offline reuse, revocation clearing)        | Low-level storage paths, byte/LRU caps, parser internals, and third-party media/PDF/WebView APIs          | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md) and source |
 | High-level behavioral verification criteria for key flows                       | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math         | Automated tests and [`docs/android/android-testing.md`](../../docs/android/android-testing.md)    |
 | Current shipped product design (or active design in the same PR)                | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs | Git history or the owning GitHub issue/PR                                                         |
@@ -108,7 +111,10 @@ Design and implementation may share one PR.
     define the design.
   - Use plain semantic names for app composites (such as _shared adaptive
     panel_, _shared confirmation dialog_, _shared action menu_, _shared
-    composer_) instead of internal Kotlin class or function names.
+    composer_) instead of Android or iOS app-private class, view, style, or
+    function names. Keep cross-platform design and copy consistent with iOS
+    without citing Swift/UIKit implementation types or framing Android as a
+    subordinate copy.
   - Describe server capabilities and workspace gates in user terms ("when model
     usage is enabled for the workspace", "when the account has no visible name
     or email") rather than HTTP routes, feature-switch keys, or JSON fields.

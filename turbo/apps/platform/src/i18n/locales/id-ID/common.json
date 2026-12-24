@@ -2142,6 +2142,13 @@
         "unknownDescription": "Periksa status di penyedia sebelum mencoba lagi. Email ini tidak akan dikirim ulang secara otomatis."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "Setelah diizinkan, {{email}} akan tetap terhubung ke Okou.",
+        "description": "Boleh saya cek email yang gagal terkirim di Gmail?",
+        "enable": "Aktifkan pemeriksaan",
+        "enabled": "Saya akan memantau kegagalan pengiriman mulai pemeriksaan berikutnya.",
+        "unconfirmed": "Saya tidak dapat memastikan akses ke {{email}}. Email Anda sudah dikirim."
+      },
       "bounceAll_other": "Semua {{count}} penerima dikembalikan",
       "bounceMore_other": "{{count}} alamat lain dikembalikan",
       "bounceReason": {
@@ -4493,6 +4500,14 @@
         "continue": "Lanjutkan",
         "notNow": "Nanti saja"
       },
+      "computer": {
+        "copy": "Instal Okou di Mac atau komputer Linux dan masuk dengan akun ini untuk mengerjakan file lokal. Anda bisa melakukannya nanti.",
+        "hint": "Setelah terhubung, buat proyek dari folder lokal atau ketik @ untuk memilih komputer Anda.",
+        "mention": "Sebut komputer Anda",
+        "project": "Buat proyek lokal",
+        "registered": "{{name}} tertaut ke akun Anda",
+        "title": "Hubungkan komputer Anda"
+      },
       "documentTitles": {
         "experience": "Pilih cara memulai",
         "industry": "Pilih bidang Anda",
@@ -4502,6 +4517,8 @@
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
+        "developerCopy": "Hubungkan langganan Anda untuk menjalankan tugas dengan paket yang ada. Anda juga bisa melakukannya nanti.",
+        "developerTitle": "Agen pemrograman apa yang Anda gunakan?",
         "no": "Mulai dengan Okou",
         "noCopy": "Dapatkan bantuan untuk tugas pertama Anda.",
         "title": "Bagaimana Anda ingin memulai dengan Okou?",
@@ -5732,7 +5749,8 @@
           "reconnectAction": "Sambungkan ulang ChatGPT",
           "reconnectTitle": "Sambungkan ulang Codex",
           "signIn": "Masuk dengan ChatGPT"
-        }
+        },
+        "planUsageNotice": "Tugas yang dijalankan dengan paket ini menggunakan kuota paket dan tidak menghabiskan kredit Okou."
       },
       "personal": {
         "accountFallback": "Akun {{number}}",

@@ -62,17 +62,14 @@ const device = object({
   accessAllowed: boolean(),
   accessExpiresAt: iso.datetime().nullable(),
 });
-// Keep reading hostKind until older APIs and native projections retire (#58861).
-const readConnection = object({
+const connection = object({
   supportsTerminal: boolean().optional(),
   supportsRemoteDesktop: boolean().optional(),
   id: uuid(),
   kind: computerUseHostKindSchema,
-  hostKind: computerUseHostKindSchema.optional(),
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
 });
-const connection = readConnection.omit({ hostKind: true });
 export const REMOTE_SHARE_CAPABILITY = "node.team.v1";
 const remoteAudience = discriminatedUnion("scope", [
   object({ scope: literal("private") }).strict(),
@@ -120,10 +117,6 @@ const runWireDevice = wireDevice.extend(inspection.shape);
 export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
 const directory = object({ devices: array(wireDevice) });
 
-const readDevice = wireDevice.extend({ connections: array(readConnection) });
-export const remoteDirectoryReadSchema = directory.extend({
-  devices: array(readDevice),
-});
 const deviceName = string().trim().min(1).max(120);
 const devicePath = object({ deviceId: uuid() });
 const errors = {
@@ -245,13 +238,6 @@ export const remoteDevicesContract = c.router({
 });
 
 export type RemoteDevice = Infer<typeof device>;
-export const runRemoteDirectoryReadSchema =
-  remoteDevicesContract.listForRun.responses[200].extend({
-    devices: array(readDevice.extend(inspection.shape)),
-  });
-export type RemoteDirectoryReadItem = Infer<
-  typeof runRemoteDirectoryReadSchema
->["devices"][number];
 export type RemoteDeviceConnection = Infer<typeof connection>;
 export type RemoteDeviceConnectionKind = RemoteDeviceConnection["kind"];
 export type RemoteDirectoryDevice = Infer<typeof directoryDevice> &

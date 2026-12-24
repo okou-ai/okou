@@ -51,8 +51,9 @@ if '/actions/artifacts?' in route:
         if 'receipt' in r and r['receipt']['name'] == query['name'][0]]}))
     sys.exit(0)
 if '/compare/' in route:
-    sha = route.split('/compare/')[1].split('...main?')[0]
-    main = os.environ['MERGED_MAIN']
+    sha, main = route.split('/compare/')[1].split('?')[0].split('...')
+    if main == 'main':
+        main = os.environ['MERGED_MAIN']
     def ancestor(a, b):
         return subprocess.run(['git', 'merge-base', '--is-ancestor', a, b]).returncode == 0
     status = ('identical' if sha == main else 'ahead' if ancestor(sha, main)
@@ -76,7 +77,7 @@ if '/actions/workflows/ios.yml/runs?' in route:
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
     status = query.get('status', [None])[0]
     print(json.dumps({'workflow_runs': [r['run'] for r in records.values()
-        if r['run']['head_sha'] == query['head_sha'][0]
+        if r.get('run', {}).get('head_sha') == query['head_sha'][0]
         and status in (None, r['run'].get('conclusion'))]}))
     sys.exit(0)
 run_id = route.split('/runs/')[1].split('/')[0]
@@ -220,16 +221,6 @@ class PromotionTest(unittest.TestCase):
                     ],
                 },
                 {
-                    "name": "build-archive",
-                    "conclusion": "success",
-                    "steps": [
-                        {
-                            "name": "Build unsigned device Release archive",
-                            "conclusion": "success",
-                        },
-                    ],
-                },
-                {
                     "name": "test-packages",
                     "conclusion": "success",
                     "steps": [
@@ -241,16 +232,55 @@ class PromotionTest(unittest.TestCase):
                 },
             ],
         }
+        builder_id = int(self.env["GITHUB_RUN_ID"]) + 1000
+        attempt = self.env["GITHUB_RUN_ATTEMPT"]
+        sha = self.git("rev-parse", "HEAD")
+        self.push_env = {
+            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_RUN_ID": str(builder_id),
+            "GITHUB_SHA": sha,
+            "RELEASE_TARGET": sha,
+            "IOS_ARCHIVE_ATTEMPT": attempt,
+        }
+        self.builder = {
+            "run": {
+                "id": builder_id,
+                "run_attempt": int(attempt),
+                "head_sha": sha,
+                "event": "push",
+                "path": ".github/workflows/release-please.yml",
+                "head_branch": "main",
+            },
+            "jobs": [
+                {
+                    "name": "build-archive",
+                    "conclusion": "success",
+                    "steps": [
+                        {
+                            "name": "Build unsigned device Release archive",
+                            "conclusion": "success",
+                        },
+                    ],
+                },
+            ],
+        }
+        attempts = self.records.setdefault(str(builder_id), {"attempts": {}})
+        attempts["attempts"][attempt] = self.builder
         self.save_records()
 
     def save_records(self):
         Path(self.env["GITHUB_RECORDS"]).write_text(json.dumps(self.records))
 
-    def cli(self, *args, error=None):
+    def publish(self, error=None):
+        self.cli("publish-tests", self.work)
+        self.cli("publish", self.work, env=self.push_env, error=error)
+
+    def cli(self, *args, error=None, env=None):
         result = subprocess.run(
             ["python3", str(SCRIPT), *map(str, args)],
             cwd=self.repo,
-            env=self.env,
+            env=self.env | (env or {}),
             text=True,
             capture_output=True,
             check=False,
@@ -329,7 +359,7 @@ class PromotionTest(unittest.TestCase):
 
     def test_maps_different_main_and_builder_shas_without_rebuild(self):
         builder = self.git("rev-parse", "HEAD")
-        self.cli("publish", self.work)
+        self.publish()
         self.file("unrelated.txt", "a later main commit\n")
         self.commit()
         self.capture()
@@ -394,7 +424,7 @@ class PromotionTest(unittest.TestCase):
     def test_shallow_release_checkout_reuses_the_prior_archive_and_tests(self):
         builder = self.git("rev-parse", "HEAD")
         old = self.capture()
-        self.cli("publish", self.work)
+        self.publish()
         for index in range(32):
             self.git("commit", "--allow-empty", "-qm", f"later main commit {index}")
         self.env["MERGE_GROUP_BASE_SHA"] = self.git("rev-parse", "HEAD")
@@ -424,7 +454,7 @@ class PromotionTest(unittest.TestCase):
         self.cli("consume", target, "--wait-seconds", 0)
         mapping = json.loads((target / "release-mapping.json").read_bytes())
         self.assertEqual(mapping["builderCommit"], builder)
-        self.assertEqual(mapping["builderRunId"], 123)
+        self.assertEqual(mapping["builderRunId"], 1123)
         self.assertEqual(mapping["testEvidence"]["runId"], 123)
         self.assertEqual(mapping["archiveVersion"], "1.0.0")
         self.assertEqual(mapping["iosVersion"], "1.0.1")
@@ -439,7 +469,6 @@ class PromotionTest(unittest.TestCase):
         self.cli("queue-receipt", self.work)
         (receipt,) = self.work.glob("ios-queue-tests-*.json")
         record = self.records["123"]
-        record["jobs"][1] = {"name": "build-archive", "conclusion": "skipped"}
         record["receipt"] = {
             "name": receipt.name,
             "expired": False,
@@ -469,13 +498,13 @@ class PromotionTest(unittest.TestCase):
 
     def test_release_keeps_the_ordinary_test_identity_through_publication(self):
         self.release_from_receipt()
-        self.cli("publish", self.work)
+        self.publish()
         self.records["123"]["receipt"]["expired"] = True
         self.save_records()
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
         mapping = json.loads((target / "release-mapping.json").read_bytes())
-        self.assertEqual(mapping["builderRunId"], 124)
+        self.assertEqual(mapping["builderRunId"], 1124)
         self.assertEqual(mapping["archiveVersion"], "1.0.1")
         self.assertEqual(mapping["testEvidence"]["commitSha"], self.base)
         self.assertEqual(mapping["testEvidence"]["runId"], 123)
@@ -561,25 +590,20 @@ class PromotionTest(unittest.TestCase):
 
     def test_publisher_rechecks_queue_proof_and_release_package_tests(self):
         self.release_from_receipt()
-        packages = self.records["124"]["jobs"][2]["steps"][0]
+        packages = self.records["124"]["jobs"][1]["steps"][0]
         packages["conclusion"] = "skipped"
         self.save_records()
-        self.cli("publish", self.work, error="Builder did not pass")
+        self.cli("publish-tests", self.work, error="Builder did not pass")
         packages["conclusion"] = "success"
         self.records["123"]["receipt"]["expired"] = True
         self.save_records()
-        self.cli("publish", self.work, error="does not match its source")
+        self.cli("publish-tests", self.work, error="does not match its source")
         self.assertFalse(self.ready().exists())
 
     def test_release_runs_tests_when_prior_group_has_no_receipt(self):
-        self.records["123"]["jobs"][1] = {
-            "name": "build-archive",
-            "conclusion": "skipped",
-        }
-        self.save_records()
         self.release()
         # The PR can reference the ancestor's executed tests, but the queue
-        # must supply a new archive with the actual toolchain's test proof.
+        # must supply evidence from the actual toolchain before the main build.
         self.assertTrue(
             json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"]
         )
@@ -592,18 +616,18 @@ class PromotionTest(unittest.TestCase):
         self.env["GITHUB_RUN_ID"] = "124"
         self.record()
         self.archive()
-        self.cli("publish", self.work)
+        self.publish()
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
         mapping = json.loads((target / "release-mapping.json").read_bytes())
-        self.assertEqual(mapping["builderRunId"], 124)
+        self.assertEqual(mapping["builderRunId"], 1124)
         self.assertEqual(mapping["testEvidence"]["runId"], 124)
         self.assertEqual(mapping["archiveVersion"], "1.0.1")
 
     def test_release_without_a_ready_archive_rebuilds_it_with_prior_tests(self):
         # Test evidence outlives a lost readiness marker: the native path rebuilds
         # and republishes the archive without repeating the tests.
-        self.cli("publish", self.work)
+        self.publish()
         self.ready().unlink()
         self.release()
         self.capture()
@@ -618,11 +642,11 @@ class PromotionTest(unittest.TestCase):
         self.records["124"]["jobs"][0]["steps"][0]["conclusion"] = "skipped"
         self.save_records()
         self.archive()
-        self.cli("publish", self.work)
+        self.publish()
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
         mapping = json.loads((target / "release-mapping.json").read_bytes())
-        self.assertEqual(mapping["builderRunId"], 124)
+        self.assertEqual(mapping["builderRunId"], 1124)
         self.assertEqual(mapping["testEvidence"]["runId"], 123)
         self.assertEqual(mapping["archiveVersion"], "1.0.1")
 
@@ -654,8 +678,7 @@ class PromotionTest(unittest.TestCase):
 
     def test_release_pr_requires_actual_app_and_package_success(self):
         self.release()
-        self.records["123"]["jobs"][1]["conclusion"] = "failure"
-        self.records["123"]["jobs"][2]["conclusion"] = "cancelled"
+        self.records["123"]["jobs"][1]["conclusion"] = "cancelled"
         self.save_records()
         self.cli("release-pr-tests", "--base", self.base, error="Builder did not pass")
 
@@ -703,14 +726,23 @@ class PromotionTest(unittest.TestCase):
         jobs.append(
             {"name": "build-native-mini", "conclusion": "success", "steps": [receipt]}
         )
+        self.builder["jobs"][0]["conclusion"] = "skipped"
         self.save_records()
-        self.cli("publish", self.work, error="Builder did not pass Build unsigned")
+        self.cli(
+            "publish-tests", self.work, error="Builder did not pass Run isolated Swift"
+        )
+        self.cli(
+            "publish",
+            self.work,
+            env=self.push_env,
+            error="Builder did not pass Build unsigned",
+        )
         self.assertFalse(self.ready().exists())
         self.release()
         self.assertTrue(
             json.loads(self.cli("release-pr-tests", "--base", self.base))["reuse"]
         )
-        for job in (jobs[0], jobs[2]):
+        for job in (jobs[0], jobs[1]):
             job["conclusion"] = "success"
             self.save_records()
             self.cli(
@@ -866,7 +898,7 @@ class PromotionTest(unittest.TestCase):
         self.env["MERGE_GROUP_BASE_SHA"] = base
         self.record()
         self.capture()
-        self.cli("publish", self.work)
+        self.publish()
         self.file(
             "turbo/apps/cli/manifest.json",
             '{"version":"1.0.1","permissions":["tabs"]}\n',
@@ -891,7 +923,7 @@ class PromotionTest(unittest.TestCase):
         self.assertIn("run_tests=true", Path(self.env["GITHUB_OUTPUT"]).read_text())
 
     def test_mixed_group_never_skips_even_with_matching_ios_evidence(self):
-        self.cli("publish", self.work)
+        self.publish()
         self.release()
         self.file("turbo/source.ts", "export const value = 1;\n")
         self.commit()
@@ -963,6 +995,148 @@ class PromotionTest(unittest.TestCase):
         self.commit()
         self.assertEqual(self.cli("release-only", "--base", self.base), "false")
 
+    def test_release_target_in_batched_main_push_excludes_following_changes(self):
+        self.git("commit", "--allow-empty", "-qm", "chore: release other packages")
+        self.assertEqual(self.cli("release-target", "--base", self.base), "")
+        self.file("ios/version.txt", "1.0.1\n")
+        self.git("commit", "-qam", "chore: release main (#1)")
+        target = self.git("rev-parse", "HEAD")
+        self.assertEqual(self.cli("release-target", "--base", self.base), target)
+        self.file("ios/App.swift", "let next = true\n")
+        self.commit()
+        self.assertEqual(self.cli("release-target", "--base", self.base), target)
+        self.file("ios/version.txt", "1.0.2\n")
+        self.git("commit", "-qam", "chore: release main (#2)")
+        self.cli("release-target", "--base", self.base, error="ambiguous")
+        self.cli("release-target", "--base", "HEAD", error="previous main SHA")
+
+    def test_release_target_rejects_unexpected_version_changes(self):
+        self.release()
+        self.cli("release-target", "--base", self.base, error="Unexpected")
+
+    def test_queue_publishes_only_test_proof_and_main_requires_that_proof(self):
+        self.cli("publish", self.work, env=self.push_env, error="validation.json")
+        self.cli("publish", self.work, error="Expected a main push")
+        self.cli(
+            "publish-tests",
+            self.work,
+            env=self.push_env,
+            error="Only main merge groups",
+        )
+        self.cli("publish-tests", self.work)
+        self.assertFalse(self.ready().exists())
+        store = Path(self.env["STORE"]) / "okou-ios"
+        self.assertFalse((store / "archives").exists())
+        proof = store / "releases" / self.base / "validation.json"
+        original = json.loads(proof.read_bytes())
+        for field, value in (("commitSha", "1" * 40), ("testInputSha256", "0" * 64)):
+            proof.write_text(json.dumps(original | {field: value}))
+            self.cli(
+                "publish", self.work, env=self.push_env, error="Release validation"
+            )
+            self.cli("publish-tests", self.work, error="Release validation")
+        proof.write_text(json.dumps(original))
+        self.records["123"]["jobs"][1]["conclusion"] = "failure"
+        self.save_records()
+        self.cli("publish", self.work, env=self.push_env, error="did not pass")
+        self.assertFalse(self.ready().exists())
+
+    def test_post_merge_builder_and_checked_out_release_must_agree(self):
+        self.cli("publish-tests", self.work)
+        for field, value in (
+            ("event", "merge_group"),
+            ("head_branch", "feature"),
+            ("path", ".github/workflows/ios.yml"),
+            ("head_sha", "1" * 40),
+        ):
+            self.record()
+            self.builder["run"][field] = value
+            self.save_records()
+            self.cli(
+                "publish", self.work, env=self.push_env, error="main release-please"
+            )
+        self.record()
+        for field, value in (
+            ("GITHUB_REF", "refs/heads/feature"),
+            ("RELEASE_TARGET", "0" * 40),
+        ):
+            self.cli(
+                "publish",
+                self.work,
+                env=self.push_env | {field: value},
+                error="Expected a main push",
+            )
+        self.assertFalse(self.ready().exists())
+
+    def test_batched_push_verifies_ancestry_and_retries_only_the_publisher(self):
+        self.cli("publish-tests", self.work)
+        self.git("commit", "--allow-empty", "-qm", "later main commit")
+        push = self.git("rev-parse", "HEAD")
+        self.git("switch", "-q", "--detach", self.base)
+        self.push_env.update(GITHUB_SHA=push, GITHUB_RUN_ATTEMPT="2")
+        self.builder["run"]["head_sha"] = push
+        self.save_records()
+        self.cli(
+            "publish",
+            self.work,
+            env=self.push_env | {"IOS_ARCHIVE_ATTEMPT": "3"},
+            error="Invalid producer attempt",
+        )
+        self.cli("publish", self.work, env=self.push_env)
+        target = self.consume_work()
+        self.cli("consume", target, "--wait-seconds", 0)
+        mapping = json.loads((target / "release-mapping.json").read_bytes())
+        self.assertEqual(mapping["builderCommit"], self.base)
+        self.assertEqual(mapping["builderRunAttempt"], 1)
+        self.assertIn("/1123/2/manifest.json", mapping["manifestKey"])
+
+    def test_queue_publisher_retries_keep_the_successful_native_attempts(self):
+        original = self.records["123"]
+        self.records["123"] = {"attempts": {"1": original}}
+        self.save_records()
+        self.cli(
+            "publish-tests",
+            self.work,
+            env={
+                "GITHUB_RUN_ATTEMPT": "2",
+                "IOS_SIMULATOR_ATTEMPT": "1",
+                "IOS_PACKAGE_ATTEMPT": "1",
+            },
+        )
+        self.cli("publish", self.work, env=self.push_env)
+        target = self.consume_work()
+        self.cli("consume", target, "--wait-seconds", 0)
+        evidence = json.loads((target / "release-mapping.json").read_bytes())[
+            "testEvidence"
+        ]
+        self.assertEqual(evidence["runAttempt"], 2)
+        self.assertEqual(evidence["packageAttempt"], 1)
+        self.assertEqual(evidence["simulatorAttempt"], 1)
+
+    def test_failed_archive_retries_on_main_without_repeating_the_queue(self):
+        self.cli("publish-tests", self.work)
+        self.builder["jobs"][0]["conclusion"] = "failure"
+        self.save_records()
+        self.cli("publish", self.work, env=self.push_env, error="did not pass")
+        self.assertFalse(self.ready().exists())
+        self.builder["jobs"][0]["conclusion"] = "success"
+        self.builder["run"]["run_attempt"] = 2
+        self.records["1123"]["attempts"] = {"2": self.builder}
+        self.save_records()
+        self.push_env.update(GITHUB_RUN_ATTEMPT="2", IOS_ARCHIVE_ATTEMPT="2")
+        self.cli("publish", self.work, env=self.push_env)
+        self.assertIn("/1123/2/manifest.json", self.ready().read_text())
+
+    def test_archive_cannot_use_queue_proof_from_a_different_toolchain(self):
+        self.cli("publish-tests", self.work)
+        tools = self.root / "toolchain.json"
+        tools.write_text(
+            json.dumps(json.loads(tools.read_bytes()) | {"xcode": "other"})
+        )
+        self.capture()
+        self.cli("publish", self.work, env=self.push_env, error="Release validation")
+        self.assertFalse(self.ready().exists())
+
     def test_publication_waits_for_pending_builder_results(self):
         record = self.records["123"]
         record["nextJobs"] = json.loads(json.dumps(record["jobs"]))
@@ -970,7 +1144,7 @@ class PromotionTest(unittest.TestCase):
             job["status"] = "in_progress"
             job["conclusion"] = None
         self.save_records()
-        self.cli("publish", self.work)
+        self.publish()
         self.assertTrue(self.ready().is_file())
         target = self.consume_work()
         self.cli("consume", target, "--wait-seconds", 0)
@@ -987,12 +1161,12 @@ class PromotionTest(unittest.TestCase):
         record["jobs"][0]["conclusion"] = "success"
         record["jobs"][0]["steps"][0]["status"] = "pending"
         record["jobs"][0]["steps"][0]["conclusion"] = None
-        record["jobs"][2]["status"] = "completed"
-        record["jobs"][2]["conclusion"] = "success"
-        record["jobs"][2]["steps"][0]["status"] = "queued"
-        record["jobs"][2]["steps"][0]["conclusion"] = None
+        record["jobs"][1]["status"] = "completed"
+        record["jobs"][1]["conclusion"] = "success"
+        record["jobs"][1]["steps"][0]["status"] = "queued"
+        record["jobs"][1]["steps"][0]["conclusion"] = None
         self.save_records()
-        self.cli("publish", self.work)
+        self.publish()
         self.assertTrue(self.ready().is_file())
 
     def test_pending_step_that_settles_to_skipped_cannot_publish(self):
@@ -1004,7 +1178,7 @@ class PromotionTest(unittest.TestCase):
         record["jobs"][0]["steps"][0]["status"] = "in_progress"
         record["jobs"][0]["steps"][0]["conclusion"] = None
         self.save_records()
-        self.cli("publish", self.work, error="did not pass")
+        self.cli("publish-tests", self.work, error="did not pass")
         self.assertFalse(self.ready().exists())
 
     def test_release_rerun_preserves_test_evidence_from_another_attempt(self):
@@ -1014,7 +1188,7 @@ class PromotionTest(unittest.TestCase):
         inputs = self.capture()
         self.record()
         self.archive()
-        self.cli("publish", self.work)
+        self.publish()
         original_attempt = json.loads(json.dumps(self.records["123"]))
         self.cli("resolve-tests", self.work)
         self.env["GITHUB_RUN_ATTEMPT"] = "2"
@@ -1027,14 +1201,14 @@ class PromotionTest(unittest.TestCase):
         }
         self.save_records()
         self.archive()
-        self.cli("publish", self.work)
+        self.publish()
         manifest = json.loads(
             (
                 Path(self.env["STORE"])
                 / "okou-ios/archives"
                 / inputs["archiveInputSha256"]
                 / self.git("rev-parse", "HEAD")
-                / "123/2/manifest.json"
+                / "1123/2/manifest.json"
             ).read_bytes()
         )
         self.assertEqual(manifest["runAttempt"], 2)
@@ -1049,45 +1223,59 @@ class PromotionTest(unittest.TestCase):
     def test_pending_builder_that_fails_cannot_publish(self):
         record = self.records["123"]
         record["nextJobs"] = json.loads(json.dumps(record["jobs"]))
-        record["nextJobs"][2]["conclusion"] = "failure"
+        record["nextJobs"][1]["conclusion"] = "failure"
         for job in record["jobs"]:
             job["status"] = "in_progress"
             job["conclusion"] = None
         self.save_records()
-        self.cli("publish", self.work, error="did not pass")
+        self.cli("publish-tests", self.work, error="did not pass")
         self.assertFalse(self.ready().exists())
 
     def test_failed_or_non_merge_group_tests_cannot_publish(self):
         self.records["123"]["jobs"][0]["steps"][0]["conclusion"] = "failure"
         self.save_records()
-        self.cli("publish", self.work, error="did not pass")
+        self.cli("publish-tests", self.work, error="did not pass")
         self.assertFalse(self.ready().exists())
         self.records["123"]["run"]["event"] = "pull_request"
         self.save_records()
-        self.cli("publish", self.work, error="exact main merge-group")
+        self.cli("publish-tests", self.work, error="exact main merge-group")
 
     def test_failed_or_skipped_native_jobs_cannot_publish(self):
-        for job_index in (0, 1, 2):
+        for job_index in (0, 1):
             for conclusion in ("failure", "skipped", "cancelled"):
                 with self.subTest(job_index=job_index, conclusion=conclusion):
                     self.record()
                     self.records["123"]["jobs"][job_index]["conclusion"] = conclusion
                     self.save_records()
-                    self.cli("publish", self.work, error="did not pass")
+                    self.cli("publish-tests", self.work, error="did not pass")
+                    self.assertFalse(self.ready().exists())
+
+    def test_archive_requires_both_successful_job_and_build_step_on_main(self):
+        self.cli("publish-tests", self.work)
+        for conclusion in ("failure", "skipped", "cancelled"):
+            for step in (True, False):
+                with self.subTest(conclusion=conclusion, step=step):
+                    self.record()
+                    job = self.builder["jobs"][0]
+                    (job["steps"][0] if step else job)["conclusion"] = conclusion
+                    self.save_records()
+                    self.cli(
+                        "publish", self.work, env=self.push_env, error="did not pass"
+                    )
                     self.assertFalse(self.ready().exists())
 
     def test_package_job_and_actual_test_step_are_required_for_evidence(self):
         for conclusion in ("failure", "skipped", "cancelled"):
             with self.subTest(conclusion=conclusion):
                 self.record()
-                self.records["123"]["jobs"][2]["steps"][0]["conclusion"] = conclusion
+                self.records["123"]["jobs"][1]["steps"][0]["conclusion"] = conclusion
                 self.save_records()
-                self.cli("publish", self.work, error="did not pass")
+                self.cli("publish-tests", self.work, error="did not pass")
                 self.assertFalse(self.ready().exists())
         self.record()
         self.records["123"]["jobs"].pop()
         self.save_records()
-        self.cli("publish", self.work, error="did not pass")
+        self.cli("publish-tests", self.work, error="did not pass")
         self.assertFalse(self.ready().exists())
 
     def test_package_inputs_must_match_archive_and_simulator(self):
@@ -1101,11 +1289,13 @@ class PromotionTest(unittest.TestCase):
                     json.dumps(target | {field: mismatch})
                 )
                 self.cli(
-                    "publish", self.work, error="archive and package test inputs differ"
+                    "publish-tests",
+                    self.work,
+                    error="Simulator and package test inputs differ",
                 )
                 self.assertFalse(self.ready().exists())
         (self.work / "package-inputs.json").unlink()
-        self.cli("publish", self.work, error="package-inputs.json")
+        self.cli("publish-tests", self.work, error="package-inputs.json")
         self.assertFalse(self.ready().exists())
 
     def test_native_jobs_must_observe_identical_source_and_toolchain_inputs(self):
@@ -1120,11 +1310,13 @@ class PromotionTest(unittest.TestCase):
                     json.dumps(target | {field: mismatch})
                 )
                 self.cli(
-                    "publish", self.work, error="archive and simulator inputs differ"
+                    "publish-tests",
+                    self.work,
+                    error="Simulator and package test inputs differ",
                 )
                 self.assertFalse(self.ready().exists())
         (self.work / "test-inputs.json").unlink()
-        self.cli("publish", self.work, error="test-inputs.json")
+        self.cli("publish-tests", self.work, error="test-inputs.json")
         self.assertFalse(self.ready().exists())
 
     def test_bounded_checkout_still_classifies_the_whole_squashed_merge_group(self):
@@ -1154,7 +1346,7 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(self.cli("release-only", "--base", self.base), "false")
 
     def test_tampered_prior_test_evidence_is_not_a_cache_miss(self):
-        self.cli("publish", self.work)
+        self.publish()
         self.release()
         self.capture()
         self.records["123"]["run"]["head_sha"] = "0" * 40
@@ -1162,10 +1354,10 @@ class PromotionTest(unittest.TestCase):
         self.cli("resolve-tests", self.work, error="exact main merge-group")
 
     def test_prior_evidence_requires_successful_package_tests(self):
-        self.cli("publish", self.work)
+        self.publish()
         self.release()
         self.capture()
-        self.records["123"]["jobs"][2]["steps"][0]["conclusion"] = "skipped"
+        self.records["123"]["jobs"][1]["steps"][0]["conclusion"] = "skipped"
         self.save_records()
         self.cli("resolve-tests", self.work, error="did not pass")
 
@@ -1183,7 +1375,7 @@ class PromotionTest(unittest.TestCase):
         self.cli("resolve-tests", self.work, error="AccessDenied")
 
     def test_checksum_and_missing_archive_fail_closed(self):
-        self.cli("publish", self.work)
+        self.publish()
         ready = json.loads(self.ready().read_bytes())
         manifest_path = Path(self.env["STORE"]) / ready["manifestKey"]
         archive_path = manifest_path.with_name("archive.tar.gz")
@@ -1213,7 +1405,7 @@ class PromotionTest(unittest.TestCase):
         )
 
     def test_ready_identity_and_path_traversal_are_rejected(self):
-        self.cli("publish", self.work)
+        self.publish()
         ready = json.loads(self.ready().read_bytes())
         manifest_path = Path(self.env["STORE"]) / ready["manifestKey"]
         archive_path = manifest_path.with_name("archive.tar.gz")
@@ -1245,7 +1437,7 @@ class PromotionTest(unittest.TestCase):
         )
 
     def test_archive_links_cannot_overwrite_promotion_metadata(self):
-        self.cli("publish", self.work)
+        self.publish()
         ready = json.loads(self.ready().read_bytes())
         manifest_path = Path(self.env["STORE"]) / ready["manifestKey"]
         archive_path = manifest_path.with_name("archive.tar.gz")
@@ -1277,22 +1469,22 @@ class PromotionTest(unittest.TestCase):
         self.assertFalse((target / "release-mapping.json").exists())
 
     def test_ready_is_immutable_when_another_builder_publishes_same_inputs(self):
-        self.cli("publish", self.work)
+        self.publish()
         first_ready = self.ready().read_bytes()
         self.env["GITHUB_RUN_ID"] = "124"
         self.record()
-        self.cli("publish", self.work)
+        self.publish()
         self.assertEqual(self.ready().read_bytes(), first_ready)
         self.cli("consume", self.consume_work(), "--wait-seconds", 0)
 
     def test_same_run_archive_transfer_must_match_the_native_checksum(self):
         archive = self.work / "archive.tar.gz"
         archive.write_bytes(archive.read_bytes() + b"transfer corruption")
-        self.cli("publish", self.work, error="Archive transfer checksum mismatch")
+        self.publish(error="Archive transfer checksum mismatch")
         self.assertFalse(self.ready().exists())
 
     def test_forged_matching_hash_cannot_hide_different_tested_source(self):
-        self.cli("publish", self.work)
+        self.publish()
         original = self.capture()
         key = (
             Path(self.env["STORE"])
@@ -1318,13 +1510,13 @@ class PromotionTest(unittest.TestCase):
     def test_corrupt_first_readiness_marker_cannot_be_accepted_by_a_later_publisher(
         self,
     ):
-        self.cli("publish", self.work)
+        self.publish()
         ready = json.loads(self.ready().read_bytes())
         ready["manifestSha256"] = "0" * 64
         self.ready().write_text(json.dumps(ready))
         self.env["GITHUB_RUN_ID"] = "124"
         self.record()
-        self.cli("publish", self.work, error="Manifest checksum mismatch")
+        self.publish(error="Manifest checksum mismatch")
         self.release()
         self.capture()
         self.cli(
@@ -1336,13 +1528,13 @@ class PromotionTest(unittest.TestCase):
         self.env["GITHUB_REF"] = "refs/heads/untrusted"
         self.cli("consume", self.consume_work(), "--wait-seconds", 0, error="Only main")
         self.env["IOS_RAN_TESTS"] = "unknown"
-        self.cli("publish", self.work, error="explicit simulator test decision")
+        self.cli("publish-tests", self.work, error="explicit simulator test decision")
         self.env["IOS_RAN_TESTS"] = "false"
         self.file("ios/App.swift", "let application = 2\n")
         self.commit()
         self.record()
         self.capture()
-        self.cli("publish", self.work, error="Mixed merge groups")
+        self.cli("publish-tests", self.work, error="Mixed merge groups")
 
     def test_mode_and_non_version_shared_configuration_changes_invalidate_inputs(self):
         original = self.capture()

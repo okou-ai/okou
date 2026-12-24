@@ -938,7 +938,7 @@ a background Cloud Code request ends the Run too. On the `listExperiments` poll
 that AGY sends every minute, for example, it signs AGY out and the next inference
 fails. The addon therefore keeps a repairable 401 away from AGY. For every
 provider request with a host-injected credential, a provider HTTP 401 at response
-headers can trigger one recovery per active Run, API and auth identity. The addon
+headers can trigger one recovery until inference succeeds again. The addon
 invalidates the consumed entry if it is still current and requests a forced
 refresh on the next auth fetch. An expiry renewal already in flight satisfies
 that request if it returns a different credential.
@@ -956,8 +956,15 @@ Concurrent rejections of the same entry share that decision and the existing
 auth fetch. They cannot invalidate its replacement. Switching a connector
 account can change the auth identity of the whole Run. A late rejection from the
 previous identity is still hidden and does not consume the new identity's
-retry. A rejected replacement passes through even after the refresh cooldown.
-The next auth fetch can then refresh it again, but AGY gets no second retry.
+retry.
+
+Within one Run, API and auth identity, a completed HTTP 200 on `generateContent`
+or `streamGenerateContent` with the current cache entry allows another recovery.
+Requests on a previous entry keep their original retry decision. A successful
+poll, response headers alone or a connection error cannot restore the retry.
+Without a successful inference, a rejected replacement passes through even
+after the refresh cooldown. The 120-second limit on forced refreshes applies
+independently.
 
 For inference, a confirmed reconnect from the auth API reaches AGY as 424
 because AGY retries 502.

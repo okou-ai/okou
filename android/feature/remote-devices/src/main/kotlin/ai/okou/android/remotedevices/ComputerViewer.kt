@@ -395,9 +395,9 @@ internal fun ViewerConnecting(color: Color = MaterialTheme.colorScheme.onSurface
 }
 
 /**
- * One session button: a Material button at the control radius, a 16 dp glyph 6 dp before a
- * subheadline-medium label. The neutral one carries a 1 dp edge, as its fill is close to the card's
- * own. Disabled reads at half opacity, as on iOS.
+ * One session button: a borderless Material button at the control radius, with a 16 dp glyph 6 dp
+ * before a subheadline-medium label (`onSurface` when filled, `floatingControl` otherwise).
+ * Disabled reads at half opacity.
  */
 @Composable
 private fun ComputerModeButton(

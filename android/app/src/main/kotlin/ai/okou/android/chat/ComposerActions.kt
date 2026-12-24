@@ -71,9 +71,9 @@ private fun tonalControl(): Color {
 
 /**
  * The composer's commit, one circle that changes what it does in place: an amber send, a coral stop
- * while a run can be stopped and the draft is empty, or a bordered accept for the suggested
- * follow-up. An empty draft leaves send in Material's disabled fill. [busy] shows a spinner in the
- * same circle, as iOS does while a stop is on its way.
+ * while a run can be stopped and the draft is empty, or a borderless tonal accept for the suggested
+ * follow-up. An empty draft leaves send in the tonal disabled fill. [busy] shows a spinner in the
+ * same circle while a stop is in flight.
  */
 @Composable
 internal fun ComposerPrimaryButton(

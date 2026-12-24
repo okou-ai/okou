@@ -11,6 +11,7 @@ import {
 import { useMobileOnboarding } from "../onboarding/use-mobile-onboarding.ts";
 import {
   sourcesFirstUi$,
+  updateSourcesFirstDraft$,
   updateSourcesFirstUi$,
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 
@@ -19,6 +20,7 @@ export function OnboardingSkillsPage() {
   const mobile = useMobileOnboarding();
   const ui = useGet(sourcesFirstUi$);
   const updateUi = useSet(updateSourcesFirstUi$);
+  const updateDraft = useSet(updateSourcesFirstDraft$);
   const flow = useSourcesFirstFlow("skills");
   const signals = useGet(sourcesFirstSkillImportSignals$);
   const results = useLoadable(signals.imported$);
@@ -39,6 +41,10 @@ export function OnboardingSkillsPage() {
     return null;
   }
   const imported = results.state === "hasData" && results.data.length > 0;
+  const leaveSkills = (advance: () => void) => {
+    updateDraft({ skillImportOutcome: imported ? "imported" : "skipped" });
+    advance();
+  };
 
   return (
     <OnboardingStepLayout
@@ -100,12 +106,16 @@ export function OnboardingSkillsPage() {
         return $.onboarding.sourcesFirst.common.continue;
       })}
       // Continue waits for an imported skill; Not now leaves without one.
-      onPrimary={flow.goNext}
+      onPrimary={() => {
+        leaveSkills(flow.goNext);
+      }}
       primaryDisabled={!imported}
       secondaryLabel={t(($) => {
         return $.onboarding.sourcesFirst.common.notNow;
       })}
-      onSecondary={flow.goSkip}
+      onSecondary={() => {
+        leaveSkills(flow.goSkip);
+      }}
       onBack={flow.goBack}
     >
       <div className="mx-auto flex w-full max-w-[600px] flex-col gap-6 max-sm:gap-4">

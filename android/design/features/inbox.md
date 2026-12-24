@@ -2,12 +2,13 @@
 
 ## Home toolbar
 
-The chat list is workspace home on phones and wide windows, capped at `720dp`,
-and follows the iOS sidebar: a header at the top, the list, and a thumb-reach
+The chat list is workspace home on phones and wide windows, capped at `720dp`:
+a header at the top, the list, and a thumb-reach
 bottom bar. The header row keeps app-bar height (`>= 64dp`, `8dp` vertical
 padding, the shared app-bar side padding) and holds one control at each edge.
-Rows run on behind it and [dissolve there](../shared/layout-and-navigation.md#app-bars) into the `sidebar` ground;
-they pass plainly behind the bottom bar, as on iOS:
+Rows run on behind it and [dissolve
+there](../shared/layout-and-navigation.md#app-bars) into the `sidebar` ground;
+they pass plainly behind the bottom bar:
 
 - **Workspace switcher (start):** The
   [workspace logo](workspace.md#workspace-identity-and-switching) at `28dp`,
@@ -17,16 +18,15 @@ they pass plainly behind the bottom bar, as on iOS:
   as one control: a full-pill ripple and focus outline, accessible name
   `Switch workspace, <name>`, opening the workspace switcher
   menu. Until the name is known, a `112 × 16dp` skeleton block holds its place;
-  until there is a workspace to list, the control is disabled, as on iOS.
-- **List menu and way back (end):** One floating capsule of `48dp` controls, as
-  on iOS. The first has the `list-filter` glyph (accessible name `Filter`, state
-  the current filter); any filter other than `Chats` also names itself (`16sp`
-  Medium, iOS Callout medium; `16dp` side padding, `6dp` gap), so a filtered
-  list never reads as missing chats. It opens the
-  [list menu](#filters-and-bulk-read). The second, `arrow-right` (`Back to
-  chat`), returns to the conversation opened last, or to New chat when there is
-  none or it has left the list. Beside an open conversation in two panes the
-  menu stands alone.
+  until there is a workspace to list, the control is disabled.
+- **List menu and way back (end):** One floating capsule of `48dp` controls. The
+  first has the `list-filter` glyph (accessible name `Filter`, state the current
+  filter); any filter other than `Chats` also names itself (`16sp` Medium;
+  `16dp` side padding, `6dp` gap), so a filtered list never reads as missing
+  chats. It opens the [list menu](#filters-and-bulk-read). The second,
+  `arrow-right` (`Back to chat`), returns to the conversation opened last, or to
+  New chat when there is none or it has left the list. Beside an open
+  conversation in two panes the menu stands alone.
 - The header has no Settings, search, or More control, and no divider.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling list in
   every filter, loaded or not, above Projects and chats. Do not add separate
@@ -39,14 +39,12 @@ they pass plainly behind the bottom bar, as on iOS:
 A row of three controls `12dp` apart, inset at least `16dp` from the list
 column's edges: the account avatar, then two
 [floating controls](../shared/components.md#floating-controls). The bar is
-flat: no shadow, divider, or background behind it. All three stand inside the
-same `1dp` `FloatingControlEdge`, so they read as one set on the `sidebar`
-ground.
+flat and borderless: no shadow, divider, edge, or background behind it.
 
 - **Account (start):** The account's picture, as Web shows it: the uploaded
   photo, or the coloured one the account came with (or, when neither loads, the
   initial in Medium `BrandText` at `36%` of the circle on `BrandSubtle`),
-  filling its own `48dp` target, with no floating circle behind it, as on iOS.
+  filling its own `48dp` target, with no floating circle behind it.
   It opens Settings (accessible name `Settings`). Show the unread dot and
   announce `New version` on this control for a known
   [app update](app-updates.md#entry-and-presentation).
@@ -82,7 +80,7 @@ Placement:
 Filters affect the list pane only, preserving each filter's scroll position.
 No filter draws a heading: the list menu names it. Every filter but `Chats` ends
 its list with `Show all chats`, a quiet `bodyMedium` `MutedForeground` row on the
-titles' edge that returns to `Chats`, as in the iOS sidebar. Returning restores
+titles' edge that returns to `Chats`. Returning restores
 the scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored menu from the list menu: the four filters (`inbox`,
@@ -121,7 +119,7 @@ chats outside Projects.
 Use Material 3 `ListItem` with a **full-pill shape** for selected, pressed, and
 focused states (`2dp` focus outline inset `3dp`). Row content starts on the
 header's edge (`12dp` list inset on large phones, `4dp` otherwise, plus the
-row's own padding). Every row lays out as the iOS sidebar draws it: a `22dp`
+row's own padding). Every row uses the shared inbox row layout: a `22dp`
 status column, one single-line `bodyLarge` title (`New chat` when untitled or
 provisional), and one trailing mark in a `20dp` column, `10dp` apart. Every
 leading glyph is centered in its column and grows with the text. Titles are
@@ -145,11 +143,13 @@ decorative.
 
 Use the [shared Project expansion
 timing](../shared/motion.md#timing-curves-and-reduced-motion) for the child list
-height and both header icons. As the list opens, the folder's front cover folds
-out from the stationary tab and the chevron turns from the reading direction to
-down. Both return with the list on collapse. Keep the folder strokes the same
-width throughout, allowing the edges to overlap. Show restored Projects in their
-saved state immediately.
+height and both header icons. The Lucide `folder` opens into `folder-open`.
+With the back tab and baseline fixed, the front cover pivots out from the
+bottom. Its top edge levels about 40% into the fold, then the lower-left tip
+lifts to reveal the gap in the open glyph. Keep the rounded strokes the same
+width throughout, allowing the edges to overlap. The chevron turns from the
+reading direction to down. Both icons retrace their motion on collapse. Show
+restored Projects in their saved state immediately.
 
 An expanded Project without chats (after list confirmation, counting provisional
 children as content) says so in its [empty line](#loading-and-empty-states). Its
@@ -176,7 +176,7 @@ visible.
     before archive.
   - _Project actions:_ `New chat` (active Projects only), move up/down,
     archive/restore, `Rename` | `Delete project`.
-- **Horizontal row swipes (mirrored in RTL), as iOS `swipeActions`:**
+- **Horizontal row swipes (mirrored in RTL):**
   - _Chat:_ Swipe right for read/unread (when unmuted); swipe left for
     archive/restore, then `Delete chat` inward of it.
   - _Active Project header:_ Swipe right for `New chat` (`square-pen`,
@@ -214,7 +214,7 @@ visible.
     empty Project's own,
     reversing smoothly if interrupted or undone, and updating directly at
     reduced motion).
-- **List changes:** As iOS animates its rows' membership, every later change
+- **List changes:** Every later membership or order change
   (archive or restore from the menu, pin, pin order, delete, a new chat, a
   sync reorder, a filter switch) moves rows and fades them in and out over
   `250ms` ease-in-out. The first list shown and reduced motion update at once;
@@ -398,6 +398,8 @@ all as read`, divider, `New project`), For You first and `Show all chats` last
   at the threshold, haptics, and Undo rollback.
 - Check that the folder, chevron and child list move together in LTR and RTL,
   reverse smoothly on a second tap, and settle immediately with reduced motion.
+  The folder tab and baseline must stay in place as the cover flips, including
+  the first and last frames.
 - Verify Project create/rename/reorder/archive/delete and `Create and move`
   failure recovery, focus restoration, and narrow/`200%` font wrapping.
 - Verify status selection, replacement and removal from both menus, including

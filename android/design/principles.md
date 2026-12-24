@@ -24,23 +24,25 @@ trade-offs across all shared and feature specifications.
    every shared rule once in `shared/` and document the reason and scope of any
    deliberate exception.
 
-4. **Copy the iOS page, use Material for system chrome, brand the signature
-   surfaces.**
-   Page layout and hierarchy follow iOS for the features Android has, without
-   adding features. System chrome and behavior are Material 3, themed with Okou
-   colors, Geist type, shapes, and spacing: switches, checkboxes, radio buttons,
-   sliders, bottom sheets with their drag handle, dialogs, Snackbars, menus,
-   pickers, tabs, top app bars, `arrow-left` Back with predictive Back, the `⋮`
-   overflow, and a dropdown menu where iOS shows a `⌃⌄` pop-up button. Okou's
-   signature surfaces keep the branded iOS look even where Material has an
-   equivalent: the composer, bubbles and Markdown, model and mode chips,
-   floating top buttons, inset grouped rows, chat rows, empty states, banners,
-   cards, avatars, and logo tiles. iOS glass becomes an opaque surface, with no
-   blur. Buttons, chips, fields, the composer, and floating controls are flat;
-   only menus, sheets, and dialogs float with elevation. Start with Android
-   platform APIs and official libraries for behavior (gestures, Back, IME,
-   haptics, accessibility). Record each visible difference from iOS as a
-   platform exception.
+4. **Keep mobile design and copy consistent; implement platform-native
+   capabilities on their owning platform.**
+   Android and iOS share the same Okou product design, page hierarchy, visual
+   tokens (Web semantic colors, Geist and Geist Mono type, Lucide icons),
+   signature surfaces, and shipped English/localized copy—without treating
+   either platform as a copy of the other. Platform-specific capabilities belong
+   only on the platform that natively provides them: iOS-only features such as
+   Liquid Glass and progressive scroll-edge blur stay on iOS, while Android uses
+   Material 3 system chrome themed with Okou tokens (switches, checkboxes, radio
+   buttons, sliders, bottom sheets with drag handles, dialogs, Snackbars, menus,
+   pickers, tabs, top app bars, `arrow-left` Back with predictive Back, `⋮`
+   overflow, and dropdown menus) and opaque, borderless, flat tonal surfaces
+   with no blur or control shadows (only floating layers—menus, sheets, and
+   dialogs—take elevation). Okou's signature surfaces (composer, bubbles and
+   Markdown, model and mode chips, floating controls, inset grouped rows, chat
+   rows, empty states, banners, cards, avatars, and logo tiles) share the
+   unified Okou mobile look across platforms. Start with Android platform APIs
+   and official libraries for gestures, Back, IME, two-pane layouts, haptics,
+   App Shortcuts, widgets, and accessibility.
 
 5. **Preserve the user's context.**
    Retain usable content, reading position, drafts, selection, and keyboard

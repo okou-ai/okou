@@ -175,9 +175,13 @@ function useObjectStorage(options: { readonly failWrites?: boolean } = {}) {
 async function openSession(
   member: Member,
   provider: "claudeCode" | "codex" = "claudeCode",
+  onboardingImportKey?: string,
 ) {
   const response = await accept(
-    sessions().create({ headers: signedIn(member), body: { provider } }),
+    sessions().create({
+      headers: signedIn(member),
+      body: { provider, onboardingImportKey },
+    }),
     [200],
   );
   return response.body;
@@ -239,6 +243,43 @@ function fileContents(
 }
 
 describe("POST /api/skill-import/sessions", () => {
+  it("renews an onboarding prompt without losing results or mixing drafts, tools or members", async () => {
+    useObjectStorage();
+    const member = newMember();
+    const key = randomUUID();
+    const first = await openSession(member, "codex", key);
+    const earlier = await uploadCreated(first.token, skill("earlier"));
+    mockNow(now() + 60_000);
+    const resumed = await openSession(member, "codex", key);
+    expect(resumed.token).not.toBe(first.token);
+    const late = await uploadCreated(first.token, skill("late"));
+    const fresh = await uploadCreated(resumed.token, skill("fresh"));
+    const results = await listSessionSkills(member, resumed.sessionId);
+    expect(
+      results
+        .map((item) => {
+          return item.id;
+        })
+        .sort(),
+    ).toStrictEqual(
+      [earlier.workflowId, late.workflowId, fresh.workflowId].sort(),
+    );
+
+    for (const other of [
+      await openSession(member, "codex", randomUUID()),
+      await openSession(member, "claudeCode", key),
+      await openSession(newMember(member.orgId), "codex", key),
+      await openSession(
+        { ...newMember(), userId: member.userId },
+        "codex",
+        key,
+      ),
+      await openSession(member, "codex"),
+    ]) {
+      expect(other.sessionId).not.toBe(resumed.sessionId);
+    }
+  });
+
   it("skill-import.bdd-001 keeps parallel sessions and late uploads attributed to their own sessions", async () => {
     useObjectStorage();
     const member = newMember();

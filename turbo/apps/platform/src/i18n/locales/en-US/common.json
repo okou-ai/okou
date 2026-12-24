@@ -2156,6 +2156,13 @@
         "unknownDescription": "Check the provider before trying again. This email will not be sent again automatically."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "{{email}} will stay connected to Okou.",
+        "description": "Can I check Gmail for delivery failures?",
+        "enable": "Enable bounce checks",
+        "enabled": "I’ll check for delivery failures at the next scheduled check.",
+        "unconfirmed": "I couldn’t confirm access to {{email}}. Your email has already been sent."
+      },
       "bounceAll_one": "{{count}} recipient bounced",
       "bounceAll_other": "All {{count}} recipients bounced",
       "bounceMore_one": "{{count}} more bounced address",
@@ -4517,6 +4524,14 @@
         "continue": "Continue",
         "notNow": "Not now"
       },
+      "computer": {
+        "copy": "Install Okou on your Mac or Linux computer and sign in with this account to work with local files. You can finish setup later.",
+        "hint": "Once connected, create a project from a local folder or type @ to choose your computer.",
+        "mention": "Mention your computer",
+        "project": "Create a local project",
+        "registered": "{{name}} is linked to your account",
+        "title": "Connect your computer"
+      },
       "documentTitles": {
         "experience": "Choose how to start",
         "industry": "Choose your field",
@@ -4526,6 +4541,8 @@
       },
       "experience": {
         "copy": "Start with Okou right away, or connect a Codex or Claude Code plan you already have.",
+        "developerCopy": "Connect your existing subscription to run tasks with your plan. You can also connect it later.",
+        "developerTitle": "Which coding agent do you use?",
         "no": "Start with Okou",
         "noCopy": "Get help with your first task.",
         "title": "How would you like to start with Okou?",
@@ -5760,7 +5777,8 @@
           "reconnectAction": "Reconnect ChatGPT",
           "reconnectTitle": "Re-connect Codex",
           "signIn": "Sign in with ChatGPT"
-        }
+        },
+        "planUsageNotice": "Tasks run on this plan count toward its usage limits and don’t use Okou credits."
       },
       "personal": {
         "accountFallback": "Account {{number}}",

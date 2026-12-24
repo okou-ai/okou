@@ -1,26 +1,11 @@
-import type {
-  SharedSubscriptionUsage,
-  SubscriptionCredentialState,
-} from "@okouai/db/jsonb-contracts/model-provider-account";
-
 import { parseRetryAfterDeadline } from "../../lib/retry-after";
 
 const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 const USAGE_RATE_LIMIT_MIN_RETRY_AFTER_MS = 60 * 1000;
 const USAGE_RATE_LIMIT_MAX_RETRY_AFTER_MS = 60 * 60 * 1000;
 
-export function activeUsageBackoff(
-  cache: SharedSubscriptionUsage | null,
-  credential: SubscriptionCredentialState | null,
-  nowMs: number,
-) {
-  const active = (deadline: number | undefined) => {
-    return deadline !== undefined && deadline > nowMs ? deadline : undefined;
-  };
-  return {
-    usageRetryAfterMs: active(cache?.usageRetryAfterMs),
-    usageAuthRetryAfterMs: active(credential?.usageAuthRetryAfterMs),
-  };
+export function activeRetryAfter(deadline: number | undefined, nowMs: number) {
+  return deadline !== undefined && deadline > nowMs ? deadline : undefined;
 }
 
 export function usageAuthRetryAfterMs(nowMs: number) {

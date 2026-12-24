@@ -1,11 +1,32 @@
-import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
-import { modelProviderSubscriptionUsage as usage } from "@okouai/db/schema/model-provider-account";
+import {
+  modelProviderAccounts,
+  modelProviderSubscriptionUsage as usage,
+} from "@okouai/db/schema/model-provider-account";
 import { and, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 
-type Binding = typeof modelProviderAccounts.$inferSelect;
+export type AccountRow = typeof modelProviderAccounts.$inferSelect;
+type Usage = typeof usage.$inferSelect;
+
+export function resetColumns() {
+  return {
+    subscriptionResetPeriod: usage.subscriptionResetPeriod,
+    subscriptionNextResetAt: usage.subscriptionNextResetAt,
+  };
+}
+
+export function usageColumns() {
+  return {
+    subscriptionUsageCache: usage.subscriptionUsageCache,
+    subscriptionUsageCachedAt: usage.subscriptionUsageCachedAt,
+    ...resetColumns(),
+  };
+}
+
+export type ResetFields = Pick<Usage, keyof ReturnType<typeof resetColumns>>;
+export type UsageRow = Pick<Usage, keyof ReturnType<typeof usageColumns>>;
 
 export function usageKey(
-  account: Pick<Binding, "id" | "type" | "externalAccountId">,
+  account: Pick<AccountRow, "id" | "type" | "externalAccountId">,
 ) {
   const externalAccountId = account.externalAccountId?.trim() || null;
   return {

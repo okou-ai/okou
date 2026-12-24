@@ -110,6 +110,20 @@ describe("skill import prompt", () => {
     expect(codex).not.toContain("signed in to the same");
   });
 
+  it("explains how to leave a zero-result import only during onboarding", () => {
+    const text = buildSkillImportPrompt({
+      uploadUrl: "https://api.okou.ai/api/skill-import/skills",
+      token: "vm0_skillimport_test-token",
+      provider: "codex",
+      limits,
+      onboarding: true,
+    });
+    expect(text).toContain("If no new skills were imported");
+    expect(text).toContain("Workflows");
+    expect(text).toContain('"Not now"');
+    expect(prompt("codex")).not.toContain('"Not now"');
+  });
+
   it("imports Claude account skills from wherever the session loads them", () => {
     const claude = prompt("claudeCode");
     const codex = prompt("codex");

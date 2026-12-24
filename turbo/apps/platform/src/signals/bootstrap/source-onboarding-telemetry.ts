@@ -7,11 +7,12 @@
 import { command, state } from "ccstate";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
+import type { OnboardingSubscriptionStatus } from "../onboarding/onboarding-subscription-connect.ts";
 import { captureOnboardingEvent } from "../../lib/posthog.ts";
 import {
   sourcesFirstDraft$,
   sourcesFirstFlow$,
-  sourcesFirstSteps,
+  sourcesFirstSteps$,
   type ChatChannelId,
   type SourcesFirstStep,
   type SubscriptionProvider,
@@ -32,14 +33,14 @@ const captureStepEvent$ = command(
     properties: TelemetryProperties = {},
   ): void => {
     const flow = get(sourcesFirstFlow$);
-    const steps = sourcesFirstSteps(get(sourcesFirstDraft$).provider);
+    const steps = get(sourcesFirstSteps$);
     captureOnboardingEvent(name, {
-      flow: "source_first",
+      flow: flow.developer ? "developer" : "source_first",
       step_key: step,
       step_index: steps.indexOf(step),
       step_count: steps.length,
       route_path: window.location.pathname,
-      is_owner: flow === "owner",
+      is_owner: flow.isOwner,
       ...properties,
     });
   },
@@ -48,6 +49,20 @@ const captureStepEvent$ = command(
 export const captureSourceOnboardingStepViewed$ = command(
   ({ set }, step: SourcesFirstStep): void => {
     set(captureStepEvent$, step, "StepViewed");
+  },
+);
+
+/** Only a successful completion counts. A copied prompt is not an import. */
+export const captureSourceOnboardingCompleted$ = command(
+  ({ get, set }): void => {
+    const { provider, skillImportOutcome } = get(sourcesFirstDraft$);
+    set(captureStepEvent$, "ready", "Completed", {
+      provider: provider ?? "none",
+      skill_import:
+        get(sourcesFirstFlow$).developer || !provider
+          ? "not_offered"
+          : (skillImportOutcome ?? "unknown"),
+    });
   },
 );
 
@@ -159,6 +174,21 @@ export const captureSourceOnboardingStartClicked$ = command(
     set(captureStepEvent$, "ready", "StartClicked", {
       prompt_edited: get(internalPromptEdited$),
       prompt_length: promptLength,
+    });
+  },
+);
+
+// A click on a download or copy control cannot establish registration.
+export const captureDeveloperSetup$ = command(
+  (
+    { get, set },
+    subscription: OnboardingSubscriptionStatus,
+    registered: boolean | "unknown",
+  ) => {
+    set(captureStepEvent$, "ready", "DeveloperSetup", {
+      provider: get(sourcesFirstDraft$).provider ?? "none",
+      subscription_status: subscription,
+      computer_registered: registered,
     });
   },
 );

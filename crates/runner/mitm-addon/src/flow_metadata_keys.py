@@ -65,10 +65,12 @@ Firewall and auth context
   Used to correlate a confirmed provider write with its linked preview.
 - ``FIREWALL_AUTH_CACHE_KEY``: opaque typed auth cache key written by matched
   auth handling after the full auth input identity is known. Read by 401 cache
-  invalidation; stores only a digest of auth inputs and sandbox token.
+  invalidation and Antigravity recovery. Stores only a digest of auth inputs
+  and sandbox token.
 - ``FIREWALL_AUTH_CACHE_ENTRY_IDENTITY``: credential-free process-local object
   identifying the exact cached auth result applied to this flow. Written only
-  after successful auth application and read by 401 cache invalidation.
+  after successful auth application and read by 401 cache invalidation and
+  Antigravity recovery.
 - ``FIREWALL_NAME``: ``str`` firewall connector/model name. Read by logging,
   model-provider gates, and connector usage dispatch.
 - ``FIREWALL_PERMISSION``: ``str`` matched permission name or empty string.

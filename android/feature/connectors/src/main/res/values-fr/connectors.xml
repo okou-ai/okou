@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">Ce compte n’est plus disponible.</string>
     <string name="connector_unavailable">L’autorisation n’est pas disponible pour ce compte.</string>
     <string name="connector_no_method">Ce service ne propose pas de configuration de compte ici.</string>
+    <string name="connector_setup_instructions">Instructions de configuration</string>
+    <string name="connector_field_required">Obligatoire</string>
+    <string name="connector_field_optional">Facultatif</string>
     <string name="connector_authorize_browser">Choisissez un compte et vérifiez les accès sur la page du fournisseur.</string>
     <string name="connector_authorize_no_auth">Vous pouvez activer ce service sans vous connecter au fournisseur.</string>
     <string name="connector_continue_provider">Continuer vers le fournisseur</string>

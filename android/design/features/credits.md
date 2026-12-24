@@ -83,7 +83,7 @@ Back previews and returns to Settings Overview.
   administrator access clears team snapshots and returns to `My usage`). The tab
   row has no band of its own on the grouped ground (transparent container) and
   draws its selected label and indicator in `OnSurface` (unselected
-  `OnSurfaceVariant`); iOS uses a segment control here, Android keeps tabs.
+  `OnSurfaceVariant`).
   Below tabs, show the shared single-select `FilterChip` strip (`Today`,
   `Yesterday`, `Last 24 hours`, `Last 7 days`, `Billing period`), defaulting
   independently to `Today` on `My usage` and `Billing period` on `Team usage`
@@ -100,7 +100,7 @@ Back previews and returns to Settings Overview.
   `Connectors`, `Other`) using the registered 12-color categorical palette.
 - **Usage rows & automatic paging:**
   - _My usage:_ Separate rows by `1dp` dividers; each row shows a `40 × 40dp`
-    `message-square` logo tile (iOS `OkouLogoTile`: `FieldFill`, corners `27%`
+    `message-square` logo tile (`FieldFill`, corners `27%`
     of its size), thread title (`(untitled)` when unnamed, `Unavailable thread`
     in `OnSurfaceVariant` when non-navigable), localized date and tabular
     credits (stacking via the shared read-only rule), and a `6dp` full-pill
@@ -131,9 +131,9 @@ Back previews and returns to Settings Overview.
   (`Credits your team spends in threads show up here.` on `Team usage`), or
   `No active billing period.` with
   `Team usage appears once a billing period starts.` when `Team usage` has no
-  active billing period. Each is the iOS empty state below the filters, not a
-  card: the `history` glyph on a soft circle, the title and the description
-  centred.
+  active billing period. Each uses the shared empty state below the filters,
+  not a card: the `history` glyph on a soft circle, the title and the
+  description centred.
 
 ## Verification
 

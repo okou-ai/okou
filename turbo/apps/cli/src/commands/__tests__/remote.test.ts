@@ -49,7 +49,7 @@ const devices = connections.map(({ id, kind, displayName, lastSeenAt }) => {
     ...(id === buildConnectionId
       ? { services: [{ service: "exec", action: "ask", expiresAt: null }] }
       : {}),
-    connections: [{ id, kind, displayName, lastSeenAt, sshDependencyIds: [] }],
+    connections: [{ id, kind, displayName, lastSeenAt }],
   };
 });
 afterEach(() => {
@@ -63,15 +63,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("reports the real kinds of legacy and direct Run directory entries", async () => {
+it("reports Run directory kinds in list and show output", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-  const hosts = [
-    { kind: "desktop", hostKind: "standalone", sshDependencyIds: [] },
-    { kind: "standalone" },
-    { kind: "android" },
-    { kind: "desktop" },
-  ].map((entry, index) => {
+  const hosts = ["standalone", "android", "desktop"].map((kind, index) => {
     const id = `d0000000-0000-4000-8000-00000000000${index}`;
     const displayName = `Device ${index}`;
     return {
@@ -79,7 +74,7 @@ it("reports the real kinds of legacy and direct Run directory entries", async ()
       displayName,
       accessAllowed: false,
       accessExpiresAt: null,
-      connections: [{ id, displayName, lastSeenAt: null, ...entry }],
+      connections: [{ id, kind, displayName, lastSeenAt: null }],
     };
   });
   server.use(
@@ -92,21 +87,18 @@ it("reports the real kinds of legacy and direct Run directory entries", async ()
   expect(JSON.parse(String(log.mock.lastCall?.[0]))).toMatchObject({
     connections: [
       { kind: "standalone" },
-      { kind: "standalone" },
       { kind: "android" },
       { kind: "desktop" },
     ],
   });
-  await createRemoteCommand().parseAsync(["show", hosts[0]!.id], {
-    from: "user",
-  });
-  expect(log.mock.lastCall?.[0]).toContain("standalone: Device 0");
-
-  const node = hosts[1]!;
+  const node = hosts[0]!;
+  log.mockClear();
   await createRemoteCommand().parseAsync(["list"], { from: "user" });
   expect(log.mock.calls.flat().join("\n")).toContain(
     `standalone: ${node.displayName} (${node.id})`,
   );
+  await createRemoteCommand().parseAsync(["show", node.id], { from: "user" });
+  expect(log.mock.lastCall?.[0]).toContain("standalone: Device 0");
   await createRemoteCommand().parseAsync(["show", node.id, "--json"], {
     from: "user",
   });
@@ -138,10 +130,8 @@ it("shows a phone alongside computers with standard Control and Network services
       {
         id,
         displayName,
-        kind: "desktop",
-        hostKind: "android",
+        kind: "android",
         lastSeenAt: null,
-        sshDependencyIds: [],
       },
     ],
   };

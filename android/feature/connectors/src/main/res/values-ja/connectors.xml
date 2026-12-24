@@ -71,6 +71,9 @@
     <string name="connector_account_unavailable">このアカウントは利用できなくなりました。</string>
     <string name="connector_unavailable">このアカウントは認証できません。</string>
     <string name="connector_no_method">このサービスのアカウント設定はここでは利用できません。</string>
+    <string name="connector_setup_instructions">設定手順</string>
+    <string name="connector_field_required">必須</string>
+    <string name="connector_field_optional">任意</string>
     <string name="connector_authorize_browser">提供元のページでアカウントを選択し、アクセス権限を確認します。</string>
     <string name="connector_authorize_no_auth">提供元にログインせずにこのサービスを有効にできます。</string>
     <string name="connector_continue_provider">提供元に進む</string>

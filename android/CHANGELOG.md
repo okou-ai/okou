@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.210.0](https://github.com/okou-ai/okou/compare/android-v0.209.0...android-v0.210.0) (2026-12-24)
+
+
+### Features
+
+* **android:** mention computers and project artifacts in chat ([#59080](https://github.com/okou-ai/okou/issues/59080)) ([72bb5e6](https://github.com/okou-ai/okou/commit/72bb5e6964440817034336c829e6e03200eb96ba))
+
+
+### Bug Fixes
+
+* **android:** keep the project folder in lucide throughout the fold ([#59143](https://github.com/okou-ai/okou/issues/59143)) ([d515132](https://github.com/okou-ai/okou/commit/d51513278cf47ab08b8d41f5cb87fcd9cea86ddb))
+* **android:** show connector fields before setup instructions ([#59137](https://github.com/okou-ai/okou/issues/59137)) ([b32f8e5](https://github.com/okou-ai/okou/commit/b32f8e563738b23eb07d3b6277783a9dc96b5037))
+
+
+### Refactoring
+
+* retire legacy remote device directory readers outside ios ([#59084](https://github.com/okou-ai/okou/issues/59084)) ([15d99fc](https://github.com/okou-ai/okou/commit/15d99fc818fd9e52e07d3bfa4eae8adf90827e96))
+
 ## [0.209.0](https://github.com/okou-ai/okou/compare/android-v0.208.0...android-v0.209.0) (2026-12-24)
 
 

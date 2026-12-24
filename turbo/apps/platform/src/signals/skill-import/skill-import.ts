@@ -15,6 +15,7 @@ const SESSION_MIN_REMAINING_MS = 5 * 60 * 1000;
 
 interface SkillImportOptions {
   readonly provider: SkillImportProvider | null;
+  readonly onboardingImportKey?: string;
   readonly onPromptShown$?: Command<void, []>;
   readonly onPromptCopied$?: Command<void, []>;
 }
@@ -32,14 +33,18 @@ export function createSkillImportSignals(options: SkillImportOptions) {
     }
     const result = await accept(
       get(apiClient$)(skillImportSessionsContract).create({
-        body: { provider },
+        body: { provider, onboardingImportKey: options.onboardingImportKey },
       }),
       [200],
     );
     return {
       id: result.body.sessionId,
       expiresAt: Date.parse(result.body.expiresAt),
-      prompt: buildSkillImportPrompt({ ...result.body, provider }),
+      prompt: buildSkillImportPrompt({
+        ...result.body,
+        provider,
+        onboarding: options.onboardingImportKey !== undefined,
+      }),
     };
   });
 

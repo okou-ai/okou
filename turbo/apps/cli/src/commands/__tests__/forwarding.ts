@@ -29,7 +29,6 @@ export function desktop(cli: Context, resources?: "allow" | "deny") {
         kind: "desktop",
         displayName: "Studio desktop",
         lastSeenAt: null,
-        sshDependencyIds: [],
       },
     ],
   };

@@ -192,7 +192,7 @@ final class ConversationStore {
       didSend()
     })
   private let isVisible: @MainActor () -> Bool
-  private let didMarkRead: @MainActor (Date?) -> Void
+  private let didMarkRead: @MainActor (AutomaticRead) -> Void
   private let didSend: @MainActor () -> Void
   private let didFail: @MainActor (Error) -> Void
   private let didSettle: @MainActor () -> Void
@@ -205,7 +205,7 @@ final class ConversationStore {
     thread: ChatThread, sync: ChatSync, commands: ChatCommands, graph: CCState.Store,
     webURL: URL, messageMarkdown: MessageMarkdownCache,
     isVisible: @escaping @MainActor () -> Bool,
-    didMarkRead: @escaping @MainActor (Date?) -> Void,
+    didMarkRead: @escaping @MainActor (AutomaticRead) -> Void,
     didSend: @escaping @MainActor () -> Void,
     didFail: @escaping @MainActor (Error) -> Void,
     didSettle: @escaping @MainActor () -> Void,

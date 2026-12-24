@@ -4,8 +4,8 @@ name: release-please
 # adds no artifact dependency: each queued pull request's merge-group Turbo run
 # uploads the canonical App artifact under its merged commit SHA, and
 # the Desktop workflow does the same when its package version changes.
-# iOS merge groups publish immutable unsigned archives by exact input fingerprint;
-# the approved publishing job maps release_target to one archive and signs/exports it.
+# iOS merge groups attest tests. Build the unsigned archive from the merged
+# release commit while deployment queues, then verify it before signing.
 # release-please deploys that same SHA as release_target. Staging independently
 # reuses the Turbo artifacts to deploy and verify the shared staging environment.
 on:
@@ -923,6 +923,176 @@ jobs:
       - *android-slack-success
       - *android-slack-failure
 
+  # Multiple entries can land together. The release commit can precede the
+  # push head, and release-please will independently confirm its SHA.
+  select-ios-archive:
+    needs: detect-release-commit
+    if: needs.detect-release-commit.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      target: ${{ steps.select.outputs.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 32
+          sparse-checkout: /ios/scripts/archive-promotion.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Select the iOS release in this push
+        id: select
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          target=$(python3 ios/scripts/archive-promotion.py release-target --base "$BEFORE")
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+
+  build-archive:
+    needs: select-ios-archive
+    if: needs.select-ios-archive.outputs.target != ''
+    permissions:
+      contents: read
+    runs-on: xcode-27
+    timeout-minutes: 15
+    outputs:
+      # A partial rerun keeps this job's success and outputs from its original attempt.
+      producer-attempt: ${{ github.run_attempt }}
+    env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: http.version
+      GIT_CONFIG_VALUE_0: HTTP/1.1
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
+      IOS_ARCHIVE_CACHE_ENABLED: "true"
+    steps:
+      # Issue short-lived GETs before executing any code from the checkout.
+      - name: Authorize R2 cache downloads
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          for cache in archive-dependencies archive-compilation; do
+            for slot in a b; do
+              url=$(aws s3 presign "s3://$R2_BUCKET_NAME/ios-build-cache/v1/$cache/$slot.tar.zst" \
+                --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 900)
+              echo "::add-mask::$url"
+              printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/ios-r2-$cache-$slot.curl"
+            done
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select-ios-archive.outputs.target }}
+          persist-credentials: false
+      - name: Configure archive workspace
+        run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
+      - name: Restore Release archive caches
+        id: cache
+        uses: ./.github/actions/setup-ios-build-cache
+        with:
+          target: archive
+      # The main-only refill selector reads this step's conclusion via the jobs API.
+      # A compatible compiler cache from an earlier main revision is sufficient.
+      - name: Request Release cache refill
+        if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.compilation-matched-key == ''
+        run: echo "Missing shared Release build inputs. Request a main cache refill." >> "$GITHUB_STEP_SUMMARY"
+      - name: Capture archive toolchain
+        run: |
+          mkdir -p "$IOS_ARCHIVE_DIR"
+          cp "${{ steps.cache.outputs.toolchain-file }}" "$IOS_ARCHIVE_DIR/toolchain.json"
+      - name: Build unsigned device Release archive
+        run: |
+          bash ios/scripts/build-archive.sh
+          python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/inputs.json"
+      - name: Transfer unsigned archive and inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-promotion-${{ needs.select-ios-archive.outputs.target }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.IOS_ARCHIVE_DIR }}/archive.tar.gz
+            ${{ env.IOS_ARCHIVE_DIR }}/archive-sha256.txt
+            ${{ env.IOS_ARCHIVE_DIR }}/inputs.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # Alert independently of the production deploy queue. Never pass the bot
+  # credential to the native build runner.
+  notify-ios-archive-failure:
+    needs: [select-ios-archive, build-archive]
+    if: >-
+      failure() && vars.SLACK_RELEASE_CHANNEL_ID != '' &&
+      (needs.select-ios-archive.result == 'failure' || needs.build-archive.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify Slack - iOS archive failed
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with: &ios-archive-failure
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*iOS* ❌ Release archive failed. TestFlight upload blocked. <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View logs and rerun failed jobs>"
+
+  publish-archive:
+    needs: [release-please, select-ios-archive, build-archive]
+    # Fail explicitly on a missing selection if release-please created iOS.
+    if: >-
+      !cancelled() && needs.release-please.result == 'success' &&
+      needs.release-please.outputs.ios_release_created == 'true' &&
+      needs.select-ios-archive.result == 'success' && needs.build-archive.result != 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RELEASE_TARGET: ${{ needs.release-please.outputs.release_target }}
+    steps:
+      - name: Require the archive for the exact release target
+        env:
+          SELECTED: ${{ needs.select-ios-archive.outputs.target }}
+          BUILT: ${{ needs.build-archive.result }}
+        run: |
+          if [[ "$BUILT" != success || ! "$RELEASE_TARGET" =~ ^[0-9a-f]{40}$ || "$RELEASE_TARGET" != "$SELECTED" ]]; then
+            echo "::error::Missing or mismatched iOS release archive"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.release_target }}
+          fetch-depth: 32
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-promotion-${{ needs.release-please.outputs.release_target }}-${{ needs.build-archive.outputs.producer-attempt }}
+          path: ${{ runner.temp }}/okou-ios-promotion
+      - name: Verify queue evidence and publish immutable archive
+        env:
+          IOS_ARCHIVE_ATTEMPT: ${{ needs.build-archive.outputs.producer-attempt }}
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
+        run: python3 ios/scripts/archive-promotion.py publish "$RUNNER_TEMP/okou-ios-promotion"
+      - name: Notify Slack - iOS archive publication failed
+        if: failure() && vars.SLACK_RELEASE_CHANNEL_ID != ''
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with: *ios-archive-failure
+
   # Start alongside the other builds. Only wait for services the new client
   # cannot use yet, before signing or uploading to automatic TestFlight groups.
   check-ios-release:
@@ -954,10 +1124,12 @@ jobs:
 
   publish-ios-testflight:
     name: publish-ios-testflight
-    needs: [release-please, check-ios-release]
+    needs: [release-please, check-ios-release, publish-archive]
     outputs:
       build_number: ${{ steps.prepare.outputs.build_number }}
-    if: ${{ needs.release-please.outputs.ios_release_created == 'true' }}
+    if: >-
+      needs.release-please.outputs.ios_release_created == 'true' &&
+      needs.publish-archive.result == 'success' && needs.check-ios-release.result == 'success'
     runs-on: xcode-27
     timeout-minutes: 60
     environment: production

@@ -100,7 +100,7 @@ from auth import (
     FirewallAuthHandlingResult,
     FirewallHeaderPhaseAuthResult,
     handle_firewall_request,
-    handle_response_auth_failure,
+    handle_response_auth,
     is_antigravity_inference,
     is_billable_firewall,
     mark_auth_base_forwarding_saturated,
@@ -2004,7 +2004,7 @@ def responseheaders(flow: http.HTTPFlow) -> None:
     # Invalidate cached firewall credentials on 401/403 before response headers
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
-    if flow_metadata.run_id(flow.metadata) and handle_response_auth_failure(flow, at_headers=True):
+    if flow_metadata.run_id(flow.metadata) and handle_response_auth(flow, at_headers=True):
         # AGY's own OAuth flow is blocked, so it cannot recover from a 401. A 503
         # makes it start a new inference attempt with its own deadline. It does not
         # retry other requests, and without listExperiments it ignores the tool
@@ -2276,7 +2276,7 @@ def _finish_response_handling(
     response_streaming.finalize_connector_response_state(flow)
     usage.report_connector_usage(flow, run_id)
 
-    handle_response_auth_failure(flow, at_headers=False)
+    handle_response_auth(flow, at_headers=False)
 
     # Log HTTP error responses to the per-job proxy JSONL log.
     if status_code >= _HTTP_STATUS_ERROR_MIN:

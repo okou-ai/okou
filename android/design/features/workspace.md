@@ -31,13 +31,12 @@ before stepping back inside sign-in.
 | Active workspace restored          | Apply local appearance and resume the last destination with scoped persisted data while verifying access and syncing in the background.                                                                                                                                                                                                                                                                                            |
 | Signed in, no active workspace     | Show `Preparing workspace…` and read memberships, pending invitations, and workspace creation eligibility. Always show the picker if pending invitations exist; otherwise auto-select a sole membership, or auto-create and activate the localized default workspace (`My Workspace`) when creation is permitted (converging cleanly if another device creates it concurrently). Otherwise show the picker or empty-access screen. |
 | Pick, join, or create              | Show pending invitations above accessible workspaces, with `Create workspace` (when permitted) and `Sign out` below. Tapping an invitation joins and activates it; tapping a workspace opens it; tapping `Create workspace` creates and activates one. Block duplicate submission while the session settles; on failure return to the picker, place the error below actions, and restore focus to the attempted row.               |
-| Confirmed empty membership         | When initial creation is unavailable, fails, or follows access removal / manual check, show `No workspace access yet`. Offer filled `Create workspace` when permitted, then tonal `Check workspaces` and `Sign out`; otherwise tonal `Check workspaces` and `Sign out` (as iOS's `Refresh workspaces` / `Sign out`).                                                                                                         |
+| Confirmed empty membership         | When initial creation is unavailable, fails, or follows access removal / manual check, show `No workspace access yet`. Offer filled `Create workspace` when permitted, then tonal `Check workspaces` and `Sign out`; otherwise tonal `Check workspaces` and `Sign out`.                                                                                                                                                 |
 | Membership read failure            | While no workspace is active, use [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries). Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure (continuing retries) or immediately on terminal failure.                                                                                                                                                 |
 | Confirmed loss of workspace access | Clear affected content and caches on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`, keeping other authorized workspaces accessible when selected.                                                                                                                                                                                                                                             |
 
-The full-screen workspace picker follows iOS's workspace sign-in
-(`WorkspaceSignInView`): each invitation and workspace is its own neutral tonal
-button in the sign-in provider style (`OkouProviderButtonStyle`: `TonalFill`,
+In the full-screen workspace picker, each invitation and workspace is its own
+neutral tonal button in the sign-in provider style (`TonalFill`,
 `14dp` corners, `>= 52dp` high, `16dp` × `12dp` padding, `12dp` apart), with the
 `40dp` circular avatar, `12dp` gap, wrapping `bodyLarge` medium name, and a
 `16dp` `chevron-right` in `OnSurfaceVariant` (an invitation reads `Join <name>`
@@ -52,7 +51,7 @@ screen) and neutral tonal buttons for the rest (`Check workspaces`, `Check
 access`, `Create workspace` beside existing workspaces, `Sign out`, `Sign in
 again`). Under them, progress (`Checking workspaces…`) reads in `bodyMedium`
 `OnSurfaceVariant`; a failure reads in `bodySmall` `Error` behind a `16dp`
-`circle-alert`, as iOS sign-in shows its errors. Both are polite live regions,
+`circle-alert`. Both are polite live regions,
 and neither moves the buttons above them. The error page carries a round
 `user-x` mark and, while the read is retried, `Trying again automatically. Check
 your connection.`
@@ -90,7 +89,7 @@ Reuse one workspace logo identity across the Inbox header switcher, the
 switcher menu, the post-sign-in picker, and Settings (personal space is a
 workspace):
 
-- Draw the logo as iOS `OkouWorkspaceLogo`: a rounded square whose corners are
+- Draw the workspace logo as a rounded square whose corners are
   a quarter of its size (people stay round). Center-crop uploaded artwork to
   that frame, showing the neutral `FillHover` tile while it loads or until the
   workspace itself is known (never the default mark first). A loaded upload has
@@ -102,13 +101,13 @@ workspace):
 - Size the monogram per [typography
   exceptions](../shared/foundations.md#registered-typography-exceptions) (`44%`
   diameter for wide glyphs, `50%` otherwise, SemiBold `0sp` tracking).
-- The Inbox header switcher clips the `28dp` logo to a circle (iOS
-  `OkouWorkspaceGlassLogo`), concentric in a `48dp` flat
+- The Inbox header switcher clips the `28dp` logo to a circle, concentric in a
+  `48dp` flat
   [floating circle](../shared/components.md#floating-controls) beside the
   `titleMedium` workspace name, as one control with a full-pill `2dp` focus
   outline offset `2dp` outward and a ripple clipped to the pill (accessible
   name `Switch workspace, <name>`).
-- The switcher opened from the Inbox header is a menu anchored to it, as on iOS:
+- The switcher opened from the Inbox header is a menu anchored to it:
   `48dp` rows with the `28dp` logo, the name `12dp` after it, and the check on
   the current workspace. It refreshes memberships, pending invitations, and
   creation eligibility on open.
@@ -155,7 +154,7 @@ show sign-in or the new account's workspace flow.
 ## Verification
 
 - Verify the picker's provider-style rows, the tonal/filled action stack, and
-  the failure line against iOS workspace sign-in in light/dark.
+  the failure line in light and dark themes.
 - Verify cancellation, failure recovery and sign-out with two accounts. Keep the
   other account signed in and retire the previous workspace on a switch.
 - Verify first sign-in auto-creation (including concurrent race convergence),

@@ -164,7 +164,7 @@ final class WorkspaceStore {
     didChangeMembership: { [weak self] in await self?.list.refresh(waitForCurrent: true) },
     lifecycleTasks: lifecycleTasks)
   lazy var sidebar = ChatSidebarStore(
-    store: resources.store, threads: list.threadsValue,
+    store: resources.store, threads: list.displayedThreadsValue,
     projects: projects.confirmedValue,
     didChangeFilter: { [weak self] in
       guard let self, sidebarInteraction.isOpen else { return }
@@ -263,7 +263,7 @@ final class WorkspaceStore {
           self?.isForeground == true && self?.selectedThreadID == id
             && self?.sidebarInteraction.showsChat == true
         },
-        didMarkRead: { [weak self] watermark in self?.list.markRead(id, through: watermark) },
+        didMarkRead: { [weak self] in self?.list.applyAutomaticRead($0, to: id) },
         didSend: { [weak self] in self?.requestRefresh(.threadList) },
         didFail: { [weak self] in self?.handle($0) },
         didSettle: { [weak self] in self?.conversations.requestPrune() },

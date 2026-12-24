@@ -2182,6 +2182,13 @@
         "unknownDescription": "Vérifiez l’état chez le fournisseur avant de réessayer. Cet e-mail ne sera pas renvoyé automatiquement."
       },
       "bcc": "bcc",
+      "bounceAccess": {
+        "account": "Après autorisation, {{email}} restera connecté à Okou.",
+        "description": "Puis-je vérifier les rejets dans Gmail ?",
+        "enable": "Détecter les rejets",
+        "enabled": "Je vérifierai les rejets lors du prochain contrôle prévu.",
+        "unconfirmed": "Je n’ai pas pu confirmer l’accès à {{email}}. Votre e-mail est déjà parti."
+      },
       "bounceAll_one": "Non remis à {{count}} destinataire",
       "bounceAll_many": "Non remis aux {{count}} destinataires",
       "bounceAll_other": "Non remis aux {{count}} destinataires",
@@ -4566,6 +4573,14 @@
         "continue": "Continuer",
         "notNow": "Pas maintenant"
       },
+      "computer": {
+        "copy": "Installez Okou sur votre Mac ou ordinateur Linux et connectez-vous avec ce compte pour travailler sur vos fichiers locaux. Vous pouvez le faire plus tard.",
+        "hint": "Une fois la connexion établie, créez un projet à partir d’un dossier local ou tapez @ pour choisir votre ordinateur.",
+        "mention": "Mentionner votre ordinateur",
+        "project": "Créer un projet local",
+        "registered": "{{name}} est associé à votre compte",
+        "title": "Connectez votre ordinateur"
+      },
       "documentTitles": {
         "experience": "Choisissez comment commencer",
         "industry": "Choisir votre domaine",
@@ -4575,6 +4590,8 @@
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
+        "developerCopy": "Associez votre abonnement actuel pour exécuter des tâches avec votre forfait. Vous pouvez le faire plus tard.",
+        "developerTitle": "Quel agent de programmation utilisez-vous ?",
         "no": "Commencer avec Okou",
         "noCopy": "Obtenez de l’aide pour votre première tâche.",
         "title": "Comment souhaitez-vous commencer avec Okou ?",
@@ -5814,7 +5831,8 @@
           "reconnectAction": "Reconnecter ChatGPT",
           "reconnectTitle": "Reconnecter Codex",
           "signIn": "Se connecter avec ChatGPT"
-        }
+        },
+        "planUsageNotice": "Les tâches exécutées avec cet abonnement sont décomptées de son quota et ne consomment pas de crédits Okou."
       },
       "personal": {
         "accountFallback": "Compte {{number}}",

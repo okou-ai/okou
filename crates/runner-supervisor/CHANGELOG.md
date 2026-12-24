@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.8](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.7...runner-supervisor-v0.37.8) (2026-12-24)
+
+
+### Bug Fixes
+
+* **runner:** log missing home cache storage fingerprints at info ([#59135](https://github.com/okou-ai/okou/issues/59135)) ([1402ca1](https://github.com/okou-ai/okou/commit/1402ca162042a23ef4bfc73d2a610b8ebdffa54e))
+
 ## [0.37.7](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.6...runner-supervisor-v0.37.7) (2026-12-23)
 
 ## [0.37.6](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.5...runner-supervisor-v0.37.6) (2026-12-23)

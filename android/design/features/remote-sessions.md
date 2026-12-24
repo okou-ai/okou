@@ -6,14 +6,14 @@ usage live in [Computers](computers.md).
 ## Entry and session chrome
 
 On the computer's card in the list and in its [detail](computers.md#computer-detail),
-place the session modes as iOS `ComputerActions` draws them: equal-width themed
+place the session modes as equal-width themed
 Material buttons, `48dp` tall at the `14dp` control radius with `12 × 8dp`
 content padding, a `16dp` glyph `6dp` before a `bodyMedium` medium label, `8dp`
 apart, stacking full width above `1.3×` font scale. `Desktop` (`monitor`) is
 filled in ink (`OnSurface` with a `Surface` label) and `Terminal` (`terminal`)
-sits on the `groupedBackground` fill with a `1dp` edge. A mode waits at `50 %`
-opacity while its host is being checked, and is not drawn once its host is known
-to be offline.
+uses the borderless `FloatingControl` fill with an `OnSurface` label. A mode
+waits at `50 %` opacity while its host is being checked, and is not drawn once
+its host is known to be offline.
 
 Show only modes advertised by a connection on a computer supporting interactive
 service sessions. Enable each owned mode only for a matching online connection;
@@ -25,7 +25,7 @@ tablets). Verify the current workspace when required and authorize only the
 selected operation. Show `Connecting…` until the host responds. Keep the screen
 private in system previews.
 
-- **Bar:** As the iOS session header, use the shared small app bar with Back, the
+- **Bar:** Use the shared small app bar with Back, the
   computer name (`titleMedium`) over the session status (`bodySmall`, muted),
   the session tools and a `⋮` overflow menu.
 - **Mode switch:** When the computer offers both modes, a full-width `Desktop` /
@@ -59,22 +59,22 @@ its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
   Control or down for the current app's windows. Trigger one action per swipe
   using the standard Mac shortcuts. Lifting fingers in sequence never adds a click.
   Display gestures continue to zoom and pan the local picture.
-- **Touchpad look:** Draw it as iOS `ComputerTrackpad`: the `nestedFill` layer at
-  the `20dp` card radius with a muted `24dp` `monitor` glyph, `Trackpad`
-  (`bodyMedium`) and its help (`bodySmall`) in muted text, a `1dp` edge, `12dp`
-  padding and `8dp` spacing. It sits below the desktop tools, `28 %` of the
-  available height kept within `100–232dp`, with `16dp` side and `8dp` vertical
-  insets.
+- **Touchpad look:** Use a borderless `TonalFill` pad at the `20dp` card radius
+  with a muted `24dp` `monitor` glyph, `Trackpad` (`bodyMedium`) and its help
+  (`bodySmall`) in muted text, `12dp` padding, and `8dp` spacing. It sits below
+  the desktop tools, `28 %` of the available height kept within `100–232dp`,
+  with `16dp` side and `8dp` vertical insets.
 - **Tool row:** Directly under the picture, equal-width ink text buttons with
   `12dp` side padding, each a `20dp` glyph `4dp` over a `bodySmall` caption, in
   this order: `Zoom`, which doubles the picture around the pointer and then
-  reads `Fit`; `Keyboard`; `Full screen`, in the place of iOS's `Landscape`; and
+  reads `Fit`; `Keyboard`; `Full screen`; and
   `View only` with `lock` or `Take control` with `monitor`. Each is at least
   `48dp` tall at the `8dp` radius.
 - **Shortcut keys:** While the keyboard is open, a sideways-scrolling strip
-  (`Esc`, `Tab`, arrows) sits above the IME: Material buttons at least `48dp`
-  square on the `nestedFill` layer with a `1dp` edge at `8dp` corners and
-  `bodyMedium` medium labels, `4dp` apart in `8 × 4dp` padding.
+  (`Esc`, `Tab`, arrows) sits above the IME: borderless Material buttons at
+  least `48dp` square on `TonalFill` at `8dp` corners with `bodyMedium` medium
+  labels, `4dp` apart in `8 × 4dp` padding (latched modifier keys such as
+  `Ctrl` step to `FillPressed` with a `1dp` `Outline` border).
 - **Fullscreen:** The display and `Exit fullscreen` icons float in one flat
   capsule (the shared [floating
   surface](../shared/components.md#floating-controls), no shadow).
@@ -185,6 +185,7 @@ recovery screen returns to computer detail.
 - Verify terminal creation, attach, takeover, switching, confirmed termination,
   shortcut strip, Back precedence, and IME/landscape/split-screen/`200%` font
   behavior.
-- Compare with iOS in light and dark: the ink `Desktop` button, stacked modes at
-  large font sizes, desktop tools and shortcut keys, and the scrim behind the
-  remote picture while it connects.
+- Verify visual presentation in light and dark: the ink `Desktop` button and
+  borderless tonal `Terminal` button, stacked modes at large font sizes,
+  desktop tools, touchpad, shortcut keys (including latched `Ctrl`), and the
+  scrim behind the remote picture while it connects.

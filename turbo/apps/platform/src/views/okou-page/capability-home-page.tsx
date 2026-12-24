@@ -23,6 +23,7 @@ import type {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatComposer } from "./composer.tsx";
+import { DeveloperComposerGuide } from "./developer-composer-guide.tsx";
 import { CapabilityHomeCompliance } from "./chat-home-compliance.tsx";
 import { FriendReferralEntry } from "./friend-referral-entry.tsx";
 import { GetStartedEntry } from "./get-started-entry.tsx";
@@ -518,6 +519,7 @@ export function CapabilityHomePage({
       }
       footer={
         <ChatComposerFooter>
+          <DeveloperComposerGuide signals={signals} />
           <ChatComposer signals={signals} layout="home" />
         </ChatComposerFooter>
       }

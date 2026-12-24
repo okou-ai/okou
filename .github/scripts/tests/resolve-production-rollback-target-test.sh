@@ -53,6 +53,7 @@ antigravity_guest_auth_floor=$(<"${repo_root}/.github/rollback-floors/antigravit
 run_events_floor=$(<"${repo_root}/.github/rollback-floors/run-events-release-1")
 sandbox_lease_floor=$(<"${repo_root}/.github/rollback-floors/sandbox-lease-independent-api")
 api_task_floor=$(<"${repo_root}/.github/rollback-floors/api-task-retirement")
+remote_directory_api_floor=$(<"${repo_root}/.github/rollback-floors/remote-directory-kinds-api")
 thread_nodes_runner_floor=$(<"${repo_root}/.github/rollback-floors/thread-nodes-runner")
 node_v3_callers=$(<"${repo_root}/.github/rollback-floors/node-v3-callers-runner")
 node_v3_hosts_floor=$(<"${repo_root}/.github/rollback-floors/node-v3-hosts")
@@ -81,6 +82,7 @@ feishu_active_installation_api_floor=$(<"${repo_root}/.github/rollback-floors/fe
 artifact_url_scanner_floor=$(<"${repo_root}/.github/rollback-floors/artifact-url-scanner-api")
 campaign_tables_dropped_floor=$(<"${repo_root}/.github/rollback-floors/campaign-tables-dropped-api")
 phone_use_independent_floor=$(<"${repo_root}/.github/rollback-floors/phone-use-independent-api")
+shared_subscription_usage_floor=$(<"${repo_root}/.github/rollback-floors/shared-subscription-usage-api")
 
 cat >"${fake_bin}/git" <<'SH'
 #!/usr/bin/env bash
@@ -282,6 +284,13 @@ case "${1:-}" in
         case "${4:-}" in
           origin/main) [ "${MOCK_API_TASK_ON_MAIN:-1}" = "1" ] ;;
           *) [ "${MOCK_API_TASK_VALID:-1}" = "1" ] ;;
+        esac
+        ;;
+      "$MOCK_REMOTE_DIRECTORY_API_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_REMOTE_DIRECTORY_API_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_REMOTE_DIRECTORY_API_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
         esac
         ;;
       "$MOCK_THREAD_NODES_RUNNER_FLOOR")
@@ -699,6 +708,13 @@ case "${1:-}" in
         case "${4:-}" in
           origin/main) [ "${MOCK_PHONE_USE_INDEPENDENT_ON_MAIN:-1}" = "1" ] ;;
           "$TARGET_COMMIT") [ "${MOCK_PHONE_USE_INDEPENDENT_TARGET_VALID:-1}" = "1" ] ;;
+          *) exit 1 ;;
+        esac
+        ;;
+      "$MOCK_SHARED_SUBSCRIPTION_USAGE_FLOOR")
+        case "${4:-}" in
+          origin/main) [ "${MOCK_SHARED_SUBSCRIPTION_USAGE_ON_MAIN:-1}" = "1" ] ;;
+          "$TARGET_COMMIT") [ "${MOCK_SHARED_SUBSCRIPTION_USAGE_TARGET_VALID:-1}" = "1" ] ;;
           *) exit 1 ;;
         esac
         ;;
@@ -1167,6 +1183,10 @@ case "${1:-}" in
         [ "${MOCK_PHONE_USE_INDEPENDENT_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_PHONE_USE_INDEPENDENT_COMMIT-$MOCK_PHONE_USE_INDEPENDENT_FLOOR}"
         ;;
+      "origin/main:.github/rollback-floors/shared-subscription-usage-api")
+        [ "${MOCK_SHARED_SUBSCRIPTION_USAGE_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "${MOCK_SHARED_SUBSCRIPTION_USAGE_COMMIT-$MOCK_SHARED_SUBSCRIPTION_USAGE_FLOOR}"
+        ;;
       "origin/main:.github/rollback-floors/member-memory-dual-writer")
         [ "${MOCK_MEMBER_MEMORY_PROTOCOL_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "${MOCK_MEMBER_MEMORY_PROTOCOL_COMMIT-$MOCK_MEMBER_MEMORY_PROTOCOL_FLOOR}"
@@ -1217,6 +1237,10 @@ case "${1:-}" in
       "origin/main:.github/rollback-floors/api-task-retirement")
         [ "${MOCK_API_TASK_AVAILABLE:-1}" = "1" ] || exit 128
         printf '%s\n' "$MOCK_API_TASK_FLOOR"
+        ;;
+      "origin/main:.github/rollback-floors/remote-directory-kinds-api")
+        [ "${MOCK_REMOTE_DIRECTORY_API_AVAILABLE:-1}" = "1" ] || exit 128
+        printf '%s\n' "$MOCK_REMOTE_DIRECTORY_API_FLOOR"
         ;;
       "origin/main:.github/rollback-floors/thread-nodes-runner")
         printf '%s\n' "$MOCK_THREAD_NODES_RUNNER_FLOOR"
@@ -1424,6 +1448,7 @@ run_resolver() {
     MOCK_RUN_EVENTS_FLOOR="$run_events_floor" \
     MOCK_SANDBOX_LEASE_FLOOR="$sandbox_lease_floor" \
     MOCK_API_TASK_FLOOR="$api_task_floor" \
+    MOCK_REMOTE_DIRECTORY_API_FLOOR="$remote_directory_api_floor" \
     MOCK_THREAD_NODES_RUNNER_FLOOR="$thread_nodes_runner_floor" \
     MOCK_NODE_V3_CALLERS="$node_v3_callers" \
     MOCK_NODE_V3_HOSTS_FLOOR="$node_v3_hosts_floor" \
@@ -1446,6 +1471,7 @@ run_resolver() {
     MOCK_ARTIFACT_URL_SCANNER_FLOOR="$artifact_url_scanner_floor" \
     MOCK_CAMPAIGN_TABLES_DROPPED_FLOOR="$campaign_tables_dropped_floor" \
     MOCK_PHONE_USE_INDEPENDENT_FLOOR="$phone_use_independent_floor" \
+    MOCK_SHARED_SUBSCRIPTION_USAGE_FLOOR="$shared_subscription_usage_floor" \
     MOCK_OFFICIAL_WORKFLOW_BUNDLE_READER_FLOOR="$official_workflow_bundle_reader_floor" \
     MOCK_REGISTRY_ARCHIVE_READER_FLOOR="$registry_archive_reader_floor" \
     MOCK_STARTUP_INPUTS_FLOOR="$startup_inputs_floor" \
@@ -1578,6 +1604,14 @@ for phone_use_case in \
   "MOCK_PHONE_USE_INDEPENDENT_COMMIT=invalid|Missing or invalid Phone Use API rollback floor" \
   "MOCK_PHONE_USE_INDEPENDENT_ON_MAIN=0|Phone Use API rollback floor is not on main"; do
   queue_rejection "${phone_use_case#*|}" '^(curl|ssh) ' '' '' "${phone_use_case%%|*}"
+done
+
+for usage_case in \
+  "MOCK_SHARED_SUBSCRIPTION_USAGE_TARGET_VALID=0|Rollback API target predates shared subscription usage" \
+  "MOCK_SHARED_SUBSCRIPTION_USAGE_AVAILABLE=0|Cannot read the shared subscription usage API rollback floor from main" \
+  "MOCK_SHARED_SUBSCRIPTION_USAGE_COMMIT=invalid|Missing or invalid shared subscription usage API rollback floor" \
+  "MOCK_SHARED_SUBSCRIPTION_USAGE_ON_MAIN=0|Shared subscription usage API rollback floor is not on main"; do
+  queue_rejection "${usage_case#*|}" '^(curl|ssh) ' '' '' "${usage_case%%|*}"
 done
 
 # Identity constraints require the prepared writer, including during rollback.
@@ -2030,6 +2064,14 @@ queue_rejection "Cannot resolve the API task retirement floor" '^(curl|ssh) ' ''
   MOCK_API_TASK_ON_MAIN=0
 queue_rejection "Rollback target predates API task retirement" '^(curl|ssh) ' '' '' \
   MOCK_API_TASK_VALID=0
+queue_rejection "Rollback target predates canonical remote directory kinds" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_DIRECTORY_API_VALID=0
+queue_rejection "Cannot resolve the remote directory API floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_DIRECTORY_API_AVAILABLE=0
+queue_rejection "Cannot resolve the remote directory API floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_DIRECTORY_API_FLOOR=invalid
+queue_rejection "Cannot resolve the remote directory API floor" '^(curl|ssh) ' '' '' \
+  MOCK_REMOTE_DIRECTORY_API_ON_MAIN=0
 queue_rejection "Cannot resolve the Thread nodes Runner floor" '^curl .*releases/tags/|^ssh ' '' '' \
   MOCK_THREAD_NODES_RUNNER_FLOOR=invalid
 queue_rejection "requires the retired Thread node selector" '^curl .*releases/tags/|^ssh ' '' '' \
@@ -2545,11 +2587,31 @@ ruby - \
   expected_target = "$" + "{{ needs.release-please.outputs.release_target }}"
   expected_tags = "$" + "{{ needs.release-please.outputs.release_tags }}"
   workflow_source = "$" + "{{ github.sha }}"
+  # The read-only iOS preparation jobs run while release-please queues.
+  # Only publication can use the confirmed target and it must match the build.
+  ios_candidate = "$" + "{{ needs.select-ios-archive.outputs.target }}"
+  ios_inputs = {"select-ios-archive" => workflow_source, "build-archive" => ios_candidate}
+  ios_inputs.each_key do |name|
+    job = release.fetch(name)
+    unless job.fetch("permissions") == {"contents" => "read"} && !job.key?("environment")
+      raise "#{name} must stay read-only outside production"
+    end
+    checkouts = job.fetch("steps").select { |step| step["uses"].to_s.start_with?("actions/checkout@") }
+    unless checkouts.length == 1 && checkouts.first.fetch("with").fetch("persist-credentials") == false
+      raise "#{name} must have one checkout without persisted credentials"
+    end
+  end
+  publisher = release.fetch("publish-archive")
+  unless publisher.fetch("env").fetch("RELEASE_TARGET") == expected_target &&
+      publisher.fetch("steps").first.fetch("env").fetch("SELECTED") == ios_candidate &&
+      publisher.fetch("steps").first.fetch("env").fetch("BUILT") == "$" + "{{ needs.build-archive.result }}"
+    raise "iOS archive publication must compare the selected build with the resolved release target"
+  end
   checkout_ref_exceptions = {
     "queue-production-deploy" => "main",
     "refresh-release-pull-request" => "main",
     "update-rollback-dashboard" => workflow_source,
-  }
+  }.merge(ios_inputs)
   release.each do |job_name, job|
     checkout_steps = job.fetch("steps", []).select do |step|
       step["uses"].to_s.start_with?("actions/checkout@")

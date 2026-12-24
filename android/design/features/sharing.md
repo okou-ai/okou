@@ -55,7 +55,7 @@ and reading anchor on exit.
   without a safe display target, including the preceding prompt when
   sharing a reply. A snapshot includes whole messages.
 - Messages stay as they stand in the chat. Each becomes one `>= 48dp` toggle row
-  named by its speaker and text, with the round `22dp` iOS selection mark in the
+  named by its speaker and text, with a round `22dp` selection mark in the
   avatar's place: filled with a check when selected, an outline when not. A
   selected message lies on the selected state layer (`16dp` chat radius,
   reaching `8dp` past the text). Inner links and reply actions are off, so a tap
@@ -79,10 +79,11 @@ future messages.
   run provenance, and source identifiers hidden; show full wrapping trigger
   subjects (and workflow brief/name above attachment-only workflow triggers);
   show the same rendered image filename as the conversation.
-- **Inline Options:** With ChatForms enabled, show the visible choice as
-  read-only text. Keep link labels and image descriptions without adding
-  hidden destinations. The selection affects the local preview only. Sharing
-  includes the original message with all choices and internal card fields.
+- **Inline Options:** When interactive chat forms are enabled for the
+  workspace, show the visible choice as read-only text. Keep link labels and
+  image descriptions without adding hidden destinations. The selection affects
+  the local preview only. Sharing includes the original message with all choices
+  and internal card fields.
 - **Static HTML previews:** In both sharing flows, show completed assistant
   `html-preview` blocks in place using the
   [conversation's static HTML rules](conversation-content.md#code-and-diagrams).

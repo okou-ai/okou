@@ -143,6 +143,63 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertIn("c.md#read-write", errors[0])
 
+    def test_detects_app_private_design_symbols_and_allows_product_and_material_names(self):
+        root = self.make_repo(
+            {
+                "android/design/README.md": "# Design\n\n- [F](features/f.md)\n",
+                "android/design/features/f.md": (
+                    "# Feature\n\n"
+                    "Okou uses Material 3 `TopAppBar`, `ListItem`, `FilterChip`, `ChatGPT`,\n"
+                    "`okou-options`, and `ComposerFill`.\n"
+                    "Leak `OkouComposerSurface`, `okouSectionHeader()`, `LocalOkouColors`,\n"
+                    "`ComposerConnectorDirectory`, `FloatingControlEdge`, and `ForYouView`.\n"
+                ),
+            }
+        )
+        errors = audit.violations(root)
+        joined = "\n".join(errors)
+        for leaked in (
+            "OkouComposerSurface",
+            "okouSectionHeader",
+            "LocalOkouColors",
+            "ComposerConnectorDirectory",
+            "FloatingControlEdge",
+            "ForYouView",
+        ):
+            self.assertIn(leaked, joined)
+        for allowed in ("TopAppBar", "ListItem", "FilterChip", "ChatGPT", "okou-options", "ComposerFill"):
+            self.assertNotIn(allowed, joined)
+
+    def test_detects_malformed_verification_heading(self):
+        root = self.make_repo(
+            {
+                "android/design/README.md": "# Design\n\n- [A](features/a.md)\n",
+                "android/design/features/a.md": (
+                    "# Artifacts\n\n"
+                    "## Verification and installation\n\n"
+                    "Package signature checks.\n\n"
+                    "## Verification - Keep this on a bullet line instead.\n"
+                ),
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(1, len(errors))
+        self.assertIn("malformed Verification heading", errors[0])
+        self.assertNotIn("Verification and installation", errors[0])
+
+    def test_checks_design_links_from_ios_design_system(self):
+        root = self.make_repo(
+            {
+                "android/design/README.md": "# Design\n",
+                "docs/ios/mobile-design-system.md": (
+                    "See [Android](../../android/design/README.md#missing).\n"
+                ),
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(1, len(errors))
+        self.assertIn("docs/ios/mobile-design-system.md:1", errors[0])
+
 
 if __name__ == "__main__":
     unittest.main()

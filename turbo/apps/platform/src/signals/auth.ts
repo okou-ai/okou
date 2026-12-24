@@ -213,7 +213,7 @@ function readAuthRedirectParams(
   return searchParams;
 }
 
-/** Only plain prefill and OAuth entry links can reuse an active session. */
+/** Only plain prefill, developer onboarding and OAuth links can reuse an active session. */
 export function readActiveSessionContinuation(entry: URL): URL | null {
   const { search: authSearch, hash: authHash } = entry;
   const hashQueryIndex = authHash.indexOf("?");
@@ -241,7 +241,11 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   if (!url) {
     return null;
   }
-  if (url.pathname === ROUTES.onboarding && url.searchParams.has("prefill")) {
+  if (
+    url.pathname === ROUTES.onboarding &&
+    (url.searchParams.has("prefill") ||
+      (url.search === "?flow=developer" && !url.hash))
+  ) {
     return url;
   }
   if (url.pathname !== ROUTES.oauthConsent || url.hash) {

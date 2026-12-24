@@ -11,6 +11,28 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.5](https://github.com/okou-ai/okou/compare/api-v3.112.4...api-v3.112.5) (2026-12-24)
+
+
+### Refactoring
+
+* **db:** retire legacy subscription usage fields on account bindings ([#59062](https://github.com/okou-ai/okou/issues/59062)) ([133d25f](https://github.com/okou-ai/okou/commit/133d25f1953607d93f14fa8eacac62340da4a378))
+
+
+### Performance Improvements
+
+* **api:** move Web chat titles and Auto estimates to a Tail Worker ([#59140](https://github.com/okou-ai/okou/issues/59140)) ([2929eb9](https://github.com/okou-ai/okou/commit/2929eb9d63d5806df5ff19a0df5189d3e33a8617))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.107.0
+    * @okouai/core bumped to 8.1030.2
+    * @okouai/db bumped to 3.52.13
+    * @okouai/pi-agent-runtime bumped to 1.59.48
+
 ## [3.112.4](https://github.com/okou-ai/okou/compare/api-v3.112.3...api-v3.112.4) (2026-12-24)
 
 

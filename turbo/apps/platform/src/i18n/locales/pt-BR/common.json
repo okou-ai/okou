@@ -2182,6 +2182,13 @@
         "unknownDescription": "Confira o status no provedor antes de tentar novamente. Este e-mail não será reenviado automaticamente."
       },
       "bcc": "cco",
+      "bounceAccess": {
+        "account": "Após a autorização, {{email}} continuará conectado ao Okou.",
+        "description": "Posso verificar no Gmail se o e-mail voltou?",
+        "enable": "Detectar devoluções",
+        "enabled": "Vou verificar as devoluções a partir da próxima checagem agendada.",
+        "unconfirmed": "Não consegui confirmar o acesso a {{email}}. Seu e-mail já foi enviado."
+      },
       "bounceAll_one": "Devolvido por {{count}} destinatário",
       "bounceAll_many": "Devolvido por todos os {{count}} destinatários",
       "bounceAll_other": "Devolvido por todos os {{count}} destinatários",
@@ -4566,6 +4573,14 @@
         "continue": "Continuar",
         "notNow": "Agora não"
       },
+      "computer": {
+        "copy": "Instale o Okou no Mac ou no computador com Linux e entre com esta conta para trabalhar com arquivos locais. Você pode fazer isso depois.",
+        "hint": "Depois de conectar, crie um projeto a partir de uma pasta local ou digite @ para escolher seu computador.",
+        "mention": "Mencionar seu computador",
+        "project": "Criar projeto local",
+        "registered": "{{name}} está vinculado à sua conta",
+        "title": "Conecte seu computador"
+      },
       "documentTitles": {
         "experience": "Escolha como começar",
         "industry": "Escolha sua área",
@@ -4575,6 +4590,8 @@
       },
       "experience": {
         "copy": "Comece agora com o Okou ou conecte um plano do Codex ou Claude Code que você já tenha.",
+        "developerCopy": "Conecte sua assinatura atual para executar tarefas com seu plano. Você também pode fazer isso depois.",
+        "developerTitle": "Qual agente de programação você usa?",
         "no": "Começar com o Okou",
         "noCopy": "Receba ajuda com sua primeira tarefa.",
         "title": "Como você quer começar com o Okou?",
@@ -5814,7 +5831,8 @@
           "reconnectAction": "Reconectar o ChatGPT",
           "reconnectTitle": "Reconectar o Codex",
           "signIn": "Entrar com o ChatGPT"
-        }
+        },
+        "planUsageNotice": "As tarefas executadas com esse plano contam para o limite de uso dele e não consomem créditos do Okou."
       },
       "personal": {
         "accountFallback": "Conta {{number}}",

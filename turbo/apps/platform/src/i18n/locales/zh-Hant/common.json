@@ -2142,6 +2142,13 @@
         "unknownDescription": "請先在郵件服務中確認狀態，再決定是否重試。此郵件不會自動重新傳送。"
       },
       "bcc": "密送",
+      "bounceAccess": {
+        "account": "授權後，{{email}} 會與 Okou 保持連線。",
+        "description": "允許我查看 Gmail，我就能幫你留意退信。",
+        "enable": "開啟退信偵測",
+        "enabled": "已開啟退信偵測，我會從下一次檢查開始留意。",
+        "unconfirmed": "我還沒取得 {{email}} 的授權。郵件已寄出，不必重寄。"
+      },
       "bounceAll_other": "全部 {{count}} 位收件人退信",
       "bounceMore_other": "另外 {{count}} 個地址退信",
       "bounceReason": {
@@ -4493,6 +4500,14 @@
         "continue": "繼續",
         "notNow": "暫不"
       },
+      "computer": {
+        "copy": "在 Mac 或 Linux 電腦上安裝 Okou，並用目前的帳號登入，即可處理本機檔案。也可以稍後再設定。",
+        "hint": "連接後，你可以用本機資料夾建立專案，或輸入 @ 選擇電腦。",
+        "mention": "提及你的電腦",
+        "project": "建立本機專案",
+        "registered": "{{name}} 已連結至你的帳號",
+        "title": "連接你的電腦"
+      },
       "documentTitles": {
         "experience": "選擇開始方式",
         "industry": "選擇你的領域",
@@ -4502,6 +4517,8 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
+        "developerCopy": "連結現有訂閱，即可使用方案額度執行任務。也可以稍後再連結。",
+        "developerTitle": "你使用哪個程式設計助手？",
         "no": "直接使用 Okou",
         "noCopy": "讓 Okou 幫你完成第一個任務。",
         "title": "你想怎樣開始使用 Okou？",
@@ -5732,7 +5749,8 @@
           "reconnectAction": "重新連線 ChatGPT",
           "reconnectTitle": "重新連線 Codex",
           "signIn": "使用 ChatGPT 登入"
-        }
+        },
+        "planUsageNotice": "使用此訂閱執行任務會占用訂閱額度，不會消耗 Okou 點數。"
       },
       "personal": {
         "accountFallback": "帳號 {{number}}",

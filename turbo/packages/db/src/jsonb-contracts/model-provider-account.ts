@@ -26,10 +26,3 @@ export interface SharedSubscriptionUsage {
   // Counts captured before a prior credit deadline cannot inherit a later expiry.
   readonly resetCreditCountValidFromMs?: number;
 }
-
-export interface ModelProviderSubscriptionUsageCache
-  extends SharedSubscriptionUsage, SubscriptionCredentialState {
-  readonly planType?: string | null;
-  readonly subscriptionResetPeriod?: string | null;
-  readonly subscriptionNextResetAt?: string | null;
-}
