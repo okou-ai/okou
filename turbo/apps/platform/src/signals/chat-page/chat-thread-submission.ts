@@ -18,6 +18,20 @@ const operations$ = state<ReadonlyMap<string, ThreadOperation["kind"]>>(
   new Map(),
 );
 
+// The draft composer and a neighboring pin can target a deleting chat even
+// when that chat's own controls are disabled.
+export const reportPendingChatDeletion$ = command(
+  ({ get }, threadId: string) => {
+    if (get(operations$).get(threadId) === "delete") {
+      toast.info(
+        i18n.t(($) => {
+          return $.projects.deletingThreads;
+        }),
+      );
+    }
+  },
+);
+
 // A failed creation may itself need a retry before the list confirms it.
 // Only an active submission or deletion blocks that retry.
 export const inFlightChatThreadIds$ = computed((get): ReadonlySet<string> => {
@@ -59,12 +73,8 @@ export function withPendingChatThreadActions<Input>(
     // Check and claim it together, before either request can start.
     const active = get(operations$);
     if (active.has(threadId)) {
-      if (kind === "first-input" && active.get(threadId) === "delete") {
-        toast.info(
-          i18n.t(($) => {
-            return $.projects.deletingThreads;
-          }),
-        );
+      if (kind === "first-input") {
+        set(reportPendingChatDeletion$, threadId);
       }
       return false;
     }

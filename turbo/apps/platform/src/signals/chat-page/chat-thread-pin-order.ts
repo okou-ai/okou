@@ -5,7 +5,10 @@ import { apiClient$ } from "../api-client.ts";
 import { currentChatThreadList$ } from "../chat-thread-list.ts";
 import { accept } from "../../lib/accept.ts";
 import { chatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
+import {
+  pendingChatThreadActions$,
+  reportPendingChatDeletion$,
+} from "./chat-thread-submission.ts";
 import {
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
@@ -26,10 +29,7 @@ interface PinMove {
 const movePinnedThread$ = command(
   async ({ get, set }, move: PinMove, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (
-      !get(pinnedThreadReorderEnabled$) ||
-      get(pendingChatThreadActions$).has(move.threadId)
-    ) {
+    if (!get(pinnedThreadReorderEnabled$)) {
       return;
     }
     const threads = get(eventDrivenChatThreads$);
@@ -53,7 +53,15 @@ const movePinnedThread$ = command(
         return [update.threadId, update.pinOrder] as const;
       }),
     );
-    // A move between equal ranks also re-ranks the chats tied with it.
+    // Equal ranks can require updating neighbors too. Check every affected
+    // chat before changing any rank locally or sending a partial reorder.
+    const pending = get(pendingChatThreadActions$);
+    for (const threadId of pinOrders.keys()) {
+      if (pending.has(threadId)) {
+        set(reportPendingChatDeletion$, threadId);
+        return;
+      }
+    }
     const reranked = ranked.flatMap((item) => {
       const pinOrder = pinOrders.get(item.id);
       return pinOrder === undefined
