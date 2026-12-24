@@ -182,6 +182,23 @@ final class MessageArtifactResourceTests: XCTestCase {
     XCTAssertEqual(rows.map { $0.items.map(\.label) }, [["First"], ["Last"]])
   }
 
+  func testGalleryStripKeepsItsHeightInATallContainer() async throws {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let first = MessageArtifactBody.Media(resource: fixture.artifact(), label: "First")
+    let next = MessageArtifactBody.Media(
+      resource: fixture.artifact("image00002.png"), label: "Next")
+    let card = MessageArtifactBody.Card(
+      resource: first.resource, label: first.label, destination: nil, gallery: [first, next])
+    let host = UIHostingController(
+      rootView: card.view(
+        viewer: fixture.viewer, images: [first.resource, next.resource], group: nil,
+        loadsContent: false))
+    let size = host.sizeThatFits(in: CGSize(width: 320, height: 720))
+    let stripHeight = OkouControl.largeHeight + 2 * OkouSpace.xs
+    XCTAssertEqual(
+      size.height, 320 / OkouControl.coverAspect + OkouSpace.sm + stripHeight, accuracy: 1)
+  }
+
   func testGalleryPreparesTheNextImageAndSharesItsTransferAcrossSelection() async throws {
     let started = expectation(description: "Next preview requested before paging")
     let gate = HTTPResponseGate()

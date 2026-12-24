@@ -217,6 +217,7 @@ private struct GalleryRow: View {
         }
       }
       .scrollIndicators(.hidden)
+      .frame(height: OkouControl.largeHeight + 2 * OkouSpace.xs)
       .onChange(of: selected.id) { _, id in
         withAnimation(reduceMotion ? nil : OkouMotion.transition) { proxy.scrollTo(id) }
       }
