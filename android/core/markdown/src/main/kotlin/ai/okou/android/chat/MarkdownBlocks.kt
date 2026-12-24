@@ -268,23 +268,30 @@ private fun MarkdownContent.hasVisibleEmbeds(
 fun List<MarkdownBlock>.hasTopLevelFramedSurface(
     embeds: MarkdownEmbedSlots,
     compactReply: Boolean,
+): Boolean = hasFramedSurface(embeds, compactReply, path = "")
+
+private fun List<MarkdownBlock>.hasFramedSurface(
+    embeds: MarkdownEmbedSlots,
+    compactReply: Boolean,
+    path: String,
 ): Boolean {
     val showCards = embeds.renderCard != null && !compactReply
     val showImages = embeds.renderImage != null
     val showActions = embeds.renderAction != null
     return withIndex().any { (index, block) ->
+        val blockPath = "$path$index"
         when (block) {
             is MarkdownBlock.Table,
             is MarkdownBlock.Code -> true
             is MarkdownBlock.Quote ->
                 block.isStandaloneCardOnly(showCards, showImages) &&
-                    block.blocks.hasTopLevelFramedSurface(embeds, compactReply)
+                    block.blocks.hasFramedSurface(embeds, compactReply, "$blockPath/")
             is MarkdownBlock.Paragraph ->
                 block.content.hasVisibleEmbeds(
                     showCards = showCards,
                     showImages = showImages,
                     showActions = showActions,
-                    spans = embeds.media["$index"],
+                    spans = embeds.media[blockPath],
                 )
             is MarkdownBlock.Math,
             is MarkdownBlock.Divider,

@@ -669,9 +669,9 @@ class MarkdownLayoutTest {
 
             Lead paragraph
 
-            | Column One | Column Two | Column Three |
+            | Col One | Col Two | Col Three |
             | --- | --- | --- |
-            | First wide cell description | Second wide cell description | Third wide cell description |
+            | First table cell text goes here | Second table cell text goes here | Third table cell text goes here |
 
             ```kotlin
             val answer = 42
