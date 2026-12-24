@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import java.util.concurrent.CountDownLatch
@@ -173,12 +174,14 @@ class MarkdownLayoutCacheTest {
         val input = mutableStateOf("first")
         val stored = mutableMapOf<String, String>()
         val started = CountDownLatch(1)
+        val disposed = CountDownLatch(1)
         val release = CountDownLatch(1)
         val finished = CountDownLatch(1)
         val beforeUpdates = AtomicInteger(0)
 
         compose.setContent {
             if (mounted.value) {
+                DisposableEffect(Unit) { onDispose { disposed.countDown() } }
                 rememberCurrentMarkdownLayout(
                     input = input.value,
                     beforeUpdate = { beforeUpdates.incrementAndGet() },
@@ -187,8 +190,11 @@ class MarkdownLayoutCacheTest {
                 ) { text ->
                     if (text == "second") {
                         started.countDown()
-                        check(release.await(10, TimeUnit.SECONDS))
-                        finished.countDown()
+                        try {
+                            check(release.await(10, TimeUnit.SECONDS))
+                        } finally {
+                            finished.countDown()
+                        }
                     }
                     "parsed:$text"
                 }
@@ -198,6 +204,7 @@ class MarkdownLayoutCacheTest {
         compose.runOnIdle { input.value = "second" }
         compose.waitUntil(5_000) { compose.runOnIdle { started.count == 0L } }
         compose.runOnIdle { mounted.value = false }
+        compose.waitUntil(5_000) { compose.runOnIdle { disposed.count == 0L } }
         release.countDown()
         assertTrue(finished.await(10, TimeUnit.SECONDS))
         compose.waitForIdle()
