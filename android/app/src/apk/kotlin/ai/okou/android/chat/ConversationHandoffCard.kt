@@ -20,7 +20,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @Composable
 internal fun ConversationHandoffCard(request: ConversationHandoff, modifier: Modifier) {
-    val model = LocalConversationActionCards.current?.conversationHandoffs
+    val model = LocalConversationActionCards.current?.apkFinancialCards?.conversationHandoffs
     if (model == null) {
         ConversationActionWithoutModel(modifier)
         return

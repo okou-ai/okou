@@ -99,6 +99,7 @@ private fun conversationParseHooks(
                 }
         },
         standaloneParagraphAction = ::classifyStandaloneConversationAction,
+        resolveRootQuery = resolvePlanQuery,
         resolveInlineImage = BaseConversationParseHooks.resolveInlineImage,
         optionsFence = optionsFence,
     )

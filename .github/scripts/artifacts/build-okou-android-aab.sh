@@ -3,7 +3,7 @@
 # verified unsigned Play AAB and R8 map in the Gradle output tree.
 set -euo pipefail
 cd android
-./gradlew :app:bundlePlay --no-daemon
+./gradlew :app:bundlePlay "$@" --no-daemon
 test -s app/build/outputs/mapping/play/mapping.txt
 bundle=app/build/outputs/bundle/play/app-play.aab
 abis=(arm64-v8a armeabi-v7a x86_64)

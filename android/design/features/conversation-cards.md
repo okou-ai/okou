@@ -326,6 +326,11 @@ outcome, since it explains the disabled action.
 
 ## Personal banking access
 
+In Google Play installs, keep valid bank access links inline. Preserve the
+label and destination and open the link normally, without an account sheet.
+Invalid or cross-chat requests remain unavailable. The following card and
+sheet apply to the website APK and debug builds.
+
 Show `Personal banking access` as a
 [summary card](#conversation-action-cards) with the current state and the
 requested purpose (unavailable if disabled, malformed, or cross-chat). The sheet
@@ -594,6 +599,13 @@ and a primary filled `Choose file` button:
   uncertain outcomes (distinguishing already-redeemed requests).
 
 ## Billing and Link Wallet handoffs
+
+In Google Play installs, show plan, presentation upgrade, checkout and wallet
+links from the agent as ordinary links. Keep their text and full destinations
+in live and reopened chats, including relative plan links with query
+parameters in any order. Do not add payment cards, status checks or
+continuation controls. The following cards apply to the website APK and debug
+builds.
 
 - **Workspace plan card:** Displays current plan name, refreshes on billing
   changes or resync (`Couldn’t check the workspace plan.` on read failure), and

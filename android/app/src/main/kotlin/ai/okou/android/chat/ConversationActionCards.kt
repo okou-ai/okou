@@ -53,8 +53,6 @@ internal sealed interface ConversationCardOverlay {
 
     class Options(val request: OptionsActionRequest) : Review()
 
-    class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : ExternalReview()
-
     class Permissions(val id: String, val request: ConnectorConversationRequest) : ExternalReview()
 
     class RemoteBatch(val request: RemoteDeviceRequest) : ExternalReview()
@@ -177,13 +175,12 @@ internal data class ConversationActionCardStores(
     val connectors: ConnectorCardStores? = null,
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
-    val conversationHandoffs: ConversationHandoffModel? = null,
+    val financialCards: FinancialCardStores? = null,
     val gmailAttachments: ConversationGmailAttachments? = null,
     val gmailTriggers: GmailTriggerModel? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
-    val bankingActions: BankingActionModel? = null,
     val browserUserActions: BrowserUserActionModel? = null,
     val elicitationActions: ElicitationActionModel? = null,
     val optionsActions: OptionsActionModel? = null,
@@ -217,8 +214,8 @@ private constructor(
     val codexResets: CodexResetModel?
         get() = stores.codexResets
 
-    val conversationHandoffs: ConversationHandoffModel?
-        get() = stores.conversationHandoffs
+    internal val financialCards: FinancialCardStores?
+        get() = stores.financialCards
 
     internal val gmailAttachments
         get() = stores.gmailAttachments
@@ -234,9 +231,6 @@ private constructor(
 
     val browserSessions: BrowserSessionModel?
         get() = stores.browserSessions
-
-    val bankingActions: BankingActionModel?
-        get() = stores.bankingActions
 
     val browserUserActions: BrowserUserActionModel?
         get() = stores.browserUserActions
@@ -296,12 +290,8 @@ private constructor(
                 model.observe(target.request).first { it.controlsDisabled }
                 closeOverlay(target)
             }
-            is ConversationCardOverlay.Banking -> {
-                val model = bankingActions ?: return
-                model.observe(target.key, target.request).first {
-                    it.workspace.disabled || it.workspace.editor == null
-                }
-                model.closeEditor(target.key)
+            is FinancialReview -> {
+                target.awaitInvalidation()
                 closeOverlay(target)
             }
             is ConversationCardOverlay.Permissions -> {
@@ -348,10 +338,9 @@ private constructor(
         connectors?.onChatChanges(changes)
         browserAuthorizations?.onChatChanges(changes)
         codexResets?.onChatChanges(changes)
-        conversationHandoffs?.onChatChanges(changes)
+        financialCards?.onChatChanges(changes)
         mailDrafts?.onChatChanges(changes)
         browserSessions?.onChatChanges(changes)
-        bankingActions?.onChatChanges(changes)
         browserUserActions?.onChatChanges(changes)
         elicitationActions?.onChatChanges(changes)
         optionsActions?.onChatChanges(changes)
@@ -376,8 +365,7 @@ private constructor(
                         target.request.payload.options.size > 1 &&
                             !model.currentCard(target.request).controlsDisabled
                     } == true
-                is ConversationCardOverlay.Banking ->
-                    bankingActions?.openEditor(target.key, target.request) == true
+                is FinancialReview -> target.open()
                 is ConversationCardOverlay.Permissions -> connectors != null
                 is ConversationCardOverlay.RemoteBatch ->
                     remoteDeviceActions != null && target.request.batch != null
@@ -467,7 +455,7 @@ private constructor(
         when (val target = overlays.active) {
             is ConversationCardOverlay.Browser -> browserUserActions?.closeEditor(target.request)
             is ConversationCardOverlay.Form -> elicitationActions?.closeEditor(target.request)
-            is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
+            is FinancialReview -> target.close()
             is ConversationCardOverlay.Permissions ->
                 connectors?.policy?.clearChosenDuration(target.id)
             is ConversationCardOverlay.RemoteBatch ->
@@ -481,7 +469,7 @@ private constructor(
     override fun onCleared() {
         validatedOverlay.update { null }
         overlays.clear()
-        bankingActions?.closeEditor()
+        financialCards?.clear()
         browserUserActions?.clear()
         elicitationActions?.clear()
         gmailAttachments?.model?.clear()
@@ -555,18 +543,16 @@ private constructor(
                         owner.conversationActions?.let { service ->
                             CodexResetModel(service, onSessionFailure, scope = scope)
                         },
-                    conversationHandoffs =
-                        owner.conversationActions?.let { service ->
-                            ConversationHandoffModel(
-                                service::handoff,
-                                owner,
-                                refreshAfterSend,
-                                onSessionFailure,
-                                onPlanChanged = onPlanChanged,
-                                scope = scope,
-                                history = history,
-                            )
-                        },
+                    financialCards =
+                        financialActions?.cards(
+                            owner,
+                            history,
+                            refreshAfterSend,
+                            onSessionFailure,
+                            onPlanChanged,
+                            scope,
+                            clock,
+                        ),
                     gmailAttachments =
                         owner.gmailAttachments?.let { service ->
                             ConversationGmailAttachments(
@@ -622,18 +608,6 @@ private constructor(
                                 onSessionFailure,
                                 scope = scope,
                                 images = owner.artifacts.images,
-                                allowLoopbackCleartext = BuildConfig.DEBUG,
-                            )
-                        },
-                    bankingActions =
-                        owner.bankingActions?.let { service ->
-                            BankingActionModel(
-                                service,
-                                ChatActionContinuation(owner, history),
-                                refreshAfterSend,
-                                onSessionFailure,
-                                scope = scope,
-                                clock = clock,
                                 allowLoopbackCleartext = BuildConfig.DEBUG,
                             )
                         },

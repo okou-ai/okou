@@ -70,8 +70,7 @@ class ChatActionContinuationTest {
 
     @Test
     fun webBankingReceiptOnlySettlesItsOwnMessage() = runTest {
-        val block =
-            classifyConversationActionUrl(bankingUrl, context) as ConversationActionBlock.Banking
+        val block = classifyConversationActionUrl(bankingUrl, context) as BankingAction
         val first =
             BankingCardKey.forCard(block.request, "capability-first-assistant/0", bankingUrl)
         val next =
