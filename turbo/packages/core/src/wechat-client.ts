@@ -14,6 +14,7 @@ import {
 import { parseWechatJson } from "./wechat-json";
 export const WECHAT_ORIGIN = "https://ilinkai.weixin.qq.com";
 const REQUEST_TIMEOUT_MS = 40_000;
+const TYPING_TIMEOUT_MS = 10_000;
 /** Validate the initial Tencent iLink HTTPS service origin. */
 export function wechatOrigin(value: string): string {
   const url = new URL(value);
@@ -74,9 +75,9 @@ async function requestWechatLongPoll(
   path: string,
   body: unknown | undefined,
   token: string | undefined,
+  timeoutSignal: AbortSignal,
   signal: AbortSignal,
 ): Promise<unknown | null> {
-  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   try {
     const result = await requestWechat(
       baseUrl,
@@ -189,18 +190,20 @@ export async function pollWechatQr(
   qr: string,
   verifyCode: string | undefined,
   signal: AbortSignal,
+  startDeadline: typeof AbortSignal.timeout = AbortSignal.timeout,
 ): Promise<WechatQrStatus> {
   const query = new URLSearchParams({ qrcode: qr });
+  const deadline = startDeadline(REQUEST_TIMEOUT_MS);
   if (verifyCode) {
     query.set("verify_code", verifyCode);
     // Submitting a verification code is not an idle scan wait; keep timeouts visible.
     return qrStatusSchema.parse(
-      await wechatRequest(
+      await requestWechat(
         baseUrl,
         `/ilink/bot/get_qrcode_status?${query}`,
         undefined,
         undefined,
-        signal,
+        AbortSignal.any([signal, deadline]),
       ),
     );
   }
@@ -209,6 +212,7 @@ export async function pollWechatQr(
     `/ilink/bot/get_qrcode_status?${query}`,
     undefined,
     undefined,
+    deadline,
     signal,
   );
   return result === null ? { status: "wait" } : qrStatusSchema.parse(result);
@@ -229,12 +233,14 @@ export async function getWechatUpdates(
   token: string,
   cursor: string,
   signal: AbortSignal,
+  startDeadline: typeof AbortSignal.timeout = AbortSignal.timeout,
 ) {
   const result = await requestWechatLongPoll(
     baseUrl,
     "/ilink/bot/getupdates",
     { get_updates_buf: cursor, base_info: baseInfo },
     token,
+    startDeadline(REQUEST_TIMEOUT_MS),
     signal,
   );
   return result === null ? null : providerUpdatesSchema.parse(result);
@@ -253,7 +259,7 @@ export async function getWechatTypingTicket(
   signal: AbortSignal,
 ): Promise<string | undefined> {
   const config = wechatConfigSchema.parse(
-    await wechatRequest(
+    await requestWechat(
       args.baseUrl,
       "/ilink/bot/getconfig",
       {
@@ -262,7 +268,7 @@ export async function getWechatTypingTicket(
         base_info: baseInfo,
       },
       args.token,
-      AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      AbortSignal.any([signal, AbortSignal.timeout(TYPING_TIMEOUT_MS)]),
     ),
   );
   return config.typing_ticket;
@@ -278,7 +284,7 @@ export async function sendWechatTyping(
   },
   signal: AbortSignal,
 ): Promise<void> {
-  await wechatRequest(
+  await requestWechat(
     args.baseUrl,
     "/ilink/bot/sendtyping",
     {
@@ -288,7 +294,7 @@ export async function sendWechatTyping(
       base_info: baseInfo,
     },
     args.token,
-    AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+    AbortSignal.any([signal, AbortSignal.timeout(TYPING_TIMEOUT_MS)]),
   );
 }
 

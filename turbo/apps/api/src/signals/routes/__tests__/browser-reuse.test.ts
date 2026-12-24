@@ -3,6 +3,7 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { requestDeadline } from "../../../__tests__/deadline";
 import { TEST_BROWSER_EXTENSION } from "../../../__tests__/browser-extension";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -16,7 +17,6 @@ import { server } from "../../../mocks/server";
 import { browserRoutes } from "../browser";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { captureAblyPublications } from "./helpers/ably-publications";
-import { controlBrowserDeadline } from "./helpers/browser-deadline";
 import {
   createBrowserFixtures,
   MINUTE,
@@ -442,20 +442,20 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
       const openedA = await browserFixtures.open(chatA);
       const windowA = requireActiveWindow(openedA);
 
-      const expireDeadline = controlBrowserDeadline(context);
+      const deadline = requestDeadline(15_000);
       provider.native.windowReply = "withhold";
-      provider.native.onWithheldReply = () => {
-        expireDeadline();
-      };
+      provider.native.onWithheldReply = deadline.expire;
 
-      const timedOut = await accept(
-        browserClient().leaseByThread({
-          headers: sessionHeaders,
-          params: { threadId: chatA.threadId },
-          body: {},
-        }),
-        [503],
-      );
+      const timedOut = await deadline.run(() => {
+        return accept(
+          browserClient().leaseByThread({
+            headers: sessionHeaders,
+            params: { threadId: chatA.threadId },
+            body: {},
+          }),
+          [503],
+        );
+      });
       expect(timedOut.body.error.code).toBe("BROWSER_USE_TIMEOUT");
 
       provider.native.windowReply = "reply";

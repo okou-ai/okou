@@ -30,7 +30,7 @@ import { literal, object, toJSONSchema, unknown as zUnknown } from "zod";
 
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { nowDate } from "../../lib/time";
+import { deadlineAfter, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishOnboardingRecommendationChangedSafely$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
@@ -986,7 +986,7 @@ export const executeOnboardingRecommendationWork$ = command(
     // Count claim time against the attempt, but retain the lease for failure writes.
     const attemptSignal = AbortSignal.any([
       signal,
-      AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS),
+      deadlineAfter(JOB_ATTEMPT_TIMEOUT_MS),
     ]);
     const job = await set(
       claimBackgroundJob$,

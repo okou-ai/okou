@@ -93,17 +93,13 @@ const refreshIntegrationHeartbeat$ = command(
           return false;
         }
         const conversationId = target.conversationId;
-        const backgroundSignal = new AbortController().signal;
         requestIO().hint(
           tapError(
-            sendAgentPhoneRunTyping(
-              {
-                conversationId,
-                phase: "refresh",
-                runId: args.runId,
-              },
-              backgroundSignal,
-            ),
+            sendAgentPhoneRunTyping({
+              conversationId,
+              phase: "refresh",
+              runId: args.runId,
+            }),
             (error) => {
               L.debug("Failed to refresh AgentPhone typing from heartbeat", {
                 runId: args.runId,

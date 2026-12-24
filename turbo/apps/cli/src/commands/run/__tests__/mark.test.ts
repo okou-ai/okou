@@ -2,7 +2,7 @@ import { commandHelp } from "../../__tests__/helpers/command-help";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
-import { deferred } from "../../../test-fixtures/ably-realtime";
+import { controlledDeadline } from "../../../test-fixtures/deadline";
 import { createRunMarkCommand } from "../mark";
 
 const endpoint = "https://api.okou.ai/api/runs/current/phase-mark";
@@ -124,36 +124,17 @@ describe("run phase markers", () => {
   );
 
   it("aborts at its deadline and reports unknown delivery without retry", async () => {
-    const deadline = new AbortController();
-    const timeout = vi
-      .spyOn(AbortSignal, "timeout")
-      .mockReturnValue(deadline.signal);
-    const started = deferred<void>();
-    const aborted = deferred<void>();
-    const requests = vi.fn(async ({ request }: { request: Request }) => {
-      request.signal.addEventListener(
-        "abort",
-        () => {
-          aborted.resolve();
-        },
-        { once: true },
-      );
-      started.resolve();
-      await aborted.promise;
+    const deadline = controlledDeadline(500);
+    const requests = vi.fn(({ request }: { request: Request }) => {
+      deadline.expire(request);
       return new HttpResponse(null, { status: 503 });
     });
     server.use(http.post(endpoint, requests));
-    const finished = run(["research-start", "--json"]);
-    try {
-      await started.promise;
-      expect(timeout).toHaveBeenCalledWith(500);
-      deadline.abort(new DOMException("Request timed out", "TimeoutError"));
-      await finished;
-      await aborted.promise;
-    } finally {
-      deadline.abort();
-      timeout.mockRestore();
-    }
+    await createRunMarkCommand(deadline.start).parseAsync(
+      ["research-start", "--json"],
+      { from: "user" },
+    );
+    deadline.expectCancelled();
     expect(console.log).toHaveBeenCalledWith(
       JSON.stringify({
         schemaVersion: 2,
