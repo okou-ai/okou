@@ -24,7 +24,6 @@ APPROVED_ACTIONS = {
     "actions/upload-artifact": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",  # v7.0.2
     "astral-sh/setup-uv": "36300bab3f61b84e19f32b6bd26b7897f3c7e951",  # v10.4.2
     "bobheadxi/deployments": "648679e8e4915b27893bd7dbc35cb504dc915bc8",  # v1
-    "codecov/codecov-action": "303a32d7a59b442fa8d48b6a1cc6825c09c847a5",  # v7.1.1
     "docker/build-push-action": "c3c9e263c25d99ce0380d002d59b67737d91b0dc",  # v7.4.0
     "docker/login-action": "8aa5831fb8d48d8f76594c7ddde61ae58019f550",  # v4.8.0
     "docker/setup-buildx-action": "f87e5991a6d7451dcb8d9637bfbc97413f497069",  # v4.4.1
