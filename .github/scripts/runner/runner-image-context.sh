@@ -2,14 +2,20 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=runner-image-target.sh
 . "${SCRIPT_DIR}/runner-image-target.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: runner-image-context.sh <resolve|cli-consumer|turbo-consumer|playwright-consumer|crates-consumer|image-inputs|needed|artifact-name>
+Usage: runner-image-context.sh <resolve|ci-changed|cli-consumer|turbo-consumer|playwright-consumer|crates-consumer|image-inputs|needed|artifact-name>
 
 resolve:
   Computes release skip, canonical job ref, and head SHA from GitHub event env.
+
+ci-changed <crates|turbo|runner-image> <base-ref>:
+  Computes whether CI workflow, action, script, or Ansible inputs changed since
+  <base-ref> for the selected scope. Prints true or false to stdout and exits
+  non-zero on invalid arguments or git diff failures.
 
 needed:
   Computes runner image consumer demand and current-image selection from
@@ -337,9 +343,185 @@ artifact_name() {
   emit "artifact-name" "$artifact_name"
 }
 
+CI_CHANGED_TMP=""
+
+cleanup_ci_changed_tmp() {
+  if [ -n "${CI_CHANGED_TMP:-}" ]; then
+    rm -f -- "$CI_CHANGED_TMP"
+  fi
+}
+
+ci_script_path_matches() {
+  local scope=$1 path=$2
+  case "$path" in
+    # Independently verified by Security's workflow-script-tests shards and
+    # guarded by runner-image-context-test.sh's static transitive-closure check.
+    .github/scripts/tests/* | .github/scripts/__tests__/*)
+      return 1
+      ;;
+    .github/scripts/release/resolve-browser-extension.mjs)
+      if [ "$scope" = "turbo" ]; then return 0; fi
+      return 1
+      ;;
+    .github/scripts/release/*)
+      return 1
+      ;;
+    # Explicitly audited non-relevant scripts shared across crates, turbo
+    # (ci-changed-gated jobs), and runner-image. Every path listed below is
+    # verified to exist and to have no transitive caller in those scopes.
+    .github/scripts/artifacts/README.md | \
+    .github/scripts/artifacts/build-okou-android-aab.sh | \
+    .github/scripts/artifacts/build-okou-android-apk.sh | \
+    .github/scripts/artifacts/build-okou-desktop-artifact.sh | \
+    .github/scripts/artifacts/cleanup-okou-app-artifacts.py | \
+    .github/scripts/artifacts/fetch-okou-app-artifact.sh | \
+    .github/scripts/artifacts/fetch-okou-desktop-artifact.sh | \
+    .github/scripts/artifacts/r2-copy.sh | \
+    .github/scripts/artifacts/sign-okou-android-aab.sh | \
+    .github/scripts/artifacts/sign-okou-android-apk.sh | \
+    .github/scripts/artifacts/upload-okou-app-artifact.sh | \
+    .github/scripts/artifacts/verify-okou-app-artifact.sh | \
+    .github/scripts/artifacts/verify-okou-desktop-artifact.sh | \
+    .github/scripts/checks/README.md | \
+    .github/scripts/checks/android-published-version.mjs | \
+    .github/scripts/checks/android_launcher.py | \
+    .github/scripts/checks/check-action-pins.py | \
+    .github/scripts/checks/check-db-boundary.sh | \
+    .github/scripts/checks/check-gitleaks-config.py | \
+    .github/scripts/checks/check-pr-ci-capacity.sh | \
+    .github/scripts/checks/check-pr-title.sh | \
+    .github/scripts/checks/check-product-names.py | \
+    .github/scripts/checks/check-release-please-component-releases.sh | \
+    .github/scripts/checks/check-release-please-workspace-coverage.sh | \
+    .github/scripts/checks/check-rust-workspace-cycles.py | \
+    .github/scripts/checks/check-workflow-shell-compatibility.sh | \
+    .github/scripts/checks/classify-native-changes.sh | \
+    .github/scripts/checks/codeql-overlay-cache.sh | \
+    .github/scripts/checks/detect-native-only.sh | \
+    .github/scripts/checks/read-ios-availability.mjs | \
+    .github/scripts/checks/report-ios-api-usage.sh | \
+    .github/scripts/checks/resolve-pr-title.sh | \
+    .github/scripts/checks/run-semgrep.sh | \
+    .github/scripts/checks/semgrep-results.py | \
+    .github/scripts/deploy-discord-gateway.sh | \
+    .github/scripts/deploy-link-approval.sh | \
+    .github/scripts/deploy-wechat-gateway.sh | \
+    .github/scripts/diagnose-discord-gateway.py | \
+    .github/scripts/normalize-github-app-private-key.sh | \
+    .github/scripts/prepare-okou-app-worker-shell.sh | \
+    .github/scripts/resolve-app-preview-alias.sh | \
+    .github/scripts/resolve-app-worker-preview-url.sh | \
+    .github/scripts/run-workflow-script-test-shard.sh | \
+    .github/scripts/runner-memory-calibrate.md | \
+    .github/scripts/runner-memory-calibrate.py | \
+    .github/scripts/verify-app-preview-ingress.sh | \
+    .github/scripts/verify-okou-production-domains.sh | \
+    .github/scripts/wait-production-deploy-queue.sh | \
+    .github/scripts/workflow-script-test-shards.txt)
+      return 1
+      ;;
+    # Turbo-only preview, CLI-E2E, and parity scripts.
+    .github/scripts/artifacts/verify-okou-cli-artifact.sh | \
+    .github/scripts/checks/install-subscription-usage-clis.sh | \
+    .github/scripts/api-worker-preview.cjs | \
+    .github/scripts/api-worker-preview.test.cjs | \
+    .github/scripts/api-worker-workflow.test.cjs | \
+    .github/scripts/neon-preview-branch.sh | \
+    .github/scripts/resolve-app-preview-url.sh | \
+    .github/scripts/resolve-build-commit-sha.sh | \
+    .github/scripts/verify-api-worker-preview.sh)
+      if [ "$scope" = "turbo" ]; then return 0; fi
+      return 1
+      ;;
+    # Crates-only scripts.
+    .github/scripts/checks/crates-coverage-needed.sh | \
+    .github/scripts/check-packaged-addon-control.sh)
+      if [ "$scope" = "crates" ]; then return 0; fi
+      return 1
+      ;;
+    # Fail closed for .github/scripts/runner/*, CLI artifact helpers, shared
+    # helpers, and any newly added or unknown script under .github/scripts/.
+    .github/scripts/*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+ci_changed_path_matches() {
+  local scope=$1 path=$2
+  case "$path" in
+    .github/workflows/crates.yml | \
+    .github/workflows/runner-image.yml | \
+    .github/workflows/runner-image-architecture.yml | \
+    .github/actions/build-runner-cli/* | \
+    .github/actions/provision/* | \
+    .github/actions/report-memory-peak/* | \
+    .github/actions/setup-aws-cli/* | \
+    .github/actions/setup-gnu-coreutils/* | \
+    .github/actions/setup-r2-sccache/* | \
+    .github/actions/setup-ssh-tunnel/* | \
+    ansible/*)
+      return 0
+      ;;
+    .github/workflows/turbo.yml | \
+    .github/workflows/staging.yml | \
+    .github/workflows/benchmark.yml)
+      if [ "$scope" = "turbo" ] || [ "$scope" = "runner-image" ]; then return 0; fi
+      return 1
+      ;;
+    .github/actions/web-api-env/*)
+      if [ "$scope" = "turbo" ]; then return 0; fi
+      return 1
+      ;;
+    .github/scripts/*)
+      if ci_script_path_matches "$scope" "$path"; then return 0; fi
+      return 1
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+ci_changed() {
+  if [ "$#" -ne 2 ]; then
+    echo "usage: runner-image-context.sh ci-changed <crates|turbo|runner-image> <base-ref>" >&2
+    exit 2
+  fi
+  local scope=$1 base_ref=$2
+  case "$scope" in
+    crates | turbo | runner-image) ;;
+    *)
+      echo "unsupported ci-changed scope: ${scope}" >&2
+      exit 2
+      ;;
+  esac
+
+  local repo_root base matched="false" path
+  repo_root="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
+  base="$(git -C "$repo_root" rev-parse --verify --end-of-options "${base_ref}^{commit}")"
+  CI_CHANGED_TMP="$(mktemp)"
+  trap cleanup_ci_changed_tmp EXIT
+  # Include both sides of renames and preserve whitespace/newlines via NUL delimiters.
+  git -C "$repo_root" diff --no-renames --name-only -z "$base" HEAD -- > "$CI_CHANGED_TMP"
+
+  while IFS= read -r -d '' path; do
+    if ci_changed_path_matches "$scope" "$path"; then
+      matched="true"
+      break
+    fi
+  done < "$CI_CHANGED_TMP"
+
+  printf '%s\n' "$matched"
+}
+
 cmd="${1:-}"
 case "$cmd" in
   resolve) resolve ;;
+  ci-changed) shift; ci_changed "$@" ;;
   cli-consumer) cli_consumer ;;
   turbo-consumer) turbo_consumer ;;
   playwright-consumer) playwright_consumer ;;
