@@ -1,6 +1,6 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { searchParams$ } from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { chatThreadMetadataContract } from "@okouai/api-contracts/client/chat-threads";
@@ -62,6 +62,35 @@ export const noCardReceipt$ = computed((): CardReceipt | null => {
   return null;
 });
 
+export async function readCardReceipt(
+  client: ApiClientFactory,
+  threadId: string,
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<CardReceipt | null> {
+  const { body } = await accept(
+    client(chatInputStatusContract).get({
+      params: { threadId, eventId },
+      fetchOptions: { signal },
+    }),
+    [200],
+    signal,
+  );
+  signal?.throwIfAborted();
+  if (
+    !chatActionIdMatches(body.threadId, threadId) ||
+    body.eventId !== eventId
+  ) {
+    throw new Error("Mismatched follow-up receipt");
+  }
+  if (body.status === "unavailable") {
+    return null;
+  }
+  return body.status === "rejected" || body.status === "revoked"
+    ? body.status
+    : "sent";
+}
+
 export function createCardReceipt(
   threadId: string,
   eventId: string,
@@ -82,30 +111,17 @@ export function createCardReceipt(
     if (get(status$)) {
       return true;
     }
-    const { body } = await accept(
-      get(apiClient$)(chatInputStatusContract).get({
-        params: { threadId, eventId },
-        fetchOptions: { signal },
-      }),
-      [200],
+    const receipt = await readCardReceipt(
+      get(apiClient$),
+      threadId,
+      eventId,
       signal,
     );
     signal.throwIfAborted();
-    if (
-      !chatActionIdMatches(body.threadId, threadId) ||
-      body.eventId !== eventId
-    ) {
-      throw new Error("Mismatched follow-up receipt");
-    }
-    if (body.status === "unavailable") {
+    if (receipt === null) {
       return get(status$) !== null;
     }
-    set(
-      observed$,
-      body.status === "rejected" || body.status === "revoked"
-        ? body.status
-        : "sent",
-    );
+    set(observed$, receipt);
     return true;
   });
   return {
