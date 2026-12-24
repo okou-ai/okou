@@ -9,5 +9,5 @@ export function whisper(message: string) {
 
 // Native Codex images need uploaded links for Web delivery.
 export const WEB_IMAGE_UPLOAD_WHISPER = whisper(
-  "Okou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Choose the appropriate returned presentation for your reply: inlineMarkdownLink or previewMarkdownBlock.",
+  "Okou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Prefer previewMarkdownBlock for generated images and visual comparisons. Place each in a separate paragraph with blank lines between previews and keep size titles. Use descriptive inlineMarkdownLink references in prose or lists. Avoid numbered link chains and show each image only once.",
 ).prompt;

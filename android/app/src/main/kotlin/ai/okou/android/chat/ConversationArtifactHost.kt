@@ -91,6 +91,7 @@ private fun MessageArtifact.toMarkdownArtifactMatch(): MarkdownArtifactMatch =
         defaultTitle = defaultTitle,
         previewLink = previewLink,
         isImage = kind == ArtifactKind.Image,
+        isMedia = kind == ArtifactKind.Image || kind == ArtifactKind.Video,
         mayRenderInlineMedia = mayRenderInlineMedia,
         readOnlyFallbackLabel =
             when (this) {
@@ -163,7 +164,6 @@ internal fun conversationMarkdownEmbeds(
             artifacts?.mediaGalleryEnabled,
             renderImage != null,
             compactReply,
-            links?.canOpenNonMail,
             findImage,
         ) {
             if (
@@ -172,7 +172,7 @@ internal fun conversationMarkdownEmbeds(
                     !compactReply &&
                     findImage == null
             )
-                blocks.replyMediaSpans(focusPrefix, links?.canOpenNonMail == true)
+                blocks.replyMediaSpans(focusPrefix)
             else emptyMap()
         }
     return MarkdownEmbedSlots(

@@ -291,6 +291,8 @@ describe("okou generate image command", () => {
       `\n\n![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}> "1024x1024")\n\n`,
     );
     expect(stdout).toContain("creates two user-facing references");
+    expect(stdout).toContain("prefer previewMarkdownBlock");
+    expect(stdout).toContain("inlineMarkdownLink with descriptive labels");
   });
 
   it.each([

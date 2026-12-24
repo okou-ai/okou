@@ -4,11 +4,8 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionVisibility
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageState
-import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.designsystem.components.content.OkouPlayMark
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
@@ -71,80 +68,60 @@ internal const val MinimumGalleryRatio = 9.0 / 20
 private val MarkdownMediaItem.frameRatio: Double?
     get() = imageRatio?.coerceIn(MinimumGalleryRatio, 8.0)
 
-private fun MarkdownInsert.mediaItem(prefix: String, path: String): MarkdownMediaItem? {
-    val focus = viewerFocusKey(prefix, path)
-    return when (this) {
-        is MarkdownInsert.Image ->
-            if (source != null && outerLink == null)
-                MarkdownMediaItem(checkNotNull(source), description, focus, imageRatio(title))
-            else null
-        is MarkdownInsert.Card -> {
-            val kind = parseMessageArtifact(link)?.kind
-            if (kind != ArtifactKind.Image && kind != ArtifactKind.Video) return null
-            val media = inlineImageSource(link) ?: return null
-            MarkdownMediaItem(media, title, focus)
-        }
-        is MarkdownInsert.Action -> null
-    }
-}
-
-private fun String.mediaSeparator() = all { it.isWhitespace() || it in "·•|、" }
-
-/**
- * Leave the document and its focus paths intact. Only the first span of a continuous run renders
- * its items, even when the run crosses a paragraph boundary.
- */
+// Keep the original inserts for Find, copy and full-screen navigation. A
+// continuation consumes its paragraph but draws in the first preview's row.
 internal fun List<MarkdownBlock>.replyMediaSpans(
     prefix: String,
-    allowLinks: Boolean,
 ): Map<String, List<MarkdownMediaSpan>> {
     val result = mutableMapOf<String, List<MarkdownMediaSpan>>()
     var active: MutableList<MarkdownMediaItem>? = null
     val seen = mutableSetOf<String>()
     forEachIndexed { index, block ->
-        if (block !is MarkdownBlock.Paragraph || block.heading != 0) {
+        val content = (block as? MarkdownBlock.Paragraph)?.takeIf { it.heading == 0 }?.content
+        if (content == null || !content.isPreviewParagraph()) {
             active = null
             return@forEachIndexed
         }
         val path = index.toString()
-        val content = block.content
-        val links = if (allowLinks) content.artifactLinks("$prefix/$path") { true } else emptyList()
-        val inserts =
-            (content.images + content.cards + content.actions + links)
-                .distinctBy { it.start to it.end }
-                .sortedBy { it.start }
-        val spans = mutableListOf<MarkdownMediaSpan>()
-        var cursor = 0
-        for (insert in inserts) {
-            if (insert.start < cursor) continue
-            val item = insert.mediaItem(prefix, path)
-            if (
-                item == null || !content.text.text.substring(cursor, insert.start).mediaSeparator()
-            ) {
-                active = null
+        val items = active ?: mutableListOf<MarkdownMediaItem>().also { seen.clear() }
+        val span =
+            MarkdownMediaSpan(
+                content.images.first(),
+                content.text.length,
+                if (active == null) items else emptyList(),
+            )
+        result[path] = listOf(span)
+        active = items
+        for (image in content.images) {
+            val source = checkNotNull(image.source)
+            if (seen.add(source)) {
+                items.add(
+                    MarkdownMediaItem(
+                        source,
+                        image.description,
+                        image.viewerFocusKey(prefix, path),
+                        imageRatio(image.title),
+                    ),
+                )
             }
-            cursor = insert.end
-            if (item == null) continue
-            val current = active
-            val items =
-                if (current == null) {
-                    seen.clear()
-                    mutableListOf<MarkdownMediaItem>().also {
-                        active = it
-                        spans.add(MarkdownMediaSpan(insert, insert.end, it))
-                    }
-                } else {
-                    if (spans.isEmpty())
-                        spans.add(MarkdownMediaSpan(insert, insert.end, emptyList()))
-                    else spans[spans.lastIndex] = spans.last().copy(end = insert.end)
-                    current
-                }
-            if (seen.add(item.source)) items.add(item)
         }
-        if (spans.isNotEmpty()) result[path] = spans
-        if (spans.isEmpty() || !content.text.text.substring(cursor).mediaSeparator()) active = null
     }
     return result
+}
+
+private fun MarkdownContent.isPreviewParagraph(): Boolean {
+    if (images.isEmpty() || cards.isNotEmpty() || actions.isNotEmpty()) return false
+    var offset = 0
+    for (image in images) {
+        if (
+            image.outerLink != null ||
+                image.source == null ||
+                !text.text.substring(offset, image.start).isBlank()
+        )
+            return false
+        offset = image.end
+    }
+    return text.text.substring(offset).isBlank()
 }
 
 // Use only dimensions in the reply. A late bitmap must never split a mounted

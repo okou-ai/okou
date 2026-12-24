@@ -336,6 +336,12 @@ if (args[0] === "stop") {
         "outside code fences",
       ),
     });
+    expect(metadata.artifactPresentationContext).toContain(
+      "consecutive preview paragraphs",
+    );
+    expect(metadata.artifactPresentationContext).toContain(
+      "Avoid rows of numbered links",
+    );
     await writeFile(join(stateDirectory, "pid"), String(process.pid));
     mockConsoleLog.mockClear();
     await generateCommand.parseAsync([

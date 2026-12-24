@@ -84,9 +84,39 @@ enum MessageArtifactBody {
     return links
   }
 
+  // A list marker and its punctuation belong to the paragraph. Only a top-level
+  // paragraph made entirely of previews can be lifted out of the text view.
+  private static func keepingInlineReferences(
+    _ content: AttributedString, resolve: (String) -> ChatArtifact?
+  ) -> AttributedString {
+    var result = content
+    for (intent, range) in content.runs[\.presentationIntent] {
+      let paragraph = content[range]
+      if let components = intent?.components, components.count == 1,
+        case .paragraph = components[0].kind,
+        paragraph.runs.allSatisfy({ run in
+          (run.imageURL != nil && run.link == nil)
+            || content[run.range].characters.allSatisfy(\.isWhitespace)
+        })
+      {
+        continue
+      }
+      for run in paragraph.runs {
+        guard let url = run.imageURL, run.link == nil, !isCode(run),
+          let resource = resolve(url.absoluteString),
+          resource.kind == .image || resource.kind == .video
+        else { continue }
+        result[run.range].imageURL = nil
+        result[run.range].link = url
+      }
+    }
+    return result
+  }
+
   static func blocks(
-    _ content: AttributedString, resolve: (String) -> ChatArtifact?, inlineMedia: Bool = false
+    _ content: AttributedString, resolve: (String) -> ChatArtifact?, galleryEnabled: Bool = false
   ) -> [Block] {
+    let content = galleryEnabled ? keepingInlineReferences(content, resolve: resolve) : content
     var blocks: [Block] = []
     var cursor = content.startIndex
     var previousImageEnd: AttributedString.Index?
@@ -98,15 +128,13 @@ enum MessageArtifactBody {
           default: false
           }
         }) != true,
-        let url = run.imageURL ?? (inlineMedia ? run.link : nil),
-        let resource = resolve(url.absoluteString),
-        run.imageURL != nil || resource.kind == .image || resource.kind == .video
+        let url = run.imageURL, let resource = resolve(url.absoluteString)
       else { continue }
       if cursor < run.range.lowerBound {
         blocks.append(.markdown(AttributedString(content[cursor..<run.range.lowerBound])))
       }
       let label = String(content[run.range].characters)
-      let target = run.imageURL == nil ? nil : run.link
+      let target = run.link
       if previousImageEnd == run.range.lowerBound,
         case .artifact(let previous, let previousLabel, let destination, let ratio) = blocks.last,
         previous.source == resource.source, destination == target
@@ -144,10 +172,10 @@ enum MessageArtifactBody {
   /// Deliver the visible prose and actionable results in the reply's reading order.
   static func forEachReplyPart(
     in content: AttributedString, resolve: (String) -> ChatArtifact?,
-    inlineMedia: Bool = false,
+    galleryEnabled: Bool = false,
     markdown: (AttributedString) -> Void, card: (Card) -> Void
   ) {
-    let blocks = blocks(content, resolve: resolve, inlineMedia: inlineMedia)
+    let blocks = blocks(content, resolve: resolve, galleryEnabled: galleryEnabled)
     var shown = Set<ChatArtifact.Source>()
     for block in blocks {
       if case .artifact(let resource, _, _, _) = block { shown.insert(resource.id) }
@@ -159,13 +187,14 @@ enum MessageArtifactBody {
       card(
         Card(
           resource: first.resource, label: first.label, destination: nil,
-          stack: !inlineMedia && media.count > 1 ? media.map(\.resource) : nil,
-          gallery: inlineMedia ? media : nil))
+          stack: !galleryEnabled && media.count > 1 ? media.map(\.resource) : nil,
+          gallery: galleryEnabled ? media : nil))
       media.removeAll(keepingCapacity: true)
       seen.removeAll(keepingCapacity: true)
     }
     func result(_ resource: ChatArtifact, label: String, destination: URL?, ratio: CGFloat? = nil) {
-      if resource.kind == .image || (inlineMedia && resource.kind == .video), destination == nil {
+      if resource.kind == .image || (galleryEnabled && resource.kind == .video), destination == nil
+      {
         if seen.insert(resource.id).inserted {
           media.append(Media(resource: resource, label: label, ratio: ratio))
         }
@@ -178,16 +207,14 @@ enum MessageArtifactBody {
       switch block {
       case .markdown(let fragment):
         guard fragment.characters.contains(where: { !$0.isWhitespace }) else { continue }
-        if inlineMedia, !media.isEmpty,
-          fragment.characters.allSatisfy({ $0.isWhitespace || "·•|、".contains($0) })
-        {
-          continue
-        }
         flushMedia()
         markdown(fragment)
         // A linked result follows its passage unless the reply already contains its picture.
         let links = links(fragment, resolve: resolve)
         for link in links where shown.insert(link.resource.id).inserted {
+          if galleryEnabled && (link.resource.kind == .image || link.resource.kind == .video) {
+            continue
+          }
           result(link.resource, label: link.label, destination: nil)
         }
       case .artifact(let resource, let label, let destination, let ratio):
