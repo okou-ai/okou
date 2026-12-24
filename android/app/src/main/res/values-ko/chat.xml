@@ -18,7 +18,6 @@
     <string name="chat_has_draft">초안 있음</string>
     <string name="chat_archived">보관됨</string>
     <string name="chat_muted">음소거됨</string>
-    <string name="chat_project_empty">아직 채팅이 없습니다</string>
     <string name="chat_empty">채팅이 여기에 표시됩니다.</string>
     <string name="chat_empty_unread">읽지 않은 채팅이 없습니다</string>
     <string name="chat_empty_archived">보관된 채팅이 없습니다</string>

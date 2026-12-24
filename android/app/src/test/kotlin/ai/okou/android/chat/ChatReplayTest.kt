@@ -335,7 +335,7 @@ class ChatReplayTest {
                 setOf(project.id),
                 hasConfirmedChatList = true,
             )
-        assertEquals(2, afterEmpty.firstChatRow)
+        assertEquals(1, afterEmpty.firstChatRow)
 
         val (folded, afterFolded) =
             chatListSections(groups, emptySet(), provisional, hasConfirmedChatList = true)

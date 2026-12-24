@@ -24,15 +24,6 @@ export interface ThreadChatThreadListRow extends ChatThreadListRowBase {
 }
 
 /**
- * An unfolded Project without listed chats says so, and `project-archived`
- * then offers the archived ones it holds.
- */
-interface ProjectStatusChatThreadListRow extends ChatThreadListRowBase {
-  readonly kind: "project-empty" | "project-archived";
-  readonly projectId: string;
-}
-
-/**
  * One fixed-height row of the chat list. Projects, their expanded chats and
  * the chats outside Projects share a single ordering so that rendering,
  * scrolling and keyboard navigation agree on positions.
@@ -44,8 +35,7 @@ export type ChatThreadListRow =
       readonly project: Project;
     })
   | ProjectChatThreadListRow
-  | ThreadChatThreadListRow
-  | ProjectStatusChatThreadListRow;
+  | ThreadChatThreadListRow;
 
 export interface ChatThreadNavigationList {
   /**
@@ -106,13 +96,11 @@ function projectGroupRows({
   expanded,
   showProjectGit,
   threadIds,
-  hasHiddenArchivedThreads,
 }: {
   project: Project;
   expanded: boolean;
   showProjectGit: boolean;
   threadIds: readonly string[];
-  hasHiddenArchivedThreads: boolean;
 }): ChatThreadListRow[] {
   const projectId = project.id;
   const rows: ChatThreadListRow[] = [
@@ -135,22 +123,6 @@ function projectGroupRows({
         projectEnd: false,
       });
     }
-    if (threadIds.length === 0) {
-      rows.push({
-        kind: "project-empty",
-        key: `project-empty:${projectId}`,
-        projectId,
-        projectEnd: false,
-      });
-      if (hasHiddenArchivedThreads) {
-        rows.push({
-          kind: "project-archived",
-          key: `project-archived:${projectId}`,
-          projectId,
-          projectEnd: false,
-        });
-      }
-    }
     for (const threadId of threadIds) {
       rows.push({
         kind: "thread",
@@ -171,7 +143,6 @@ export function buildChatThreadListRows({
   projects,
   expandedProjectIds,
   projectThreads,
-  projectIdsWithHiddenArchivedThreads,
   threadIds,
   hideEmptyProjects,
   showProjectGit,
@@ -180,8 +151,6 @@ export function buildChatThreadListRows({
   expandedProjectIds: ReadonlySet<string>;
   /** Listed chats inside Projects, already sorted for display. */
   projectThreads: readonly EventDrivenChatThread[];
-  /** Projects holding archived chats that the list leaves out. */
-  projectIdsWithHiddenArchivedThreads: ReadonlySet<string>;
   /** Listed chats outside Projects, already sorted for display. */
   threadIds: readonly string[];
   /** A filtered list omits Projects without a matching chat. */
@@ -201,9 +170,6 @@ export function buildChatThreadListRows({
         project,
         expanded: expandedProjectIds.has(project.id),
         threadIds: ids,
-        hasHiddenArchivedThreads: projectIdsWithHiddenArchivedThreads.has(
-          project.id,
-        ),
       }),
     );
   }

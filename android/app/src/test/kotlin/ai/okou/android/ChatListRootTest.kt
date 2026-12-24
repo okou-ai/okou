@@ -4529,7 +4529,6 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             jsonResponse("""{"events":[$events],"hasMore":false}""")
         }
         val project = text("Research")
-        val emptyProject = text("No chats yet")
         val archiveEmpty = text("No archived chats")
         chatsGate.holdWhile {
             app.responseGate.countDown()
@@ -4537,16 +4536,11 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
             scrollListTo(hasText("Research"))
             project.performClick()
             project.assert(keyDefined(SemanticsActions.Collapse))
-            emptyProject.assertDoesNotExist()
             openFilter("Archived")
             archiveEmpty.assertDoesNotExist()
             openFilter("Chats")
             project.assertIsDisplayed()
         }
-        // As iOS words it: a quiet footnote under the project's name.
-        waitText("No chats yet")
-        val emptyProjectStyle = unmergedText("No chats yet").textStyle()
-        assertEquals(OkouTypography.bodySmall.fontSize, emptyProjectStyle.fontSize)
         openFilter("Archived")
         waitText("No archived chats")
         // One quiet line under For You, with no illustration, then the way back.
@@ -4559,7 +4553,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         val emptyStyle = unmergedText("No archived chats").textLayoutResult().layoutInput.style
         assertEquals(OkouTypography.bodyMedium.fontSize, emptyStyle.fontSize)
         showAll.performClick()
-        waitText("No chats yet")
+        waitText("Research")
         startProjectChat()
     }
 
