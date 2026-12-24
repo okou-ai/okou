@@ -29,6 +29,7 @@ import { db$ } from "../external/db";
 import { hostedSiteDeliveryManifest } from "./hosted-site-dependencies.service";
 import { resolveArtifactDownloadUrl$ } from "./artifact-download-url.service";
 import {
+  completedPrivateAttachmentSize,
   resolvePrivateArtifactUrl$,
   type PrivateArtifactRecord,
 } from "./private-artifact-storage.service";
@@ -183,14 +184,16 @@ function fileShareResponse(
     readonly expiresAt: string;
     readonly downloadUrl: string;
   },
-  file: Pick<PrivateArtifactRecord, "filename" | "contentType">,
+  file: Pick<PrivateArtifactRecord, "filename" | "contentType" | "sizeBytes">,
   targetId: string,
   previewImageUrl: string | null | undefined,
 ) {
+  const sizeBytes = completedPrivateAttachmentSize(file);
   return {
     ...signed,
     filename: file.filename,
     contentType: file.contentType,
+    ...(sizeBytes !== null ? { sizeBytes } : {}),
     ...(previewImageUrl ? { previewImageUrl } : {}),
     target: { kind: "file" as const, id: targetId },
   };

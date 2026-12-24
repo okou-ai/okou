@@ -694,6 +694,17 @@ describe("private artifact uploads", () => {
     );
     expect(resolved.body.url).toBe(first.body.url);
 
+    const resolvedReference = await accept(
+      api.references.resolve({ headers, params: { reference }, query: {} }),
+      [200],
+    );
+    expect(resolvedReference.body).toMatchObject({
+      url: first.body.url,
+      filename: "report.html",
+      contentType: "text/html",
+      sizeBytes: reportBytes.byteLength,
+    });
+
     const repeat = await accept(
       api.files.fileUrl({ headers, query: { file_id: id } }),
       [200],

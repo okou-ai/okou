@@ -2,6 +2,7 @@ package ai.okou.android.api.generated.artifacts
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ArtifactsApiModelsTest {
@@ -97,5 +98,41 @@ class ArtifactsApiModelsTest {
         val referenceQuery =
             ResolveArtifactReferenceQuery(kind = ResolveArtifactReferenceQueryKind.EDITABLE_FILE)
         assertEquals(mapOf("kind" to "editable-file"), referenceQuery.toQueryParameters())
+    }
+
+    @Test
+    fun artifactReferenceDecodesOptionalSizeBytes() {
+        val withSize =
+            json.decodeFromString<ArtifactReference>(
+                """
+                {
+                  "url": "https://cdn.example/files/report.pdf",
+                  "expiresAt": "2026-12-25T00:00:00Z",
+                  "downloadUrl": "https://cdn.example/download/report.pdf",
+                  "filename": "report.pdf",
+                  "contentType": "application/pdf",
+                  "sizeBytes": 245760,
+                  "target": { "kind": "file", "id": "30000000-0000-4000-8000-000000000001" }
+                }
+                """
+                    .trimIndent(),
+            )
+        assertEquals(245760L, withSize.sizeBytes)
+
+        val withoutSize =
+            json.decodeFromString<ArtifactReference>(
+                """
+                {
+                  "url": "https://cdn.example/files/report.pdf",
+                  "expiresAt": "2026-12-25T00:00:00Z",
+                  "downloadUrl": "https://cdn.example/download/report.pdf",
+                  "filename": "report.pdf",
+                  "contentType": "application/pdf",
+                  "target": { "kind": "file", "id": "30000000-0000-4000-8000-000000000001" }
+                }
+                """
+                    .trimIndent(),
+            )
+        assertNull(withoutSize.sizeBytes)
     }
 }
