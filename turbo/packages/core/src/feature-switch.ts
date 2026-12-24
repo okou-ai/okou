@@ -344,7 +344,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description: "Reserved for upcoming Google OAuth changes.",
     enabled: false,
-    enabledUserHashes: ["c91680c4"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ZoomConnector]: {
     maintainer: "yuma@okou.ai",

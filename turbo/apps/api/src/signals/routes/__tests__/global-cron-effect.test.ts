@@ -3919,6 +3919,7 @@ describe("mail bounce checks", () => {
     mockGmail,
     gmailJson,
     connectGmail,
+    gmailMember,
     linked,
     draftOf,
     send,
@@ -3940,9 +3941,7 @@ describe("mail bounce checks", () => {
     };
     const start = Date.parse("2026-12-09T10:00:00.000Z");
     mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
+    const { actor, gmail, thread } = await gmailMember();
     let sends = 0;
     mockGmail(
       gmail.token,

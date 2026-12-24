@@ -8,7 +8,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
@@ -344,9 +343,7 @@ describe("mail bounce checks", () => {
   it("mail-087 stops checking once every recipient has bounced", async () => {
     const start = Date.parse("2026-12-09T11:00:00.000Z");
     mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
+    const { actor, gmail, thread } = await gmailMember();
     const {
       draftId,
       threadId,
