@@ -274,8 +274,9 @@ Material-era drawables stay, so a resource name need not match its glyph:
 `okou_ic_more_vert` draws `ellipsis-vertical`, the app-wide overflow `⋮` that
 replaces iOS's `•••`. The script copies Lucide's ISC license to
 `app/src/main/assets/licenses`; the license generator lists it. The animated
-Project folder (`avd_project_folder`) still adapts Material Symbols paths, so
-the Material Symbols Apache-2.0 notice stays.
+Project folder (`avd_project_folder`) adapts the Lucide `folder` and
+`folder-open` paths. Launcher shortcuts still use Material Symbols Outlined
+and retain the Apache-2.0 notice.
 
 Render vectors with `Icon(painterResource(...))` at the role sizes in the
 [Android Design System](android-design-system.md#iconography) (`20dp` in bars,

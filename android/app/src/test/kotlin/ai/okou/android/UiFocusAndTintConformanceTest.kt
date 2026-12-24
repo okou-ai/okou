@@ -432,10 +432,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
 
     @Test
     @Config(
-        qualifiers =
-            "ar-rEG-ldrtl-w320dp-h800dp", // On the JVM the animator otherwise cannot invoke
-        // setPathData on the non-public path
-        // class, so the seek time changes but every intermediate frame shows the same folder.
+        qualifiers = "ar-rEG-ldrtl-w320dp-h800dp-mdpi",
+        // Let the JVM animator invoke setPathData on the non-public path class.
         instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
     )
     fun rtlProjectIconsMoveWithExpansionAndSettleImmediatelyAtZeroScale() {
@@ -477,10 +475,19 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                         for (x in left until left + size) add(image[x, y])
                     }
                 }
-                listOf(
-                    slot((title.right - header.left + 10.dp).roundToPx(), 22.dp.roundToPx()),
-                    slot(12.dp.roundToPx(), 20.dp.roundToPx()),
-                )
+                val folderLeft = (title.right - header.left + 10.dp).roundToPx()
+                val column = 22.dp.roundToPx()
+                // At mdpi the 20 dp Lucide tab and base cross rows 2 and 16 of the icon.
+                // Check for ink along each edge without pinning the moving cover to a pixel.
+                val top = (image.height - 20.dp.roundToPx()) / 2
+                for (y in listOf(top + 2, top + 16)) {
+                    image.assertColor(
+                        okouColors(dark = false).tokens.mutedForeground,
+                        xRange = folderLeft until folderLeft + column,
+                        yRange = y..y,
+                    )
+                }
+                listOf(slot(folderLeft, column), slot(12.dp.roundToPx(), 20.dp.roundToPx()))
             }
         fun toggle(expand: Boolean) {
             val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse

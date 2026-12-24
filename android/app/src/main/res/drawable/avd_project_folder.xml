@@ -1,23 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adapted from Material Symbols Outlined folder and folder_open. Apache-2.0 in assets/licenses.
-     The front retraces the back at rest and flattens at 40% of the fold. Both share a fixed
-     80-unit stroke. Compose applies easing once when it seeks this linear timeline. -->
+<!-- Adapted from Lucide folder and folder-open (ISC license in assets/licenses).
+     Trace the front cover from its lower-left tip, then the base and fixed back tab.
+     The cover starts flush, levels at 40%, then lifts its tip away from the base.
+     Keep matching path commands and linear segments. Compose seeks with the disclosure spring. -->
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt">
     <aapt:attr name="android:drawable">
         <vector
-            android:width="24dp"
-            android:height="24dp"
-            android:viewportWidth="960"
-            android:viewportHeight="960">
+            android:width="20dp"
+            android:height="20dp"
+            android:viewportWidth="24"
+            android:viewportHeight="24">
             <path
                 android:name="folder"
                 android:fillColor="@android:color/transparent"
                 android:strokeColor="@android:color/black"
-                android:strokeWidth="80"
-                android:strokeLineCap="butt"
-                android:strokeLineJoin="miter"
-                android:pathData="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L800,760C822.09,760 840,742.09 840,720L840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720" />
+                android:strokeWidth="2"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:pathData="M2,18L2,5A2,2 0 0,1 4,3H7.93c0.673,0 1.3,0.338 1.67,0.9l0.81,1.2c0.374,0.568 1.01,0.907 1.69,0.9H20a2,2 0 0,1 2,2L22,18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.93a2,2 0 0,1 1.67,0.9l0.81,1.2a2,2 0 0,0 1.69,0.9H20a2,2 0 0,1 2,2V8" />
         </vector>
     </aapt:attr>
     <target android:name="folder">
@@ -26,17 +27,38 @@
                 <objectAnimator
                     android:propertyName="pathData"
                     android:valueType="pathType"
-                    android:duration="100"
+                    android:duration="50"
                     android:interpolator="@android:interpolator/linear"
-                    android:valueFrom="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L800,760C822.09,760 840,742.09 840,720L840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720"
-                    android:valueTo="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L784.08,760C804.402,760 821.372,744.618 823.404,724.596L858.496,358C858.496,350.16 852.336,344 844.496,344L482,344L370,344L214,344C206.16,344 200,350.16 200,358L148,736" />
+                    android:valueFrom="M2,18L2,5A2,2 0 0,1 4,3H7.93c0.673,0 1.3,0.338 1.67,0.9l0.81,1.2c0.374,0.568 1.01,0.907 1.69,0.9H20a2,2 0 0,1 2,2L22,18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.93a2,2 0 0,1 1.67,0.9l0.81,1.2a2,2 0 0,0 1.69,0.9H20a2,2 0 0,1 2,2V8"
+                    android:valueTo="M2.16,18.379L3.346,7.08A2,2 0 0,1 5.283,5.3H7.93c0.673,0 1.3,0.169 1.67,0.45l0.81,0.6c0.374,0.284 1.01,0.453 1.69,0.45H20a2,2 0 0,1 1.988,2.1L21.68,18.1A2,2 0 0,1 19.69,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.924a2,2 0 0,1 1.674,0.9l0.81,1.2a2,2 0 0,0 1.686,0.9H19.902a2,2 0 0,1 2,2V8.182" />
                 <objectAnimator
                     android:propertyName="pathData"
                     android:valueType="pathType"
-                    android:duration="150"
+                    android:duration="50"
                     android:interpolator="@android:interpolator/linear"
-                    android:valueFrom="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L784.08,760C804.402,760 821.372,744.618 823.404,724.596L858.496,358C858.496,350.16 852.336,344 844.496,344L482,344L370,344L214,344C206.16,344 200,350.16 200,358L148,736"
-                    android:valueTo="M840,320C840,297.91 822.09,280 800,280L463.43,280L383.43,200L160,200C137.91,200 120,217.91 120,240L120,720C120,742.09 137.91,760 160,760L760.2,760C777.87,760 793.43,748.41 798.51,731.49L886.24,440C859,440 829,440 800,440L500,440L410,440L367,440C324,440 300,440 286,440L190,760" />
+                    android:valueFrom="M2.16,18.379L3.346,7.08A2,2 0 0,1 5.283,5.3H7.93c0.673,0 1.3,0.169 1.67,0.45l0.81,0.6c0.374,0.284 1.01,0.453 1.69,0.45H20a2,2 0 0,1 1.988,2.1L21.68,18.1A2,2 0 0,1 19.69,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.924a2,2 0 0,1 1.674,0.9l0.81,1.2a2,2 0 0,0 1.686,0.9H19.902a2,2 0 0,1 2,2V8.182"
+                    android:valueTo="M2.64,18.41L4.57,9.18A2,2 0 0,1 6.448,7.6H7.93c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.976,2.2L21.36,18.2A2,2 0 0,1 19.38,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.918a2,2 0 0,1 1.678,0.9l0.81,1.2a2,2 0 0,0 1.682,0.9H19.618a2,2 0 0,1 2,2V8.424" />
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:duration="50"
+                    android:interpolator="@android:interpolator/linear"
+                    android:valueFrom="M2.64,18.41L4.57,9.18A2,2 0 0,1 6.448,7.6H7.93c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.976,2.2L21.36,18.2A2,2 0 0,1 19.38,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.918a2,2 0 0,1 1.678,0.9l0.81,1.2a2,2 0 0,0 1.682,0.9H19.618a2,2 0 0,1 2,2V8.424"
+                    android:valueTo="M3.44,17.802L5.67,9.8A2,2 0 0,1 7.496,8.4H8.367c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.964,2.3L21.04,18.3A2,2 0 0,1 19.07,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.912a2,2 0 0,1 1.682,0.9l0.81,1.2a2,2 0 0,0 1.678,0.9H19.176a2,2 0 0,1 2,2V8.782" />
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:duration="50"
+                    android:interpolator="@android:interpolator/linear"
+                    android:valueFrom="M3.44,17.802L5.67,9.8A2,2 0 0,1 7.496,8.4H8.367c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.964,2.3L21.04,18.3A2,2 0 0,1 19.07,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.912a2,2 0 0,1 1.682,0.9l0.81,1.2a2,2 0 0,0 1.678,0.9H19.176a2,2 0 0,1 2,2V8.782"
+                    android:valueTo="M4.56,16.363L6.646,10.44A2,2 0 0,1 8.427,9.2H8.803c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.952,2.4L20.72,18.4A2,2 0 0,1 18.76,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.906a2,2 0 0,1 1.686,0.9l0.81,1.2a2,2 0 0,0 1.674,0.9H18.618a2,2 0 0,1 2,2V9.298" />
+                <objectAnimator
+                    android:propertyName="pathData"
+                    android:valueType="pathType"
+                    android:duration="50"
+                    android:interpolator="@android:interpolator/linear"
+                    android:valueFrom="M4.56,16.363L6.646,10.44A2,2 0 0,1 8.427,9.2H8.803c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.952,2.4L20.72,18.4A2,2 0 0,1 18.76,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.906a2,2 0 0,1 1.686,0.9l0.81,1.2a2,2 0 0,0 1.674,0.9H18.618a2,2 0 0,1 2,2V9.298"
+                    android:valueTo="M6,14L7.5,11.1A2,2 0 0,1 9.24,10H9.24c0.673,0 1.3,0 1.67,0l0.81,0c0.374,0 1.01,0 1.69,0H20a2,2 0 0,1 1.94,2.5L20.4,18.5A2,2 0 0,1 18.45,20H4A2,2 0 0,1 2,18V5A2,2 0 0,1 4,3H7.9a2,2 0 0,1 1.69,0.9l0.81,1.2a2,2 0 0,0 1.67,0.9H18a2,2 0 0,1 2,2V10" />
             </set>
         </aapt:attr>
     </target>

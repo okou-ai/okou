@@ -920,8 +920,9 @@ and without cached chats, along with late access removal.
 Shared font bytes/licenses are sourced from `ios/Okou/Resources/Fonts` during
 the build; the app does not keep a second font copy in source. Its launcher
 vector retains the geometry from `ios/Assets/AppIcon.svg`. App controls use
-locally packaged [Material Symbols Outlined](../docs/android/android-development.md#interface-icons)
-and ship their license under `assets/licenses`.
+locally packaged [Lucide icons](../docs/android/android-development.md#interface-icons).
+Launcher shortcuts use Material Symbols Outlined. Both licenses ship under
+`assets/licenses`.
 
 ## CI and Distribution
 

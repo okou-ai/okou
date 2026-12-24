@@ -141,11 +141,13 @@ decorative.
 
 Use the [shared Project expansion
 timing](../shared/motion.md#timing-curves-and-reduced-motion) for the child list
-height and both header icons. As the list opens, the folder's front cover folds
-out from the stationary tab and the chevron turns from the reading direction to
-down. Both return with the list on collapse. Keep the folder strokes the same
-width throughout, allowing the edges to overlap. Show restored Projects in their
-saved state immediately.
+height and both header icons. The Lucide `folder` opens into `folder-open`.
+With the back tab and baseline fixed, the front cover pivots out from the
+bottom. Its top edge levels about 40% into the fold, then the lower-left tip
+lifts to reveal the gap in the open glyph. Keep the rounded strokes the same
+width throughout, allowing the edges to overlap. The chevron turns from the
+reading direction to down. Both icons retrace their motion on collapse. Show
+restored Projects in their saved state immediately.
 
 An expanded Project without chats (after list confirmation, counting provisional
 children as content) says so in its [empty line](#loading-and-empty-states). Its
@@ -393,6 +395,8 @@ all as read`, divider, `New project`), For You first and `Show all chats` last
   at the threshold, haptics, and Undo rollback.
 - Check that the folder, chevron and child list move together in LTR and RTL,
   reverse smoothly on a second tap, and settle immediately with reduced motion.
+  The folder tab and baseline must stay in place as the cover flips, including
+  the first and last frames.
 - Verify Project create/rename/reorder/archive/delete and `Create and move`
   failure recovery, focus restoration, and narrow/`200%` font wrapping.
 - Verify status selection, replacement and removal from both menus, including
