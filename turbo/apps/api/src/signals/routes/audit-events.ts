@@ -3,6 +3,7 @@ import {
   CONNECTOR_AUDIT_HISTORY_ACTIONS,
   REMOTE_DEVICE_AUDIT_HISTORY_ACTIONS,
 } from "@okouai/api-contracts/validators/audit-events";
+import { computerUseHostKindSchema } from "@okouai/api-contracts/validators/computer-use";
 import { alias } from "drizzle-orm/pg-core";
 import { array, object, uuid } from "zod";
 import { command } from "ccstate";
@@ -38,6 +39,7 @@ import { queryOf } from "../context/request";
 import { setResHeader$ } from "../context/hono";
 import { db$, type ReadonlyDb } from "../external/db";
 import { loadOrgPlanCapabilities$ } from "../services/org-plan-entitlement-read.service";
+import { ownedConnection } from "../services/remote-device-directory";
 import type { RouteEntry } from "../route-entry";
 
 const grantDetailsSchema = auditDetailsSchema.required({ permissions: true });
@@ -280,10 +282,9 @@ const list$ = command(async ({ get, set }, signal: AbortSignal) => {
     .leftJoin(
       computerUseHosts,
       and(
-        eq(auditEvents.connectionKind, "desktop"),
+        inArray(auditEvents.connectionKind, computerUseHostKindSchema.options),
         eq(computerUseHosts.id, auditEvents.connectionId),
-        eq(computerUseHosts.orgId, owner.orgId),
-        eq(computerUseHosts.userId, owner.userId),
+        ownedConnection(owner),
       ),
     )
     .leftJoin(

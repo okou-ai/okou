@@ -103,9 +103,14 @@ corners, hairline gray-400 border, no cell
 dividers, `bodyLarge` cells, `13 × 6dp` padding, SemiBold header row on the
 selected state layer, every second body row on the hover state layer, Find
 `SecondaryContainer` highlight above alternating fills). Give columns their
-natural width while the table fits the page. A wider table shares up to `1.5`
-page widths between its columns and never narrows one below its longest word
-(up to `160dp`), its inline image or its artifact card.
+natural width while the table fits the page. When the natural total exceeds the
+page width, keep each column at or above its floor—the widest of its readable
+minimum (`80dp`), its longest unbreakable Latin word, identifier, number, or URL
+(up to `160dp`), its inline image, or its artifact card, capped by the column’s
+natural width—while letting CJK/ideographic text wrap across lines. Fit the
+table within the page width by sharing remaining space proportionally whenever
+column floors fit the page, and scroll horizontally only when the column floors
+themselves exceed the page width.
 
 A table has no header bar. In interactive replies (including provisional
 first-send replies) and Markdown document previews TalkBack offers `Copy table`
@@ -136,8 +141,9 @@ Personal Instructions, and workflow editors.
   height throughout each group. Limit portraits and squares to `400dp` wide
   and landscapes to `480dp`. Panoramas at least twice as wide as tall can use
   the available width, with a minimum frame height of one eighth of its width.
-  Fit the picture inside its rounded corners without a surrounding border.
-  For pages taller than a `9:16` preview, show the top and open the full page
+  Align the picture to the start of the frame and round the picture corners
+  without a surrounding border. Fit phone screenshots up to `9:20` in full.
+  For taller pages, show the top of a `9:20` preview and open the full page
   on tap. Apply these height limits before comparing previews.
   Use a small preview while the selected image loads. A single item has no
   thumbnail row or extra space. When a second distinct item joins the group,

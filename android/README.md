@@ -347,7 +347,7 @@ after upgrading can start at the default position.
 
 Use JDK 21, Python 3.9+, curl and unzip on Linux/macOS. The build targets JVM 17.
 Versions are pinned in `gradle/libs.versions.toml` and
-`gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.3, Kotlin/Compose compiler
+`gradle/wrapper/gradle-wrapper.properties`: Gradle 9.9.4, Kotlin/Compose compiler
 2.5.0, AGP 9.5.3 with built-in Kotlin, Compose BOM 2026.12.00 and Clerk 1.5.3.
 Compile SDK is 37.2 and build tools are 37.0.0. The app targets API 37 and supports API 28
 (Android 9). Java 21 runs the build; app bytecode targets JVM 17.
@@ -367,7 +367,7 @@ bash android/scripts/setup-sdk.sh
 bash android/scripts/setup-sdk.sh --accept-licenses
 ```
 
-The script downloads checksum-verified command-line tools `13114758` and installs
+The script downloads checksum-verified command-line tools `17093898` and installs
 `platforms;android-37.2`, `build-tools;37.0.0`, and platform-tools. It installs no
 emulator, system image, NDK, IDE, Java, or global shell-profile changes. Set
 `ANDROID_HOME` for an existing/custom SDK; otherwise setup/check default to
@@ -387,7 +387,7 @@ targets and locked dependencies. Kotlin compilation and JVM tests do not need
 the native build.
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
+"$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
 ```
 
 The computer viewer and the restricted Node host use one
@@ -867,7 +867,7 @@ To run the smoke locally on Linux x64, set up the SDK, install the emulator
 packages and run the helper from `android/`:
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+"$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
   emulator 'system-images;android-35;google_apis;x86_64'
 bash scripts/test-release.sh
 ```
@@ -944,11 +944,16 @@ configuration. Only `arm64-v8a` libraries go into the Release APK.
 The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<abi>-<inputs>.so.zst` under
 the 14-day lifecycle rule, keyed by ABI and build inputs (including
-Cargo configuration files). The key includes the full parsed Cargo lockfile except for
-the versions of unreferenced local packages such as `runner`. It always retains the
-`okou-node-android` version. A dependency with a version or source qualifier protects
-every package of that name. This normalization runs in memory only. Native builds
-use the original lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
+Cargo configuration files). The key traverses `crates/Cargo.lock` from
+`okou-node-android` along non-dev workspace dependencies (normal, build and
+target-scoped dependencies declared in workspace manifests, plus transitive
+external lockfile dependencies), so version or dependency changes in unrelated
+workspace crates (such as `runner-*`, `guest-*` or `api-contracts`) and
+dev-only crates (`cli-test-support`, `raw-http-test-support`, etc.) preserve
+the key while retaining versions and lock entries for `okou-node-android`,
+`okou-node`, `ably-subscriber` and all reachable non-dev dependencies. This
+normalization runs in memory only. Native builds use the original manifests and
+lockfile with `--locked`. Writable callers publish with `If-None-Match: *`
 for first-writer-wins immutability so PRs, merge groups, main pushes, captures
 and releases share built libraries across refs. A missing or expired object,
 failed download or invalid archive triggers a clean build with the pinned NDK.
@@ -1069,7 +1074,10 @@ an ancestor of `main` or the head of a non-Dependabot repository branch
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
-`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH=true`, and
+`OKOU_GRADLE_REMOTE_CACHE_URL`, `OKOU_GRADLE_REMOTE_CACHE_PUSH` (`true` for
+single-instance jobs and shard `0` when `SHARD_INDEX` is unset, empty, or `0`;
+`false` for non-zero parallel test shards so they read shared cache entries
+without racing on duplicate `PutObject` writes), and
 (except on `main` `instrumentation` shard 0, which publishes `dependencies-v2`
 with canonical `mavenCentral()` metadata) `OKOU_MAVEN_CENTRAL_MIRROR_URL` to
 subsequent steps so Gradle and test subprocesses never receive R2 credentials.

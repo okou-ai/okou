@@ -7,6 +7,9 @@ final class RemoteSurface: NSView {
   var viewport = DesktopViewport() { didSet { needsLayout = true } }
   var panning = false
   private var lastPoint: CGPoint?
+  private var cursor: NSCursor? {
+    didSet { window?.invalidateCursorRects(for: self) }
+  }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -30,7 +33,26 @@ final class RemoteSurface: NSView {
 
   override func layout() {
     super.layout()
-    video.frame = mapping?.frame ?? bounds
+    let frame = mapping?.frame ?? bounds
+    if video.frame != frame {
+      video.frame = frame
+      if cursor != nil { window?.invalidateCursorRects(for: self) }
+    }
+  }
+
+  override func resetCursorRects() {
+    super.resetCursorRects()
+    guard let cursor, focused else { return }
+    let rect = video.frame.intersection(visibleRect)
+    if !rect.isEmpty { addCursorRect(rect, cursor: cursor) }
+  }
+
+  private func updateCursor() {
+    if focused {
+      input?.trackCursor { [weak self] in self?.cursor = $0 }
+    } else {
+      input?.trackCursor(nil)
+    }
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -88,6 +110,7 @@ final class RemoteSurface: NSView {
       window.firstResponder === self || window.makeFirstResponder(self)
     else { return }
     engaged = true
+    updateCursor()
     installCapture()
   }
 
@@ -97,6 +120,7 @@ final class RemoteSurface: NSView {
   // Only a new interaction with the canvas should reclaim the keyboard.
   func suspend() {
     engaged = false
+    updateCursor()
     resetCapture()
     reportTarget()
   }
@@ -117,6 +141,7 @@ final class RemoteSurface: NSView {
   }
 
   func updateCapture(controlling: Bool, hand: Bool, target: ViewerShortcutTarget) {
+    defer { updateCursor() }
     guard capturing != controlling || hand != panning || target != self.target else { return }
     resetCapture()
     capturing = controlling

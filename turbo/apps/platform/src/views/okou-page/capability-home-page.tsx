@@ -397,7 +397,7 @@ function CapabilityHomeOverview({
   readonly signals: ComposerSignals;
   readonly heading?: ReactNode;
   readonly templatePages: boolean;
-  readonly holidayTemplates: boolean;
+  readonly holidayTemplates: ReturnType<typeof useHolidayTemplates>;
 }) {
   const cardsRowClass =
     heading === undefined
@@ -414,7 +414,7 @@ function CapabilityHomeOverview({
             heading !== undefined && "row-start-1",
           )}
         >
-          <HolidayTemplateEntry signals={signals} />
+          <HolidayTemplateEntry signals={signals} mode={holidayTemplates} />
         </div>
       )}
       <div
@@ -449,7 +449,8 @@ export function CapabilityHomeContent({
   const templatePages = useTemplatePages();
   const holidayTemplates = useHolidayTemplates();
   const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
-  const holidayPage = holidayTemplates && holidayOpen && selected === "website";
+  const holidayPage =
+    holidayTemplates !== undefined && holidayOpen && selected === "website";
   const createPage = templatePages && isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
@@ -502,12 +503,16 @@ export function CapabilityHomeContent({
             hasHeading: heading !== undefined,
             holidayPage,
             open,
-            holidayTemplates,
+            holidayTemplates: holidayTemplates !== undefined,
           }),
         )}
       >
         {holidayPage ? (
-          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
+          <HolidayTemplatePage
+            signals={signals}
+            mode={holidayTemplates}
+            closeButton={closeButton}
+          />
         ) : selected === null ? (
           <CapabilityHomeOverview
             signals={signals}

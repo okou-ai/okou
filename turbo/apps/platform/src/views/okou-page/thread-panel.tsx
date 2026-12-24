@@ -343,6 +343,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
 
 export function MailPanel({ target }: { target: MailPanelTarget }) {
   const close = useSet(closeMailPanel$);
+  const session = useGet(authenticatedSessionKey$);
   return target.type === "email-batch" ? (
     <MailDraftBatchPanel
       key={target.signals.batchId}
@@ -350,7 +351,14 @@ export function MailPanel({ target }: { target: MailPanelTarget }) {
       onClose={close}
     />
   ) : (
-    <ThreadMailDraftPanel target={target} />
+    <ThreadMailDraftPanel
+      key={JSON.stringify([
+        session,
+        target.threadId,
+        target.signals.mailDraftId,
+      ])}
+      target={target}
+    />
   );
 }
 

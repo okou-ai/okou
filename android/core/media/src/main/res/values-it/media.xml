@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">Comprimi anteprima</string>
     <string name="artifact_preview_expand">Espandi anteprima</string>
     <string name="artifact_preview_loading">Caricamento anteprima…</string>
+    <string name="artifact_details_access">Accesso</string>
     <string name="artifact_preview_only">Solo anteprima</string>
     <string name="artifact_preview_source_unavailable">Origine non disponibile</string>
     <string name="artifact_preview_unavailable">Impossibile caricare l’anteprima al momento</string>

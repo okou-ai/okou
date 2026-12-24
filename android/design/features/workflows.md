@@ -6,7 +6,7 @@ Host the workflow catalog inside the `Workflows` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching name,
 purpose, or command), [segmented directory
 rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `list-filter` [secondary-filter
 menu](../shared/components.md#search-bars-and-filters).
@@ -188,7 +188,7 @@ a private workflow. Editable workflows expose metadata editing (keeping display
 name separate from command): verbatim display name (`<= 256` chars), optional
 purpose (`<= 1,024` chars), and optional raw-text instructions in a multiline
 `OutlinedTextField` (including Markdown image syntax). Follow
-[shared editing and discard rules](../shared/state-and-feedback.md#editing-and-saving),
+[shared editing and discard rules](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving),
 showing field errors on blur or keyboard confirm and keeping `Save` disabled
 while invalid.
 

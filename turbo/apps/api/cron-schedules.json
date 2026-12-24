@@ -1,4 +1,5 @@
 {
+  "/api/cron/sync-service-status": "*/3 * * * *",
   "/api/cron/reconcile-image-generations": "* * * * *",
   "/api/cron/process-background-jobs": "* * * * *",
   "/api/cron/process-gmail-send-queue": "* * * * *",

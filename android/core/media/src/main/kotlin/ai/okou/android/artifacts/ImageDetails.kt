@@ -69,6 +69,7 @@ internal fun readImageDetails(
     file: File?,
     knownSize: Long?,
     svgPreview: Boolean = false,
+    previewOnly: Boolean = false,
 ): ImageDetails {
     val locale = context.resources.configuration.locales[0]
     val original = file?.takeIf { it.isFile && it.canRead() }
@@ -133,6 +134,14 @@ internal fun readImageDetails(
             }
         }
         info?.colorSpace?.let { add(ImageDetail(R.string.image_details_color, it)) }
+        if (previewOnly) {
+            add(
+                ImageDetail(
+                    R.string.artifact_details_access,
+                    context.getString(R.string.artifact_preview_only),
+                ),
+            )
+        }
     }
 
     val sections = buildList {

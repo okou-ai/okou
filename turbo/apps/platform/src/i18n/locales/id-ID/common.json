@@ -585,6 +585,7 @@
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Node mandiri",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
     },
-    "deletedMarker": "Dihapus",
     "description": "Pemeriksaan identitas, izin konektor, akun, dan akses perangkat Anda di ruang kerja ini.",
     "detail": {
       "access": "Akses",
@@ -657,7 +657,7 @@
       "allEvents": "Semua peristiwa",
       "allResources": "Semua sumber daya",
       "clearRunFilter": "Hapus filter run",
-      "deletedResourceOption": "{{name}} (Dihapus)",
+      "deletedResourceOption": "Dihapus · {{name}}",
       "eventLabel": "Peristiwa",
       "resourceLabel": "Konektor atau perangkat",
       "runChip": "Run {{id}}",
@@ -1793,6 +1793,8 @@
         "createDraft": "Buat draf email",
         "createFilter": "Buat filter",
         "createLabel": "Buat label",
+        "forwardAllowed": "Penerusan diizinkan",
+        "forwardEmail": "Teruskan email",
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
         "readConversation": "Baca percakapan email",
@@ -1954,10 +1956,13 @@
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Hubungkan dan buat",
-      "create": "Buat pemicu",
-      "created": "Pemicu Gmail dibuat",
+      "authorize": "Hubungkan dan pantau",
+      "create": "Pantau kotak masuk ini",
+      "created": "Pemantauan disiapkan",
       "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "inbox": "Kotak masuk",
+      "inboxAddress": "alamat kotak masuk ini",
+      "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {
@@ -1973,6 +1978,7 @@
       },
       "cardPrompt": "Bantu saya menyesuaikan desain Natal ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "cards": "Buat kartu",
+      "christmas": "Natal",
       "fill": "Isi contoh",
       "fireworks": {
         "description": "Hiasi langit dengan kembang api, foto, dan harapan.",
@@ -1980,6 +1986,27 @@
         "title": "Kembang api harapan"
       },
       "hint": "Apa yang ingin Anda ubah?",
+      "holidayTitle": "Studio Perayaan",
+      "newYear": "Tahun Baru",
+      "newYearCardPrompt": "Bantu saya menyesuaikan desain Tahun Baru ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Putar kapsul keberuntungan 2027",
+          "sample": "Sesuaikan mesin keberuntungan ini untuk pesta tim kami dengan lelucon khas dan kartu emas 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Usap kaca untuk kembang api Paris",
+          "sample": "Ubah etalase kristal Paris ini menjadi toko hadiah Tahun Baru untuk studioku dengan kartu segel lilin.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Bidik 2-0-2-7 untuk multiball",
+          "sample": "Buat permainan pinball Tahun Baru untuk teman-temanku dengan nama kami di bumper dan tiket skor tertinggi.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Studio Tahun Baru",
       "open": "Buka situs",
       "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
       "request": "Permintaan Anda",
@@ -2207,6 +2234,7 @@
         "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
         "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
         "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
+        "resultWithSkipped": "{{summary}} · {{skipped}} dilewati",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",
@@ -2231,6 +2259,7 @@
       "reconnectProvider": "Sambungkan ulang {{provider}}",
       "reconnectToAccess": "Sambungkan ulang {{provider}} untuk mengakses email: {{subject}}",
       "refreshStatus": "Perbarui status",
+      "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
       "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
@@ -2241,6 +2270,7 @@
         "sending": "Mengirim",
         "sent": "Terkirim"
       },
+      "switchFailed": "Tidak dapat beralih ruang kerja. Coba lagi.",
       "toRecipients": "Ke: {{recipients}}",
       "unavailable": "Email ini tidak lagi tersedia."
     },
@@ -5249,7 +5279,6 @@
     "deleteTitle": "Hapus proyek?",
     "deletingThreads": "Menghapus…",
     "description": "Kelompokkan percakapan yang berkaitan.",
-    "empty": "Belum ada chat",
     "expand": "Luaskan",
     "fromChat": "Buat proyek dari chat ini",
     "hidePath": "Sembunyikan jalur",
@@ -6890,9 +6919,6 @@
       "workflow": "Alur kerja",
       "workflows": "Alur kerja"
     },
-    "createDialog": {
-      "createWorkflow": "Buat alur kerja"
-    },
     "detail": {
       "access": {
         "editorHelp": "Anggota dapat mengedit konten dan file",
@@ -7021,7 +7047,6 @@
     "workspace": {
       "copyDescription": "Buat alur kerja pribadi Anda di ruang kerja ini. Hanya otomatisasi Anda yang disalin.",
       "copyExists": "Anda sudah memiliki alur kerja pribadi dengan nama ini. Buka untuk melanjutkan.",
-      "createDescription": "Buat alur kerja bersama Okou pribadi Anda di ruang kerja ini.",
       "descriptionHelp": "Beri tahu Okou kapan menggunakan alur kerja ini.",
       "makePrivateCopy": "Buat salinan pribadi",
       "openPrivateCopy": "Buka salinan pribadi",

@@ -14,6 +14,8 @@ final class MessageArtifactPreviewRead: Identifiable {
     var htmlExpiresAt: Date?
     var text: ArtifactTextContent?
     var zipArchive: ArtifactZipArchive?
+    var zipLimit: ArtifactZipLimit?
+    var downloadAllowed = true
 
     func image(_ direction: Int) -> ChatArtifact? {
       guard let index = images.firstIndex(where: { $0.id == artifact.id }),
@@ -183,15 +185,38 @@ final class MessageArtifactPreviewRead: Identifiable {
       return Content(artifact: resolved.artifact, images: group, contentURL: resolved.contentURL)
     }
     let kind = resolved.artifact.kind
+    if kind == .zip {
+      return try await loadArchive(resolved, images: group)
+    }
     let isText = [.markdown, .text, .json, .csv].contains(kind)
     let (downloaded, file) = try await service.download(
       resolved, maximumSize: isText ? 2 * 1024 * 1024 : ChatAttachment.maximumSize)
     let text = isText ? try await ArtifactTextReader.shared.read(file, kind: kind) : nil
-    let zipArchive =
-      kind == .zip ? try await ArtifactZipReader.shared.readArchive(at: file.url) : nil
     try Task.checkCancellation()
-    return Content(
-      artifact: downloaded, images: group, file: file, text: text, zipArchive: zipArchive)
+    return Content(artifact: downloaded, images: group, file: file, text: text)
+  }
+
+  private func loadArchive(_ resolved: ChatArtifactResolution, images: [ChatArtifact]) async throws
+    -> Content
+  {
+    let limit = ArtifactZipReader.maximumBytes
+    var content = Content(
+      artifact: resolved.artifact, images: images, downloadAllowed: resolved.downloadAllowed)
+    do {
+      if let size = resolved.artifact.size, size > limit { throw ArtifactZipLimit.archiveTooLarge }
+      let (access, file) = try await service.previewArchive(resolved, maximumSize: limit)
+      content = Content(
+        artifact: access.artifact, images: images, downloadAllowed: access.downloadAllowed)
+      var archive = try await ArtifactZipReader.shared.readArchive(at: file.url)
+      archive.previewFile = file
+      content.zipArchive = archive
+      if access.downloadAllowed { content.file = file }
+    } catch let reason as ArtifactZipLimit {
+      content.zipLimit = reason
+    } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
+      content.zipLimit = .archiveTooLarge
+    }
+    return content
   }
 
   func start() throws {

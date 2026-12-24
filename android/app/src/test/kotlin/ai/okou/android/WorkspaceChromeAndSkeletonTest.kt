@@ -16,6 +16,9 @@ import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.resourceHistory
 import ai.okou.android.chat.ChatListUiState
+import ai.okou.android.chat.ComposerMentionTarget
+import ai.okou.android.chat.ComposerSkill
+import ai.okou.android.chat.ComposerSkills
 import ai.okou.android.chat.ComposerWorkflowPickerContent
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
@@ -23,6 +26,8 @@ import ai.okou.android.chat.ConversationProjectSubtitle
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.SkillProject
+import ai.okou.android.chat.SkillSuggestions
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.projectEvents
 import ai.okou.android.chat.rememberComposerSuggestionPickerState
@@ -101,6 +106,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -109,6 +115,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -401,6 +408,17 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         val updated = alpha.copy(displayName = "Updated workflow")
         val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
         val currentRows = AtomicReference(listOf(unrelated, alpha))
+        val project = SkillProject(CHAT_PROJECT, "host", "/project")
+        val skill =
+            ComposerSkill(
+                ComposerMentionTarget.WorkspaceSkill(
+                    CHAT_PROJECT,
+                    "deploy-now",
+                    "deploy-now/SKILL.md",
+                    "workspace",
+                ),
+            )
+        var skills by mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.Main.immediate)
         val ime = TestImeController()
@@ -432,6 +450,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                         ComposerWorkflowPickerContent(
                             catalog = catalog,
                             pickerState = pickerState,
+                            skills = SkillSuggestions(project, skills),
                             select = {},
                         )
                     }
@@ -455,11 +474,18 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             compose.runOnIdle {
                 // Removing another command must not reset the committed result during composition.
                 currentRows.set(listOf(updated))
+                skills = ComposerSkills.Loaded(listOf(skill))
                 catalog.refresh()
             }
             awaitCatalogIdle { catalog.state.value.snapshot?.workflows == listOf(updated) }
             assertDisplayed("/deploy-alpha", "Alpha workflow")
             assertMissing("Updated workflow")
+            // Outside a sheet, only one row fits. Check the second row in the viewport.
+            val results = node(hasScrollToIndexAction())
+            results.performScrollToIndex(1)
+            assertDisplayed("Loading skills")
+            assertMissing("/deploy-now")
+            results.performScrollToIndex(0)
             compose.runOnIdle { remountGeneration++ }
             awaitCatalogIdle {
                 nodeCount(hasText("Updated workflow")) == 1
@@ -474,6 +500,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             awaitCatalogIdle()
             compose.runOnIdle {
                 currentRows.set(listOf(unrelated, latest))
+                skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
                 catalog.refresh()
             }
             awaitCatalogIdle {
@@ -481,8 +508,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             }
             assertDisplayed("Updated workflow")
             assertMissing("Latest workflow")
+            results.performScrollToIndex(1)
+            assertDisplayed("/deploy-now")
+            assertMissing("New detail")
             compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
             waitExists(hasText("Latest workflow"), 5_000)
+            results.performScrollToIndex(1)
+            assertDisplayed("New detail")
         } finally {
             scope.cancel()
         }

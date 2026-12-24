@@ -198,7 +198,6 @@ fun VideoViewerPage(
                 thumbnail = source.thumbnail,
                 problem = preview?.problem,
                 unsupported = preview?.content == ArtifactContent.Unsupported,
-                previewOnly = preview?.access?.previewOnly == true,
                 isAvatar = preview?.item?.kind == ArtifactKind.Avatar,
                 readStartedAt = preview?.readStartedAt,
                 onRenewMediaAccess = source.renewMediaAccessAction(),

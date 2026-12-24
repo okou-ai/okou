@@ -375,6 +375,16 @@ function createReadInputForSubmissionCommand(
   compositionGate: CompositionGate,
 ) {
   return command((_context, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (
+      compositionGate.isComposing() &&
+      !editor.isDestroyed &&
+      editor.isFocused
+    ) {
+      // Mobile WebKit taps on Send do not focus the button or blur the
+      // contenteditable surface, so explicitly blur to commit active IME text.
+      editor.view.dom.blur();
+    }
     return compositionGate.runWhenSettled(() => {
       return {
         prompt: workflowComposerDocToString(editor),

@@ -32,12 +32,16 @@ VERSION_LINE = re.compile(
     + SEMVER.encode()
     + rb"( // x-release-please-version)$"
 )
+LINT_STEP = "Lint owned Swift sources"
+RELEASE_STEP = "Save release check selection"
 TEST_STEP = "Build app and run isolated simulator tests"
 PACKAGE_STEP = "Run isolated Swift package tests"
 ARCHIVE_STEP = "Build unsigned device Release archive"
 NATIVE_RECEIPT = "Verify sea-mini-1 lint and both test suites"
 NATIVE_JOBS = {
     ARCHIVE_STEP: "build-archive",
+    RELEASE_STEP: "ci-gate-ios",
+    LINT_STEP: "swiftlint",
     TEST_STEP: "build-test",
     PACKAGE_STEP: "test-packages",
 }
@@ -83,6 +87,16 @@ def toolchain():
             "xcrun", "--sdk", "iphonesimulator", "--show-sdk-build-version"
         ),
         "architecture": platform.machine(),
+        "testDestination": os.environ["IOS_TEST_DESTINATION"],
+    }
+
+
+def pinned_toolchain():
+    return {
+        "xcode": os.environ["IOS_EXPECTED_XCODE"],
+        "deviceSDK": os.environ["IOS_EXPECTED_SDK_BUILD"],
+        "simulatorSDK": os.environ["IOS_EXPECTED_SDK_BUILD"],
+        "architecture": "arm64",
         "testDestination": os.environ["IOS_TEST_DESTINATION"],
     }
 
@@ -321,10 +335,25 @@ def main_queue_run(run, sha):
     )
 
 
+def successful_queue_runs(sha):
+    repository = os.environ["GITHUB_REPOSITORY"]
+    runs = json.loads(
+        command(
+            "gh",
+            "api",
+            f"repos/{repository}/actions/workflows/ios.yml/runs"
+            f"?head_sha={sha}&event=merge_group&status=success&per_page=100",
+        )
+    )["workflow_runs"]
+    for run in runs:
+        if main_queue_run(run, sha) and run["conclusion"] == "success":
+            yield run
+
+
 def release_pr_tests(base):
     """Verify prior main tests for release metadata without claiming a new SDK run.
 
-    The merge group still validates its actual toolchain before reusing tests.
+    The merge group independently checks the pinned toolchain and lint.
     Search bounded input-changing ancestors, not unrelated main commits.
     """
     base = command("git", "merge-base", base, "HEAD")
@@ -339,17 +368,7 @@ def release_pr_tests(base):
             continue
         if inputs(sha, {})["testInputSha256"] != target:
             continue
-        runs = json.loads(
-            command(
-                "gh",
-                "api",
-                f"repos/{repository}/actions/workflows/ios.yml/runs"
-                f"?head_sha={sha}&event=merge_group&status=success&per_page=100",
-            )
-        )["workflow_runs"]
-        for run in runs:
-            if not main_queue_run(run, sha) or run["conclusion"] != "success":
-                continue
+        for run in successful_queue_runs(sha):
             record = {
                 "repository": repository,
                 "commitSha": sha,
@@ -479,7 +498,7 @@ def job_pending(jobs, required_step):
 
 def matching_jobs(jobs, name):
     matches = [job for job in jobs if job["name"] == name]
-    if name == NATIVE_JOBS[ARCHIVE_STEP]:
+    if name in (NATIVE_JOBS[ARCHIVE_STEP], NATIVE_JOBS[RELEASE_STEP]):
         return matches
     alternatives = {"build-native-mini"}
     if name == NATIVE_JOBS[TEST_STEP]:
@@ -550,6 +569,8 @@ def github_record(record, required_step, *, hosted=False):
     # A failed publisher may be retried without rerunning its successful producer.
     producer = {
         ARCHIVE_STEP: "buildAttempt",
+        RELEASE_STEP: "runAttempt",
+        LINT_STEP: "lintAttempt",
         PACKAGE_STEP: "packageAttempt",
         TEST_STEP: "simulatorAttempt",
     }[required_step]
@@ -567,6 +588,8 @@ def github_record(record, required_step, *, hosted=False):
             raise ValueError("Expected an exact main release-please archive builder")
     elif not main_queue_run(run, sha):
         raise ValueError("Expected an exact main merge-group iOS builder")
+    if required_step == RELEASE_STEP and run["conclusion"] != "success":
+        raise ValueError("Release queue run did not succeed")
     job_name = NATIVE_JOBS[required_step]
     # The Jobs API can lag behind needs.*, including reporting job success
     # before step conclusions settle. Bound pending retries to seven minutes;
@@ -595,14 +618,14 @@ def github_record(record, required_step, *, hosted=False):
         raise ValueError(f"Builder did not pass {required_step}")
 
 
-def verify_evidence(evidence, target):
+def verify_evidence(evidence, target, *, hosted=False):
     if (
         evidence["version"] != 1
         or evidence["testInputSha256"] != target["testInputSha256"]
     ):
         raise ValueError("Test evidence does not match these inputs")
-    github_record(evidence, TEST_STEP)
-    github_record(evidence, PACKAGE_STEP)
+    for step in (TEST_STEP, PACKAGE_STEP, LINT_STEP):
+        github_record(evidence, step, hosted=hosted)
     actual = inputs(evidence["commitSha"], target["toolchain"])
     if (
         evidence["toolchain"] != target["toolchain"]
@@ -637,6 +660,13 @@ def receipt_name(target):
     return f"ios-queue-tests-{fingerprint}.json"
 
 
+def native_inputs():
+    target = json.loads(os.environ["IOS_SIMULATOR_INPUTS"])
+    if target != json.loads(os.environ["IOS_PACKAGE_INPUTS"]):
+        raise ValueError("Simulator and package test inputs differ")
+    return target
+
+
 def queue_receipt(work):
     """Record matching native inputs after the ordinary queue gate passes."""
     record = provenance()
@@ -646,9 +676,7 @@ def queue_receipt(work):
         or record["runAttempt"] != 1
     ):
         raise ValueError("Expected a first-attempt queue checkout")
-    target = json.loads(os.environ["IOS_SIMULATOR_INPUTS"])
-    if target != json.loads(os.environ["IOS_PACKAGE_INPUTS"]):
-        raise ValueError("Queue simulator and package inputs differ")
+    target = native_inputs()
     write_json(work / receipt_name(target), test_evidence(record, target))
 
 
@@ -661,7 +689,20 @@ def compare_main(sha):
     )["status"]
 
 
-def queue_evidence(target, selected_run):
+def ordinary_evidence(sha, run_id, target):
+    return test_evidence(
+        {
+            "version": 1,
+            "repository": os.environ["GITHUB_REPOSITORY"],
+            "commitSha": sha,
+            "runId": run_id,
+            "runAttempt": 1,
+        },
+        target,
+    )
+
+
+def queue_evidence(target):
     """Match the raw receipt digest without downloading data from other runs."""
     repo = os.environ["GITHUB_REPOSITORY"]
     name = receipt_name(target)
@@ -675,7 +716,6 @@ def queue_evidence(target, selected_run):
             or artifact["name"] != name
             or not source
             or not (source["head_branch"] or "").startswith("gh-readonly-queue/main/")
-            or (selected_run is not None and source["id"] != selected_run)
         ):
             continue
         sha, run_id = source["head_sha"], source["id"]
@@ -689,134 +729,134 @@ def queue_evidence(target, selected_run):
             or compare_main(sha) not in ("ahead", "identical")
         ):
             continue
-        evidence = test_evidence(
-            {
-                "version": 1,
-                "repository": repo,
-                "commitSha": sha,
-                "runId": run_id,
-                "runAttempt": 1,
-            },
-            target,
-        )
+        evidence = ordinary_evidence(sha, run_id, target)
         if artifact["digest"] != "sha256:" + digest(json_bytes(evidence)):
             raise ValueError("Queue test receipt digest mismatch")
         return evidence
     return None
 
 
-def prior_tests(work, target, *, wait_seconds=0, selected_run=None):
-    """Return verified evidence and whether it is already durable in R2."""
-    key = f"okou-ios/tests/{target['testInputSha256']}/evidence.json"
-    cached = work / "published-evidence.json"
-    published = Store().get(key, cached)
-    if published:
-        evidence = read_json(cached)
-    else:
-        # A pending predecessor may still land during queue validation.
-        deadline = time.monotonic() + wait_seconds
-        while True:
-            evidence = queue_evidence(target, selected_run)
-            if evidence is not None:
-                break
-            if (
-                time.monotonic() >= deadline
-                or compare_main(os.environ["MERGE_GROUP_BASE_SHA"]) != "behind"
-            ):
-                return None, False
-            time.sleep(min(10, max(0, deadline - time.monotonic())))
-    verify_evidence(evidence, target)
-    return evidence, published
+def resolve_tests(base):
+    """Preflight on Linux. Only an exact, landed first-attempt receipt can skip jobs."""
+    if os.environ["GITHUB_EVENT_NAME"] != "merge_group" or not release_only(base):
+        return
+    target = inputs("HEAD", pinned_toolchain())
+    evidence = queue_evidence(target)
+    if evidence is not None:
+        verify_evidence(evidence, target)
+        print(json.dumps(evidence, separators=(",", ":")))
 
 
-def resolve_tests(work, wait_seconds):
-    target = read_json(work / "inputs.json")
-    run_tests = True
-    if os.environ["GITHUB_EVENT_NAME"] == "merge_group" and release_only(
-        os.environ["MERGE_GROUP_BASE_SHA"]
+def release_receipt(work):
+    """Carry the exact gate decision to main without publishing from the queue."""
+    record = provenance()
+    if (
+        os.environ["GITHUB_EVENT_NAME"] != "merge_group"
+        or os.environ["GITHUB_SHA"] != record["commitSha"]
     ):
-        evidence, _ = prior_tests(work, target, wait_seconds=wait_seconds)
-        if evidence is not None:
-            write_json(work / "test-evidence.json", evidence)
-            print(
-                f"Verified {evidence['commitSha']} run {evidence['runId']} attempt {evidence['runAttempt']}"
-            )
-            run_tests = False
-    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        output.write(f"run_tests={str(run_tests).lower()}\n")
-    print(
-        "Run simulator tests"
-        if run_tests
-        else "Reuse exact-input main merge-group test evidence"
+        raise ValueError("Expected a release merge-group checkout")
+    reused = os.environ["IOS_REUSED_TESTS"]
+    if reused:
+        evidence = json.loads(reused)
+        record["baseSha"] = os.environ["MERGE_GROUP_BASE_SHA"]
+        if (
+            evidence["runAttempt"] != 1
+            or evidence["toolchain"] != pinned_toolchain()
+            or not re.fullmatch(r"[0-9a-f]{64}", evidence["testInputSha256"])
+        ):
+            raise ValueError("Invalid release check selection")
+    else:
+        evidence = test_evidence(record, native_inputs())
+        for name, variable in (
+            ("simulatorAttempt", "IOS_SIMULATOR_ATTEMPT"),
+            ("packageAttempt", "IOS_PACKAGE_ATTEMPT"),
+            ("lintAttempt", "IOS_LINT_ATTEMPT"),
+        ):
+            attempt = int(os.environ[variable])
+            if not 1 <= attempt <= record["runAttempt"]:
+                raise ValueError("Invalid producer attempt")
+            if attempt != record["runAttempt"]:
+                evidence[name] = attempt
+    write_json(
+        work / f"ios-release-checks-{record['runAttempt']}.json",
+        record | {"testEvidence": evidence},
     )
+
+
+def release_selection(sha):
+    """Read only the raw JSON uploaded by a successful gate for this exact entry."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    for run in successful_queue_runs(sha):
+        attempt, run_id = run["run_attempt"], run["id"]
+        name = f"ios-release-checks-{attempt}.json"
+        route = f"repos/{repo}/actions/runs/{run_id}/artifacts?name={name}"
+        artifacts = json.loads(command("gh", "api", route))["artifacts"]
+        matches = [a for a in artifacts if a["name"] == name and not a["expired"]]
+        if not matches:
+            continue
+        (artifact,) = matches
+        if not 0 < artifact["size_in_bytes"] <= 4096:
+            raise ValueError("Invalid release selection size")
+        raw = subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"]
+        )
+        if (
+            len(raw) != artifact["size_in_bytes"]
+            or artifact["digest"] != "sha256:" + digest(raw)
+        ):
+            raise ValueError("Release selection digest mismatch")
+        proof = json.loads(raw)
+        if (
+            proof["commitSha"] != sha
+            or proof["runId"] != run_id
+            or proof["runAttempt"] != attempt
+        ):
+            raise ValueError("Wrong release selection identity")
+        return proof
+    raise ValueError("Missing successful release queue selection")
+
+
+def verify_selection(proof, sha, target):
+    if proof["version"] != 1 or proof["commitSha"] != sha:
+        raise ValueError("Release validation does not match archive inputs")
+    github_record(proof, RELEASE_STEP)
+    evidence = proof["testEvidence"]
+    if "baseSha" in proof:
+        # The ordinary receipt may expire after the gate. Its selected run and
+        # inputs are preserved, and all three original steps must still verify.
+        source = evidence["commitSha"]
+        if (
+            not re.fullmatch(r"[0-9a-f]{40}", proof["baseSha"])
+            or not release_only(proof["baseSha"])
+            or type(evidence["runId"]) is not int
+            or evidence != ordinary_evidence(source, evidence["runId"], target)
+            or compare_main(source) not in ("ahead", "identical")
+        ):
+            raise ValueError("Invalid reused release checks")
+        run_id = evidence["runId"]
+        route = f"repos/{proof['repository']}/actions/runs/{run_id}/attempts/1"
+        if github_run(route)["conclusion"] != "success":
+            raise ValueError("Reused queue run did not succeed")
+    elif any(
+        evidence[key] != proof[key] for key in ("commitSha", "runId", "runAttempt")
+    ):
+        raise ValueError("Hosted checks must belong to the release queue run")
+    verify_evidence(evidence, target, hosted="baseSha" not in proof)
+    return evidence
 
 
 def release_validation(work, store, sha, target):
+    """Bind validation once, with the main archive's actual toolchain."""
     key = f"okou-ios/releases/{sha}/validation.json"
-    proof = required_object(store, key, work / "release-validation.json")
-    if (
-        proof["version"] != 1
-        or proof["commitSha"] != sha
-        or proof["testInputSha256"] != target["testInputSha256"]
-    ):
-        raise ValueError("Release validation does not match archive inputs")
-    github_record(proof, PACKAGE_STEP, hosted=True)
-    verify_evidence(proof["testEvidence"], target)
-    return proof["testEvidence"]
-
-
-def publish_tests(work):
-    if os.environ["GITHUB_EVENT_NAME"] != "merge_group":
-        raise ValueError("Only main merge groups can publish release tests")
-    target = read_json(work / "test-inputs.json")
-    if read_json(work / "package-inputs.json") != target:
-        raise ValueError("Simulator and package test inputs differ")
-    record = provenance()
-    for name, variable in (
-        ("simulatorAttempt", "IOS_SIMULATOR_ATTEMPT"),
-        ("packageAttempt", "IOS_PACKAGE_ATTEMPT"),
-    ):
-        attempt = int(os.environ.get(variable, record["runAttempt"]))
-        if attempt != record["runAttempt"]:
-            record[name] = attempt
-    github_record(record, PACKAGE_STEP, hosted=True)
-    if inputs(record["commitSha"], target["toolchain"]) != target:
-        raise ValueError("Builder inputs changed")
-    store = Store()
-    evidence_file = work / "test-evidence.json"
-    ran_tests = os.environ["IOS_RAN_TESTS"]
-    if ran_tests not in ("true", "false"):
-        raise ValueError("Expected an explicit simulator test decision")
-    if ran_tests == "false" and not release_only(os.environ["MERGE_GROUP_BASE_SHA"]):
-        raise ValueError("Mixed merge groups must run simulator tests")
-    if ran_tests == "true":
-        evidence = test_evidence(record, target)
-        verify_evidence(evidence, target)
-        published = False
-    else:
-        # Recheck this exact source before making short-lived evidence durable.
-        claimed = read_json(evidence_file)
-        evidence, published = prior_tests(work, target, selected_run=claimed["runId"])
-        if evidence != claimed:
-            raise ValueError("Reused test evidence does not match its source")
-    if not published:
-        write_json(evidence_file, evidence)
-        key = f"okou-ios/tests/{target['testInputSha256']}/evidence.json"
-        if not store.put(key, evidence_file):
-            evidence = required_object(store, key, evidence_file)
-            verify_evidence(evidence, target)
-    # An input fingerprint can span versions. Bind the release's own package
-    # tests and its verified simulator source to the exact entry being merged.
-    sha = record["commitSha"]
-    validation = work / "release-validation.json"
-    write_json(
-        validation,
-        record
-        | {"testInputSha256": target["testInputSha256"], "testEvidence": evidence},
-    )
-    if not store.put(f"okou-ios/releases/{sha}/validation.json", validation):
-        release_validation(work, store, sha, target)
-    print(f"Verified release tests for {sha}")
+    path = work / "release-validation.json"
+    if not store.get(key, path):
+        proof = release_selection(sha)
+        evidence = verify_selection(proof, sha, target)
+        write_json(path, proof)
+        if store.put(key, path):
+            return evidence
+        required_object(store, key, path)
+    return verify_selection(read_json(path), sha, target)
 
 
 def publish(work):
@@ -833,11 +873,11 @@ def publish(work):
     if inputs(record["commitSha"], target["toolchain"]) != target:
         raise ValueError("Builder inputs changed")
     github_record(record, ARCHIVE_STEP)
-    store = Store()
-    evidence = release_validation(work, store, record["commitSha"], target)
     archive_checksum = (work / "archive-sha256.txt").read_text().strip()
     if archive_checksum != file_digest(work / "archive.tar.gz"):
         raise ValueError("Archive transfer checksum mismatch")
+    store = Store()
+    evidence = release_validation(work, store, record["commitSha"], target)
     prefix = (
         f"okou-ios/archives/{target['archiveInputSha256']}/{record['commitSha']}/"
         f"{record['runId']}/{record['runAttempt']}"
@@ -970,13 +1010,7 @@ def verify_mini(work):
     ):
         raise ValueError("Native worker does not match the queue grant")
     tools = read_json(work / "test-inputs.json")["toolchain"]
-    if (
-        tools["architecture"] != "arm64"
-        or tools["testDestination"] != os.environ["IOS_TEST_DESTINATION"]
-        or tools["xcode"] != os.environ["IOS_EXPECTED_XCODE"]
-        or tools["deviceSDK"] != os.environ["IOS_EXPECTED_SDK_BUILD"]
-        or tools["simulatorSDK"] != os.environ["IOS_EXPECTED_SDK_BUILD"]
-    ):
+    if tools != pinned_toolchain():
         raise ValueError("Unexpected native worker toolchain")
     target = inputs(sha, tools)
     for name in fingerprints:
@@ -1032,11 +1066,12 @@ def main():
     release.add_argument("--base", required=True)
     release_pr = sub.add_parser("release-pr-tests")
     release_pr.add_argument("--base", required=True)
+    resolve = sub.add_parser("resolve-tests")
+    resolve.add_argument("--base", required=True)
     for operation, wait in (
         ("queue-receipt", None),
-        ("resolve-tests", 0),
+        ("release-receipt", None),
         ("verify-mini", None),
-        ("publish-tests", None),
         ("publish", None),
         ("consume", 600),
     ):
@@ -1063,11 +1098,11 @@ def main():
     elif args.operation == "queue-receipt":
         queue_receipt(args.work)
     elif args.operation == "resolve-tests":
-        resolve_tests(args.work, args.wait_seconds)
+        resolve_tests(args.base)
     elif args.operation == "verify-mini":
         verify_mini(args.work)
-    elif args.operation == "publish-tests":
-        publish_tests(args.work)
+    elif args.operation == "release-receipt":
+        release_receipt(args.work)
     elif args.operation == "publish":
         publish(args.work)
     else:

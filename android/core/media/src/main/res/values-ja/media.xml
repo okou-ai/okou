@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">プレビューを縮小</string>
     <string name="artifact_preview_expand">プレビューを拡大</string>
     <string name="artifact_preview_loading">プレビューを読み込み中…</string>
+    <string name="artifact_details_access">アクセス</string>
     <string name="artifact_preview_only">プレビューのみ</string>
     <string name="artifact_preview_source_unavailable">ソースを利用できません</string>
     <string name="artifact_preview_unavailable">現在プレビューを読み込めません</string>

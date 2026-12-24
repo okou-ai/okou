@@ -4,8 +4,8 @@
 
 | Source                            | Responsibility                                                                                                                                                                                                                                       |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shared Okou brand & mobile design | Shared mobile page hierarchy and shipped copy across iOS and Android, shared Web color roles, Geist and Geist Mono, Lucide icons, and Okou's signature surfaces ([Mobile Design System](../../../docs/ios/mobile-design-system.md), [Android Design System](../../../docs/android/android-design-system.md)) |
-| Platform UI & OS mechanics        | **iOS:** Apple HIG controls, Liquid Glass, Dynamic Type, safe areas, system pickers, interactive edge-swipe pop, haptics, and VoiceOver. **Android:** Material 3 system chrome themed with Okou tokens, window size classes, insets and IME, nonlinear font scaling, Long Press timing, system pickers, predictive Back, and TalkBack. |
+| Shared Okou brand & mobile design | Shared mobile page hierarchy and shipped copy across Android and iOS, shared Web color roles, Geist and Geist Mono, Lucide icons, and Okou's signature surfaces ([Android Design System](../../../docs/android/android-design-system.md), [Mobile Design System](../../../docs/ios/mobile-design-system.md)) |
+| Platform UI & OS mechanics        | **Android:** Material 3 system chrome themed with Okou tokens, window size classes, insets and IME, nonlinear font scaling, Long Press timing, system pickers, predictive Back, and TalkBack. **iOS:** Apple HIG controls, Liquid Glass, Dynamic Type, safe areas, system pickers, interactive edge-swipe pop, haptics, and VoiceOver. |
 | Okou product values               | Explicit dimensions, thresholds, semantic role mappings, contrast floors, and registered exceptions defined in this specification                                                                                                                    |
 | Runtime data                      | Confirmed content, permissions, capabilities, versions, progress, quotas, and model multipliers                                                                                                                                                      |
 
@@ -24,7 +24,7 @@ line heights, or intermediate weights (such as 550 or 650).
 ### Shared mobile type scale
 
 Both platforms share one 11-step mobile text scale (at default content size, in
-`pt` on iOS and `sp` on Android):
+`sp` on Android and `pt` on iOS):
 
 | Mobile role | Default size | Weight         | Primary uses                                                                                   |
 | ----------- | ------------ | -------------- | ---------------------------------------------------------------------------------------------- |
@@ -60,14 +60,11 @@ Both platforms share one 11-step mobile text scale (at default content size, in
   same size, prefer Subheadline (`15`) or larger for CJK reading text and keep
   Footnote (`13`) as the smallest sentence.
 - **Never shrink text to fit:** Let long text wrap, truncate with a way to see
-  the full value, or scroll. Screen readers (VoiceOver and TalkBack) must
+  the full value, or scroll. Screen readers (TalkBack and VoiceOver) must
   announce complete labels, titles, and statuses even when truncated visually.
 
 ### Platform differences (Typography)
 
-- **iOS:** Measured in `pt` through Dynamic Type text styles so all ordinary
-  copy scales with system accessibility sizes. Fixed point sizes are used only
-  for already scaled measurements or constrained artwork.
 - **Android:** Measured in `sp` (text and line height) and `dp` (geometry),
   mapped onto Material 3 typography slots at Geist's `1.3` line height and
   `0sp` tracking (`Title` → `headlineMedium`, `Title 2` → `titleLarge`,
@@ -88,6 +85,9 @@ Both platforms share one 11-step mobile text scale (at default content size, in
     conversation links, Markdown table headers, integration/automation names in
     detail sections, the account name being disconnected, and plain preview
     failure titles.
+- **iOS:** Measured in `pt` through Dynamic Type text styles so all ordinary
+  copy scales with system accessibility sizes. Fixed point sizes are used only
+  for already scaled measurements or constrained artwork.
 
 ### Inline references
 
@@ -105,7 +105,10 @@ about `3` units on each side of the symbol and `6` units on each side of the
 short `1`-unit vertical rule between type and name, centered in their
 respective gaps. Above `1.3×` font scale, use the natural width of the enlarged
 spaces without extra padding so short labels still fit with punctuation. Keep a
-thin space after the name. All spacing is visual only.
+thin space after the name. On Android, omit this space when the reference
+ends a paragraph in a sent message so it cannot wrap onto an empty colored
+line. Keep it in the editor and before following content. All spacing is
+visual only.
 
 Draw a rounded accent wash behind the occupied text on each line (on Android,
 the workspace's Material 3 `PrimaryContainer` with `OnPrimaryContainer` for the
@@ -136,14 +139,14 @@ marks.
 
 ## Spacing, shape, and accessibility
 
-- **Spacing scale (shared across `pt` on iOS and `dp` on Android):** Hairline
+- **Spacing scale (shared across `dp` on Android and `pt` on iOS):** Hairline
   `0.5`; compact gaps `1`, `2`, `3`, `4`, `6`, `8`, and `10`; content and
   section spacing `12`, `16`, `20`, `24`, `32`, `40`, and `48`.
 - **Corner radii (shared):** Inline code `4`; thumbnails `6`; code cards and
   Markdown tables `8`; action cards `12` (Android); controls (text fields,
   menus, buttons) `14`; chat bubbles and transcript/resource cards `16`;
-  general cards and Snackbar cards `20`; inset grouped cards `26` (native
-  inset-grouped on iOS, `26dp` on Android); open composer, sheets, adaptive
+  general cards and Snackbar cards `20`; inset grouped cards `26` (`26dp` on
+  Android, native inset-grouped on iOS); open composer, sheets, adaptive
   panels, and confirmation dialogs `28`. Search fields, filter chips, floating
   controls, and the one-line composer are full capsules/circles.
 - **Shared control dimensions:** Large form control `52`, sidebar/chat row
@@ -160,14 +163,6 @@ marks.
 
 ### Platform differences (Spacing, shape, and accessibility)
 
-- **iOS:**
-  - Minimum standalone interactive touch target `44 × 44pt`; inline content
-    actions `36pt` tall × `44pt` wide.
-  - One-line composer height `44pt`; grouped list row height `52pt`; screen
-    page inset `24pt`.
-  - Subtle floating elevation (`8%` black, radius `16`, y `6`) only on floating
-    suggestion panels over the transcript and selected segment lift (`8%`
-    black, radius `1.5`, y `1`); zero shadows on in-flow content.
 - **Android:**
   - Minimum standalone interactive touch target `48 × 48dp` with icon centered.
   - One-line composer height `48dp`; grouped list row height `56dp`; compact
@@ -183,11 +178,19 @@ marks.
       uses a `36dp` minimum row height (growing with font scale) on full-width
       list rows and a `48 × 36dp` compact header `New chat` pill so 3–4 rows
       remain scannable in `4×2` widgets.
+- **iOS:**
+  - Minimum standalone interactive touch target `44 × 44pt`; inline content
+    actions `36pt` tall × `44pt` wide.
+  - One-line composer height `44pt`; grouped list row height `52pt`; screen
+    page inset `24pt`.
+  - Subtle floating elevation (`8%` black, radius `16`, y `6`) only on floating
+    suggestion panels over the transcript and selected segment lift (`8%`
+    black, radius `1.5`, y `1`); zero shadows on in-flow content.
 
 ## Theme and color
 
 Web owns the canonical `--color-*` palette and `sidebar-border` definitions,
-synced into independent sRGB light and dark tokens on both iOS and Android.
+synced into independent sRGB light and dark tokens on both Android and iOS.
 Both mobile clients share the same default product look: a pure white page
 canvas in light mode (dark surface in dark mode), warm `gray-50` sidebar
 chrome, neutral fills with no warm pink cast on white cards, neutral ink for
@@ -238,17 +241,6 @@ commitments.
 
 ### Platform differences (Theme and color)
 
-- **iOS:**
-  - Uses native **Liquid Glass** for `44pt` circular/capsule bar controls and
-    interactive bars. Over strongly colored scenes, glass controls carry an
-    `85%` veil of the page background and prompts switch from placeholder grey
-    to vibrant `.secondary` text so contrast holds over imagery.
-  - Uses the system `.soft` top scroll-edge progressive blur (bottom edge
-    hidden) and `0.5pt` hairline borders on general cards and resting inputs;
-    grouped sheets present with an opaque system grouped ground from their root
-    so partial detents stay opaque with white rows.
-  - Follows the default Okou product palette and system color scheme (optional
-    workspace color palettes are not currently synced to iOS).
 - **Android:**
   - Uses **opaque, borderless, flat tonal surfaces** with no blur and no
     control shadows (`FloatingControl`, `ComposerFill`, `CardFill`,
@@ -267,12 +259,23 @@ commitments.
     resolved display mode to both the app and system bars.
   - Snackbars use a flat `FloatingControl` card with `OnSurface` text and an
     `OnSurface` action (no inverse Material roles).
+- **iOS:**
+  - Uses native **Liquid Glass** for `44pt` circular/capsule bar controls and
+    interactive bars. Over strongly colored scenes, glass controls carry an
+    `85%` veil of the page background and prompts switch from placeholder grey
+    to vibrant `.secondary` text so contrast holds over imagery.
+  - Uses the system `.soft` top scroll-edge progressive blur (bottom edge
+    hidden) and `0.5pt` hairline borders on general cards and resting inputs;
+    grouped sheets present with an opaque system grouped ground from their root
+    so partial detents stay opaque with white rows.
+  - Follows the default Okou product palette and system color scheme (optional
+    workspace color palettes are not currently synced to iOS).
 
 ### Color exceptions
 
 This table is the single registry for intentional Okou color overrides (entries
 written with Material 3 role names currently document Android until their owning
-feature is unified across iOS and Android; any unlisted control uses its
+feature is unified across Android and iOS; any unlisted control uses its
 platform default mapping).
 
 | Control                                                                                                                                                                                                                                                  | Treatment and scope                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -283,12 +286,12 @@ platform default mapping).
 | [Queue count](../../../android/design/features/composer.md#send-and-queue)                                                                                                                                                                               | `Primary` (ink) container with `OnPrimary` numeral.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | [Send, microphone](../../../android/design/features/composer.md#send-and-queue), and primary commits                                                                                                                                                     | `PrimaryAction` amber fill with `OnPrimaryAction` ink glyph or label; keyboard focus outline uses the ink foreground.                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Switches                                                                                                                                                                                                                                                 | `PrimaryAction` amber checked track with a white thumb; a disabled checked switch keeps a faded amber. Amber on white is below the `3:1` floor, so thumb position, size, and off-state outline carry the state too.                                                                                                                                                                                                                                                                                                                              |
-| [Stop](../../../android/design/features/composer.md#queue-and-stop)                                                                                                                                                                                      | Solid `Interrupt` coral circle with a white `16`-unit square glyph inside the platform minimum target (`44pt` iOS / `48dp` Android).                                                                                                                                                                                                                                                                                                                                                                                                             |
+| [Stop](../../../android/design/features/composer.md#queue-and-stop)                                                                                                                                                                                      | Solid `Interrupt` coral circle with a white `16`-unit square glyph inside the platform minimum target (`48dp` Android / `44pt` iOS).                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Floating controls ([Inbox header and bottom bar](../../../android/design/features/inbox.md#home-toolbar), [conversation app bar](../../../android/design/features/conversation.md#transcript-and-app-bar))                                               | Android: flat `FloatingControl` circle or capsule, no edge or shadow, `OnSurface` glyph; `New Message` capsule uses `Placeholder`. iOS: clear Liquid Glass `44pt` circle or capsule (veiled `85%` over colored scenes).                                                                                                                                                                                                                                                                                                                          |
 | [Inbox rows](../../../android/design/features/inbox.md#chat-and-project-rows) and [For You entry](../../../android/design/features/for-you.md#inbox-entry)                                                                                               | Status glyphs, trailing marks, and the Project fold chevron use `QuietMark`; the unread dot and Project badges use `Running`. Selected or disabled rows tint marks with the row's content color.                                                                                                                                                                                                                                                                                                                                                 |
 | [Inbox row swipes](../../../android/design/features/inbox.md#row-gestures-and-menu)                                                                                                                                                                      | Read/unread on `SwipeReadState` (sky); archive/restore and Project `New chat` on `SwipeNeutral` (brand dark gray); Delete on destructive red; white glyph only.                                                                                                                                                                                                                                                                                                                                                                                  |
 | [Filter chips](../../../android/design/shared/components.md#search-bars-and-filters)                                                                                                                                                                     | `CardFill` capsule with a `MutedForeground` label and no line; selected uses `gray-300` with an `OnSurface` label at the same weight.                                                                                                                                                                                                                                                                                                                                                                                                            |
-| [Loading skeletons](../../../android/design/shared/state-and-feedback.md#skeleton-and-progress-geometry)                                                                                                                                                 | Web `skeleton` grey under the shared shimmer band of the page's `Background`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| [Loading skeletons](state-and-feedback.md#skeleton-and-progress-geometry)                                                                                                                                                                                | Web `skeleton` grey under the shared shimmer band of the page's `Background`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | [For You dismissal reasons](../../../android/design/features/for-you.md#dismiss)                                                                                                                                                                         | Single-line `ListItem` uses transparent resting and disabled containers over the shared panel surface.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | [Inline choices in mixed forms](../../../android/design/shared/components.md#mixed-form-sheets)                                                                                                                                                          | Transparent resting, selected, and disabled `ListItem` containers on the shared panel surface; leading native check/radio marks convey state.                                                                                                                                                                                                                                                                                                                                                                                                    |
 | [Composer frame](../../../android/design/features/composer.md#input-layout)                                                                                                                                                                              | Android: `ComposerFill` surface (capsule at one line, `28dp` corners open) with no edge, shadow, or amber ring. iOS: card surface with hairline border strengthening on focus.                                                                                                                                                                                                                                                                                                                                                                   |
@@ -321,15 +324,15 @@ Sign-in fields inherit theme roles through the sign-in SDK integration; see
 
 ## Icons
 
-Use [Lucide](https://lucide.dev) `1.49.0`, the icon set shared across Web, iOS,
-and Android: 24-unit paths with a `2`-unit stroke and round caps and joins,
-compiled at a `20`-unit intrinsic size, tinted by the component, and
+Use [Lucide](https://lucide.dev) `1.49.0`, the icon set shared across Web,
+Android, and iOS: 24-unit paths with a `2`-unit stroke and round caps and
+joins, compiled at a `20`-unit intrinsic size, tinted by the component, and
 auto-mirrored for directional navigation. For each platform's generation
 pipeline, pinning, and license handling, see
-[iOS Iconography](../../../docs/ios/mobile-design-system.md#iconography) and
-[Android Iconography](../../../docs/android/android-design-system.md#iconography).
+[Android Iconography](../../../docs/android/android-design-system.md#iconography)
+and [iOS Iconography](../../../docs/ios/mobile-design-system.md#iconography).
 
-- **Standard sizes (`pt` on iOS / `dp` on Android):** Toolbar, floating
+- **Standard sizes (`dp` on Android / `pt` on iOS):** Toolbar, floating
   control, labeled row, system menu, and status-column glyphs `20`; supporting
   inline, reference, disclosure chevron (`chevron-right`), and accessory glyphs
   `16`; badge and working spinner `14` (folded Project running badge `10`);
@@ -353,23 +356,23 @@ pipeline, pinning, and license handling, see
 
 ### Platform differences (Icons)
 
-- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and navigation back
-  is system-owned. Toolbar glyphs cap Dynamic Type scaling at XXXL while body
-  and menu labels scale without cap. The icon manifest owns per-glyph optical
-  calibration (for example, outline `pencil` scaled at `0.8×` with inverse
-  stroke compensation to match native line weight).
 - **Android:** Overflow menus use vertical `ellipsis-vertical` (`⋮`) and
   navigation back uses `arrow-left`. Row leading icons and the Inbox status
   column scale with body text up to `1.6×` while toolbar glyphs, trailing
   chevrons, and control badges keep fixed size. Drawables emit canonical
   unscaled Lucide paths.
+- **iOS:** Overflow menus use horizontal `ellipsis` (`…`) and navigation back
+  is system-owned. Toolbar glyphs cap Dynamic Type scaling at XXXL while body
+  and menu labels scale without cap. The icon manifest owns per-glyph optical
+  calibration (for example, outline `pencil` scaled at `0.8×` with inverse
+  stroke compensation to match native line weight).
 
 ### Core cross-app symbols
 
 | Use                                               | Lucide                                                                                                                      |
 | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Navigation, direction, disclosure, and stepping   | `arrow-left`, `arrow-right`, `arrow-up`, `arrow-down`, `chevron-left`, `chevron-right`, `chevron-up`, `chevron-down`        |
-| Toolbar, menus, search, and filtering             | `search`, `list-filter`, `settings`, `ellipsis` (iOS `…`), `ellipsis-vertical` (Android `⋮`), `x`, `plus`                   |
+| Toolbar, menus, search, and filtering             | `search`, `list-filter`, `settings`, `ellipsis-vertical` (Android `⋮`), `ellipsis` (iOS `…`), `x`, `plus`                   |
 | Creation, editing, sharing, copying, and deletion | `square-pen`, `pencil`, `copy`, `share-2`, `trash-2`, `arrow-up-right`, `info`, `eye`, `eye-off`                            |
 | Fullscreen, media, and notifications              | `maximize-2`, `minimize-2`, `play`, `pause`, `volume-2`, `volume-x`, `mic`, `bell`, `bell-off`                              |
 | Workspace hubs and common objects                 | `message-circle`, `message-square`, `folder`, `folder-open`, `workflow`, `puzzle`, `monitor`, `users`, `file-text`          |
@@ -379,9 +382,9 @@ pipeline, pinning, and license handling, see
 
 Use the Okou mark in `#FFA500` on `#FAF5F3`:
 
-- **iOS:** Approved app-icon asset catalog set for light, dark, and tinted
-  home-screen appearances.
 - **Android:** Standard `108 × 108dp` adaptive icon (`54 × 53.8dp` mark
   centered inside the `66 × 66dp` safe zone) with a dedicated monochrome layer
   on Android 13+. Let the launcher own masks and icon motion; verify circle,
   squircle, rounded square, square, and themed monochrome rendering.
+- **iOS:** Approved app-icon asset catalog set for light, dark, and tinted
+  home-screen appearances.

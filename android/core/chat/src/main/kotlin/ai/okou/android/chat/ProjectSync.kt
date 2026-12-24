@@ -135,6 +135,8 @@ fun replayProjects(checkpoint: ProjectCheckpoint): List<ConfirmedProject> {
                         sortOrder = event.sortOrder ?: existing?.sortOrder,
                         archived = event.archived ?: existing?.archived,
                         lastArchivedAt = event.lastArchivedAt ?: existing?.lastArchivedAt,
+                        connectionId = event.connectionId ?: existing?.connectionId,
+                        path = event.path ?: existing?.path,
                     )
             }
         }
@@ -234,6 +236,8 @@ class ProjectSync(
                                 it.sortOrder,
                                 it.archived,
                                 it.lastArchivedAt,
+                                it.connectionId,
+                                it.path,
                             )
                         },
                         descriptor.latestEventId,

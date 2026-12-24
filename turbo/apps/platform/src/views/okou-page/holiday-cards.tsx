@@ -24,12 +24,17 @@ const editorUrl = platformStaticAssetUrl(
   "views/okou-page/assets/christmas-cards-f9e5ca1033e7/index.html",
 );
 
+function christmasEditor(id: number) {
+  return `${editorUrl}?card=${String(id)}`;
+}
+
 function studioCard(id: number, title: string) {
   return {
     id,
     title,
     cover: holidayAsset(`post/${String(id)}.webp`),
     height: 720,
+    editor: christmasEditor(id),
   };
 }
 
@@ -42,12 +47,18 @@ function workshopCard(
     `/web/assets/christmas/workshop-362d5ad6d021/card-${String(id)}.webp`,
     editorUrl,
   ).href;
-  return { id, title, cover, height: layout === "landscape" ? 360 : 720 };
+  return {
+    id,
+    title,
+    cover,
+    editor: christmasEditor(id),
+    height: layout === "landscape" ? 360 : 720,
+  };
 }
 
 // The Cards tab of Christmas Workshop, in gallery order. The old Studio
 // editor used ID 21 for a different design, so covers need their own source.
-const designs = [
+export const christmasCards = [
   studioCard(16, "Christmas express"),
   studioCard(19, "Elf of the year"),
   studioCard(15, "Reindeer cam"),
@@ -75,7 +86,17 @@ const designs = [
 
 export function HolidayCards({
   signals,
+  designs,
+  newYear,
 }: {
+  readonly designs: readonly {
+    id: string | number;
+    title: string;
+    cover: string;
+    height: number;
+    editor: string;
+  }[];
+  readonly newYear: boolean;
   readonly signals: ComposerSignals;
 }) {
   const bindCard = useSet(signals.taskChips.home.bindHolidayCard$);
@@ -89,7 +110,7 @@ export function HolidayCards({
     <section aria-label={make} className="mt-3">
       <h3 className="mb-3 text-base font-medium">{make}</h3>
       <div className="grid grid-cols-3 gap-2 @md:gap-4">
-        {designs.map(({ id, title, cover, height }) => {
+        {designs.map(({ id, title, cover, height, editor }) => {
           return (
             <div key={id}>
               <Dialog onOpenChange={dialogChanged}>
@@ -133,10 +154,12 @@ export function HolidayCards({
                   <iframe
                     title={title}
                     ref={bindCard}
-                    src={`${editorUrl}?card=${String(id)}`}
+                    src={editor}
                     data-card-prompt={t(
                       ($) => {
-                        return $.chat.holidayTemplates.cardPrompt;
+                        return newYear
+                          ? $.chat.holidayTemplates.newYearCardPrompt
+                          : $.chat.holidayTemplates.cardPrompt;
                       },
                       { url: cover },
                     )}

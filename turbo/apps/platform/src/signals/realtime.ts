@@ -1,3 +1,4 @@
+import { serviceStatusChannel } from "@okouai/api-contracts/validators/service-status";
 import { command, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
@@ -8,6 +9,7 @@ import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/real
 import type {
   ChannelOptions,
   ChannelStateChange,
+  ConnectionStateChange,
   InboundMessage,
   RealtimeChannel,
 } from "ably";
@@ -43,6 +45,10 @@ interface RealtimeMessage {
 type ChannelCallback = (message: RealtimeMessage) => void;
 
 interface RealtimeSubscriptionChannel {
+  readonly watchRecovery?: (
+    invalidate: () => void,
+    signal: AbortSignal,
+  ) => void;
   readonly subscribe: (
     topic: string | null,
     callback: ChannelCallback,
@@ -60,9 +66,10 @@ interface RealtimeSession {
 }
 
 type RealtimeChannelScope =
-  "run-output" | "credential" | "member" | "user" | "org";
+  "run-output" | "credential" | "member" | "user" | "org" | "service-status";
 
 interface RealtimeSessionChannels {
+  readonly "service-status": RealtimeSubscriptionChannel;
   readonly "run-output": RealtimeSubscriptionChannel;
   readonly credential: RealtimeSubscriptionChannel;
   readonly member: RealtimeSubscriptionChannel;
@@ -101,6 +108,7 @@ type RealtimeLoopAction =
   | {
       readonly kind: "invalidate";
       readonly invalidations: RealtimeInvalidationCommands;
+      readonly reconcile?: boolean;
     };
 
 interface RealtimeLoopArgs {
@@ -132,6 +140,8 @@ interface SetAblyInvalidationLoopArgs {
   readonly scope: RealtimeChannelScope;
   readonly topic: string;
   readonly invalidations: RealtimeInvalidationCommands;
+  /** Catch up a snapshot read that can race initial attachment or a delivery gap. */
+  readonly reconcile?: boolean;
   readonly options?: RealtimeSubscribeOptions;
 }
 
@@ -235,6 +245,10 @@ const runWithChannel$ = command(
         topic,
         callback,
         run: async () => {
+          if (action.kind === "invalidate" && action.reconcile) {
+            channel.watchRecovery?.(pokeLoop, signal);
+            pokeLoop();
+          }
           options?.onSubscribed?.();
           L.debug("subscribed to topic: " + topic);
 
@@ -435,6 +449,87 @@ function createRealtimeSubscriptionChannel(
   };
 }
 
+function createRecoverableChannel(
+  ably: AblyRealtime,
+  channel: RealtimeChannel,
+) {
+  return {
+    ...createRealtimeSubscriptionChannel(channel),
+    watchRecovery(
+      invalidate: () => void,
+      signal: AbortSignal,
+      attach?: () => void,
+    ) {
+      const onChannel = (change: ChannelStateChange) => {
+        if (change.current === "attached" && !change.resumed) {
+          invalidate();
+        }
+      };
+      const onConnection = (change: ConnectionStateChange) => {
+        if (change.current !== "connected" || change.previous === "connected") {
+          return;
+        }
+        attach?.();
+        if (channel.state === "attached") {
+          invalidate();
+        }
+      };
+      channel.on(onChannel);
+      ably.connection.on(onConnection);
+      signal.addEventListener(
+        "abort",
+        () => {
+          channel.off(onChannel);
+          ably.connection.off(onConnection);
+        },
+        { once: true },
+      );
+    },
+  };
+}
+
+// Optional public notifications attach on subscription, outside the channels
+// that must be ready before chat can start. Reconcile after any delivery gap.
+function createServiceStatusChannel(
+  ably: AblyRealtime,
+): RealtimeSubscriptionChannel {
+  const channel = ably.channels.get(
+    serviceStatusChannel,
+    realtimeChannelOptions(),
+  );
+  const base = createRecoverableChannel(ably, channel);
+  return {
+    ...base,
+    async subscribe(topic, callback, signal) {
+      let subscribed = false;
+      const invalidate = () => {
+        if (subscribed) {
+          callback({ name: topic, data: null });
+        }
+      };
+      // A connection suspended before the first attach leaves the channel
+      // initialized. Start it when connected so Ably can own later recovery.
+      const attach = () => {
+        if (
+          channel.state === "initialized" &&
+          ably.connection.state === "connected"
+        ) {
+          detach(
+            attachRealtimeChannels([channel]),
+            Reason.Daemon,
+            "service status attach",
+          );
+        }
+      };
+      base.watchRecovery(invalidate, signal, attach);
+      attach();
+      await base.subscribe(topic, callback, signal);
+      signal.throwIfAborted();
+      subscribed = true;
+    },
+  };
+}
+
 /** Dynamic channels share the authenticated connection and release their Ably
  * attachment when the final local subscriber leaves. */
 function createSessionOutputSubscriptionChannel(
@@ -549,10 +644,10 @@ function realtimeChannelList(
  * failure, and callers wait on channel state rather than on this call.
  */
 async function attachRealtimeChannels(
-  channels: ConnectedRealtimeChannels,
+  channels: readonly RealtimeChannel[],
 ): Promise<void> {
   await Promise.all(
-    realtimeChannelList(channels).map(async (channel) => {
+    channels.map(async (channel) => {
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(channel.attach());
       if (result.ok) {
@@ -668,7 +763,7 @@ const connectRealtimeClient$ = command(
       identity.userId,
       identity.orgId,
     );
-    await attachRealtimeChannels(channels);
+    await attachRealtimeChannels(realtimeChannelList(channels));
     signal.throwIfAborted();
     return { ably, channels, identity };
   },
@@ -708,6 +803,7 @@ const initializeRealtime$ = command(
     );
     signal.throwIfAborted();
     const channels: RealtimeSessionChannels = {
+      "service-status": createServiceStatusChannel(connected.ably),
       "run-output": createSessionOutputSubscriptionChannel(
         connected.ably,
         connected.identity,
@@ -715,8 +811,11 @@ const initializeRealtime$ = command(
       credential: createRealtimeSubscriptionChannel(
         connected.channels.credential,
       ),
-      member: createRealtimeSubscriptionChannel(connected.channels.member),
-      user: createRealtimeSubscriptionChannel(connected.channels.user),
+      member: createRecoverableChannel(
+        connected.ably,
+        connected.channels.member,
+      ),
+      user: createRecoverableChannel(connected.ably, connected.channels.user),
       org: createRealtimeSubscriptionChannel(connected.channels.org),
     };
     const session: RealtimeSession = {
@@ -855,9 +954,33 @@ const internalSetAblyLoop$ = command(
 const internalSetAblyInvalidationLoop$ = command(
   async (
     { set },
-    { scope, topic, invalidations, options }: SetAblyInvalidationLoopArgs,
+    {
+      scope,
+      topic,
+      invalidations,
+      reconcile,
+      options,
+    }: SetAblyInvalidationLoopArgs,
     signal: AbortSignal,
   ) => {
+    if (reconcile) {
+      // These also work if Ably cannot start.
+      const invalidate = () => {
+        for (const invalidation$ of invalidations) {
+          set(invalidation$);
+        }
+      };
+      window.addEventListener("online", invalidate, { signal });
+      document.addEventListener(
+        "visibilitychange",
+        () => {
+          if (document.visibilityState === "visible") {
+            invalidate();
+          }
+        },
+        { signal },
+      );
+    }
     const channel = await set(realtimeChannel$, scope, topic, signal);
     signal.throwIfAborted();
     await set(
@@ -865,7 +988,7 @@ const internalSetAblyInvalidationLoop$ = command(
       {
         channel,
         topic,
-        action: { kind: "invalidate", invalidations },
+        action: { kind: "invalidate", invalidations, reconcile },
         options,
       },
       signal,

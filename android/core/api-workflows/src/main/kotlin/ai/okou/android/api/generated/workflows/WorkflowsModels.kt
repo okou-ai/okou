@@ -2178,6 +2178,7 @@ data class GmailTriggerReviewMailboxesItem(
 data class GmailTriggerReview(
     val `sourceUrl`: String,
     val `workflowName`: String,
+    val `workflowDescription`: String? = null,
     val `eventConfig`: GmailTriggerReviewEventConfig,
     val `mailbox`: String? = null,
     val `mailboxes`: List<GmailTriggerReviewMailboxesItem>,
@@ -2194,6 +2195,7 @@ data class GmailTriggerConfirmation(
 @Serializable
 data class GmailTriggerReceipt(
     val `id`: String,
+    val `mailbox`: String? = null,
 )
 
 typealias ChatWorkflowAutomations = List<WorkflowAutomation>

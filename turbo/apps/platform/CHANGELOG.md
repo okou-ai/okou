@@ -14,6 +14,47 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1357.4](https://github.com/okou-ai/okou/compare/app-v0.1357.3...app-v0.1357.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** clarify which gmail inbox a workflow will watch ([#59290](https://github.com/okou-ai/okou/issues/59290)) ([fa334a6](https://github.com/okou-ai/okou/commit/fa334a6aea6f9c8cc19d09226733b84de63b6964))
+* **mail:** distinguish empty and unknown gmail attachments per message ([#59281](https://github.com/okou-ai/okou/issues/59281)) ([1b0156e](https://github.com/okou-ai/okou/commit/1b0156e63732eb1a75e6af0a49bdfd84ae02ef4f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.4
+    * @okouai/core bumped to 8.1032.5
+    * @okouai/ui bumped to 1.34.11
+
+## [0.1357.3](https://github.com/okou-ai/okou/compare/app-v0.1357.2...app-v0.1357.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** keep quote actions anchored while scrolling a chat ([#59296](https://github.com/okou-ai/okou/issues/59296)) ([785f1eb](https://github.com/okou-ai/okou/commit/785f1eb66c32e4eafff709899408d1f444656c14))
+* **app:** measure email draft details before expanding batch rows ([#59272](https://github.com/okou-ai/okou/issues/59272)) ([7b4e8a2](https://github.com/okou-ai/okou/commit/7b4e8a2dc1f7e583b241d1576689531ccf977f4b))
+* **app:** renew stale slack permissions before account linking in onboarding ([#59297](https://github.com/okou-ai/okou/issues/59297)) ([6fa9b51](https://github.com/okou-ai/okou/commit/6fa9b512259bb2b293934598c91ced0b3d8a976f))
+* **platform:** refresh service notices over ably without browser polling ([#59181](https://github.com/okou-ai/okou/issues/59181)) ([d6ef0ca](https://github.com/okou-ai/okou/commit/d6ef0ca9e4d61669bbff75b1cf02494dfd378c79))
+
+
+### Refactoring
+
+* **api:** retire network capture storage and obsolete preference fields ([#59279](https://github.com/okou-ai/okou/issues/59279)) ([9585cc4](https://github.com/okou-ai/okou/commit/9585cc4ee6bce7a36872d1b66145d8639df3f48b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.3
+    * @okouai/core bumped to 8.1032.4
+    * @okouai/ui bumped to 1.34.10
+
 ## [0.1357.2](https://github.com/okou-ai/okou/compare/app-v0.1357.1...app-v0.1357.2) (2026-12-24)
 
 

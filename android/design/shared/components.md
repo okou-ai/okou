@@ -148,9 +148,9 @@ Controls that float over content use one opaque, flat Android surface with no
 blur: a `48dp` circle (a capsule when it carries a label) in the tonal
 `FloatingControl` fill (between `gray-200` and `gray-300` in light, `gray-300`
 in dark), with no edge and no shadow, even over scrolling content; a `20dp`
-`OnSurface` glyph; and circular ripple and focus state layers. The opaque fill
-reads directly over photos and colored scenes without needing a separate veiled
-variant.
+`OnSurface` glyph; and circular ripple and focus state layers. Related controls
+share one capsule, each keeping its own `48dp` target and press. The opaque fill reads directly over photos and colored scenes without
+needing a separate veiled variant.
 
 The step in tone shows the shape, never a line: outlined controls read as a
 wireframe. One fill holds on every ground, at least `1.09:1` against the page,
@@ -264,7 +264,8 @@ the aligned edge so resting text stays flush with surrounding prose or bubbles.
     grabber (`8dp` above and below, Material's `48dp` touch area) when drag
     dismissal is allowed,
     `16dp` side and `22dp` bottom padding + system insets, handoff from
-    scrolled body to sheet drag.
+    scrolled body to sheet drag. A body that scrolls fades into the ground over
+    `16dp` at each end that hides more; under a compact-height app bar only its foot does.
   - _Wide regular-height windows:_ Centered dialog (`28dp` corners, `460dp` max
     width, no drag handle, `16dp` side and `22dp` bottom padding).
   - _Compact height (`< 480dp` pre-IME, any width):_ Full-window square-corner

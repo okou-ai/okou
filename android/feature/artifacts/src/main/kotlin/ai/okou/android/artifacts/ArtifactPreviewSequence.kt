@@ -737,7 +737,7 @@ private fun ArtifactDetailsAction(preview: ArtifactPreviewState?, source: Artifa
             if (preview.access?.previewOnly == true) {
                 add(
                     PreviewDetail(
-                        R.string.artifact_details_access,
+                        MediaR.string.artifact_details_access,
                         stringResource(MediaR.string.artifact_preview_only),
                     ),
                 )

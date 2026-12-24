@@ -13,7 +13,6 @@ import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberTaglineDraw
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -59,22 +57,6 @@ internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Mod
         contentDescription = stringResource(R.string.chat_actions),
         onClick = onClick,
         modifier = modifier,
-    )
-}
-
-/**
- * The soft edge under the chat header. iOS draws the system's `.soft` top scroll edge there, so
- * text fades as it passes under the bar instead of being cut at a hard line, with no colour of its
- * own. Android has no progressive blur, so a short fade into the page colour stands in for it.
- */
-@Composable
-internal fun ConversationTopEdge(modifier: Modifier = Modifier) {
-    val page = MaterialTheme.colorScheme.background
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(OkouSpace.lg)
-            .background(Brush.verticalGradient(listOf(page, page.copy(alpha = 0f)))),
     )
 }
 

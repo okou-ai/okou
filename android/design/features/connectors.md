@@ -9,7 +9,7 @@ Host the connector catalog inside the `Connectors` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching service name,
 slug, custom connector targets, or saved account identifiers), catalog cards
 (see [Catalog cards](#catalog-cards)), and [ten-minute catalog memory
-cache](../shared/state-and-feedback.md#catalog-memory-cache). Include
+cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache). Include
 user-managed custom HTTP and MCP connectors alongside built-in services while
 excluding integration-managed custom connectors (such as Feishu) from the
 catalog, search, and detail views. Refresh an open catalog once on foreground
@@ -231,7 +231,7 @@ closing and reopening a modal:
   authorization cards, mail draft recovery, and deduplicated authorizations
   resolving to an already-named account.
 - **Saving & concurrent readbacks:** Follow [Editing and
-  saving](../shared/state-and-feedback.md#editing-and-saving): lock dismissal
+  saving](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving): lock dismissal
   while `Saving…`, keep IME open, show inline save errors (`Couldn’t save. Your
 changes are kept.`) without discarding edits, close silently if untouched when
   a confirmed remote name arrives, keep dirty edits with an updated baseline,

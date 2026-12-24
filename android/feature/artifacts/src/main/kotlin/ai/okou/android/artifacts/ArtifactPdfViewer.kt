@@ -770,9 +770,6 @@ fun PdfViewerPage(
                 fallbackMessage =
                     if (failureLabel == null && readyDocument != null) {
                         preview?.problem?.pdfProblemLabel()
-                            ?: MediaR.string.artifact_preview_only.takeIf {
-                                preview?.access?.previewOnly == true
-                            }
                     } else null,
                 opening = chrome.opening,
             )

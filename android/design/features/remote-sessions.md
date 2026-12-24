@@ -160,7 +160,7 @@ last host-confirmed shell on reconnect.
 Disconnect the active session on pause (even if resumed before the next frame)
 and clear live output on interruption. Offer explicit `Reconnect` on
 interruption with fresh access checks (per
-[interactive session reconnect rules](../shared/state-and-feedback.md#automatic-retries))
+[interactive session reconnect rules](../../../mobile/design/shared/state-and-feedback.md#automatic-retries))
 and never replay input. Explain denial, offline, or unsupported hosts in the
 viewer; show the same access-denied message for a missing or no-longer-shared
 connection without disclosing whether the computer exists. Retire the viewer on

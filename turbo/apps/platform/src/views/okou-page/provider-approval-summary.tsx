@@ -1,8 +1,17 @@
 import type { TFunction } from "i18next";
-import { gmailActionName, isGmail } from "./google-approval-copy.ts";
+import {
+  gmailActionName,
+  isGmail,
+  workspaceAction,
+} from "./google-approval-copy.ts";
+import { useGoogleRemediation } from "./google-approval.tsx";
+import {
+  gmailApprovalFields,
+  gmailPunctuation,
+} from "./gmail-approval-fields.ts";
 import { useTranslation } from "react-i18next";
 import { useGet, useLoadable } from "ccstate-react";
-import { Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
+import { cn, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
@@ -32,6 +41,7 @@ function requestTitle(
   gmail: boolean,
   tool?: string,
   prompt?: string,
+  operation?: string,
 ) {
   if (!gmail || !tool) {
     return prompt;
@@ -43,11 +53,13 @@ function requestTitle(
     prompt === `Allow okou-cli to use ${tool}?` ||
     (prompt === "Allow okou-cli to use get_message for this email?" &&
       tool === "get_message");
-  return (generic && gmailActionName(tool, t)) || prompt;
+  return (generic && (operation ?? gmailActionName(tool, t))) || prompt;
 }
 
 export interface ProviderSummary {
   readonly gmail?: boolean;
+  readonly operation?: string;
+  readonly forward?: boolean;
   readonly name?: string;
   readonly icon?: PlatformConnectorPermissionMetadata["icon"];
   readonly account?: string;
@@ -66,9 +78,27 @@ function providerContext(
     : undefined;
   return {
     tool,
+    verifiedTool:
+      form?.toolContext && form.payload.source
+        ? workspaceAction(form.payload.source, form.toolContext)?.toolName
+        : recordedTool,
     prompt: prompt && approvalPrompt(prompt),
     account: parts?.length === 4 ? parts[3] : form?.toolContext,
   };
+}
+
+function gmailOperation(tool: string | undefined, t: TFunction<"common">) {
+  if (tool === "forward") {
+    return t(($) => {
+      return $.chat.elicitation.gmail.forwardEmail;
+    });
+  }
+  if (tool === "trash_message") {
+    return t(($) => {
+      return $.chat.mail.gmailTrash;
+    });
+  }
+  return gmailActionName(tool, t);
 }
 
 export function useProviderSummary(
@@ -81,9 +111,17 @@ export function useProviderSummary(
   const metadata = meta.state === "hasData" ? meta.data : null;
   const source = form?.payload.source ?? recorded?.slug;
   const gmail = source !== undefined && isGmail(source);
-  const { tool, prompt, account } = providerContext(form, recorded?.toolName);
+  const { tool, verifiedTool, prompt, account } = providerContext(
+    form,
+    recorded?.toolName,
+  );
+  const remediation = useGoogleRemediation();
+  const gmailTool = remediation && gmail ? verifiedTool : undefined;
+  const operation = gmailOperation(gmailTool, t);
   return {
     gmail,
+    forward: gmailTool === "forward",
+    operation,
     name: gmail
       ? t(($) => {
           return $.chat.elicitation.gmail.name;
@@ -92,7 +130,7 @@ export function useProviderSummary(
     icon: metadata?.icon ?? (source ? connectorCatalogIcon(source) : undefined),
     account,
     title:
-      requestTitle(t, gmail, tool, prompt) ??
+      requestTitle(t, gmail, tool, prompt, operation) ??
       (gmail
         ? t(($) => {
             return $.chat.elicitation.gmail.reviewRequest;
@@ -103,14 +141,16 @@ export function useProviderSummary(
 
 // Only the quoted emphasis used for subject lines is formatted. Treat all
 // remaining provider text as plain text, including HTML, URLs and other Markdown.
-function subjectLines(message: string) {
+function subjectLines(message: string, unescapeSubject = false) {
   const output: ReactNode[] = [];
   let start = 0;
   for (const match of message.matchAll(/\*\*"[^"\n]+"\*\*/gu)) {
     output.push(message.slice(start, match.index));
     output.push(
       <strong key={match.index} className="font-medium text-foreground">
-        {match[0].slice(2, -2)}
+        {unescapeSubject
+          ? gmailPunctuation(match[0].slice(2, -2))
+          : match[0].slice(2, -2)}
       </strong>,
     );
     start = match.index + match[0].length;
@@ -121,15 +161,39 @@ function subjectLines(message: string) {
 
 function useExplanation(provider: ProviderSummary, message: string) {
   const { t } = useTranslation();
-  return provider.gmail &&
+  // A send review also uses this component and owns its draft preview.
+  // Parse only an identified Gmail operation from the approval card.
+  const formatFields = !!provider.operation;
+  if (
+    provider.gmail &&
     message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE
-    ? t(($) => {
-        return $.chat.elicitation.gmail.policyReason;
-      })
-    : approvalPrompt(message);
+  ) {
+    return t(($) => {
+      return $.chat.elicitation.gmail.policyReason;
+    });
+  }
+  const fields = formatFields && gmailApprovalFields(message);
+  return fields ? (
+    <>
+      {fields.intro && subjectLines(approvalPrompt(fields.intro), true)}
+      {fields.rows.map(({ label, start, value }) => {
+        return (
+          <span key={start} className="mt-1.5 block wrap-anywhere first:mt-0">
+            <span className="font-medium text-foreground">{label}</span>{" "}
+            <bdi
+              className={/^attachments?$/iu.test(label) ? "block" : undefined}
+            >
+              {value}
+            </bdi>
+          </span>
+        );
+      })}
+    </>
+  ) : (
+    subjectLines(approvalPrompt(message), formatFields)
+  );
 }
 
-// The card already shows the account. Expand just the request and its reason.
 export function ProviderDetails({
   provider,
   message,
@@ -160,7 +224,7 @@ export function ProviderDetails({
           >
             {showMessage ? (
               <span className="line-clamp-3 min-w-0 whitespace-pre-wrap wrap-anywhere">
-                {subjectLines(explanation)}
+                {explanation}
                 {description && (
                   <span className="block">{approvalPrompt(description)}</span>
                 )}
@@ -176,11 +240,17 @@ export function ProviderDetails({
       />
       <PopoverContent
         align="start"
-        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
+        className={cn(
+          "max-h-(--available-height) max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere",
+          provider.operation ? "w-md" : "w-80",
+        )}
       >
         {provider.title && <p className="font-medium">{provider.title}</p>}
+        {provider.operation && provider.account && (
+          <bdi className="block text-muted-foreground">{provider.account}</bdi>
+        )}
         <p className="whitespace-pre-wrap text-muted-foreground">
-          {subjectLines(explanation)}
+          {explanation}
         </p>
         {description && <p>{approvalPrompt(description)}</p>}
       </PopoverContent>
@@ -189,6 +259,17 @@ export function ProviderDetails({
 }
 
 export function approvalTarget(provider: ProviderSummary, message: string) {
+  if (provider.operation) {
+    const fields = gmailApprovalFields(message);
+    const quoted = /\*\*"([^"\n]+)"\*\*/u.exec(fields?.intro ?? message)?.[1];
+    const subject = fields?.subject || (quoted && gmailPunctuation(quoted));
+    if (subject) {
+      return `${provider.operation} · ${subject}`;
+    }
+    if (fields || provider.forward) {
+      return provider.operation;
+    }
+  }
   const subject = /\*\*"([^"\n]+)"\*\*/u.exec(message)?.[1];
   if (subject && provider.title) {
     return (
@@ -244,7 +325,7 @@ export function ProviderApprovalSummary({
         )}
         {children}
         <p className="whitespace-pre-wrap text-sm leading-6 text-muted-foreground">
-          {subjectLines(explanation)}
+          {explanation}
         </p>
       </div>
     </div>

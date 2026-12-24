@@ -169,7 +169,7 @@ picker, and failure recovery) use the shared inline action card.
   altering card height or status.
 - **Input status for Options and non-member questions.** Check unanswered
   requests on activation and realtime resync. Duplicate cards share one
-  [bounded read](../shared/state-and-feedback.md#automatic-retries). Stop
+  [bounded read](../../../mobile/design/shared/state-and-feedback.md#automatic-retries). Stop
   retrying when the last card or panel leaves, submission starts, or a
   receipt settles the request. If temporary failures exhaust the retries,
   keep choices and drafts and politely announce

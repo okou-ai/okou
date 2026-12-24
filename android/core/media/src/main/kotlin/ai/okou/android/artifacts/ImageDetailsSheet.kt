@@ -33,6 +33,7 @@ internal fun ImageDetailsAction(
     file: File?,
     knownSize: Long?,
     svgPreview: Boolean,
+    previewOnly: Boolean = false,
 ) {
     val open = remember { mutableStateOf(false) }
     val title = stringResource(R.string.image_details_title)
@@ -42,10 +43,10 @@ internal fun ImageDetailsAction(
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val details by
-        produceState<ImageDetails?>(null, file, knownSize, locale, svgPreview) {
+        produceState<ImageDetails?>(null, file, knownSize, locale, svgPreview, previewOnly) {
             value =
                 withContext(Dispatchers.IO) {
-                    readImageDetails(context, file, knownSize, svgPreview)
+                    readImageDetails(context, file, knownSize, svgPreview, previewOnly)
                 }
         }
     val showLoading = rememberPreparationSkeleton(preparing = details == null)

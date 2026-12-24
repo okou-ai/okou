@@ -23,6 +23,8 @@ import type { CustomConnectorResponse } from "@okouai/api-contracts/contracts/cu
 import {
   customConnector,
   customMcpConnector,
+  runMcpConnector,
+  stubRunMcpConnectors,
 } from "../../__tests__/helpers/custom-connectors";
 import {
   stubRunConnectorAccountInspection,
@@ -859,6 +861,257 @@ describe("okou connector search command", () => {
       expect(
         (mockConsoleLog.mock.calls.flat() as string[]).join("\n"),
       ).toContain("unknown (run context unavailable)");
+    });
+  });
+
+  describe("Gmail agent guidance", () => {
+    const gmail = { ...builtin("gmail", "Gmail"), skillAvailable: true };
+    const mcp = builtin("google-gmail-mcp", "Gmail MCP");
+    const target = { kind: "builtin", connectorSlug: mcp.slug } as const;
+    const route = runMcpConnector({
+      target,
+      slug: mcp.slug,
+      server: "primary",
+      connectionId: RUN_CONNECTION_ID,
+      endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+    });
+
+    function selectAccount(reconnect = false) {
+      writeRunConnectorAccountContext(contextPath, [
+        { ...target, connectionId: RUN_CONNECTION_ID },
+      ]);
+      server.use(
+        stubRunConnectorAccountInspection([
+          {
+            kind: "available",
+            target,
+            connectionId: RUN_CONNECTION_ID,
+            authMethod: "oauth",
+            displayName: "Work",
+            externalId: null,
+            externalEmail: "work@example.test",
+            externalUsername: null,
+            connectionStatus: reconnect ? "reconnect-required" : "connected",
+            reconnectReason: reconnect
+              ? "authorization_expired_or_revoked"
+              : null,
+            missingRequiredFields: [],
+            configuredFieldKeys: [],
+          },
+        ]),
+      );
+    }
+
+    async function output(...args: string[]) {
+      mockConsoleLog.mockClear();
+      await searchCommand.parseAsync(["node", "okou", "gmail", ...args]);
+      return mockConsoleLog.mock.calls.flat().join("\n");
+    }
+
+    beforeEach(() => {
+      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", contextPath);
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);
+      writeRunConnectorAccountContext(contextPath, []);
+      server.use(stubSearch([mcp, gmail]));
+    });
+
+    it("offers only the matching Run skill and explains MCP approval in both formats", async () => {
+      selectAccount();
+      server.use(stubRunMcpConnectors([route]));
+      const text = await output();
+      expect(text).toContain("okou connector skill google-gmail-mcp");
+      expect(text).toContain("okou mcp list-tools google-gmail-mcp --json");
+      expect(text).toContain("approval link");
+      expect(text).toContain("workflow triggers");
+      expect(text).not.toContain("okou connector skill gmail");
+      const result: unknown = JSON.parse(await output("--json"));
+      expect(result).toMatchObject({
+        connectors: [
+          {
+            slug: mcp.slug,
+            availableForRun: true,
+            skillCommand: "okou connector skill google-gmail-mcp",
+            guidance: expect.stringContaining("approval link"),
+          },
+          {
+            slug: "gmail",
+            guidance: expect.stringContaining("workflow triggers"),
+          },
+        ],
+        actions: [],
+      });
+      expect(result).not.toHaveProperty("connectors.1.skillCommand");
+    });
+
+    it("offers MCP setup before any skill and preserves the exact reconnect callback", async () => {
+      const text = await output();
+      expect(text).toContain(
+        "okou connector search google-gmail-mcp --limit 1 --callback-prompt",
+      );
+      expect(text).toContain("switch-request google-gmail-mcp --connection-id");
+      expect(text).not.toContain("okou connector skill");
+      const setup: unknown = JSON.parse(await output("--json"));
+      expect(setup).toMatchObject({
+        actions: [
+          {
+            command: expect.stringContaining(
+              "search google-gmail-mcp --limit 1",
+            ),
+          },
+        ],
+      });
+      selectAccount(true);
+      server.use(stubSearch([mcp], 2));
+      const reconnect: unknown = JSON.parse(
+        await output(
+          "--json",
+          "--limit",
+          "1",
+          "--callback-prompt",
+          "Resume search",
+        ),
+      );
+      expect(reconnect).toMatchObject({
+        connectors: [
+          {
+            slug: mcp.slug,
+            availableForRun: false,
+            guidance: expect.stringContaining("Reconnect"),
+          },
+        ],
+        actions: [
+          {
+            url: `http://localhost:3000/connectors/google-gmail-mcp/reconnect/${RUN_CONNECTION_ID}?callbackPrompt=Resume+search&threadId=${THREAD_UUID}`,
+          },
+        ],
+      });
+      expect(reconnect).not.toHaveProperty("connectors.0.skillCommand");
+    });
+
+    it.each([
+      {
+        reason: "disconnected",
+        routes: [{ ...route, runtimeAvailable: false }],
+      },
+      {
+        reason: "different account",
+        routes: [{ ...route, connectionId: THREAD_UUID }],
+      },
+      {
+        reason: "ambiguous account",
+        routes: [route, { ...route, connectionId: THREAD_UUID }],
+      },
+      { reason: "missing", routes: [] },
+    ])(
+      "does not offer a generated skill for a $reason MCP route",
+      async ({ routes }) => {
+        selectAccount();
+        server.use(stubRunMcpConnectors(routes));
+        const result: unknown = JSON.parse(await output("--json"));
+        expect(result).toMatchObject({
+          connectors: [
+            {
+              slug: mcp.slug,
+              availableForRun: false,
+              guidance: expect.stringContaining("unavailable"),
+            },
+            { slug: "gmail" },
+          ],
+        });
+        expect(result).not.toHaveProperty("connectors.0.skillCommand");
+        expect(result).not.toHaveProperty("connectors.1.skillCommand");
+      },
+    );
+
+    it("preserves unknown Run availability and unrelated connector skills", async () => {
+      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
+      server.use(
+        stubSearch([
+          mcp,
+          gmail,
+          { ...builtin("github"), skillAvailable: true },
+        ]),
+      );
+      const result: unknown = JSON.parse(await output("--json"));
+      expect(result).toMatchObject({
+        connectors: [
+          {
+            slug: mcp.slug,
+            availableForRun: null,
+            account: { state: "context-unavailable" },
+          },
+          { slug: "gmail" },
+          { slug: "github", skillCommand: "okou connector skill github" },
+        ],
+      });
+      expect(result).not.toHaveProperty("connectors.0.skillCommand");
+      expect(result).not.toHaveProperty("connectors.2.guidance");
+    });
+
+    it("keeps ordinary Gmail visible without offering it as an agent connection when MCP is hidden", async () => {
+      server.use(stubSearch([gmail]));
+      const result: unknown = JSON.parse(await output("--json"));
+      expect(result).toMatchObject({
+        connectors: [
+          { slug: "gmail", guidance: expect.stringContaining("unavailable") },
+        ],
+        actions: [],
+      });
+      expect(result).not.toHaveProperty("connectors.0.skillCommand");
+    });
+
+    it("honors member-side MCP guidance outside a Run without promising a generated skill", async () => {
+      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "");
+      vi.stubEnv("OKOU_CONNECTOR_ACCOUNT_CONTEXT_FILE", "");
+      vi.stubEnv("OKOU_TOKEN", "member");
+      vi.stubEnv("OKOU_CHAT_THREAD_ID", "");
+      server.use(
+        stubConnectedConnectors(["gmail"]),
+        http.get(searchUrl, () => {
+          return HttpResponse.json({
+            connectors: [mcp, { ...gmail, skillAvailable: false }],
+            total: 2,
+            gmailMcpOnly: true,
+          });
+        }),
+      );
+      const result: unknown = JSON.parse(await output("--json"));
+      expect(result).toMatchObject({
+        context: "current",
+        connectors: [
+          {
+            slug: mcp.slug,
+            guidance: expect.not.stringContaining("switch-request"),
+          },
+          { slug: "gmail", hasSavedAccounts: true },
+        ],
+        actions: [
+          { url: "http://localhost:3000/connectors/google-gmail-mcp/connect" },
+        ],
+      });
+      expect(result).not.toHaveProperty("connectors.0.skillCommand");
+    });
+
+    it("retains ordinary Gmail discovery and published skills with remediation off", async () => {
+      vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "");
+      server.use(stubSearch([gmail, mcp]));
+      const result: unknown = JSON.parse(await output("--json"));
+      expect(result).toMatchObject({
+        connectors: [
+          { slug: "gmail", skillCommand: "okou connector skill gmail" },
+          { slug: mcp.slug },
+        ],
+        actions: [
+          { command: expect.stringContaining("search gmail --limit 1") },
+          {
+            command: expect.stringContaining(
+              "search google-gmail-mcp --limit 1",
+            ),
+          },
+        ],
+      });
     });
   });
 

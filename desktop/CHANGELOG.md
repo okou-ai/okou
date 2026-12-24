@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.52.6](https://github.com/okou-ai/okou/compare/desktop-v1.52.5...desktop-v1.52.6) (2026-12-24)
+
+
+### Performance Improvements
+
+* **desktop:** coalesce activity log reads and skip unchanged status menus ([#59312](https://github.com/okou-ai/okou/issues/59312)) ([78c7596](https://github.com/okou-ai/okou/commit/78c7596293be5f3c70aceaf279f6b5a2e551ff56)) [#58758](https://github.com/okou-ai/okou/issues/58758)
+
+## [1.52.5](https://github.com/okou-ai/okou/compare/desktop-v1.52.4...desktop-v1.52.5) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.52.4](https://github.com/okou-ai/okou/compare/desktop-v1.52.3...desktop-v1.52.4) (2026-12-24)
 
 

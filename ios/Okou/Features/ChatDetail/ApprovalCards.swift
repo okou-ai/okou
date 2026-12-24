@@ -387,7 +387,8 @@ final class ApprovalCardRegistry {
       make: {
         RemoteDeviceApprovalStore(
           action: action, resources: remoteDevices, graph: graph, thread: thread,
-          commands: commands, didContinue: didContinue, didFail: didFail,
+          commands: commands, persistedEventIDs: persistedEventIDs,
+          didContinue: didContinue, didFail: didFail,
           didInteract: { [weak self] card in self?.deviceApprovals.retain(card, for: action) })
       },
       activate: { $0.activate() }, close: { $0.deactivate() })

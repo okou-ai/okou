@@ -32,14 +32,38 @@ public struct ChatShareGroup: Equatable, Identifiable, Sendable {
     }
   }
 
-  /// A quick share includes the preceding user group and the chosen persisted answer.
+  /// Match Web's preceding user group before display folding can hide a stop between prompts.
+  /// A handoff can answer the same group from a different run.
+  static func promptIDsByAnswer(ordered: [ChatEvent]) -> [String: [String]] {
+    var result: [String: [String]] = [:]
+    var prompts: [String] = []
+    var inUserGroup = false
+    for row in ordered {
+      switch row.eventType {
+      case .inputPrompt, .inputAutomation, .inputRejected:
+        if !inUserGroup { prompts = [] }
+        inUserGroup = true
+        if row.eventType != .inputRejected { prompts.append(row.id) }
+      default:
+        inUserGroup = false
+        if row.eventType == .outputMessage { result[row.id] = prompts }
+      }
+    }
+    return result
+  }
+
+  /// The picker uses display groups. A quick share uses the selected answer's semantic prompts.
   public static func answerEventIDs(_ answerID: String, in history: ChatHistory) -> [String] {
-    let groups = displayGroups(in: history)
-    guard let index = groups.firstIndex(where: { $0.contains { $0.id == answerID } }),
-      groups[index].contains(where: { $0.id == answerID && $0.role == .assistant })
+    guard let prompts = history.sharePromptIDsByAnswer[answerID],
+      history.persistedEventIDs.contains(answerID),
+      history.messages.contains(where: { $0.id == answerID && $0.role == .assistant }),
+      !history.workSections.contains(where: { $0.hiddenMessageIDs.contains(answerID) })
     else { return [] }
-    let prompts = groups[..<index].last(where: { $0.first?.role == .user }) ?? []
-    return prompts.filter { !$0.isError }.map(\.id) + [answerID]
+    let eligible = Set(
+      history.messages.lazy.filter {
+        $0.role == .user && !$0.isQueued && !$0.isError && history.persistedEventIDs.contains($0.id)
+      }.map(\.id))
+    return prompts.filter(eligible.contains) + [answerID]
   }
 
   private static func displayGroups(in history: ChatHistory) -> [[ChatMessage]] {

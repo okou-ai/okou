@@ -31,6 +31,7 @@ import type {
   cronRenewGoogleWorkspaceEventSubscriptionsContract as OriginalCronRenewGoogleWorkspaceEventSubscriptionsContract,
   cronRetainChatEventsContract as OriginalCronRetainChatEventsContract,
   cronRunEstimatesContract as OriginalCronRunEstimatesContract,
+  cronServiceStatusContract as OriginalCronServiceStatusContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
@@ -445,6 +446,19 @@ export const cronRunEstimatesContract: ClientDescriptor<
   calibrate: {
     method: "GET",
     path: "/api/cron/calibrate-run-estimates",
+    statuses: {
+      200: true,
+      401: true,
+    },
+  },
+};
+
+export const cronServiceStatusContract: ClientDescriptor<
+  typeof OriginalCronServiceStatusContract
+> = {
+  sync: {
+    method: "GET",
+    path: "/api/cron/sync-service-status",
     statuses: {
       200: true,
       401: true,

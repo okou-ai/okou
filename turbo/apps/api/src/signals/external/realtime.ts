@@ -1,4 +1,11 @@
-import { memberChannelName } from "@okouai/api-contracts/validators/realtime";
+import {
+  serviceStatusChannel,
+  serviceStatusChangedTopic,
+} from "@okouai/api-contracts/validators/service-status";
+import {
+  memberChannelName,
+  userExportChangedTopic,
+} from "@okouai/api-contracts/validators/realtime";
 
 import { GET_STARTED_REWARDS_CHANGED_EVENT } from "@okouai/api-contracts/contracts/get-started";
 import { command, computed } from "ccstate";
@@ -63,6 +70,20 @@ const publishSignalNow$ = command(
       .channels.get(channelName)
       .publish(topic, payload);
     L.debug(`Published "${topic}" to ${channelName}`);
+  },
+);
+
+// Delivery is acknowledged in the snapshot only after Ably accepts the event.
+export const publishServiceStatusChanged$ = command(
+  async ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    await set(
+      publishSignalNow$,
+      serviceStatusChannel,
+      serviceStatusChangedTopic,
+      null,
+    );
+    signal.throwIfAborted();
   },
 );
 
@@ -389,8 +410,12 @@ export async function createPlatformRealtimeJwt(
   signal: AbortSignal,
 ): Promise<string> {
   signal.throwIfAborted();
+  const capability = platformRealtimeCapability(userId, orgId);
+  if (orgId && env("ENV") === "production") {
+    capability[serviceStatusChannel] = ["subscribe"];
+  }
   const token = await signRealtimeJwt(
-    platformRealtimeCapability(userId, orgId),
+    capability,
     PLATFORM_REALTIME_TOKEN_TTL_SECONDS,
     userId,
   );
@@ -665,6 +690,16 @@ export const publishWorkspacesChangedSafely$ = command(
     return set(publishChatDatabaseSignal$, target, workspacesChangedEvent);
   },
 );
+
+/** Exports span workspaces. Only the authenticated status API issues a URL. */
+export const publishUserExportChanged$ = command(({ set }, userId: string) => {
+  return set(
+    scheduleSignal$,
+    getUserChannelName(userId),
+    userExportChangedTopic,
+    null,
+  );
+});
 
 /** Personal Get Started eligibility spans all of a user's workspaces. */
 export const publishPersonalRewardsChanged$ = command(

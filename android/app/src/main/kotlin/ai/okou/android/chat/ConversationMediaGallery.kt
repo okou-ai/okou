@@ -65,8 +65,10 @@ private fun imageRatio(title: String?): Double? {
     return width.toDouble() / height.toDouble()
 }
 
+internal const val MinimumGalleryRatio = 9.0 / 20
+
 private val MarkdownMediaItem.frameRatio: Double?
-    get() = imageRatio?.coerceIn(9.0 / 16, 8.0)
+    get() = imageRatio?.coerceIn(MinimumGalleryRatio, 8.0)
 
 private fun MarkdownInsert.mediaItem(prefix: String, path: String): MarkdownMediaItem? {
     val focus = viewerFocusKey(prefix, path)

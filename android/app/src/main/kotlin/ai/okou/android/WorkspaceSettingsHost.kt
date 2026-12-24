@@ -10,11 +10,13 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalReplyMarkdownCache
 import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.ProjectRename
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
+import ai.okou.android.chat.rememberReplyMarkdownCache
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -363,9 +365,11 @@ internal fun WorkspaceScaffoldHost(
                 MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
             }
         } else null
+    val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        LocalReplyMarkdownCache provides replyMarkdownCache,
         LocalWorkflowRecapCatalog provides models.connectors?.uiState,
     ) {
         Scaffold(

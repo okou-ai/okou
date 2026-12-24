@@ -113,15 +113,11 @@ internal class ChatSwipeTransition(
     val wasLastProjectChild: Boolean,
 ) {
     private val fromStart = action == ChatRowAction.MarkRead || action == ChatRowAction.MarkUnread
-    val replacesProjectChat = wasLastProjectChild && action == ChatRowAction.Archive
 
     var offset by mutableFloatStateOf(initialOffset)
         private set
 
     var slotFraction by mutableFloatStateOf(1f)
-        private set
-
-    var handoffFraction by mutableFloatStateOf(1f)
         private set
 
     private var opacity by mutableFloatStateOf(1f)
@@ -130,18 +126,13 @@ internal class ChatSwipeTransition(
 
     fun keepVisibleSlot(): Boolean {
         val pixel = 1f / size.height
-        if (replacesProjectChat) {
-            if (handoffFraction >= pixel) return false
-            handoffFraction = pixel
-            return true
-        }
         if (slotFraction >= pixel) return false
         slotFraction = pixel
         return true
     }
 
     /** Moves the row, its slot and its fade on one 250 ms progress, as every inbox row moves. */
-    suspend fun settle(exit: Boolean, keepAction: Boolean, onStep: (Boolean) -> Unit) {
+    suspend fun settle(exit: Boolean, onStep: (Boolean) -> Unit) {
         val offsetFrom = offset
         val offsetTo =
             when {
@@ -151,10 +142,6 @@ internal class ChatSwipeTransition(
             }
         val slotFrom = slotFraction
         val slotTo = if (exit) 0f else 1f
-        // If a sibling returns, give it back the space reserved for the Project action.
-        val handoffFrom = handoffFraction
-        val handoffTo = if (exit && !keepAction) 0f else 1f
-        val moveHandoff = replacesProjectChat && handoffFrom != handoffTo
         val opacityFrom = opacity
         val opacityTo = if (exit) 0f else 1f
         animate(0f, 1f, animationSpec = swipeSettle) { progress, _ ->
@@ -165,14 +152,6 @@ internal class ChatSwipeTransition(
                 val growing = slot > slotFraction
                 slotFraction = slot
                 onStep(growing)
-            }
-            if (moveHandoff) {
-                val handoff = lerp(handoffFrom, handoffTo, progress)
-                if (handoff != handoffFraction) {
-                    val growing = handoff > handoffFraction
-                    handoffFraction = handoff
-                    onStep(growing)
-                }
             }
         }
     }

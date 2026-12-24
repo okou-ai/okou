@@ -404,6 +404,31 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
+    fun finalSkillDoesNotWrapItsDecorationOntoAnEmptyLineAtDoubleScale() {
+        val message =
+            entry(
+                textPart("请用 "),
+                """{"type":"workspace_skill","workspaceId":"$projectId","name":"review","path":"team/SKILL.md","scope":"workspace"}""",
+                textPart(" "),
+            )
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+            ) {
+                Column(Modifier.width(320.dp).padding(horizontal = 20.dp)) {
+                    ConversationMessageRow(message)
+                }
+            }
+        }
+        val layout = rawText("Skill /review", substring = true).textLayoutResult()
+        val rendered = layout.layoutInput.text
+        val end = rendered.text.lastIndexOf('w')
+        assertTrue(end >= 0)
+        assertEquals(layout.getLineForOffset(end), layout.lineCount - 1)
+        assertEquals("请用 /review ", rendered.withoutReferenceDecorations())
+    }
+
+    @Test
     fun wrappedReferenceLeavesSpaceBetweenLinesAndBehindSurroundingProse() {
         val name = "Weekly project status and action items for next week"
         setMessage(textPart("Ordinary text\n"), artifactPart(name), textPart(" after"))
