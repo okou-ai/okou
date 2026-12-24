@@ -2234,6 +2234,7 @@
       "reconnectProvider": "重新連線 {{provider}}",
       "reconnectToAccess": "重新連線 {{provider}} 以訪問郵件：{{subject}}",
       "refreshStatus": "重新整理狀態",
+      "reviewUnavailable": "目前的工作區無法開啟這個審核連結。",
       "sendingDescription": "無法確認是否已傳送，請先在 Outlook 中核實。",
       "sentToast": "郵件已傳送",
       "status": {
@@ -2244,6 +2245,7 @@
         "sending": "傳送中",
         "sent": "已傳送"
       },
+      "switchFailed": "無法切換工作區，請重試。",
       "toRecipients": "收件人：{{recipients}}",
       "unavailable": "這封郵件已不可用。"
     },

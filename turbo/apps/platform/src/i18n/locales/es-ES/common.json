@@ -2278,6 +2278,7 @@
       "reconnectProvider": "Reconectar {{provider}}",
       "reconnectToAccess": "Reconectar {{provider}} para acceder al correo electrónico: {{subject}}",
       "refreshStatus": "Actualizar estado",
+      "reviewUnavailable": "Esta revisión no está disponible en este espacio de trabajo.",
       "sendingDescription": "No se pudo confirmar el envío. Comprueba Outlook antes de intentarlo de nuevo.",
       "sentToast": "Correo electrónico enviado",
       "status": {
@@ -2288,6 +2289,7 @@
         "sending": "Enviando",
         "sent": "Enviado"
       },
+      "switchFailed": "No se pudo cambiar de espacio de trabajo. Inténtalo de nuevo.",
       "toRecipients": "Para: {{recipients}}",
       "unavailable": "Este correo electrónico ya no está disponible."
     },

@@ -2234,6 +2234,7 @@
       "reconnectProvider": "Sambungkan ulang {{provider}}",
       "reconnectToAccess": "Sambungkan ulang {{provider}} untuk mengakses email: {{subject}}",
       "refreshStatus": "Perbarui status",
+      "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
       "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
@@ -2244,6 +2245,7 @@
         "sending": "Mengirim",
         "sent": "Terkirim"
       },
+      "switchFailed": "Tidak dapat beralih ruang kerja. Coba lagi.",
       "toRecipients": "Ke: {{recipients}}",
       "unavailable": "Email ini tidak lagi tersedia."
     },

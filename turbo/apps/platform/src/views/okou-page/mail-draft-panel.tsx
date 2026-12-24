@@ -61,6 +61,7 @@ export function mailSendClass(google: boolean) {
 type DeleteMailDraftCommand = typeof deleteStandaloneMailDraft$;
 
 interface MailDraftPanelProps {
+  readonly unavailableMessage?: ReactNode;
   readonly signals: MailDraftSignals;
   readonly onClose?: () => void;
   readonly deleteDraft$?: DeleteMailDraftCommand;
@@ -1750,6 +1751,7 @@ function MailDraftDetail({
 
 export function MailDraftPanel({
   signals,
+  unavailableMessage,
   onClose,
   deleteDraft$,
   showCloseButton = true,
@@ -1773,6 +1775,8 @@ export function MailDraftPanel({
           draftLoadable.state === "hasError" &&
           isGmailDraftTimeout(draftLoadable.error) ? (
             <MailDraftTimeout signals={signals} />
+          ) : draftLoadable.state === "hasData" && unavailableMessage ? (
+            unavailableMessage
           ) : (
             t(($) => {
               return $.chat.mail.unavailable;
