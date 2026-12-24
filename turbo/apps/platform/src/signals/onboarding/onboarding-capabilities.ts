@@ -15,7 +15,6 @@ export const startOnboardingCapabilitiesDiscovery$ =
   onboardingCatalog.startDiscovery$;
 
 /** The same member preferences as Settings, without requiring an open dialog. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.imageModel.upgrade.open$
 const onboardingPaidTools$ = computed(async (get) => {
   const identity = get(authenticatedSessionKey$);
   const createClient = get(apiClient$);
