@@ -1,4 +1,11 @@
-import { ActionError, bytesToBase64, list, text, webOrigin } from "./common.js";
+import {
+  ActionError,
+  bytesToBase64,
+  list,
+  renderInputFrame,
+  text,
+  webOrigin,
+} from "./common.js";
 import {
   choose,
   controlValue,
@@ -8,6 +15,7 @@ import {
   probe,
 } from "./agent-browser.js";
 import { documentAction } from "./pages.js";
+import { pressEnter } from "./enter.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
@@ -82,8 +90,7 @@ function field(isolated, text, replace) {
       data: text,
     }),
   );
-  // Virtual focus never blurs. Commit a complete fill once, but don't turn
-  // each character of agent-browser type into a separate form change.
+  // Keep the immediate change for fill. Appends commit together on exit.
   const accepted = () =>
     this.isConnected && this.type === type && this.value === value;
   if (replace && before !== value && accepted())
@@ -92,6 +99,7 @@ function field(isolated, text, replace) {
     if (type === "number") return "NUMBER_CHANGED";
     throw new Error("Field changed during input");
   }
+  if (before !== value) activity?.recordEdit(this, !replace);
   return { x, y, width, height };
 }
 
@@ -155,11 +163,19 @@ function pageNode(node) {
   };
 }
 
-export function controller(tabId, current, show, openBackground, capture) {
+export function controller(
+  tabId,
+  current,
+  show,
+  openBackground,
+  capture,
+  enterWorld,
+) {
   let documentVersion = 0;
   const nodes = new Map();
   const objects = new Map();
   const worlds = new Map();
+  const enterContexts = new Map();
   let frameId;
   let candidate;
   let pressed;
@@ -178,18 +194,19 @@ export function controller(tabId, current, show, openBackground, capture) {
   // extension context reported by Chrome for the snapshot's frame.
   function observe(method, params) {
     if (method === "Runtime.executionContextCreated") {
-      const { id, origin, auxData } = params.context;
-      if (
-        auxData?.type === "isolated" &&
-        auxData.frameId &&
-        origin === `chrome-extension://${chrome.runtime.id}`
-      )
+      const { id, origin, name, auxData } = params.context;
+      if (auxData?.type !== "isolated" || !auxData.frameId) return;
+      if (name && name === enterWorld?.())
+        enterContexts.set(auxData.frameId, id);
+      else if (origin === `chrome-extension://${chrome.runtime.id}`)
         worlds.set(auxData.frameId, id);
     }
-    if (method === "Runtime.executionContextsCleared") worlds.clear();
-    if (method === "Runtime.executionContextDestroyed") {
-      for (const [frame, id] of worlds)
-        if (id === params.executionContextId) worlds.delete(frame);
+    for (const contexts of [worlds, enterContexts]) {
+      if (method === "Runtime.executionContextsCleared") contexts.clear();
+      if (method === "Runtime.executionContextDestroyed") {
+        for (const [frame, id] of contexts)
+          if (id === params.executionContextId) contexts.delete(frame);
+      }
     }
   }
 
@@ -270,6 +287,14 @@ export function controller(tabId, current, show, openBackground, capture) {
     };
     const isolated = (id) => objects.get(id)?.isolated === true;
     const edit = (id, ...args) => call(id, field, [isolated(id), ...args]);
+    // Let page handlers run before rechecking the next target. A blur can
+    // replace a control, move a button, or start navigation.
+    const finishEdit = async (id) => {
+      if (isolated(id))
+        await call(id, function () {
+          globalThis.okouActivity?.finishEdit(this);
+        });
+    };
     const resolve = async (backendNodeId) => {
       if (!nodes.has(backendNodeId)) throw new Error("Unknown element");
       const executionContextId = worlds.get(frameId);
@@ -528,6 +553,7 @@ export function controller(tabId, current, show, openBackground, capture) {
           return scalar({ ok: true });
         }
         if (op === "land" || op === "focus") {
+          await finishEdit(id);
           const result = await edit(id);
           if (!result.result.value) {
             show?.({ kind: "skip" });
@@ -546,6 +572,7 @@ export function controller(tabId, current, show, openBackground, capture) {
           values.forEach((value) => text(value, 16000));
           const by = p.arguments?.[1]?.value ?? null;
           if (![null, "value", "label"].includes(by)) break;
+          await finishEdit(id);
           const result = await call(id, choose, [isolated(id), values, by]);
           keyboardTarget = objects.get(id).backendNodeId;
           return result;
@@ -631,11 +658,21 @@ export function controller(tabId, current, show, openBackground, capture) {
           pending.id !== keyboardTarget
         )
           break;
-        const { objectId } = await resolve(keyboardTarget);
+        const { objectId } = await resolve(pending.id);
+        const context = enterContexts.get(frameId);
+        const eligible = () =>
+          !!enterWorld?.() &&
+          context !== undefined &&
+          enterContexts.get(frameId) === context &&
+          keyboardTarget === pending.id;
         const outcome = await call(objectId, documentAction, [
           "driver.key",
-          { key, isolated: isolated(objectId) },
+          { key, isolated: isolated(objectId), formEnter: eligible() },
         ]);
+        if (outcome.result.value?.nativeEnter)
+          return pressEnter(tabId, send, pending.id, context, eligible);
+        if (outcome.result.value?.skipped === "form-enter")
+          throw new ActionError("FORM_ENTER_UNSUPPORTED");
         if (outcome.result.value?.dispatched) return {};
         break;
       }
@@ -649,20 +686,17 @@ export function controller(tabId, current, show, openBackground, capture) {
         if (p.type === "mouseMoved") return {};
         if (p.button !== "left" || p.clickCount !== 1) break;
         if (p.type === "mousePressed") {
-          pressed = candidate;
+          // Chrome normally leaves the text control on mouse down. The
+          // release still has to pass the final hit test after any handlers.
+          const target = candidate;
+          await finishEdit(target.objectId);
+          pressed = target;
           return {};
         }
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
         const target = candidate;
         candidate = pressed = undefined;
-        // A hidden Chrome window can acknowledge both mouse events without
-        // delivering either. Ask the compositor for one frame before the final
-        // hit test. Discard the pixel locally and never retry the actual press.
-        if (target.needsFrame)
-          await send("Page.captureScreenshot", {
-            format: "png",
-            clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
-          });
+        if (target.needsFrame) await renderInputFrame(send);
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) break;

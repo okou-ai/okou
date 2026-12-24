@@ -86,6 +86,8 @@ const directoryDevice = device.extend({
   accessDurations: array(string()).optional(),
   sharing: remoteAudience.optional(),
   sharedWithMe: boolean().optional(),
+  // The viewing member's latest successful terminal or desktop grant.
+  lastAccessedAt: iso.datetime().optional(),
   managed: literal(true).optional(),
   ownerAccess: boolean().optional(),
   supportsResources: boolean().optional(),
@@ -113,8 +115,11 @@ const inspection = object({
   status: computerUseHostStatusSchema.optional(),
   ablyLatencyMs: number().int().nonnegative().optional(),
 });
-const runWireDevice = wireDevice.extend(inspection.shape);
-export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;
+const runWireDevice = wireDevice
+  .omit({ lastAccessedAt: true })
+  .extend(inspection.shape);
+export type RemoteDeviceWireItem = Infer<typeof wireDevice> &
+  Infer<typeof inspection>;
 const directory = object({ devices: array(wireDevice) });
 
 const deviceName = string().trim().min(1).max(120);

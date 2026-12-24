@@ -73,6 +73,7 @@ export const listCommand = new Command()
 Examples:
   okou chat list
   okou chat list --unread
+  okou chat list --project-id <id> --unread --json
   okou chat list --project-id <id> --limit all --json
 
 Lists your chats in the current workspace. Supports archived, unread, Project and pagination filters.
@@ -94,8 +95,11 @@ Lists your chats in the current workspace. Supports archived, unread, Project an
       let matchingThreads: readonly (
         EventDrivenChatThread | UnreadChatThread
       )[];
+      let unreadComplete = true;
       if (options.unread) {
-        const indicators = await getChatIndicators();
+        const indicators = await getChatIndicators(options.projectId);
+        unreadComplete =
+          options.projectId === undefined || indicators.unreadComplete === true;
         matchingThreads = visibleThreads
           .flatMap((thread): UnreadChatThread[] => {
             const unreadAt = indicators.unreadAt[thread.id];
@@ -115,7 +119,10 @@ Lists your chats in the current workspace. Supports archived, unread, Project an
           JSON.stringify({
             total: matchingThreads.length,
             ...(options.projectId !== undefined || options.limit === "all"
-              ? { complete: threads.length === matchingThreads.length }
+              ? {
+                  complete:
+                    unreadComplete && threads.length === matchingThreads.length,
+                }
               : {}),
             threads: threads.map((thread) => {
               return {

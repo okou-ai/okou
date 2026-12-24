@@ -53,9 +53,10 @@ parallel animations with the same duration still drift apart.
   anchors, focus, gesture tracking, and static status indicators. Indeterminate
   circular progress renders as a static three-quarter `Primary` arc; the
   working spinner holds still as a `70%` arc from the top; the running dot
-  holds static; skeletons stop travelling and breathe between `100%` and `70%`
-  opacity over `2s`; elapsed-time loading thresholds (`250ms`) still run
-  normally.
+  holds static; on Android, skeletons hold still as static blocks with no
+  travelling shimmer or opacity pulse (on iOS they stop travelling and breathe
+  between `100%` and `70%` opacity over `2s`); elapsed-time loading thresholds
+  (`250ms`) still run normally.
 
 ### Platform differences (Timing and chrome)
 
@@ -110,7 +111,7 @@ parallel animations with the same duration still drift apart.
 - **iOS:** Page pushes, pops, and interactive edge-swipe back use native
   UIKit/SwiftUI navigation transitions and native gesture arbitration.
 
-See [Back and restoration](../../../android/design/shared/layout-and-navigation.md#back-stack-and-live-predictive-previews)
+See [Back and restoration](layout-and-navigation.md#back-stack-and-live-predictive-previews)
 for Android live-underlay side-effect deferral and guarded Back routes.
 
 ## Sending a message

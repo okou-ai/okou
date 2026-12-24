@@ -219,6 +219,7 @@ interface CanonicalApi {
     suspend fun `indicators`(
         @Header("Authorization") token: String,
         @Query("includeActiveUnread") `queryIncludeActiveUnread`: String? = null,
+        @Query("projectId") `queryProjectId`: String? = null,
     ): Response<Indicators>
 
     @GET("/api/chat-thread-drafts")
@@ -415,6 +416,12 @@ interface CanonicalApi {
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
     ): Response<ProjectRecord>
+
+    @GET("/api/projects/{id}/skills")
+    suspend fun `projectSkills`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<ProjectSkills>
 
     @PATCH("/api/projects/{id}")
     suspend fun `renameProject`(

@@ -241,7 +241,7 @@ test(
     server.on("connection", (socket) => {
       // The real bridge accepts only one client. A reconnect would hide a lost binding.
       server.close();
-      connectChromeDriver(socket, bound.origin, (message) => {
+      connectChromeDriver(socket, bound, (message) => {
         if (message.method === "DOM.resolveNode") resolutions++;
         return request("cdp", message);
       });
@@ -321,6 +321,43 @@ test(
     assert.equal(await page.title(), "Checkout");
     assert.equal(await page.locator("output").textContent(), "");
     await t.test(
+      "refuse form Enter on an existing tab before page handlers can submit",
+      async () => {
+        await page.route("https://shop.test/compose", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Draft</title>
+              <label>Title<input form="post"></label>
+              <form id="post">
+                <input type="image" alt="Preview" width="80" height="24">
+                <button>Publish</button>
+              </form>
+              <label>Find<input></label>
+              <script>
+                document.onkeydown = e => { if (e.key === "Enter") document.title += " key"; };
+                document.onsubmit = e => {
+                  e.preventDefault();
+                  document.title += " " + (e.submitter?.alt || "published");
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/compose");
+        snapshot = await cli("snapshot", "-i");
+        await cli("fill", ref("Title"), "Report");
+        await assert.rejects(
+          cli("press", "Enter"),
+          /Enter was not sent to this form/,
+        );
+        assert.equal(await page.title(), "Draft");
+        await cli("click", ref("Preview"));
+        assert.equal(await page.title(), "Draft Preview");
+        await cli("fill", ref("Find"), "keyword");
+        await cli("press", "Enter");
+        assert.equal(await page.title(), "Draft Preview key");
+      },
+    );
+    await t.test(
       "read ordinary controls but keep secrets and user edits private",
       async () => {
         await page.route("https://shop.test/fields", (route) =>
@@ -351,6 +388,104 @@ test(
       },
     );
 
+    await t.test(
+      "submit completed edits once across reads, field switches and clicks",
+      async () => {
+        await page.route("https://shop.test/address", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Shipping</title><form>
+              <label>Address<input name="address" value="Room 1"></label>
+              <label>Note<textarea name="note"></textarea></label>
+              <button>Save</button>
+            </form>
+            <output></output>
+            <script>
+              const { address, note } = document.forms[0].elements;
+              const changes = [];
+              const draft = {};
+              document.onchange = e => {
+                changes.push(e.target.value);
+                document.title = "Draft " + e.target.value;
+              };
+              address.onblur = () => draft.address = address.value;
+              document.addEventListener("focusout", e => draft[e.target.name + "Done"] = e.target.value);
+              note.onblur = () => draft.note = note.value;
+              document.onsubmit = e => {
+                e.preventDefault();
+                document.querySelector("output").textContent = JSON.stringify({draft, changes});
+              };
+            </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/address");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("Address"), "2");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("Address"), "5");
+        assert.equal(await cli("get", "value", ref("Address")), "Room 125");
+        snapshot = await cli("snapshot", "-i");
+        assert.equal(await page.title(), "Shipping");
+        await cli("fill", ref("Note"), "Upstairs");
+        snapshot = await cli("snapshot", "-i");
+        await cli("click", ref("Save"));
+        assert.deepEqual(
+          JSON.parse(await page.locator("output").textContent()),
+          {
+            draft: {
+              address: "Room 125",
+              addressDone: "Room 125",
+              note: "Upstairs",
+              noteDone: "Upstairs",
+            },
+            changes: ["Room 125", "Upstairs"],
+          },
+        );
+        assert.deepEqual(
+          await draft.evaluate(() => [
+            document.hidden,
+            document.activeElement.value,
+            document.activeElement.selectionStart,
+          ]),
+          [false, "Unsent", 2],
+        );
+      },
+    );
+    await t.test(
+      "do not submit after a user edit or a blur that replaces the button",
+      async () => {
+        await page.route("https://shop.test/review", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Review</title>
+              <label>City<input></label>
+              <button onclick="document.title='Submitted'">Save</button>
+              <script>
+                const city = document.querySelector("input");
+                city.onchange = () => document.title = city.value;
+                city.onblur = () => {
+                  const save = document.querySelector("button");
+                  save.replaceWith(save.cloneNode(true));
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/review");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("City"), "Paris");
+        await assert.rejects(cli("click", ref("Save")));
+        assert.equal(await page.title(), "Paris");
+
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("City"), "!");
+        await page.bringToFront();
+        await page.getByLabel("City").fill("User draft");
+        await draft.bringToFront();
+        await assert.rejects(cli("click", ref("Save")));
+        assert.equal(await page.getByLabel("City").inputValue(), "User draft");
+        assert.equal(await page.title(), "Paris");
+      },
+    );
     await t.test(
       "hit the intended control after scrolling both axes",
       async () => {

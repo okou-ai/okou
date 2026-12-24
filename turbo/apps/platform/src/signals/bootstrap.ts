@@ -22,7 +22,9 @@ import { initLocale$, syncLocalePreference$ } from "./locale.ts";
 import { prepareUserModels$ } from "./external/user-models.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import { prepareBillingStatus$ } from "./okou-page/billing.ts";
-import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
+import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
+import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
+import { setupMailReads$ } from "./chat-page/mail-draft.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
@@ -770,7 +772,9 @@ export const bootstrap$ = command(
     set(prepareBillingStatus$);
     set(prepareUserModels$);
     set(refreshBuiltinTemplateCatalog$);
-    set(setupMailBatchReader$, signal);
+    set(setupChatThreadIndicators$, signal);
+    set(setupComposerWorkflows$, signal);
+    set(setupMailReads$, signal);
     set(setupLoggers$);
 
     await set(captureFriendReferral$, signal);

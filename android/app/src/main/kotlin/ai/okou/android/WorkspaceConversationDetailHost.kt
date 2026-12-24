@@ -60,10 +60,9 @@ import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
-import ai.okou.android.foryou.ForYouScene
 import ai.okou.android.foryou.ForYouScreen
 import ai.okou.android.foryou.ForYouSubtitle
-import ai.okou.android.foryou.forYouBarGround
+import ai.okou.android.foryou.forYouGround
 import ai.okou.android.foryou.rememberForYouScene
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkspaceTarget
@@ -529,7 +528,6 @@ internal fun WorkspaceDetailBarHost(
     findMatch: Boolean,
     state: WorkspaceState,
     frame: WorkspaceFrameSnapshot,
-    forYouScene: ForYouScene? = null,
 ) {
     val session = frame.session
     val detailBarMetrics = frame.detailBarMetrics
@@ -569,7 +567,7 @@ internal fun WorkspaceDetailBarHost(
             titleTransitionKey =
                 transitionKey.takeUnless { sharing || target == WorkspaceTarget.ForYou },
             subtitle = {
-                if (forYouScene != null && !sharing) ForYouSubtitle()
+                if (showsForYou) ForYouSubtitle()
                 else if (!sharing)
                     detailBarMetrics.projectSubtitle?.let { ConversationProjectSubtitle(it) }
             },
@@ -600,9 +598,6 @@ internal fun WorkspaceDetailBarHost(
             noBackTitleStartInset = if (frame.listWidth == 344) 40.dp else 32.dp,
             showDivider = sharing,
             floatingBack = !sharing,
-            modifier =
-                if (forYouScene != null && !sharing) Modifier.forYouBarGround(forYouScene)
-                else Modifier,
             containerColor =
                 if (sharing) MaterialTheme.colorScheme.background else Color.Transparent,
             windowInsets = PageBarInsets,
@@ -928,47 +923,123 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val showsBar =
         (page.target != WorkspaceTarget.List || session.wideWelcome) &&
             !(page.target == WorkspaceTarget.ForYou && detailBarMetrics.compactForYouEditor)
-    if (showsBar) {
-        if (currentMain) {
-            WorkspaceDetailBarHost(route.key, page.findMatch, state, frame, forYouScene)
-        } else {
-            WorkspaceDetailTopBar(
-                title = pageChrome.title,
-                subtitle = {
-                    if (forYouScene != null) ForYouSubtitle()
-                    else pageChrome.projectSubtitle?.let { ConversationProjectSubtitle(it) }
-                },
-                titleStyle =
-                    if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
-                    else MaterialTheme.typography.titleLarge,
-                onBack =
-                    if (pageShowsBack) ({ state.actions.back(frame.backNavigation.backStep) })
-                    else null,
-                backLabel = stringResource(pageBackLabel),
-                horizontalInset =
-                    detailBarInset(pageConversationTitle, forYou = forYouScene != null),
-                titleGap = detailBarTitleGap(pageConversationTitle, forYou = forYouScene != null),
-                noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
-                modifier =
-                    if (forYouScene != null) Modifier.forYouBarGround(forYouScene) else Modifier,
-                containerColor = Color.Transparent,
-                windowInsets = PageBarInsets,
-                floatingBack = true,
-                actions =
-                    if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
-                        {
-                            if (pageChrome.queueCount > 0) {
-                                ConversationQueueButton(pageChrome.queueCount, onClick = {})
+    val safeInsets = WindowInsets.safeDrawing
+    val bar: @Composable () -> Unit = {
+        if (showsBar) {
+            if (currentMain) {
+                WorkspaceDetailBarHost(route.key, page.findMatch, state, frame)
+            } else {
+                WorkspaceDetailTopBar(
+                    title = pageChrome.title,
+                    subtitle = {
+                        if (forYouScene != null) ForYouSubtitle()
+                        else pageChrome.projectSubtitle?.let { ConversationProjectSubtitle(it) }
+                    },
+                    titleStyle =
+                        if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
+                        else MaterialTheme.typography.titleLarge,
+                    onBack =
+                        if (pageShowsBack) ({ state.actions.back(frame.backNavigation.backStep) })
+                        else null,
+                    backLabel = stringResource(pageBackLabel),
+                    horizontalInset =
+                        detailBarInset(pageConversationTitle, forYou = forYouScene != null),
+                    titleGap =
+                        detailBarTitleGap(pageConversationTitle, forYou = forYouScene != null),
+                    noBackTitleStartInset = if (listWidth == 344) 40.dp else 32.dp,
+                    containerColor = Color.Transparent,
+                    windowInsets = PageBarInsets,
+                    floatingBack = true,
+                    actions =
+                        if (pageChrome.queueCount > 0 || pageChrome.hasToolbarActions) {
+                            {
+                                if (pageChrome.queueCount > 0) {
+                                    ConversationQueueButton(pageChrome.queueCount, onClick = {})
+                                }
+                                if (pageChrome.hasToolbarActions) {
+                                    ConversationToolbarActionsButton(onClick = {})
+                                }
                             }
-                            if (pageChrome.hasToolbarActions) {
-                                ConversationToolbarActionsButton(onClick = {})
-                            }
-                        }
-                    } else null,
-            )
+                        } else null,
+                )
+            }
         }
     }
-    val safeInsets = WindowInsets.safeDrawing
+    if (forYouScene != null) {
+        Column(
+            Modifier.fillMaxSize().forYouGround(forYouScene),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            bar()
+            Column(
+                // The bar floats over the page, which runs on behind it.
+                Modifier.zIndex(-1f)
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .then( // The bar's own color already fills the status bar.
+                        if (showsBar)
+                            Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
+                        else Modifier,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                val resumed by rememberUpdatedState(rememberDestinationResumed())
+                val isCurrentDestination = {
+                    resumed && currentMain && !queue.open && state.isInputVisible(page.target)
+                }
+                val forYou = models.forYou
+                val forYouState = models.forYouState
+                val composer = models.composer
+                if (forYou != null && forYouState != null) {
+                    ForYouScreen(
+                        forYou,
+                        forYouState,
+                        chrome.forYouPositions,
+                        editorState = chrome.forYouEditorState,
+                        wide = listWidth != null,
+                        compactEditor = detailBarMetrics.compactForYouEditor,
+                        scene = forYouScene,
+                        hasDirectionInput = { cardId ->
+                            composer?.hasDirectionInput(cardId) == true
+                        },
+                        isCurrentDestination = isCurrentDestination,
+                        attemptedOption = { cardId ->
+                            models.composerInput
+                                ?.value
+                                ?.entry(ComposerTarget(suggestionId = cardId))
+                                ?.suggestionOption
+                        },
+                    ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                        if (composer != null) {
+                            WorkspaceForYouEditor(
+                                model = forYou,
+                                busy = forYouState.value.busy,
+                                isCurrentDestination = isCurrentDestination,
+                                composer = composer,
+                                attachmentPicker = frame.attachmentPicker,
+                                direction = direction,
+                                open = open,
+                                inset = inset,
+                                onVoiceBusy = onVoiceBusy,
+                                modifier = modifier,
+                                snackbar = snackbar,
+                                onOptionsFeedbackInOverlay = feedback,
+                                compact = detailBarMetrics.compactForYouEditor,
+                                workflowOverlay = chrome.workflowOverlay,
+                                appBarHeight =
+                                    if (detailBarMetrics.compactForYouEditor) 0.dp
+                                    else detailBarMetrics.appBarHeight,
+                                openUploadedAttachment = frame.openComposerAttachment,
+                                attachmentImages = models.chatArtifacts?.inlineImages,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    bar()
     val titleHeight =
         with(LocalDensity.current) {
             detailBarMetrics.conversationTitleStyle.lineHeight.toDp() +
@@ -984,64 +1055,12 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 if (showsBar) Modifier.consumeWindowInsets(safeInsets.only(WindowInsetsSides.Top))
                 else Modifier,
             )
-            .then( // For You's cover runs edge to edge under its content.
-                if (page.target == WorkspaceTarget.ForYou) Modifier
-                else Modifier.windowInsetsPadding(safeInsets),
-            ),
+            .windowInsetsPadding(safeInsets),
         horizontalAlignment = Alignment.CenterHorizontally,
-    ) detail@{
+    ) {
         val resumed by rememberUpdatedState(rememberDestinationResumed())
         val isCurrentDestination = {
             resumed && currentMain && !queue.open && state.isInputVisible(page.target)
-        }
-        if (page.target == WorkspaceTarget.ForYou) {
-            val forYou = models.forYou
-            val forYouState = models.forYouState
-            val composer = models.composer
-            if (forYou != null && forYouState != null && forYouScene != null) {
-                ForYouScreen(
-                    forYou,
-                    forYouState,
-                    chrome.forYouPositions,
-                    editorState = chrome.forYouEditorState,
-                    wide = listWidth != null,
-                    compactEditor = detailBarMetrics.compactForYouEditor,
-                    scene = forYouScene,
-                    hasDirectionInput = { cardId -> composer?.hasDirectionInput(cardId) == true },
-                    isCurrentDestination = isCurrentDestination,
-                    attemptedOption = { cardId ->
-                        models.composerInput
-                            ?.value
-                            ?.entry(ComposerTarget(suggestionId = cardId))
-                            ?.suggestionOption
-                    },
-                ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
-                    if (composer != null) {
-                        WorkspaceForYouEditor(
-                            model = forYou,
-                            busy = forYouState.value.busy,
-                            isCurrentDestination = isCurrentDestination,
-                            composer = composer,
-                            attachmentPicker = frame.attachmentPicker,
-                            direction = direction,
-                            open = open,
-                            inset = inset,
-                            onVoiceBusy = onVoiceBusy,
-                            modifier = modifier,
-                            snackbar = snackbar,
-                            onOptionsFeedbackInOverlay = feedback,
-                            compact = detailBarMetrics.compactForYouEditor,
-                            workflowOverlay = chrome.workflowOverlay,
-                            appBarHeight =
-                                if (detailBarMetrics.compactForYouEditor) 0.dp
-                                else detailBarMetrics.appBarHeight,
-                            openUploadedAttachment = frame.openComposerAttachment,
-                            attachmentImages = models.chatArtifacts?.inlineImages,
-                        )
-                    }
-                }
-            }
-            return@detail
         }
         val confirmedTarget = pageThread?.let {
             ComposerTarget(threadId = it.id, projectId = it.projectId)

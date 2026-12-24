@@ -122,21 +122,6 @@ function isContentlessStatus(status: StatusCode): boolean {
   return status === 101 || status === 204 || status === 205 || status === 304;
 }
 
-/** Tail batches may mix unrelated actors. Keep each launch's memoized
- * reads local to its store, but drain all work before ending the invocation. */
-export async function dispatchTailSignals(
-  handler$: Command<Promise<void>, [string, AbortSignal]>,
-  runIds: ReadonlySet<string>,
-  signal: AbortSignal,
-): Promise<void> {
-  for (const runId of runIds) {
-    const store = createStore();
-    store.set(setRootSignal$, signal);
-    requestIO().join(store.set(handler$, runId, signal));
-  }
-  await requestIO().finishRequired();
-}
-
 export function honoSignalHandler(
   handler$: SignalRouteHandler<unknown>,
   contract: AppRoute,

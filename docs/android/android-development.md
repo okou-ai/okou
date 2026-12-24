@@ -169,7 +169,7 @@ onto Android and Material 3: color roles, metrics, Lucide icons, composable inde
 platform-native boundaries, and the debug catalog.
 
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
-Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
+Use the [external link rule](../../mobile/design/shared/layout-and-navigation.md#external-links)
 for third-party browser launches and external OAuth, keeping provider
 credentials in the browser's session and verifying outcomes by server receipt.
 

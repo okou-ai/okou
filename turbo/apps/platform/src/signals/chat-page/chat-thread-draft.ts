@@ -1,4 +1,4 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import type { ChatThreadDraft } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   createRestoredAttachment,
@@ -10,7 +10,7 @@ import {
 } from "../okou-page/user-message-document-codec.ts";
 
 export function createThreadDraftLoad(
-  threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
+  readInitial$: Command<Promise<ChatThreadDraft | null>, [AbortSignal]>,
   draft: DraftSignals,
   save$: Command<Promise<void>, [AbortSignal]>,
 ): Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]> {
@@ -69,7 +69,7 @@ export function createThreadDraftLoad(
         await set(finishHandoff$, null, signal);
         return;
       }
-      const threadDraft = initial ?? (await get(threadDraft$));
+      const threadDraft = initial ?? (await set(readInitial$, signal));
       signal.throwIfAborted();
 
       if (get(draft.composerDraftHandoff$)) {

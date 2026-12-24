@@ -15,7 +15,6 @@ import {
 import {
   ProjectRow,
   ProjectMenuPopup,
-  ProjectStatusRow,
   type ProjectRowLayout,
 } from "../projects/project-row.tsx";
 import { ProjectThreadDragHint } from "../projects/project-thread-drag-hint.tsx";
@@ -1634,9 +1633,6 @@ function ChatThreadListRowContent({
   }
   if (row.kind === "project-git") {
     return <ProjectGitSummary project={row.project} list={layout === "list"} />;
-  }
-  if (row.kind !== "thread") {
-    return <ProjectStatusRow row={row} layout={layout} />;
   }
   return (
     <ChatThreadItem

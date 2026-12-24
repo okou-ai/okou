@@ -388,15 +388,70 @@ export function installActivity(key) {
   const written = new WeakSet();
   const clicks = new WeakMap();
   function editing(field, allowWritten) {
-    if (field.matches(":focus") || edited.has(field)) return true;
+    const ownFocus =
+      allowWritten && document.hidden && activity.enterFocus === field;
+    if ((!ownFocus && field.matches(":focus")) || edited.has(field))
+      return true;
     // Submitting a form sets :user-valid / :user-invalid even for untouched
     // fields. Keep that pre-bind signal unless we wrote this exact control.
     if (allowWritten && written.has(field)) return false;
     return field.matches(":user-valid,:user-invalid");
   }
+  // Virtual focus belongs to this document, independent of snapshot handles.
+  // Keep only a weak reference. A fill already sent change, while a stream
+  // of appends needs one change when the agent leaves the control.
+  let pendingEdit;
+  function recordEdit(field, needsChange) {
+    pendingEdit = { ref: new WeakRef(field), type: field.type, needsChange };
+  }
+  function finishEdit(next) {
+    if (!pendingEdit) return;
+    const { ref, type, needsChange } = pendingEdit;
+    const field = ref.deref();
+    if (field && (field === next || next.closest("label")?.control === field))
+      return;
+    pendingEdit = undefined;
+    const value = field?.value;
+    function checkField() {
+      if (
+        !field?.isConnected ||
+        field.ownerDocument !== document ||
+        field.type !== type ||
+        field.value !== value ||
+        field.matches(":disabled,[readonly]") ||
+        editing(field, true)
+      )
+        throw new Error("Field changed before leaving");
+    }
+    checkField();
+    if (needsChange) {
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      checkField();
+    }
+    for (const name of ["blur", "focusout"]) {
+      field.dispatchEvent(
+        new FocusEvent(name, {
+          bubbles: name === "focusout",
+          composed: true,
+          relatedTarget: next,
+        }),
+      );
+      checkField();
+    }
+    return true;
+  }
   function remember(event) {
     const { isTrusted, target, type } = event;
     if (!isTrusted || !(target instanceof Element)) return;
+    // A native Enter on a single-line input generates a trusted beforeinput
+    // without editing the value. All actual edits still belong to the user.
+    if (
+      type === "beforeinput" &&
+      event.inputType === "insertLineBreak" &&
+      document.hidden &&
+      target === activity.enterFocus
+    )
+      return;
     if (type === "click" && event.button === 0) {
       for (const el of event.composedPath()) {
         const click = clicks.get(el);
@@ -421,16 +476,34 @@ export function installActivity(key) {
     captures = Math.max(0, captures + (hide ? 1 : -1));
     layer.hidden = captures > 0;
   }
-  globalThis.okouActivity = {
+  const activity = {
+    enterFocus: undefined,
     key,
     stop,
     show,
     editing,
+    recordEdit,
+    finishEdit,
     written,
     clicks,
     capture,
     host,
   };
+  globalThis.okouActivity = activity;
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      activity.enterFocus = undefined;
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "blur",
+    (event) => {
+      if (event.target === activity.enterFocus) activity.enterFocus = undefined;
+    },
+    { capture: true, signal },
+  );
   channel.onMessage.addListener(show);
   channel.onDisconnect.addListener(stop);
   for (const type of [

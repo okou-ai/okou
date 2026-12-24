@@ -1983,6 +1983,7 @@
       },
       "cardPrompt": "Help me customize this Christmas design: {{url}}\nAsk what I would like to change before creating it.",
       "cards": "Make a card",
+      "christmas": "Christmas",
       "fill": "Use example",
       "fireworks": {
         "description": "Launch fireworks with photos and wishes.",
@@ -1990,6 +1991,27 @@
         "title": "Wish fireworks"
       },
       "hint": "What would you like to change?",
+      "holidayTitle": "Holiday Studio",
+      "newYear": "New Year",
+      "newYearCardPrompt": "Help me customize this New Year design: {{url}}\nAsk what I would like to change before creating it.",
+      "newYearSites": {
+        "fortune": {
+          "description": "Spin for your 2027 fortune capsule",
+          "sample": "Customize this fortune machine for our team party with inside jokes and a custom 2027 gold card.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Wipe the glass for Paris fireworks",
+          "sample": "Turn this Parisian crystal storefront into a New Year gift shop for my studio with custom objects and a wax-sealed note.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Hit 2-0-2-7 for midnight multiball",
+          "sample": "Make a New Year pinball game for my friends with our names on the bumpers and a high-score ticket.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "New Year Studio",
       "open": "Open website",
       "reference": "Create a website based on {{title}} ({{url}}).",
       "request": "Your request",
@@ -5284,7 +5306,6 @@
     "deleteTitle": "Delete Project?",
     "deletingThreads": "Deleting…",
     "description": "Keep related chats together.",
-    "empty": "No chats here yet",
     "expand": "Expand",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Hide path",

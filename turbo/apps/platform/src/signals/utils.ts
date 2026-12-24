@@ -1,7 +1,7 @@
 import { command, state, type Command } from "ccstate";
-import { delay, timeout } from "signal-timers";
+import { delay } from "signal-timers";
 import { IN_VITEST } from "../env.ts";
-import { now, readTestMonotonicClock } from "../lib/time.ts";
+import { now } from "../lib/time.ts";
 import { ApiError } from "../lib/api-error.ts";
 import { fetchFailureContext } from "../lib/network-error.ts";
 import { sentryLogContext } from "../lib/sentry-log-context.ts";
@@ -333,44 +333,6 @@ async function internalSetLoop(
   }
 }
 
-/** Bound even an uncancellable step without aborting a completed request. */
-export async function requestWithDeadline<T>(
-  request: (signal: AbortSignal) => Promise<T>,
-  ms: number,
-  owner: AbortSignal,
-): Promise<T> {
-  owner.throwIfAborted();
-  const deadline = new AbortController();
-  const signal = AbortSignal.any([owner, deadline.signal]);
-  const timer = new AbortController();
-  const waiting = AbortSignal.any([signal, timer.signal]);
-  // A request held by a test must stay pending until the test advances time.
-  const clock = IN_VITEST ? readTestMonotonicClock() : undefined;
-  function schedule() {
-    if (clock && readTestMonotonicClock().now < clock.now + ms) {
-      clock.onNextWrite(() => {
-        schedule();
-      }, waiting);
-      return;
-    }
-    timeout(
-      () => {
-        deadline.abort(new DOMException("signal timed out", "TimeoutError"));
-      },
-      IN_VITEST ? 0 : ms,
-      { signal: waiting },
-    );
-  }
-  schedule();
-  using _cleanup = {
-    [Symbol.dispose]() {
-      timer.abort();
-    },
-  };
-  const aborted = createDeferredPromise<never>({ rejection: "owner" }, waiting);
-  return await Promise.race([request(signal), aborted.promise]);
-}
-
 export function resetSignal(): Command<AbortSignal, AbortSignal[]> {
   const controller$ = state<AbortController | undefined>(undefined);
 
@@ -485,6 +447,81 @@ export function createDeferredPromise<T>(
 // ---------------------------------------------------------------------------
 // Shared asynchronous operation and command helpers
 // ---------------------------------------------------------------------------
+
+/** A computed can express demand, but cannot access the owner's signal,
+ * run a command, or start I/O. Its promise adopts the command's result. */
+interface Demand<Input, Result> {
+  request(input: Input): Promise<Result>;
+}
+
+class ReadDemand<Input, Result> implements Demand<Input, Result> {
+  ready = Promise.withResolvers<void>();
+  readonly pending: {
+    input: Input;
+    result: PromiseWithResolvers<Result>;
+  }[] = [];
+  private closed?: { reason: unknown };
+
+  request(input: Input): Promise<Result> {
+    if (this.closed) {
+      return Promise.reject(this.closed.reason);
+    }
+    const result = Promise.withResolvers<Result>();
+    this.pending.push({ input, result });
+    this.ready.resolve();
+    return result.promise;
+  }
+
+  close(reason: unknown) {
+    this.closed = { reason };
+    for (const { result } of this.pending.splice(0)) {
+      result.reject(reason);
+    }
+    this.ready.resolve();
+  }
+}
+
+/** Bind an on-demand read to one setup, selection or mounted element. Wait
+ * only for demand, never for a previous request: independent reads can overlap.
+ * Memoization and invalidation remain with the consuming computed. */
+export function createDemandReader<Input, Result>(
+  load: (input: Input, signal: AbortSignal) => Promise<Result>,
+) {
+  // Convert synchronous throws to one failed read without stranding peers.
+  async function run(input: Input, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const value = await load(input, signal);
+    signal.throwIfAborted();
+    return value;
+  }
+  const serve$ = command(
+    async (_, reads: ReadDemand<Input, Result>, signal: AbortSignal) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          reads.close(signal.reason);
+        },
+        { once: true },
+      );
+      while (!signal.aborted) {
+        await reads.ready.promise;
+        if (signal.aborted) {
+          return;
+        }
+        reads.ready = Promise.withResolvers<void>();
+        for (const { input, result } of reads.pending.splice(0)) {
+          result.resolve(run(input, signal));
+        }
+      }
+    },
+  );
+  return command(({ set }, signal: AbortSignal): Demand<Input, Result> => {
+    signal.throwIfAborted();
+    const reads = new ReadDemand<Input, Result>();
+    detach(set(serve$, reads, signal), Reason.Daemon, "on-demand reads");
+    return reads;
+  });
+}
 
 export function waitForAnimationFrame(signal: AbortSignal): Promise<void> {
   signal.throwIfAborted();

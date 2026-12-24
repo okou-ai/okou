@@ -8,4 +8,12 @@
     <string name="composer_workflow_empty">사용 가능한 워크플로가 없습니다</string>
     <string name="composer_workflow_no_match">일치하는 워크플로가 없습니다</string>
     <string name="composer_workflow_read_failed">지금은 워크플로를 불러올 수 없습니다</string>
+    <string name="composer_slash_title">워크플로 및 스킬</string>
+    <string name="composer_slash_search">워크플로 및 스킬 검색</string>
+    <string name="composer_slash_workflow">워크플로</string>
+    <string name="composer_personal_skill">개인 스킬</string>
+    <string name="composer_workspace_skill">워크스페이스 스킬</string>
+    <string name="composer_skills_loading">스킬 로드 중</string>
+    <string name="composer_skills_failed">스킬을 불러올 수 없음</string>
+    <string name="composer_slash_no_match">일치하는 워크플로나 스킬이 없습니다</string>
 </resources>

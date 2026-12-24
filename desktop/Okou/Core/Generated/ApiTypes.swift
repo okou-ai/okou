@@ -763,6 +763,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let accessDurations: [String]?
     public let sharing: Sharing?
     public let sharedWithMe: Bool?
+    public let lastAccessedAt: String?
     public let managed: Bool?
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
@@ -783,6 +784,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       accessDurations: [String]? = nil,
       sharing: Sharing? = nil,
       sharedWithMe: Bool? = nil,
+      lastAccessedAt: String? = nil,
       managed: Bool? = nil,
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
@@ -802,6 +804,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.accessDurations = accessDurations
       self.sharing = sharing
       self.sharedWithMe = sharedWithMe
+      self.lastAccessedAt = lastAccessedAt
       self.managed = managed
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
@@ -823,6 +826,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case accessDurations = "accessDurations"
       case sharing = "sharing"
       case sharedWithMe = "sharedWithMe"
+      case lastAccessedAt = "lastAccessedAt"
       case managed = "managed"
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
@@ -852,6 +856,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       accessDurations = try container.decodeIfPresent([String].self, forKey: .accessDurations)
       sharing = try container.decodeIfPresent(Sharing.self, forKey: .sharing)
       sharedWithMe = try container.decodeIfPresent(Bool.self, forKey: .sharedWithMe)
+      lastAccessedAt = try container.decodeIfPresent(String.self, forKey: .lastAccessedAt)
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
@@ -874,6 +879,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(accessDurations, forKey: .accessDurations)
       try container.encodeIfPresent(sharing, forKey: .sharing)
       try container.encodeIfPresent(sharedWithMe, forKey: .sharedWithMe)
+      try container.encodeIfPresent(lastAccessedAt, forKey: .lastAccessedAt)
       try container.encodeIfPresent(managed, forKey: .managed)
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)

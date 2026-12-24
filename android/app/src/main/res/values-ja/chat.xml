@@ -18,7 +18,6 @@
     <string name="chat_has_draft">下書きあり</string>
     <string name="chat_archived">アーカイブ済み</string>
     <string name="chat_muted">ミュート中</string>
-    <string name="chat_project_empty">チャットはまだありません</string>
     <string name="chat_empty">チャットはここに表示されます。</string>
     <string name="chat_empty_unread">未読のチャットはありません</string>
     <string name="chat_empty_archived">アーカイブ済みのチャットはありません</string>

@@ -39,6 +39,16 @@ export function safeName(name) {
     .slice(0, 180);
 }
 
+// A hidden Chrome window can acknowledge input without delivering it.
+// Ask the compositor for one frame before the final target check. Discard
+// the pixel locally. Never retry the actual click or key.
+export async function renderInputFrame(send) {
+  await send("Page.captureScreenshot", {
+    format: "png",
+    clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
+  });
+}
+
 export function bytesToBase64(bytes) {
   let ascii = "";
   for (let i = 0; i < bytes.length; i += 8192) {

@@ -89,7 +89,6 @@ export const syncServiceStatus$ = command(
     const response = await accept(
       fetch(`${serviceStatusSummaryUrl}?check=${checkedAt}`, {
         signal,
-        redirect: "error",
       }),
       [200],
     );

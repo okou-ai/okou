@@ -2,10 +2,7 @@ import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
-import { readEndedWithExpiredSession } from "../api-client-base.ts";
-import { clerkResourceVersion$ } from "../auth.ts";
+import { createSessionRead } from "../external/account-reads.ts";
 import { rootSignal$, rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
@@ -19,17 +16,12 @@ const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
 
 const chatThreadIndicatorsReload$ = state(0);
 
-/** Async computed — reads chat thread indicators from the API. */
-export const chatThreadIndicators$ = computed(async (get) => {
-  get(chatThreadIndicatorsReload$);
-  const client = get(apiClient$)(chatThreadsContract);
-  const request = client.indicators();
-  if (await readEndedWithExpiredSession(request)) {
-    get(clerkResourceVersion$);
-  }
-  const result = await accept(request, [200]);
-  return result.body;
-});
+export const {
+  data$: chatThreadIndicators$,
+  setup$: setupChatThreadIndicators$,
+} = createSessionRead((client, signal) => {
+  return client(chatThreadsContract).indicators({ fetchOptions: { signal } });
+}, chatThreadIndicatorsReload$);
 
 const reloadChatThreadIndicators$ = command(({ set }) => {
   set(chatThreadIndicatorsReload$, (value) => {

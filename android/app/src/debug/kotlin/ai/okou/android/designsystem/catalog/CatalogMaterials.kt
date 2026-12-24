@@ -18,7 +18,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.foryou.forYouBodyGround
+import ai.okou.android.foryou.forYouGround
 import ai.okou.android.foryou.rememberForYouScene
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -193,7 +193,7 @@ private fun GlassStandIns() {
     CatalogSampleLabel("For you")
     Box(
         Modifier.clip(RoundedCornerShape(OkouRadius.card))
-            .forYouBodyGround(rememberForYouScene(state = null)),
+            .forYouGround(rememberForYouScene(state = null)),
     ) {
         GlassGround()
     }

@@ -48,11 +48,13 @@ internal constructor(
         host: String,
         mode: ComputerMode,
         checkOwner: suspend () -> Unit,
+        onAuthorized: suspend () -> Unit,
         interact: suspend (ComputerStream, ComputerWelcome) -> Unit,
     ) =
         withControl(host, checkOwner, interactive = true) { connection, welcome ->
             val grant = authorize(host, mode, welcome.sessionId)
             checkOwner()
+            onAuthorized()
             connection.withStream { stream ->
                 handshake { stream.openOperation(mode, grant.ticket) }
                 checkOwner()

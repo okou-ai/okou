@@ -21,7 +21,6 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
-import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workflows.WorkflowRepository
 import android.view.WindowManager
@@ -35,6 +34,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -326,9 +326,8 @@ internal fun <T : Any> ComposerSuggestionPopup(
 }
 
 /**
- * iOS `OkouSuggestionPanel`, drawn flat: the card surface at the card radius with the floating
- * controls' edge and no shadow. Its title names what the list holds, and ✕ closes it while the
- * editor keeps focus. The title and the rows' text start 16 dp from the edge.
+ * The borderless floating panel keeps focus in the editor. Its title and rows start 16 dp from the
+ * edge.
  */
 @Composable
 internal fun ComposerSuggestionPanel(
@@ -416,7 +415,8 @@ internal fun ComposerWorkflowPickerContent(
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
     threadId: String? = null,
-    select: (ComposerWorkflow) -> Unit,
+    skills: SkillSuggestions? = null,
+    select: (SlashMatch) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
@@ -424,30 +424,34 @@ internal fun ComposerWorkflowPickerContent(
         LaunchedWhileInteractive(catalog, threadId) { catalog.showSuggestions(threadId) }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val presentation =
-        remember(catalog, pickerState, committedQuery) {
-            WorkflowSuggestionPresentation()
+        remember(catalog, pickerState, committedQuery, skills?.project) {
+            WorkflowSuggestionPresentation(committedQuery)
         }
-    val displayedState = presentation.display(state, pickerState.hasPendingInput)
-    SideEffect { if (interactive) presentation.commit(displayedState, visible = true) }
-    val candidates =
-        remember(displayedState.snapshot, committedQuery) {
-            displayedState.snapshot?.candidates(committedQuery) ?: WorkflowCandidates()
+    val pending = pickerState.hasPendingInput
+    val displayed =
+        remember(presentation, state, skills, pending) {
+            presentation.display(state, skills?.state, pending)
         }
+    SideEffect { if (interactive) presentation.commit(displayed, visible = true) }
+    val candidates = displayed.candidates
     val grouped = candidates.recent.isNotEmpty()
     val minimum = with(LocalDensity.current) { workflowMinimumHeight(grouped).toDp() }
     ComposerSuggestionPickerLayout(
         pickerState,
-        stringResource(R.string.composer_workflow_search),
+        stringResource(
+            if (candidates.skills == null) R.string.composer_workflow_search
+            else R.string.composer_slash_search,
+        ),
         "composer-workflow-search",
         minimum,
     ) {
         ComposerWorkflowRows(
-            displayedState,
+            displayed.directory,
             candidates,
             pickerState.position,
             null,
             focusableRows = true,
-            select = select,
+            select = { if (committedQuery == pickerState.committedQuery) select(it) },
         )
     }
 }
@@ -500,30 +504,30 @@ internal fun ComposerWorkflowRows(
     highlighted: String?,
     focusableRows: Boolean,
     interactive: Boolean = true,
-    select: (ComposerWorkflow) -> Unit,
+    select: (SlashMatch) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
-    if (candidates.rows.isEmpty()) {
-        val snapshot = state.snapshot
-        val label =
-            when {
-                snapshot == null && state.failed -> R.string.composer_workflow_read_failed
-                snapshot == null -> R.string.composer_workflow_loading
-                snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
-                else -> R.string.composer_workflow_no_match
-            }
-        Text(
-            stringResource(label),
-            modifier =
-                Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
-                    liveRegion = LiveRegionMode.Polite
-                },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        return
-    }
-    LazyColumn(Modifier.fillMaxWidth(), state = position) {
+    val snapshot = state.snapshot
+    val hasSkills = candidates.skills != null
+    val status =
+        when {
+            candidates.skills == ComposerSkills.Failed ||
+                (focusableRows && candidates.skillRefreshFailed) -> R.string.composer_skills_failed
+            candidates.skills == ComposerSkills.Loading -> R.string.composer_skills_loading
+            snapshot == null && state.failed -> R.string.composer_workflow_read_failed
+            snapshot == null -> R.string.composer_workflow_loading
+            candidates.rows.isNotEmpty() -> null
+            candidates.skills == ComposerSkills.Checking -> null
+            hasSkills -> R.string.composer_slash_no_match
+            snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
+            else -> R.string.composer_workflow_no_match
+        }
+    // The popup grows upwards. Even a fully cached list can lose rows during a refresh.
+    val reserveHeight = !focusableRows && candidates.mixedLayout && candidates.rows.isNotEmpty()
+    LazyColumn(
+        Modifier.fillMaxWidth().then(if (reserveHeight) Modifier.fillMaxHeight() else Modifier),
+        state = position,
+    ) {
         if (grouped) {
             item("recent-heading") { WorkflowHeading(R.string.composer_workflow_recent) }
             items(candidates.recent, key = { it.workflow.id }) {
@@ -532,15 +536,40 @@ internal fun ComposerWorkflowRows(
                     it.workflow.id == highlighted,
                     focusableRows,
                     interactive,
+                    candidates.mixedLayout,
                     select,
                 )
             }
             if (candidates.all.isNotEmpty())
-                item("all-heading") { WorkflowHeading(R.string.composer_workflow_all) }
+                item("all-heading") {
+                    WorkflowHeading(
+                        if (hasSkills) R.string.composer_slash_title
+                        else R.string.composer_workflow_all,
+                    )
+                }
         }
-        items(candidates.all, key = { it.workflow.id }) {
-            WorkflowCandidate(it, it.workflow.id == highlighted, focusableRows, interactive, select)
+        items(candidates.all, key = { it.id }) {
+            WorkflowCandidate(
+                it,
+                it.id == highlighted,
+                focusableRows,
+                interactive,
+                candidates.mixedLayout,
+                select,
+            )
         }
+        if (status != null)
+            item {
+                Text(
+                    stringResource(status),
+                    modifier =
+                        Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
     }
 }
 
@@ -558,13 +587,13 @@ private fun WorkflowHeading(label: Int) {
 
 @Composable
 private fun WorkflowCandidate(
-    match: WorkflowMatch,
+    match: SlashMatch,
     highlighted: Boolean,
     focusable: Boolean,
     interactive: Boolean,
-    select: (ComposerWorkflow) -> Unit,
+    showType: Boolean,
+    select: (SlashMatch) -> Unit,
 ) {
-    val item = match.workflow
     val colors = MaterialTheme.colorScheme
     val tokens = LocalOkouColors.current.tokens
     // iOS highlights a candidate with a `state-selected` fill at the control radius, inset 6 dp
@@ -574,21 +603,33 @@ private fun WorkflowCandidate(
     val active =
         LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
             (highlighted || focusable && focused)
-    val title = item.displayName?.takeIf(String::isNotBlank) ?: item.name
-    val detail = item.description?.takeIf(String::isNotBlank)
+    val detail =
+        when (match) {
+            is WorkflowMatch -> {
+                val description = match.workflow.description?.takeIf(String::isNotBlank)
+                if (showType)
+                    listOfNotNull(stringResource(R.string.composer_slash_workflow), description)
+                        .joinToString(" · ")
+                else description
+            }
+            is SkillMatch ->
+                listOfNotNull(match.skill.argumentHint, match.skill.description)
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString(" · ")
+        }
     val command =
         remember(match) {
             buildAnnotatedString {
                 append('/')
                 var offset = 0
                 for (range in match.ranges) {
-                    append(item.name.substring(offset, range.first))
+                    append(match.name.substring(offset, range.first))
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                        append(item.name.substring(range.first, range.last + 1))
+                        append(match.name.substring(range.first, range.last + 1))
                     }
                     offset = range.last + 1
                 }
-                append(item.name.substring(offset))
+                append(match.name.substring(offset))
             }
         }
     // iOS `OkouSuggestionRow`: the title in Body, the command in monospaced Caption at its end,
@@ -608,7 +649,7 @@ private fun WorkflowCandidate(
                         indication = settingsRowRipple,
                         role = Role.Button,
                     ) {
-                        select(item)
+                        select(match)
                     }
                 } else Modifier,
             )
@@ -617,25 +658,38 @@ private fun WorkflowCandidate(
             .padding(horizontal = OkouSpace.ten, vertical = OkouSpace.sm),
         verticalArrangement = Arrangement.spacedBy(OkouSpace.two, Alignment.CenterVertically),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (match is SkillMatch) {
+            Text(command, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
             Text(
-                title,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                command,
-                style = MaterialTheme.typography.labelMedium.copy(fontFamily = OkouMonoFontFamily),
+                stringResource(
+                    if (match.target.scope == "personal") R.string.composer_personal_skill
+                    else R.string.composer_workspace_skill,
+                ),
+                style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
             )
+        } else if (match is WorkflowMatch) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    match.workflow.displayName?.takeIf(String::isNotBlank) ?: match.name,
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    command,
+                    style =
+                        MaterialTheme.typography.labelMedium.copy(fontFamily = OkouMonoFontFamily),
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
         }
         if (detail != null)
             Text(

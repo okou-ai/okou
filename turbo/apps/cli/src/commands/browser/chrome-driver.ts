@@ -20,6 +20,7 @@ export const chromePageBinding = object({
   origin: string(),
   background: boolean(),
   pageDriver: literal(1),
+  safeFormEnter: boolean().optional(),
 });
 
 const command = object({
@@ -109,6 +110,10 @@ async function exchangeCommand(
 // Never expose arbitrary debugger errors, which can contain private page data.
 function driverError(reason?: string) {
   switch (reason) {
+    case "FORM_ENTER_UNSUPPORTED":
+      return "Enter was not sent to this form. Inspect the page. Only click a specific control if the requested action is clear.";
+    case "ENTER_UNCONFIRMED":
+      return "Enter delivery unconfirmed. Inspect the page and do not replay Enter or submit again.";
     case "CLICK_UNCONFIRMED":
       return "Click delivery unconfirmed. Inspect the page and do not replay the click.";
     case "NAVIGATION_PENDING":
@@ -144,11 +149,11 @@ const snapshotLookup = strictObject({ backendNodeId: number().int() });
 // port. The extension independently validates every operation on its tab.
 export function connectChromeDriver(
   ws: WebSocket,
-  origin: string,
+  binding: Infer<typeof chromePageBinding>,
   exchange: Exchange,
 ) {
   let attached = false;
-  let location = origin;
+  let location = binding.origin;
   const page = () => {
     return {
       targetId,
@@ -285,6 +290,17 @@ export function connectChromeDriver(
         `Chrome command queue full (${maxPending} pending). Command not dispatched.`,
       );
     }
+    // Older extensions guess a form's submitter. Only the extension knows
+    // whether the virtual target belongs to a form, so block both key halves.
+    if (
+      request.method === "Input.dispatchKeyEvent" &&
+      request.params.key === "Enter" &&
+      !binding.safeFormEnter
+    )
+      return reject(
+        request,
+        "Enter was not sent. Update the Okou Chrome extension and reconnect before using Enter.",
+      );
     // Avoid a round trip and a remote object for metadata the extension
     // deliberately withholds. The client still renders the filtered AX tree.
     if (

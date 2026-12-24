@@ -3,6 +3,7 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { mailReviewDraftSchema } from "@okouai/api-contracts/validators/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailDraftBatchSchema,
   type MailDraftBatch,
@@ -23,6 +24,8 @@ export function batchMailPageFixture(
   orgId = MAIL_BATCH_STAFF_ORG_ID,
 ) {
   return {
+    // The batch fixtures mock direct mail writes. Gmail approval tests opt in separately.
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
     auth: {
       user: { id: userId, fullName: "Test User" },
       organization: {

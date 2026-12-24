@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { mockMonotonicNow, now } from "../../../lib/time.ts";
+import { now } from "../../../lib/time.ts";
 import {
   click,
   queryAllByRoleFast,
@@ -213,7 +213,6 @@ test.each([
 
 test("A slow subscription cannot hide an active notice and catches up after attaching", async () => {
   context.mocks.browser.matchMedia(true);
-  mockMonotonicNow(0, context.signal);
   const gate = context.mocks.ably.deferSubscribeOnChannel(
     "service-status",
     "serviceStatusChanged",
@@ -221,7 +220,6 @@ test("A slow subscription cannot hide an active notice and catches up after atta
   const update = serveSnapshot(incidentSnapshot("uploads", "Slow uploads"));
   await setupPage({ context, host: "app.okou.ai", path: "/" });
   await gate.started;
-  mockMonotonicNow(1500, context.signal);
   await screen.findByText("Slow uploads");
   update(incidentSnapshot("queue", "Queue delays"));
   gate.attach();

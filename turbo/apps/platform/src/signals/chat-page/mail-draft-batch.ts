@@ -16,7 +16,7 @@ import type {
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 
-import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
@@ -51,26 +51,6 @@ const MAIL_DRAFT_BATCH_PAGE_SIZE = 20;
 // A completed read can return null for a missing draft. Only undefined is idle.
 export const idleBatchDetail$ = computed(() => {
   return undefined;
-});
-
-// Shared previews outlive their route. The panel registry can bind a shorter
-// selection lifetime. Neither owner should capture a particular session's client.
-function createBatchReader(signal: AbortSignal) {
-  return async (
-    reads: MailReads,
-    client: ApiClientFactory,
-    batchId: string,
-  ) => {
-    const response = await reads.batch(client, batchId, signal);
-    return response.status === 200 ? response.body : null;
-  };
-}
-
-const batchReader$ = state<ReturnType<typeof createBatchReader> | null>(null);
-export const setupMailBatchReader$ = command(({ set }, signal: AbortSignal) => {
-  set(batchReader$, () => {
-    return createBatchReader(signal);
-  });
 });
 
 // Bounded session-scoped presentation cache so switching back to a chat keeps
@@ -426,11 +406,12 @@ function createBatchSummarySignals(
   const storedBatch$ = computed((get): Promise<StoredMailDraftBatch | null> => {
     get(batchReloadVersion$);
     get(members$);
-    const read = get(batchReader$);
-    if (!read) {
-      throw new Error("Mail batch reads require application bootstrap");
-    }
-    return read(get(reads$), get(apiClient$), batchId);
+    const reads = get(reads$);
+    return reads.batch.request({
+      client: get(apiClient$),
+      id: batchId,
+      recoverAccess: reads.recoverAccess,
+    });
   });
   const cardSummary$ = computed(async (get) => {
     const batch = await get(storedBatch$);

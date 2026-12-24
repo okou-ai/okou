@@ -766,6 +766,19 @@ internal fun ConversationRoute(
                             ConversationTaskEndSpace
                         else -> DefaultTimelineEndClearance
                     }
+                val endSpacerPx = with(density) { endSpacerHeight.roundToPx() }
+                val currentTimeline by rememberUpdatedState(timeline)
+                val currentEndSpacerPx by rememberUpdatedState(endSpacerPx)
+                val scrollItemHeight: (Int) -> Int? =
+                    remember(recentSizes) {
+                        { lazyIndex ->
+                            if (lazyIndex == 0) {
+                                currentEndSpacerPx
+                            } else {
+                                currentTimeline.getOrNull(lazyIndex - 1)?.key?.let(recentSizes::get)
+                            }
+                        }
+                    }
                 val waitingForTimeline = waitingForHistory || !showTimeline
                 val showSkeleton =
                     waitingForTimeline &&
@@ -937,7 +950,7 @@ internal fun ConversationRoute(
                     if (sendArrives && positioned) {
                         pendingFind?.finishPositioning()
                         // The confirmed copy can replace the preview while the text is in the air.
-                        scope.launch { position.moveWithSend(sendMotion) }
+                        scope.launch { position.moveWithSend(sendMotion, scrollItemHeight) }
                     } else if (
                         shareVisit == null &&
                             positioned &&
@@ -1694,7 +1707,7 @@ internal fun ConversationRoute(
                                 selected ->
                                 scope.launch {
                                     if (reducedMotion) position.scrollToItem(0)
-                                    else position.glideTo(0)
+                                    else position.glideTo(0, scrollItemHeight)
                                     if (
                                         selected == R.string.conversation_new_reply &&
                                             completingReply != null &&
@@ -1705,7 +1718,7 @@ internal fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) {
                                             if (reducedMotion) position.scrollToItem(replyIndex + 1)
-                                            else position.glideTo(replyIndex + 1)
+                                            else position.glideTo(replyIndex + 1, scrollItemHeight)
                                         }
                                     }
                                     timelineFocus.restoreFocusIfKeyboard(inputMode)

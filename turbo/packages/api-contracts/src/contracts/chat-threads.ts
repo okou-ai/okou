@@ -451,6 +451,11 @@ export const chatThreadsContract = c.router({
           'Set to "true" to include unread watermarks independently of activity.',
         )
         .optional(),
+      projectId: uuid()
+        .describe(
+          "Scope active and unread threads to this Project before applying each limit.",
+        )
+        .optional(),
     }),
     responses: {
       200: indicatorsSchema,
@@ -458,7 +463,7 @@ export const chatThreadsContract = c.router({
       403: apiErrorSchema,
     },
     summary:
-      "Get active and unread indicators plus unread timestamps for the caller's agents and chat threads in the current organization.",
+      "Get the caller's active and unread chat indicators in the current workspace or a specific Project.",
   },
   snapshot: {
     method: "GET",

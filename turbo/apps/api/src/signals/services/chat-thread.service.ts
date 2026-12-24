@@ -123,6 +123,7 @@ export const INDICATOR_UNREAD_CANDIDATE_LIMIT = 128;
 type IndicatorScope = {
   readonly userId: string;
   readonly orgId: string;
+  readonly projectId?: string;
   readonly includeActiveUnread: boolean;
 };
 type IndicatorRow = {
@@ -171,6 +172,14 @@ export function chatIndicators(
 ): Computed<Promise<Indicators>> {
   return computed(async (get): Promise<Indicators> => {
     const db = get(db$);
+    const visibleThreads = and(
+      eq(chatThreads.userId, args.userId),
+      eq(chatThreads.orgId, args.orgId),
+      eq(chatThreads.hidden, false),
+      args.projectId === undefined
+        ? undefined
+        : eq(chatThreads.projectId, args.projectId),
+    );
     const active = db
       .select({
         threadId: chatThreads.id,
@@ -184,15 +193,14 @@ export function chatIndicators(
         and(
           eq(activeAgentRuns.userId, args.userId),
           eq(activeAgentRuns.orgId, args.orgId),
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.hidden, false),
-          eq(chatThreads.orgId, args.orgId),
+          visibleThreads,
           activeRunWithoutTerminalPredicate(),
         ),
       )
       .orderBy(desc(activeAgentRuns.createdAt), desc(activeAgentRuns.runId))
       .limit(INDICATOR_LIMIT_PER_SOURCE);
 
+    const scoped = args.projectId !== undefined;
     const unread = db
       .select({
         threadId: chatThreads.id,
@@ -201,10 +209,8 @@ export function chatIndicators(
       .from(chatThreads)
       .where(
         and(
-          eq(chatThreads.userId, args.userId),
-          eq(chatThreads.orgId, args.orgId),
+          visibleThreads,
           eq(chatThreads.muted, false),
-          eq(chatThreads.hidden, false),
           isNotNull(chatThreads.lastTerminalAt),
           gte(chatThreads.lastTerminalAt, unreadWindowStart()),
           or(
@@ -228,9 +234,28 @@ export function chatIndicators(
         ),
       )
       .orderBy(desc(chatThreads.lastTerminalAt), desc(chatThreads.id))
-      .limit(INDICATOR_LIMIT_PER_SOURCE);
+      .limit(
+        scoped ? INDICATOR_LIMIT_PER_SOURCE + 1 : INDICATOR_LIMIT_PER_SOURCE,
+      );
 
-    return buildIndicatorsResult(await active.unionAll(unread));
+    const indicators = active.unionAll(unread);
+    if (!scoped) {
+      return buildIndicatorsResult(await indicators);
+    }
+    // UNION ALL does not guarantee order. Put active rows (NULL) first and
+    // the extra, oldest unread row last so it never displaces an active row.
+    const rows = await indicators.orderBy(
+      desc(chatThreads.lastTerminalAt),
+      desc(chatThreads.id),
+    );
+    const unreadComplete =
+      rows.filter((row) => {
+        return row.lastTerminalAt !== null;
+      }).length <= INDICATOR_LIMIT_PER_SOURCE;
+    return {
+      ...buildIndicatorsResult(unreadComplete ? rows : rows.slice(0, -1)),
+      unreadComplete,
+    };
   });
 }
 

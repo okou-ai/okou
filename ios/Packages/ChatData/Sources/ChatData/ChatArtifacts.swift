@@ -228,15 +228,31 @@ public struct ChatArtifacts: Sendable {
     _ artifact: ChatArtifact, webURL: URL, size: ThumbnailSize = .standard
   ) async throws -> (ChatArtifact, ChatAttachmentFile?) {
     try Task.checkCancellation()
-    if let file = files.file(for: artifact.id, uploadedOnly: true) { return (artifact, file) }
+    if let file = uploadedFile(artifact) { return (artifact, file) }
+    return try await thumbnail(resolve(artifact), webURL: webURL, size: size)
+  }
+
+  /// Share only the initial authorization. Each rendition downloads and renews independently.
+  public func thumbnail(
+    _ resolution: ChatArtifactResolution, webURL: URL, size: ThumbnailSize,
+    appLinkHost: String? = nil
+  ) async throws -> (ChatArtifact, ChatAttachmentFile?) {
+    var resolved = resolution
     for attempt in 0...1 {
-      let resolved = try await resolve(artifact)
-      let key = resolved.fileID.map(ChatArtifact.Source.file) ?? resolved.artifact.id
-      if let cached = files.file(for: key), resolved.artifact.kind == .image {
-        return (resolved.artifact, cached)
+      try Task.checkCancellation()
+      let artifact = resolved.artifact
+      let key = resolved.fileID.map(ChatArtifact.Source.file) ?? artifact.id
+      if let cached = files.file(for: key), artifact.kind == .image {
+        return (artifact, cached)
       }
       let url: URL
-      let cover = resolved.previewImageURL ?? artifact.previewImageURL
+      var cover = resolved.previewImageURL ?? artifact.previewImageURL
+      if size != .standard, let preview = cover,
+        ChatArtifactReference.isImageSelfReference(
+          preview, artifact: artifact, webURL: webURL, appLinkHost: appLinkHost)
+      {
+        cover = nil
+      }
       if let preview = cover {
         if let source = ChatArtifactReference.parse(
           preview.absoluteString, webURL: webURL, apiURL: apiURL)
@@ -246,28 +262,29 @@ public struct ChatArtifacts: Sendable {
           // This URL came from the authenticated authority, not from message markup.
           url = preview
         }
-      } else if resolved.artifact.kind == .image {
+      } else if artifact.kind == .image {
         url = resolved.contentURL
       } else {
-        return (resolved.artifact, nil)
+        return (artifact, nil)
       }
       do {
         let previewURL = ChatArtifactReference.galleryImageURL(
-          url, contentType: cover == nil ? resolved.artifact.contentType : nil,
+          url, contentType: cover == nil ? artifact.contentType : nil,
           webURL: webURL, size: size)
         // A transformed response must never satisfy a later request for the original.
-        let isOriginal = cover == nil && resolved.artifact.kind == .image && previewURL == url
+        let isOriginal = cover == nil && artifact.kind == .image && previewURL == url
         let file = try await download(
-          previewURL, filename: isOriginal ? resolved.artifact.filename : "thumbnail",
+          previewURL, filename: isOriginal ? artifact.filename : "thumbnail",
           maximumSize: 20 * 1024 * 1024, attachmentID: isOriginal ? resolved.fileID : nil)
         try Task.checkCancellation()
         if isOriginal { files.insert(file, for: key) }
-        return (resolved.artifact, file)
+        return (artifact, file)
       } catch let error as APIClientError {
         guard case .downloadFailed(let status) = error,
           attempt == 0, [401, 403].contains(status), artifact.source.requiresAuthorization
         else { throw error }
-        continue
+        try Task.checkCancellation()
+        resolved = try await resolve(artifact)
       }
     }
     throw APIClientError.invalidResponse

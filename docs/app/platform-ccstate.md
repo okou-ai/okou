@@ -102,13 +102,27 @@ manual retries, and catch-all empty results. Use `useLoadable` or
 Route setup owns `pageSignal$`. Read it in the component and pass the owner's
 signal as the final positional argument to asynchronous commands. Use the client's
 `fetchOptions.signal` at the HTTP boundary. After an uncancellable await,
-call `signal.throwIfAborted()` before committing effects.
+call `signal.throwIfAborted()` before starting more work or committing effects.
+
+Do not add arbitrary application deadlines or wrap requests in `Promise.race`
+to simulate cancellation. A race can stop the caller waiting while the
+underlying work continues. Propagate the owner's `AbortSignal` to each
+cancellable operation. Keep protocol timeouts in the transport or SDK that
+owns retries.
 
 Use a stable `resetSignal()` command for replaceable work. Starting with
 `set(reset$, pageSignal)` cancels the previous attempt and binds the new one
 to the page. A cancel action may call `set(reset$)` without starting work.
 A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
+
+For an initial read that a command already knows it needs, await the load
+command with the owner's signal. When the read must stay lazy, declare
+`createDemandReader(load)` in the owning factory and open it from setup,
+selection or mount with `set(openReader$, signal)`. The computed reads its
+reactive inputs and calls `reader.request(input)`. Only the command passes
+the signal to the loader. Independent requests can overlap, so keep any
+concurrency limits and stale-result checks at the relevant resource boundary.
 
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves

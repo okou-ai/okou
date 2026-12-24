@@ -29,7 +29,7 @@ import {
   setupPage,
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
-import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
+import { mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
 import {
@@ -206,65 +206,72 @@ async function showEstimate(
   });
   return service;
 }
-test("a late estimate appears on the next update even if the system clock went back", async () => {
-  const start = now();
-  mockNow(start, context.signal);
-  mockMonotonicNow(0, context.signal);
-  const runId = crypto.randomUUID();
-  const events = [
-    input(runId, 1, "Create a website", new Date(start - 10_000).toISOString()),
-    output(runId, 2, "Designing the header", new Date(start).toISOString()),
-  ];
-  createChatRunFixtures(context).installRunChat({
-    selectedModel: null,
-    chatEvents: events,
-    activeRunIds: [runId],
-  });
-  const firstRead = context.mocks.deferred<void>();
-  let ready = false;
-  context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
-    if (!ready) {
-      firstRead.resolve();
-      return respond(200, { runs: [] });
-    }
-    return respond(200, {
-      runs: [
-        {
-          runId,
-          kind: "website",
-          pages: null,
-          images: 3,
-          estimatedSeconds: 540,
-          estimatedCredits: 420,
-        },
-      ],
+test.each(["notification", "channel recovery"])(
+  "a late estimate appears on %s without another transcript update",
+  async (reason) => {
+    const start = now();
+    mockNow(start, context.signal);
+    const runId = crypto.randomUUID();
+    const events = [
+      input(
+        runId,
+        1,
+        "Create a website",
+        new Date(start - 10_000).toISOString(),
+      ),
+      output(runId, 2, "Designing the header", new Date(start).toISOString()),
+    ];
+    createChatRunFixtures(context).installRunChat({
+      selectedModel: null,
+      chatEvents: events,
+      activeRunIds: [runId],
     });
-  });
-  await setupPage({
-    context,
-    path: RUN_PATH,
-    host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
-  });
-  await firstRead.promise;
-  await screen.findByText(/^Working for /u);
-  ready = true;
-  mockNow(start - 60_000, context.signal);
-  mockMonotonicNow(5000, context.signal);
-  events.push(
-    output(
-      runId,
-      3,
-      "Drawing three illustrations",
-      new Date(start + 5000).toISOString(),
-    ),
-  );
-  publishRunUpdate();
-  await screen.findByText("Drawing three illustrations");
-  await expect(
-    screen.findByText("Est. 8–10 min · 420 credits"),
-  ).resolves.toBeVisible();
-});
+    const firstRead = context.mocks.deferred<void>();
+    let ready = false;
+    context.mocks.api(chatThreadEstimatesContract.read, ({ respond }) => {
+      if (!ready) {
+        firstRead.resolve();
+        return respond(200, { runs: [] });
+      }
+      return respond(200, {
+        runs: [
+          {
+            runId,
+            kind: "website",
+            pages: null,
+            images: 3,
+            estimatedSeconds: 540,
+            estimatedCredits: 420,
+          },
+        ],
+      });
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.RunEstimate]: true },
+    });
+    await firstRead.promise;
+    await screen.findByText(/^Working for /u);
+    const member = "user-org:test-user-123:org_default:member";
+    const topic = `chatThreadEstimatesChanged:${RUN_THREAD_ID}`;
+    await waitFor(() => {
+      expect(
+        context.mocks.ably.hasSubscriptionOnChannel(member, topic),
+      ).toBeTruthy();
+    });
+    ready = true;
+    if (reason === "notification") {
+      context.mocks.ably.triggerOnChannel(member, topic);
+    } else {
+      context.mocks.ably.triggerChannelGap(member);
+    }
+    await expect(
+      screen.findByText("Est. 8–10 min · 420 credits"),
+    ).resolves.toBeVisible();
+  },
+);
 test("an estimate without steps gives way to settled usage on completion", async () => {
   const service = await showEstimate("image", 150, 115);
   const pane = transcript(

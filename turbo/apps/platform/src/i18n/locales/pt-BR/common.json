@@ -2000,6 +2000,7 @@
       },
       "cardPrompt": "Ajude a personalizar este modelo de Natal. Antes de começar, pergunte o que quero mudar. {{url}}",
       "cards": "Criar cartão",
+      "christmas": "Natal",
       "fill": "Usar exemplo",
       "fireworks": {
         "description": "Lance fogos de artifício com fotos e desejos.",
@@ -2007,6 +2008,27 @@
         "title": "Fogos dos desejos"
       },
       "hint": "O que você quer mudar?",
+      "holidayTitle": "Oficina de festas",
+      "newYear": "Ano Novo",
+      "newYearCardPrompt": "Ajude a personalizar este modelo de Ano Novo. Antes de começar, pergunte o que quero mudar. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Gire por sua cápsula da sorte 2027",
+          "sample": "Personalize esta máquina da sorte para a festa da nossa equipe com piadas internas e um cartão dourado 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Limpe o vidro e veja Paris brilhar",
+          "sample": "Transforme esta vitrine parisiense de cristal em uma loja de Ano Novo para meu estúdio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Acerte 2-0-2-7 para multibola",
+          "sample": "Crie um pinball de Ano Novo para meus amigos com nossos nomes nos bumpers e um bilhete de pontuação.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Oficina de Ano Novo",
       "open": "Abrir site",
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
@@ -5336,7 +5358,6 @@
     "deleteTitle": "Excluir o projeto?",
     "deletingThreads": "Excluindo…",
     "description": "Agrupe conversas relacionadas.",
-    "empty": "Ainda não há conversas",
     "expand": "Expandir",
     "fromChat": "Criar um projeto a partir desta conversa",
     "hidePath": "Ocultar caminho",

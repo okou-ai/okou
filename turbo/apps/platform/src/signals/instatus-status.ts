@@ -17,8 +17,6 @@ import { setAblyLoop$ } from "./realtime.ts";
 import {
   jsonParseOr,
   onDomEventFn,
-  requestWithDeadline,
-  createDeferredPromise,
   throttleCommand,
   waitLoopUntil,
 } from "./utils.ts";
@@ -112,21 +110,12 @@ const readServiceStatus$ = command(
     await waitLoopUntil(
       async (round) => {
         const [result] = await Promise.allSettled([
-          requestWithDeadline(
-            (requestSignal) => {
-              return readSummary(config.issuesUrl, requestSignal);
-            },
-            8000,
-            round,
-          ),
+          readSummary(config.issuesUrl, round),
         ]);
         round.throwIfAborted();
         if (result.status === "rejected") {
           const error: unknown = result.reason;
-          if (
-            !isNetworkRequestError(error) &&
-            !(error instanceof DOMException && error.name === "TimeoutError")
-          ) {
+          if (!isNetworkRequestError(error)) {
             captureSentryLogError("ServiceStatus", [
               "Invalid service status response",
               error,
@@ -175,9 +164,8 @@ const subscribeServiceStatus$ = command(
     const [auth] = await Promise.allSettled([initialization]);
     signal.throwIfAborted();
     if (auth.status === "rejected" || !auth.value) {
-      return false;
+      return;
     }
-    const attached = createDeferredPromise<boolean>(signal);
     set(
       setAblyLoop$,
       {
@@ -185,20 +173,16 @@ const subscribeServiceStatus$ = command(
         topic: serviceStatusChangedTopic,
         loopCommand$: refreshServiceStatus$,
         options: {
-          onSubscribed: () => {
-            attached.resolve(true);
-          },
+          onSubscribed: onDomEventFn<void>(async () => {
+            await set(refreshServiceStatus$, signal);
+          }),
           onError: (error) => {
             L.warn("Service status subscription unavailable", error);
-            if (!attached.settled()) {
-              attached.resolve(false);
-            }
           },
         },
       },
       signal,
     );
-    return attached.promise;
   },
 );
 
@@ -229,24 +213,11 @@ export const setupServiceStatus$ = command(
       },
       { signal },
     );
-    // Subscribe before reading to close the startup gap. A slow or unavailable
-    // API must not prevent the independent public notice from appearing.
-    const subscription = set(subscribeServiceStatus$, initialization, signal);
-    const [startup] = await Promise.allSettled([
-      requestWithDeadline(
-        () => {
-          return subscription;
-        },
-        1500,
-        signal,
-      ),
+    // Read the public notice independently of auth. Attachment triggers a
+    // second, ordered read for changes missed while the channel was joining.
+    await Promise.all([
+      set(refreshServiceStatus$, signal),
+      set(subscribeServiceStatus$, initialization, signal),
     ]);
-    signal.throwIfAborted();
-    await set(refreshServiceStatus$, signal);
-    signal.throwIfAborted();
-    if (startup.status === "rejected" && (await subscription)) {
-      signal.throwIfAborted();
-      await set(refreshServiceStatus$, signal);
-    }
   },
 );

@@ -97,6 +97,7 @@ data class RemoteDeviceItem(
     val supportsTunnelV3: Boolean = false,
     val supportsResources: Boolean = false,
     val isAndroidHost: Boolean = false,
+    val lastAccessedAt: Instant? = null,
 ) {
     val canManage: Boolean
         get() = !sharedWithMe

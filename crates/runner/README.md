@@ -19,9 +19,10 @@ Remote execution requires an official Runner configuration. Independent
 and executor.
 
 The `sessionRestore` feature switch controls [Session backup downloads](../../docs/runner/session-archive-format.md#6-cold-start-restore)
-on official Runners. It defaults to off. Changes in Lab apply to newly
-admitted Runs without a Runner restart. With the switch on, a continuation
-can request a backup only after both local reuse paths miss.
+on official Runners. It defaults to on for staff workspaces and off elsewhere.
+Lab overrides apply to newly admitted Runs without a Runner restart. With the
+switch on, a continuation can request a backup only after both local reuse
+paths miss.
 
 Deploy the Runner with its paired Guest image. Older Runners, Runs from
 older APIs and local queues skip reads. If the backup is missing or the

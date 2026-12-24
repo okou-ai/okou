@@ -88,7 +88,7 @@ struct ComposerMentionMenu: View {
         if !suggestions.isEmpty {
           ComposerSuggestionTable(
             items: rows(suggestions),
-            selectedIndex: editor.selectedMentionIndex,
+            selectedIndex: editor.selectedMentionIndex(in: suggestions),
             maximumHeight: min(OkouControl.suggestionListHeight, max(0, height - OkouSpace.sm)),
             accessibilityIdentifier: "mention-suggestions",
             activate: { id in

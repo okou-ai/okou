@@ -36,6 +36,7 @@
 1 crates/runner/tests/behavior/tests/runner-behavior-process-containment-submit-test.sh
 1 wait-production-deploy-queue-test.sh
 1 prepare-okou-app-worker-shell-test.sh
+1 cleanup-okou-app-artifacts-test.sh
 1 runner-guest-binaries-test.sh
 1 resolve-app-preview-url-test.sh
 1 install-subscription-usage-clis-test.sh

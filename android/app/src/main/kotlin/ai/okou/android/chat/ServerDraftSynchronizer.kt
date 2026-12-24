@@ -203,7 +203,7 @@ internal class ServerDraftSynchronizer(
             refresh = false
             val read =
                 ChatDependencyRetry().read(isCurrent = { current() }) {
-                    val order = SavedDraftMarker.nextOrder()
+                    val order = ChatDraftOrder.next()
                     DraftRead(order, connection.service.composerDraft(target))
                 }
             currentCoroutineContext().ensureActive()
@@ -225,7 +225,7 @@ internal class ServerDraftSynchronizer(
         val service = connection.service
         val session = session(target.key)
         val reset = write == DraftSyncSession.Write.Reset
-        val started = SavedDraftMarker.nextOrder()
+        val started = ChatDraftOrder.next()
         val receipt =
             if (write is DraftSyncSession.Write.Patch) {
                 // A replacement connection may read this PATCH before this worker gets a

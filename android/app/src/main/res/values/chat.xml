@@ -18,7 +18,6 @@
     <string name="chat_has_draft">Has draft</string>
     <string name="chat_archived">Archived</string>
     <string name="chat_muted">Muted</string>
-    <string name="chat_project_empty">No chats yet</string>
     <string name="chat_empty">Your chats will appear here.</string>
     <string name="chat_empty_unread">No unread chats</string>
     <string name="chat_empty_archived">No archived chats</string>

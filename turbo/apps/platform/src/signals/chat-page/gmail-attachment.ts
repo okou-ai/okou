@@ -9,8 +9,8 @@ import {
   getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 import type { ThreadConnectorSignals } from "./thread-connector-signals.ts";
-import { apiClient$ } from "../api-client.ts";
-import { onRef } from "../utils.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { createDemandReader, onRef } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import type { CardInputReceipts } from "./action-callback.ts";
 import { createCardSignalsRegistry } from "./card-signal-map.ts";
@@ -45,12 +45,10 @@ function createGmailAttachmentRequest(
     }
     return { method, connector };
   });
-  const loadAccess$ = command(({ get }, signal: AbortSignal) => {
-    const client = get(apiClient$)(webFilesContract);
-    return () => {
-      signal.throwIfAborted();
-      return accept(
-        client.gmailAttachmentAccess({
+  const loadAccess$ = createDemandReader(
+    async (client: ApiClientFactory, signal) => {
+      return await accept(
+        client(webFilesContract).gmailAttachmentAccess({
           params,
           fetchOptions: { cache: "no-store", signal },
         }),
@@ -58,15 +56,13 @@ function createGmailAttachmentRequest(
         signal,
         { showErrorToast: false },
       );
-    };
-  });
+    },
+  );
   const reader$ = state<ReturnType<typeof loadAccess$.write> | null>(null);
   const mount$ = onRef(
     command(({ get, set }, _node: HTMLDivElement, signal: AbortSignal) => {
       const read = set(loadAccess$, signal);
-      set(reader$, () => {
-        return read;
-      });
+      set(reader$, read);
       signal.addEventListener(
         "abort",
         () => {
@@ -90,7 +86,7 @@ function createGmailAttachmentRequest(
     if (!read) {
       return null;
     }
-    const response = await read();
+    const response = await read.request(get(apiClient$));
     if (
       response.status !== 200 ||
       (response.body.kind === "connect" && !(await get(oauth$)))

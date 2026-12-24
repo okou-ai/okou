@@ -27,22 +27,52 @@ function isTypeQuery(node: TSESTree.Node): boolean {
   return parent?.type === AST_NODE_TYPES.TSTypeQuery;
 }
 
-export default createRule({
+// Invocation handlers can return a callback or enter request/tracing scopes.
+// Do not extend their permission to a nested helper or forwarded factory.
+function inEntryPoint(node: TSESTree.Node, name: string): boolean {
+  for (let scope = node.parent; scope; scope = scope.parent) {
+    if (scope.type === AST_NODE_TYPES.FunctionDeclaration) {
+      return (
+        scope.id?.name === name &&
+        (scope.parent.type === AST_NODE_TYPES.Program ||
+          scope.parent.type === AST_NODE_TYPES.ExportNamedDeclaration)
+      );
+    }
+    if (
+      scope.type === AST_NODE_TYPES.FunctionExpression ||
+      (scope.type === AST_NODE_TYPES.ArrowFunctionExpression &&
+        scope.parent.type !== AST_NODE_TYPES.CallExpression &&
+        scope.parent.type !== AST_NODE_TYPES.ReturnStatement)
+    ) {
+      return false;
+    }
+  }
+  return false;
+}
+
+export default createRule<[{ readonly entryPoint?: string }], "noCreateStore">({
   name: "no-create-store",
-  defaultOptions: [],
+  defaultOptions: [{}],
   meta: {
     type: "problem",
     docs: {
       description: "Restrict ccstate Store creation to configured entry points",
       requiresTypeChecking: false,
     },
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: { entryPoint: { type: "string", minLength: 1 } },
+        additionalProperties: false,
+      },
+    ],
     messages: {
       noCreateStore:
         "Only the configured entry point may create a ccstate Store. Use the existing Store through computed/command composition; do not create or forward another Store factory.",
     },
   },
-  create(context) {
+  create(context, [{ entryPoint }]) {
+    let foundCreation = false;
     return {
       ImportDeclaration(node: TSESTree.ImportDeclaration) {
         if (node.source.value !== "ccstate" || node.importKind === "type") {
@@ -78,6 +108,18 @@ export default createRule({
                 continue;
               }
               const parent = identifier.parent;
+              if (
+                entryPoint &&
+                !foundCreation &&
+                !namespace &&
+                parent.type === AST_NODE_TYPES.CallExpression &&
+                parent.callee === identifier &&
+                parent.parent.type === AST_NODE_TYPES.VariableDeclarator &&
+                inEntryPoint(parent, entryPoint)
+              ) {
+                foundCreation = true;
+                continue;
+              }
               if (
                 namespace &&
                 parent.type === AST_NODE_TYPES.MemberExpression &&
