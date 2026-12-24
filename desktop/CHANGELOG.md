@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.51.1](https://github.com/okou-ai/okou/compare/desktop-v1.51.0...desktop-v1.51.1) (2026-12-24)
+
+
+### Refactoring
+
+* retire legacy remote device directory readers outside ios ([#59084](https://github.com/okou-ai/okou/issues/59084)) ([15d99fc](https://github.com/okou-ai/okou/commit/15d99fc818fd9e52e07d3bfa4eae8adf90827e96))
+
 ## [1.51.0](https://github.com/okou-ai/okou/compare/desktop-v1.50.4...desktop-v1.51.0) (2026-12-24)
 
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.62.8](https://github.com/okou-ai/okou/compare/cli-v11.62.7...cli-v11.62.8) (2026-12-24)
+
+
+### Refactoring
+
+* retire legacy remote device directory readers outside ios ([#59084](https://github.com/okou-ai/okou/issues/59084)) ([15d99fc](https://github.com/okou-ai/okou/commit/15d99fc818fd9e52e07d3bfa4eae8adf90827e96))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.107.0
+    * @okouai/core bumped to 8.1030.2
+    * @okouai/pi-agent-runtime bumped to 1.59.48
+
 ## [11.62.7](https://github.com/okou-ai/okou/compare/cli-v11.62.6...cli-v11.62.7) (2026-12-24)
 
 
