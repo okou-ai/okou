@@ -455,6 +455,60 @@ extension ComputerViewerTests {
     XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "take"])
   }
 
+  func testWatcherReturnsToAnotherShellWithoutTakingControlUntilSelected() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)","\#(session)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":["\#(session)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(session)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    term.input(Data("blocked".utf8))
+    await term.flush()
+    XCTAssertEqual(term.current, session)
+    XCTAssertFalse(term.controlling)
+    let automatic = try await wire.terminalCommands()
+    XCTAssertEqual(automatic.compactMap { $0["type"].string }, ["attach", "list", "attach"])
+    XCTAssertEqual(automatic.last?["id"].string, session)
+
+    term.takeControl()
+    term.input(Data("too early".utf8))
+    try receive(#"{"type":"control","control":true}"#)
+    term.input(Data("resumed".utf8))
+    await term.flush()
+    let commands = try await wire.terminalCommands().dropFirst(automatic.count)
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["take", "input"])
+    XCTAssertEqual(commands.compactMap { $0["id"].string }, [session, session])
+    XCTAssertEqual(commands.last?["data"].string, "resumed")
+  }
+
+  func testLaggedViewerResyncsTheSameShellWithoutReclaimingControl() async throws {
+    let wire = Wire()
+    let term = RemoteTerminal(channel: wire.channel, disconnected: {})
+    var screen = Data()
+    term.display = { if case .snapshot(_, let data) = $0 { screen = data } }
+    func receive(_ json: String) throws { try term.receive(Data(json.utf8)) }
+    try receive(#"{"type":"list","ids":["\#(host)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"control","control":true}"#)
+    // The viewer can miss the revocation while falling behind on output.
+    try receive(#"{"type":"detached"}"#)
+    try receive(#"{"type":"list","ids":["\#(host)"]}"#)
+    try receive(#"{"type":"snapshot","id":"\#(host)","cols":80,"rows":24}"#)
+    try receive(#"{"type":"output","data":"QQ=="}"#)
+    try receive(#"{"type":"control","control":false}"#)
+    await term.flush()
+    XCTAssertEqual(screen, Data("A".utf8))
+    XCTAssertFalse(term.controlling)
+    let commands = try await wire.terminalCommands()
+    XCTAssertEqual(commands.compactMap { $0["type"].string }, ["attach", "list", "attach"])
+    XCTAssertEqual(commands.last?["id"].string, host)
+  }
+
   func testShellSwitchRevokesQueuedInputAndRestoresSnapshotBeforeControl() async throws {
     let wire = try Wire(ComputerChannel.packet(["type": "opened"]))
     try await wire.channel.open(
