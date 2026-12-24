@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="firebase_data_collection_default_enabled"
+            android:value="false" />
+        <!-- FirebaseApp is initialized lazily off the main thread in FirebasePushClient.
+             Keep ignore_warning for AGP unit-test manifest merges where the provider is absent
+             during the first pass. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:exported="false"
+            tools:ignore_warning="true"
+            tools:node="remove" />
         <service
             android:name="ai.okou.android.push.OkouFirebaseMessagingService"
             android:exported="false">
