@@ -206,6 +206,8 @@ import {
   workspaceCatalog,
 } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
+import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 
 async function prepareGlobalCase({ task }: TestContext) {
   // Count collected tests so each parameter row uses one slot.
@@ -2256,13 +2258,35 @@ describe("Connector tool catalog promotion", () => {
     await checkRegionalFirewall(mixedRun);
     await checkMixedConnectors(mixedRun);
     clearMockNow();
-    await createConnectorBddApi(context).updateFeatureSwitches(team.actor, {
+    const directory = createConnectorBddApi(context);
+    await directory.updateFeatureSwitches(team.actor, {
       _googleOAuthRemediation: true,
     });
     const reviewed = await startTools(team);
     expect(reviewed.execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
       "1",
     );
+    // Both members have the same published Gmail bundle. Only the member
+    // outside remediation should receive it as an agent suggestion.
+    server.use(
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse('{"slugs":["gmail"]}');
+      }),
+    );
+    for (const [run, skillAvailable] of [
+      [mixedRun, true],
+      [reviewed, false],
+    ] as const) {
+      const matches = await directory.searchConnectors(run.actor, "gmail");
+      expect(matches.connectors).toContainEqual(
+        expect.objectContaining({ slug: "gmail", skillAvailable }),
+      );
+      const hint = await connectorWhisper(context, {
+        authorization: "Bearer " + run.execution.sandboxToken,
+      });
+      expect(hint).toContain("okou mcp list --json");
+      expect(hint?.includes("include gmail")).toBe(skillAvailable);
+    }
     await createFirewallApi(context).requestFirewallAuth(
       { authorization: "Bearer " + reviewed.execution.firewallToken },
       {

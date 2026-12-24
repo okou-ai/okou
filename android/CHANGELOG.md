@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.213.3](https://github.com/okou-ai/okou/compare/android-v0.213.2...android-v0.213.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** clarify which gmail inbox a workflow will watch ([#59290](https://github.com/okou-ai/okou/issues/59290)) ([fa334a6](https://github.com/okou-ai/okou/commit/fa334a6aea6f9c8cc19d09226733b84de63b6964))
+
+
+### Performance Improvements
+
+* **android:** add session-scoped lru cache for settled reply markdown ([#59274](https://github.com/okou-ai/okou/issues/59274)) ([4f093a5](https://github.com/okou-ai/okou/commit/4f093a5e82d513b00ebb55e519a874f5ff813272))
+* **android:** disable duplicate gradle build cache pushes on non-zero shards ([#59310](https://github.com/okou-ai/okou/issues/59310)) ([7d765bf](https://github.com/okou-ai/okou/commit/7d765bff106722173e17eb6bf7a23e0fccdd855d))
+* **android:** fix markdown table sizing, cjk wrapping, and width measurement jank ([#59269](https://github.com/okou-ai/okou/issues/59269)) ([a451358](https://github.com/okou-ai/okou/commit/a451358e411b755db18c38133faf3d36981402b2))
+* **android:** split chat composer below art jit limit and optimize surface layout ([#59289](https://github.com/okou-ai/okou/issues/59289)) ([6a2aebf](https://github.com/okou-ai/okou/commit/6a2aebfa8c240a5f1f3a75eb7484042fd75431fd))
+
+## [0.213.2](https://github.com/okou-ai/okou/compare/android-v0.213.1...android-v0.213.2) (2026-12-24)
+
+
+### Documentation
+
+* **mobile:** migrate shared foundations and motion specs to mobile/design/shared ([#59267](https://github.com/okou-ai/okou/issues/59267)) ([94daacc](https://github.com/okou-ai/okou/commit/94daaccec0d2a232a59b5d68314866d0f790da9d))
+
+
+### Performance Improvements
+
+* **android:** rebalance device shards, stabilize lint ci version, and sparse-checkout node builds ([#59273](https://github.com/okou-ai/okou/issues/59273)) ([8dfbd08](https://github.com/okou-ai/okou/commit/8dfbd08d89bff648027b9070dca929e6df4dbb6e))
+
+## [0.213.1](https://github.com/okou-ai/okou/compare/android-v0.213.0...android-v0.213.1) (2026-12-24)
+
+
+### Refactoring
+
+* **android:** host chat, reply fork and for you input in the workspace ([#59051](https://github.com/okou-ai/okou/issues/59051)) ([2d67ef1](https://github.com/okou-ai/okou/commit/2d67ef15950a7506761e7db2b2c331f50d748a36))
+
 ## [0.213.0](https://github.com/okou-ai/okou/compare/android-v0.212.0...android-v0.213.0) (2026-12-24)
 
 

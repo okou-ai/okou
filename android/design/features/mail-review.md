@@ -164,7 +164,7 @@ unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
 ## Single draft review, attachments, and writes
 
 Opening a batch member uses the
-[compact horizontal panel transition](../shared/motion.md#adaptive-panel-transitions)
+[compact horizontal panel transition](../../../mobile/design/shared/motion.md#adaptive-panel-transitions)
 and lazily loads full draft details (body, inline images, attachments, provider
 links, and single-draft write actions) while keeping the known summary status
 visible; Back returns to the batch at the same scroll position and row focus

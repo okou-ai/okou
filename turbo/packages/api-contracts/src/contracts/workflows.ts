@@ -1841,6 +1841,7 @@ export const workflowAutomationsContract = c.router({
       200: object({
         sourceUrl: string(),
         workflowName: string(),
+        workflowDescription: string().optional(),
         eventConfig: gmailAutomationEventConfigSchema,
         mailbox: email().optional(),
         mailboxes: array(gmailTriggerMailbox),
@@ -1860,7 +1861,10 @@ export const workflowAutomationsContract = c.router({
       gmailConnectionId: uuid(),
       gmailSourceId: uuid().optional(),
     }),
-    responses: { 201: object({ id: uuid() }), ...gmailTriggerErrors },
+    responses: {
+      201: object({ id: uuid(), mailbox: string().optional() }),
+      ...gmailTriggerErrors,
+    },
     summary: "Create the reviewed Gmail trigger with the confirmed mailbox",
   },
   gmailMailboxes: {

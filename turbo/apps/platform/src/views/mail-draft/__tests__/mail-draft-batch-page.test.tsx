@@ -2,7 +2,9 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import { click, setupPage, startPage } from "../../../__tests__/page-helper.ts";
@@ -24,6 +26,7 @@ import {
   installBatchRefApi,
   MAIL_BATCH_TIMESTAMP,
   mailButton,
+  mailResponse,
   mockMailReviews,
   scrollBatchList,
 } from "../../okou-page/__tests__/mail-batch-test-helpers.ts";
@@ -32,12 +35,20 @@ const context = testContext();
 const UNAVAILABLE = "This email is no longer available.";
 const STORED_BATCH_ID = "b0000000-0000-4000-a000-000000000003";
 
-async function openPage(path: string): Promise<HTMLElement> {
+async function openPage(
+  path: string,
+  smoothExpansion = false,
+): Promise<HTMLElement> {
+  const fixture = batchMailPageFixture();
   await setupPage({
     context,
     path,
     host: "app.okou.ai",
-    ...batchMailPageFixture(),
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.SmoothMailDraftExpansion]: smoothExpansion,
+    },
   });
   return await screen.findByTestId("mail-draft-batch-panel");
 }
@@ -79,6 +90,49 @@ test("A stored batch link opens its ordered, case-normalized, deduplicated group
   expect(location.search).toBe(new URL(path, location.origin).search);
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("expanded sent Gmail rows use only their own attachment metadata", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const sent = {
+    status: "sent",
+    gmailReview: "ready",
+    gmailThreadId: "shared-thread",
+  } as const;
+  installBatchMailApi(context, [
+    [
+      first,
+      batchGmailDraft(1, {
+        ...sent,
+        sentGmailMessageId: "original",
+        gmailAttachmentMetadata: [{ filename: "quote.pdf" }],
+      }),
+    ],
+    [
+      second,
+      batchGmailDraft(2, {
+        ...sent,
+        sentGmailMessageId: "reply",
+        gmailAttachmentMetadata: [],
+      }),
+    ],
+  ]);
+  await setupPage({
+    context,
+    path: batchMailPath(context, [first, second]),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await within(panel).findByText("Proposal 2");
+  click(await findMailButton("Expand all", panel));
+  await findMailButton("quote.pdf", batchRow(panel, first));
+  const reply = batchRow(panel, second);
+  await within(reply).findByText("Message contents 2");
+  expect(mailButton("Load attachments", reply)).toBeNull();
+  expect(mailButton("quote.pdf", reply)).toBeNull();
 });
 
 function installReadyBatch(quantity: number) {
@@ -583,6 +637,82 @@ test("Select all ready excludes sent, pending, inaccessible, deleted, recipient-
   expect(renderedIds(panel)).toStrictEqual(ids);
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("Expand all opens ready emails independently and a pending row can be collapsed before its body arrives", async () => {
+  const { ids, mailbox } = installReadyBatch(2);
+  const slow = ids[0]!;
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(mailContract.getDraft, async ({ params, respond }) => {
+    const id = params.mailDraftId;
+    if (id === slow) {
+      await release.promise;
+    }
+    return respond(200, mailResponse(id, mailbox.drafts.get(id)!));
+  });
+  const panel = await openPage(batchMailPath(context, ids), true);
+  await within(panel).findByText("Proposal 2");
+  const first = batchRow(panel, slow);
+  const second = batchRow(panel, ids[1]!);
+  const user = userEvent.setup();
+  try {
+    click(await findMailButton("Expand all", panel));
+    await within(second).findByText("Message contents 2");
+    const pending = await findMailButton(/^Collapse /u, first);
+    expect(pending).toHaveAttribute("aria-busy", "true");
+    expect(pending).toHaveAttribute("aria-expanded", "false");
+    pending.focus();
+    await user.keyboard("{Enter}");
+    const collapsed = await findMailButton(/^Expand /u, first);
+    expect(collapsed).toHaveFocus();
+    expect(collapsed).not.toHaveAttribute("aria-busy");
+  } finally {
+    release.resolve();
+  }
+  click(await findMailButton(/^Collapse /u, second));
+  await waitFor(() => {
+    expect(within(second).queryByText("Message contents 2")).toBeNull();
+  });
+  expect(mailButton(/^Expand /u, first)).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  click(await findMailButton("Expand all", panel));
+  await within(first).findByText("Message contents 1");
+  await within(second).findByText("Message contents 2");
+  expect(mailButton(/^Collapse /u, second)).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+});
+
+test("A failed read and a Gmail access prompt both open in a batch", async () => {
+  const { ids } = installReadyBatch(2);
+  context.mocks.api(mailContract.getDraft, ({ params, respond }) => {
+    if (params.mailDraftId === ids[0]) {
+      return respond(409, {
+        error: {
+          code: "GMAIL_DRAFT_READ_TIMEOUT",
+          message: "Gmail took too long to respond.",
+        },
+      });
+    }
+    return respond(
+      200,
+      mailResponse(
+        params.mailDraftId,
+        batchGmailDraft(2, {
+          gmailReview: "approval",
+          detailAvailable: false,
+          body: "",
+        }),
+      ),
+    );
+  });
+  const panel = await openPage(batchMailPath(context, ids), true);
+  click(await findMailButton("Expand all", panel));
+  await within(panel).findByText("Unable to load emails");
+  await expect(findMailButton("Review access", panel)).resolves.toBeEnabled();
 });
 
 test("Per-row Send and Discard both require human confirmation; opening and cancelling do not mutate mail", async () => {

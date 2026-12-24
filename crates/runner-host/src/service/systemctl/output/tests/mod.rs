@@ -1060,3 +1060,65 @@ fn parse_main_pid_rejects_malformed_values() {
         );
     }
 }
+
+#[test]
+fn transient_systemd_disconnect_matches_known_bus_disconnect_errors() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let cases = [
+        b"Failed to get properties: Message recipient disconnected from message bus without replying\n"
+            .as_slice(),
+        b"\x1b[0;1;31mFailed to get properties: Message recipient disconnected from message bus without replying\x1b[0m\n"
+            .as_slice(),
+        b"Failed to get unit file state for vm0-runner-test.service: Connection reset by peer\n"
+            .as_slice(),
+        b"Failed to cat vm0-runner-test.service: Transport endpoint is not connected\n".as_slice(),
+    ];
+
+    for stderr in cases {
+        let output = systemctl_show_output(ExitStatus::from_raw(0x100), b"", stderr);
+        assert!(
+            is_transient_systemd_disconnect(&output),
+            "expected transient disconnect for stderr: {}",
+            String::from_utf8_lossy(stderr)
+        );
+    }
+}
+
+#[test]
+fn transient_systemd_disconnect_rejects_success_signals_and_nontransient_errors() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let success_with_text = systemctl_show_output(
+        ExitStatus::from_raw(0),
+        b"LoadState=loaded\nActiveState=active\n",
+        b"Message recipient disconnected from message bus without replying\n",
+    );
+    assert!(!is_transient_systemd_disconnect(&success_with_text));
+
+    let killed_by_signal = systemctl_show_output(
+        ExitStatus::from_raw(libc::SIGTERM),
+        b"",
+        b"Message recipient disconnected from message bus without replying\n",
+    );
+    assert!(!is_transient_systemd_disconnect(&killed_by_signal));
+
+    let nontransient_stderrs = [
+        b"".as_slice(),
+        b"Access denied\n".as_slice(),
+        b"System has not been booted with systemd as init system (PID 1). Can't operate.\n"
+            .as_slice(),
+        b"Failed to connect to bus: No such file or directory\n".as_slice(),
+        b"Failed to connect to bus: Connection refused\n".as_slice(),
+        b"Unit vm0-runner-test.service could not be found.\n".as_slice(),
+    ];
+
+    for stderr in nontransient_stderrs {
+        let output = systemctl_show_output(ExitStatus::from_raw(0x100), b"", stderr);
+        assert!(
+            !is_transient_systemd_disconnect(&output),
+            "did not expect transient disconnect for stderr: {}",
+            String::from_utf8_lossy(stderr)
+        );
+    }
+}

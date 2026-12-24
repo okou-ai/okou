@@ -69,6 +69,38 @@ final class RemoteDeviceAccessTests: XCTestCase {
     XCTAssertEqual(state.menuItemTitle(at: expired), "Agent access · Blocked")
   }
 
+  func testTrayReevaluatesMixedDeadlinesAfterSleep() throws {
+    let start = try XCTUnwrap(RemoteDeviceAccessState.parseISO8601("2030-01-01T00:00:00Z"))
+    let state = RemoteDeviceAccessState(
+      deviceId: "mac", displayName: "Mac",
+      services: [
+        .init(service: .exec, action: .allow, expiresAt: "2030-01-01T00:03:00Z"),
+        .init(service: .fs, action: .allow, expiresAt: "2030-01-01T00:01:00.500Z"),
+      ])
+    let first = start.addingTimeInterval(60.5)
+    let last = start.addingTimeInterval(180)
+    let initial = state.presentation(at: start)
+    XCTAssertEqual(initial.phase, .timed(expiresAt: first, remaining: 60.5, label: "1m"))
+    XCTAssertEqual(initial.menuItemTitle, "Agent access · 1m left")
+
+    let partial = state.presentation(at: first)
+    XCTAssertEqual(partial.phase, .timed(expiresAt: last, remaining: 119.5, label: "2m"))
+    XCTAssertEqual(partial.menuItemTitle, "Agent access · Access still active")
+    let expired = state.presentation(at: last)
+    XCTAssertEqual(expired.phase, .off)
+    XCTAssertEqual(expired.menuItemTitle, "Agent access · Ask every time")
+    XCTAssertNil(state.nextRefreshDelay(at: last))
+  }
+
+  func testMalformedDeadlineDoesNotGrantPermanentAccess() {
+    let state = RemoteDeviceAccessState(
+      deviceId: "mac", displayName: "Mac",
+      services: [.init(service: .exec, action: .allow, expiresAt: "invalid")])
+    let presentation = state.presentation(at: Date(timeIntervalSince1970: 1_700_000_000))
+    XCTAssertEqual(presentation.phase, .off)
+    XCTAssertEqual(presentation.label, "Ask every time")
+  }
+
   func testTrayFollowsActiveControlDeadlinesWithoutCountingForward() {
     let now = Date(timeIntervalSince1970: 1_700_000_000)
     let state = RemoteDeviceAccessState(

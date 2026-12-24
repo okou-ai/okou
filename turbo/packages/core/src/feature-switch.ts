@@ -81,6 +81,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.SmoothMailDraftExpansion]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Wait for each email draft to load before expanding its row in a batch.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",

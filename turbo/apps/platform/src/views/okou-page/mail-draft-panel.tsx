@@ -1188,17 +1188,22 @@ function MailDraftMessage({
 
 type GmailDraft = Extract<MailDraft, { provider: "gmail" }>;
 
-function namedGmailAttachments(draft: GmailDraft) {
-  const metadata = draft.gmailAttachmentMetadata ?? [];
+function namedGmailAttachments(
+  draft: GmailDraft,
+): ReviewedAttachmentFile[] | null {
+  if (!draft.gmailAttachmentMetadata) {
+    return null;
+  }
+  const files: ReviewedAttachmentFile[] = [];
   const names = new Set<string>();
-  const files = metadata.flatMap(({ filename, partId }) => {
-    if (!filename || names.has(filename)) {
-      return [];
+  for (const { filename, partId } of draft.gmailAttachmentMetadata) {
+    if (!filename?.trim() || names.has(filename)) {
+      return null;
     }
     names.add(filename);
-    return [{ filename, partId }];
-  });
-  return files.length > 0 && files.length === metadata.length ? files : null;
+    files.push({ filename, partId });
+  }
+  return files;
 }
 
 function ReviewedGmailAttachments({
@@ -1210,6 +1215,10 @@ function ReviewedGmailAttachments({
 }) {
   const { t } = useTranslation();
   const google = useGoogleRemediation();
+  const files = google ? namedGmailAttachments(draft) : null;
+  if (files?.length === 0) {
+    return null;
+  }
   const messageId =
     draft.status === "sent"
       ? draft.sentGmailMessageId
@@ -1220,7 +1229,7 @@ function ReviewedGmailAttachments({
     return (
       <GmailPreviewAttachments
         key={signals.mailDraftId + "/" + messageId}
-        draft={draft}
+        initialFiles={files}
         messageId={messageId}
         signals={signals.gmailAttachments}
       />
@@ -1228,9 +1237,9 @@ function ReviewedGmailAttachments({
   }
   return (
     <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
-      {draft.gmailAttachmentMetadata?.map((part) => {
+      {draft.gmailAttachmentMetadata?.map((part, index) => {
         return (
-          <p key={part.id ?? part.partId ?? part.filename}>
+          <p key={part.id ?? part.partId ?? index}>
             {part.filename ??
               part.mimeType ??
               t(($) => {
@@ -1323,11 +1332,11 @@ function useGmailAttachmentOperation(
 }
 
 function GmailPreviewAttachments({
-  draft,
+  initialFiles,
   messageId,
   signals,
 }: {
-  readonly draft: GmailDraft;
+  readonly initialFiles: readonly ReviewedAttachmentFile[] | null;
   readonly messageId: string;
   readonly signals: MailDraftSignals["gmailAttachments"];
 }) {
@@ -1340,7 +1349,16 @@ function GmailPreviewAttachments({
   const { busy, prompt, selected, failed } =
     useGmailAttachmentOperation(signals);
   const listing = selected !== undefined && !selected.file;
-  const files = listed ?? namedGmailAttachments(draft);
+  if (listed?.length === 0) {
+    return (
+      <div ref={mount} role="status" className="text-sm text-muted-foreground">
+        {t(($) => {
+          return $.chat.mail.noAttachments;
+        })}
+      </div>
+    );
+  }
+  const files = listed ?? initialFiles;
   return (
     <div
       ref={mount}
@@ -1382,13 +1400,6 @@ function GmailPreviewAttachments({
             </Button>
           );
         })}
-        {listed?.length === 0 && (
-          <span className="text-muted-foreground" role="status">
-            {t(($) => {
-              return $.chat.mail.noAttachments;
-            })}
-          </span>
-        )}
         {!listed && (!files || failed || listing) && !prompt && (
           <Button
             type="button"

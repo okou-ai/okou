@@ -15,11 +15,22 @@ class DeviceShardFilter(arguments: Bundle) : AbstractFilter() {
     }
 
     override fun evaluateTest(description: Description): Boolean {
-        // Keep both cases off the shard running the update installation.
-        if (count == 3 && runsOnShardTwo(description)) return index == 2
+        if (count == 3) {
+            // Keep the update installation test pinned to shard 0 across renames.
+            if (runsOnShardZero(description)) return index == 0
+            // Keep these cases off shard 1 so all three shards finish together.
+            if (runsOnShardTwo(description)) return index == 2
+        }
         // Match AndroidJUnitRunner's partition, widening before abs to handle Int.MIN_VALUE.
         return (abs(description.hashCode().toLong()) % count).toInt() == index
     }
+
+    private fun runsOnShardZero(description: Description): Boolean =
+        description.className == NativeUpdateTest::class.java.name &&
+            description.methodName ==
+                NativeUpdateTest::
+                        updateSharesProgressPreservesSearchAndKeepsTheRequiredGateAcrossRecreation
+                    .name
 
     private fun runsOnShardTwo(description: Description): Boolean =
         when (description.className) {
@@ -32,6 +43,11 @@ class DeviceShardFilter(arguments: Bundle) : AbstractFilter() {
                 description.methodName ==
                     NativePdfPreviewTest::
                             sandboxedPdfLoaderOpensMultiPagePdfInIsolatedProcessAndCachesAcrossSignatureRotation
+                        .name
+            NativeTextSendTest::class.java.name ->
+                description.methodName ==
+                    NativeTextSendTest::
+                            newAndExistingTextKeepNativeImeBackRecreationAndCanonicalAcceptance
                         .name
             else -> false
         }

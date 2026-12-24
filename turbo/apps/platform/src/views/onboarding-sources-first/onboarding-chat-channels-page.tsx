@@ -50,6 +50,7 @@ type ChannelState =
   | { readonly kind: "pending" }
   | { readonly kind: "connected" }
   | { readonly kind: "install"; readonly url: string }
+  | { readonly kind: "reinstall"; readonly url: string }
   | { readonly kind: "connect"; readonly url: string }
   | { readonly kind: "adminRequired" }
   | { readonly kind: "unavailable" };
@@ -60,6 +61,8 @@ interface ChannelStatus {
   readonly isAdmin: boolean;
   readonly installUrl: string | null | undefined;
   readonly connectUrl: string | null | undefined;
+  readonly scopeMismatch?: boolean | undefined;
+  readonly reinstallUrl?: string | null | undefined;
 }
 
 function loadedChannelState<Status>(
@@ -72,6 +75,11 @@ function loadedChannelState<Status>(
   const status = read(loadable.data);
   if (status.isConnected) {
     return { kind: "connected" };
+  }
+  if (status.isInstalled && status.isAdmin && status.scopeMismatch) {
+    return status.reinstallUrl
+      ? { kind: "reinstall", url: status.reinstallUrl }
+      : { kind: "unavailable" };
   }
   if (status.isInstalled) {
     return status.connectUrl
@@ -178,8 +186,7 @@ function InstalledChannelButton({
     captureSourceOnboardingSlackInstallStarted$,
   );
   const captureChannelClicked = useSet(captureSourceOnboardingChannelClicked$);
-  const actionUrl =
-    state.kind === "install" || state.kind === "connect" ? state.url : null;
+  const actionUrl = "url" in state ? state.url : null;
   const connected = state.kind === "connected";
   return (
     <Button
@@ -194,13 +201,17 @@ function InstalledChannelButton({
             ? t(($) => {
                 return $.onboarding.sourcesFirst.slack.connectedStatus;
               })
-            : state.kind === "connect"
+            : state.kind === "reinstall"
               ? t(($) => {
-                  return $.onboarding.sourcesFirst.slack.connectAction;
+                  return $.connectors.providerConnect.slack.reauthorize;
                 })
-              : t(($) => {
-                  return $.onboarding.sourcesFirst.slack.add;
-                })
+              : state.kind === "connect"
+                ? t(($) => {
+                    return $.onboarding.sourcesFirst.slack.connectAction;
+                  })
+                : t(($) => {
+                    return $.onboarding.sourcesFirst.slack.add;
+                  })
           : undefined
       }
       disabled={actionUrl === null}
@@ -403,6 +414,8 @@ export function OnboardingSlackPage() {
       isAdmin: status.isAdmin,
       installUrl: status.installUrl,
       connectUrl: status.connectUrl,
+      scopeMismatch: status.scopeMismatch,
+      reinstallUrl: status.reinstallUrl,
     };
   });
   const teams = loadedChannelState(useLoadable(teamsOrgData$), (status) => {

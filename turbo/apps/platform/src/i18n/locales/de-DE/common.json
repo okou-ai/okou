@@ -585,6 +585,7 @@
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Eigenständiger Node",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "Heute, {{date}}",
       "yesterday": "Gestern, {{date}}"
     },
-    "deletedMarker": "Gelöscht",
     "description": "Deine Identitätsprüfungen, Connector-Berechtigungen, Konten und Gerätezugriffe in diesem Arbeitsbereich.",
     "detail": {
       "access": "Zugriff",
@@ -657,7 +657,7 @@
       "allEvents": "Alle Ereignisse",
       "allResources": "Alle Ressourcen",
       "clearRunFilter": "Ausführungsfilter entfernen",
-      "deletedResourceOption": "{{name}} (Gelöscht)",
+      "deletedResourceOption": "Gelöscht · {{name}}",
       "eventLabel": "Ereignis",
       "resourceLabel": "Konnektor oder Gerät",
       "runChip": "Ausführung {{id}}",
@@ -1959,10 +1959,13 @@
       "unavailable": "Abruf fehlgeschlagen. Prüfe Gmail-Konto, Absender, Dateinamen und Größe (insgesamt max. 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Verbinden und erstellen",
-      "create": "Auslöser erstellen",
-      "created": "Gmail-Auslöser erstellt",
+      "authorize": "Verbinden und überwachen",
+      "create": "Posteingang überwachen",
+      "created": "Überwachung eingerichtet",
       "followup": "Der Gmail-Auslöser wurde erstellt. Prüfe, ob er aktiv ist, und fahre fort.",
+      "inbox": "Posteingang",
+      "inboxAddress": "diese Postfachadresse",
+      "runOnMatch": "Bei passenden E-Mails „{{workflow}}“ ausführen",
       "wrongMailbox": "Wähle das angezeigte Gmail-Konto und versuche es erneut."
     },
     "holidayTemplates": {

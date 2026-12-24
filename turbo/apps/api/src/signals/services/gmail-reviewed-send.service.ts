@@ -124,6 +124,9 @@ export type GmailMcpMessage = zInfer<typeof messageSchema>;
 // Google can return only attachment IDs. Keep unknown names unknown and
 // never synthesize a downloadable MIME part or size from the message body.
 export function gmailAttachmentMetadata(message: GmailMcpMessage) {
+  if (message.attachmentIds === undefined) {
+    return message.attachments;
+  }
   const metadata = message.attachments ?? [];
   const known = new Set(
     metadata.map((attachment) => {
@@ -132,7 +135,7 @@ export function gmailAttachmentMetadata(message: GmailMcpMessage) {
   );
   return [
     ...metadata,
-    ...(message.attachmentIds ?? [])
+    ...message.attachmentIds
       .filter((id) => {
         return !known.has(id);
       })

@@ -83,15 +83,15 @@ visible and manageable with its existing permissions.
   and credential. Reopening starts fresh.
 - **Detail layout:** Tapping any workflow row opens workflow detail directly
   (full screen on phone, detail pane on wide screens; [250ms
-  slide-over](../shared/motion.md#page-transitions-and-predictive-back) for
+  slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back) for
   direct entries, `Use in chat`, and editor transitions). Show name in Title
   3 (`20sp` SemiBold), purpose in `bodyLarge` `OnSurfaceVariant`, read-only
   command badge (`OnSurface` on the neutral `SurfaceContainerHigh` fill, small
   `8dp` shape, `bodySmall`, `4 × 8dp` padding per [color
-  exceptions](../shared/foundations.md#color-exceptions)), and sharing scope
+  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and sharing scope
   above pinned equal `PrimaryTabRow` tabs (`Instructions` rendered as text, and
   `Automations`, each preserving scroll position with [150ms tab body
-  fade](../shared/motion.md#in-place-transitions)). The tab row keeps Material's
+  fade](../../../mobile/design/shared/motion.md#in-place-transitions)). The tab row keeps Material's
   tabs, drawn in ink: selected label and indicator `OnSurface`, unselected
   labels `OnSurfaceVariant` (never amber, which is kept for a commit). Section
   headings inside a tab (`Instructions`, `Automations`) use the shared section

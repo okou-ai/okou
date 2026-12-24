@@ -5,6 +5,7 @@ import {
   cliAuthTokenContract,
 } from "@okouai/api-contracts/contracts/cli-auth";
 import {
+  SUPPORTED_USER_LOCALES,
   type UpdateUserPreferencesRequest,
   USER_PREFERENCES_UNINITIALIZED,
   userPreferencesContract,
@@ -12,8 +13,12 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
-import { setupApp } from "../../../__tests__/test-helpers";
-import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import {
+  accept,
+  androidClientCompatibility,
+  testContext,
+} from "../../../__tests__/test-context";
 import { cliAuthRoutes } from "../cli-auth";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createRouteMocks } from "./helpers/route-test";
@@ -113,6 +118,24 @@ async function issueCliToken(userId: string, orgId: string) {
 }
 
 describe("/api/user-preferences", () => {
+  it("requires an update before serving preferences to incompatible Android clients", async () => {
+    const request = setupRawAppRequest({
+      context,
+      routes: userPreferencesRoutes,
+    });
+    const response = await request(userPreferencesContract.get.path, {
+      headers: { "X-Client-Type": "Android", "X-Client-Version": "0.205.0" },
+    });
+
+    expect(response.status).toBe(426);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.body).toMatchObject({
+      error: { code: "ANDROID_UPDATE_REQUIRED" },
+      minimumSupportedVersion:
+        androidClientCompatibility.minimumSupportedVersion,
+    });
+  });
+
   it("sets a member’s debug deadline from the latest click and preserves it across other edits", async () => {
     const actor = { userId: newUser(), orgId: newOrg() };
     signIn(actor.userId, actor.orgId);
@@ -173,9 +196,18 @@ describe("/api/user-preferences", () => {
       timezone: "Asia/Tokyo",
       locale: "ja-JP",
     });
-    expect(initialized).toMatchObject({
+    expect(initialized).toStrictEqual({
       timezone: "Asia/Tokyo",
       locale: "ja-JP",
+      supportedLocales: SUPPORTED_USER_LOCALES,
+      sendMode: "enter",
+      cloudBrowserEnabledByDefault: true,
+      theme: null,
+      colorTheme: null,
+      presentationFormat: null,
+      forYouCoverId: null,
+      debugRunUntil: null,
+      memoryInitialized: true,
     });
     await expect(read()).resolves.toStrictEqual(initialized);
 

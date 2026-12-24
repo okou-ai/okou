@@ -61,7 +61,7 @@ struct MessageRenderPlan: Sendable {
         children.allSatisfy(\.hasStableHeight)
       case .markdown(_, let stableHeight): stableHeight
       case .result(let card):
-        // Gallery height follows the selected preview's intrinsic aspect ratio.
+        // The disk height key does not distinguish galleries from plain artifact tiles.
         card.gallery == nil
       case .table:
         // Only tables without attachments or local times are lifted out of Markdown.

@@ -1,4 +1,10 @@
-import { command, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { VoiceIoTranscribeContext } from "@okouai/api-contracts/contracts/voice-io-transcribe";
 import {
   readVoiceDraftRecording,
@@ -45,17 +51,12 @@ function isFinalSegment(
   return entry !== undefined && (entry.segment?.final ?? true);
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$
-function createTranscriptionState() {
-  const resetSession$ = resetSignal();
-  const session$ = state<VoiceDraftTranscriptionSession | null>(null);
-  const segments$ = state<readonly VoiceDraftTranscriptionSegment[]>([]);
-  const polishResult$ = state<Promise<
-    VoiceDraftTranscriptionResult | undefined
-  > | null>(null);
+function createSegmentEnqueue(
+  segments$: State<readonly VoiceDraftTranscriptionSegment[]>,
+) {
   // Each append starts finite, ordered command work. Its promise is also the
   // drain handle used by completion and cancellation; no state read starts I/O.
-  const enqueue$ = command(
+  return command(
     (
       { get, set },
       recording: VoiceDraftTranscriptionRecording,
@@ -113,11 +114,17 @@ function createTranscriptionState() {
       return entry;
     },
   );
-
-  return { session$, segments$, polishResult$, enqueue$, resetSession$ };
 }
 
-type TranscriptionState = ReturnType<typeof createTranscriptionState>;
+interface TranscriptionState {
+  readonly session$: State<VoiceDraftTranscriptionSession | null>;
+  readonly segments$: State<readonly VoiceDraftTranscriptionSegment[]>;
+  readonly polishResult$: State<Promise<
+    VoiceDraftTranscriptionResult | undefined
+  > | null>;
+  readonly enqueue$: ReturnType<typeof createSegmentEnqueue>;
+  readonly resetSession$: ReturnType<typeof resetSignal>;
+}
 
 function createInitialization(
   options: VoiceDraftTranscriptionOptions,
@@ -261,10 +268,21 @@ function createSegmentPreparation(
 export function createVoiceDraftTranscriptionSignals(
   options: VoiceDraftTranscriptionOptions,
 ) {
-  const state = createTranscriptionState();
-  const { session$, segments$, polishResult$, resetSession$ } = state;
-  const initialize$ = createInitialization(options, state);
-  const append$ = createSegmentPreparation(options, state);
+  const resetSession$ = resetSignal();
+  const session$ = state<VoiceDraftTranscriptionSession | null>(null);
+  const segments$ = state<readonly VoiceDraftTranscriptionSegment[]>([]);
+  const polishResult$ = state<Promise<
+    VoiceDraftTranscriptionResult | undefined
+  > | null>(null);
+  const transcription = {
+    session$,
+    segments$,
+    polishResult$,
+    resetSession$,
+    enqueue$: createSegmentEnqueue(segments$),
+  };
+  const initialize$ = createInitialization(options, transcription);
+  const append$ = createSegmentPreparation(options, transcription);
   const transcribe$ = command(async ({ get, set }, signal: AbortSignal) => {
     await set(initialize$, signal);
     await set(append$, signal);

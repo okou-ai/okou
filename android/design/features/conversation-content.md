@@ -18,7 +18,7 @@ gray-200 chip with `4dp` corners. Render user and Okou content faithfully
   and table cells (including standalone leading `<br>`), and paired
   `<b>`/`<strong>`, `<i>`/`<em>`, `<s>`/`<del>`, `<sup>`/`<sub>` (`75%` text
   size per [typography
-  exceptions](../shared/foundations.md#registered-typography-exceptions)), and
+  exceptions](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)), and
   `<kbd>` (medium monospace). Keep unknown, unsafe, escaped, or malformed markup
   and code spans literal.
 - **Timestamps:** Format valid paired `<time datetime="…">` tags in the app
@@ -103,9 +103,14 @@ corners, hairline gray-400 border, no cell
 dividers, `bodyLarge` cells, `13 × 6dp` padding, SemiBold header row on the
 selected state layer, every second body row on the hover state layer, Find
 `SecondaryContainer` highlight above alternating fills). Give columns their
-natural width while the table fits the page. A wider table shares up to `1.5`
-page widths between its columns and never narrows one below its longest word
-(up to `160dp`), its inline image or its artifact card.
+natural width while the table fits the page. When the natural total exceeds the
+page width, keep each column at or above its floor—the widest of its readable
+minimum (`80dp`), its longest unbreakable Latin word, identifier, number, or URL
+(up to `160dp`), its inline image, or its artifact card, capped by the column’s
+natural width—while letting CJK/ideographic text wrap across lines. Fit the
+table within the page width by sharing remaining space proportionally whenever
+column floors fit the page, and scroll horizontally only when the column floors
+themselves exceed the page width.
 
 A table has no header bar. In interactive replies (including provisional
 first-send replies) and Markdown document previews TalkBack offers `Copy table`
@@ -168,7 +173,7 @@ Personal Instructions, and workflow editors.
   and update cleanly when a new revision replaces the file. Cancel pending taps
   if another destination takes over before the viewer opens.
 - **Video playback tiles:** Render a centered circular Play badge
-  ([color exceptions](../shared/foundations.md#color-exceptions)) over video
+  ([color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)) over video
   posters (or a playable fallback tile with `videocam` / `Play` when no poster
   exists). Tapping opens the
   [video viewer](media-viewers.md#video-and-audio-playback) and starts
@@ -192,7 +197,7 @@ Personal Instructions, and workflow editors.
   top-end (`24dp` `FloatingControl` circle, `16dp` glyph). Multi-frame animated
   image thumbnails (GIF, Animated WebP, Animated HEIF, and any other
   OS-supported animated format) stay static inline and place the compact `GIF`
-  badge (per [color exceptions](../shared/foundations.md#color-exceptions))
+  badge (per [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions))
   `8dp` from bottom-start, fading in with the thumbnail and merging localized
   `Animated image` into the tile's TalkBack state description without
   duplicating the badge text (omitted on static single-frame images). Fade newly

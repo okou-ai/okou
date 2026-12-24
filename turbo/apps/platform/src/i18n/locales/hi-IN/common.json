@@ -585,6 +585,7 @@
       "desktop": "डेस्कटॉप",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "स्वतंत्र नोड",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "आज, {{date}}",
       "yesterday": "कल, {{date}}"
     },
-    "deletedMarker": "हटाया गया",
     "description": "इस वर्कस्पेस में आपकी पहचान की जाँच, कनेक्टर की अनुमतियाँ, खाते और डिवाइस ऐक्सेस।",
     "detail": {
       "access": "पहुँच",
@@ -657,7 +657,7 @@
       "allEvents": "सभी ईवेंट",
       "allResources": "सभी संसाधन",
       "clearRunFilter": "रन फ़िल्टर हटाएँ",
-      "deletedResourceOption": "{{name}} (हटाया गया)",
+      "deletedResourceOption": "हटाया गया · {{name}}",
       "eventLabel": "इवेंट",
       "resourceLabel": "कनेक्टर या डिवाइस",
       "runChip": "रन {{id}}",
@@ -1959,10 +1959,13 @@
       "unavailable": "फ़ाइलें नहीं मिल सकीं। Gmail खाता, भेजने वाला, फ़ाइलों के नाम और आकार (कुल 25 MB तक) जाँचें।"
     },
     "gmailTrigger": {
-      "authorize": "कनेक्ट करके बनाएँ",
-      "create": "ट्रिगर बनाएँ",
-      "created": "Gmail ट्रिगर बन गया",
+      "authorize": "कनेक्ट करके नज़र रखें",
+      "create": "इस इनबॉक्स पर नज़र रखें",
+      "created": "इनबॉक्स की निगरानी सेट हो गई",
       "followup": "Gmail ट्रिगर बन गया है। जाँचें कि यह चालू है और आगे बढ़ें।",
+      "inbox": "इनबॉक्स",
+      "inboxAddress": "इस इनबॉक्स का पता",
+      "runOnMatch": "मेल का मिलान होने पर “{{workflow}}” चलाएँ",
       "wrongMailbox": "यहाँ दिखाया गया Gmail खाता चुनें और फिर से कोशिश करें।"
     },
     "holidayTemplates": {

@@ -3,7 +3,6 @@ import {
   boolean,
   iso,
   literal,
-  number,
   object,
   string,
   enum as zEnum,
@@ -57,16 +56,6 @@ export const userPreferencesSchema = object({
 
 export type UserPreferences = zInfer<typeof userPreferencesSchema>;
 
-export const userPreferencesResponseSchema = userPreferencesSchema.extend({
-  // Installed clients require these response keys until their readers accept omission.
-  chatResourcesEnabledByDefault: boolean().default(false),
-  captureNetworkBodiesRemaining: number().int().min(0).default(0),
-});
-
-export type UserPreferencesResponse = zInfer<
-  typeof userPreferencesResponseSchema
->;
-
 export const USER_PREFERENCES_UNINITIALIZED =
   "USER_PREFERENCES_UNINITIALIZED" as const;
 
@@ -105,7 +94,7 @@ export const userPreferencesContract = c.router({
       locale: userLocaleSchema,
     }),
     responses: {
-      200: userPreferencesResponseSchema,
+      200: userPreferencesSchema,
       400: apiErrorSchema,
       401: apiErrorSchema,
       500: apiErrorSchema,
@@ -117,7 +106,7 @@ export const userPreferencesContract = c.router({
     path: "/api/user-preferences",
     headers: authHeadersSchema,
     responses: {
-      200: userPreferencesResponseSchema,
+      200: userPreferencesSchema,
       409: object({
         error: object({
           code: literal(USER_PREFERENCES_UNINITIALIZED),
@@ -135,7 +124,7 @@ export const userPreferencesContract = c.router({
     headers: authHeadersSchema,
     body: updateUserPreferencesRequestSchema,
     responses: {
-      200: userPreferencesResponseSchema,
+      200: userPreferencesSchema,
       400: apiErrorSchema,
       401: apiErrorSchema,
       409: apiErrorSchema,

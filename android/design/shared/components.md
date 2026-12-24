@@ -5,7 +5,7 @@ and iOS. On Android, system chrome and behavior use official Material 3
 components themed with Okou colors, Geist type, shapes, and spacing—keeping
 library defaults for geometry, state layers, and feedback unless an explicit
 Okou value or override is recorded here or in
-[Foundations](foundations.md#color-exceptions): `Switch`, `Checkbox`,
+[Foundations](../../../mobile/design/shared/foundations.md#color-exceptions): `Switch`, `Checkbox`,
 `RadioButton`, `Slider`, `ModalBottomSheet` with its drag handle,
 `AlertDialog`, `Snackbar`, `DropdownMenu`, pickers, tabs, and `TopAppBar`, with
 `arrow-left` Back and predictive Back, the vertical `⋮` overflow
@@ -96,7 +96,7 @@ component map and package layout, see the
   - Separate consecutive rows in a group by Material 3's segmented gap (`2dp`)
     with outer `16dp` corners and inner `4dp` corners, and use
     `SurfaceContainerLow` resting/disabled containers on `Background`
-    ([color exceptions](foundations.md#color-exceptions)).
+    ([color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)).
   - **Group heading rhythm:** `titleSmall` headings aligned at `16dp`, with
     `8dp` top padding on the first heading, `12dp` top padding on subsequent
     headings, and `8dp` bottom padding above cards (`0dp` bottom padding when a
@@ -205,7 +205,7 @@ while the glyph or label that identifies the control keeps `4.5:1`.
   ink text button (a bare Material filled `Button` would draw ink, not amber).
   Pressed, the fill deepens over `150ms` under Material's ripple, in cards and
   forms alike. Keep library geometry except for the registered overrides in
-  [Foundations](foundations.md#registered-typography-exceptions). Trailing `View
+  [Foundations](../../../mobile/design/shared/foundations.md#registered-typography-exceptions). Trailing `View
   all` and `New` header `TextButton` controls align their label with the `16dp`
   outer edge. Conversation follow-up chips use outlined `SuggestionChip` with
   `4dp` vertical inner padding to fit one- and two-line labels.

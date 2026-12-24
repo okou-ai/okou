@@ -1,5 +1,9 @@
+use std::future::Future;
 use std::process::{ExitStatus, Output};
 use std::time::Duration;
+
+use tokio::time::Instant;
+use tracing::warn;
 
 use crate::bounded_command::{
     BoundedCommandError, BoundedCommandOutcome, CommandOutputPolicy, run_bounded,
@@ -7,6 +11,7 @@ use crate::bounded_command::{
 };
 use crate::error::{HostError, HostResult};
 
+use super::diagnostic::status_field_preview;
 use super::target::RunnerServiceUnit;
 
 mod output;
@@ -16,13 +21,18 @@ pub use output::{
 };
 use output::{
     SystemdEnablementRestoreAction, cleanup_unit_active_state_from_output,
-    parse_systemctl_show_output, service_main_process_from_output,
+    is_transient_systemd_disconnect, parse_systemctl_show_output, service_main_process_from_output,
     service_restart_policy_from_systemctl_show, service_unit_state_from_output,
     systemd_reload_state_from_output, unit_active_from_systemctl_show,
     unit_content_from_systemctl_cat, unit_enablement_from_systemctl_is_enabled,
 };
 
 const SYSTEMCTL_QUERY_TIMEOUT: Duration = Duration::from_secs(10);
+const SYSTEMCTL_TRANSIENT_RETRY_BACKOFFS: [Duration; 3] = [
+    Duration::from_millis(200),
+    Duration::from_millis(500),
+    Duration::from_millis(1_000),
+];
 
 pub fn journalctl_logs_status(svc: &str, status: ExitStatus) -> HostResult<()> {
     if status.success() {
@@ -237,7 +247,7 @@ pub(super) async fn cat_unit_content_bounded(
     duration: Duration,
 ) -> HostResult<BoundedSystemctlQuery<String>> {
     let svc = unit.service_name();
-    match run_systemctl_output_bounded_query(&["--no-pager", "cat", "--", svc], duration).await? {
+    match run_readonly_systemctl_query_bounded(&["--no-pager", "cat", "--", svc], duration).await? {
         BoundedSystemctlQuery::Completed(output) => {
             unit_content_from_systemctl_cat(svc, &output).map(BoundedSystemctlQuery::Completed)
         }
@@ -323,7 +333,10 @@ async fn read_unit_enablement_bounded(
     duration: Duration,
 ) -> HostResult<SystemdUnitEnablement> {
     let svc = unit.service_name();
-    let output = run_systemctl_output_bounded(&["is-enabled", svc], duration).await?;
+    let output = match run_readonly_systemctl_query_bounded(&["is-enabled", svc], duration).await? {
+        BoundedSystemctlQuery::Completed(output) => output,
+        BoundedSystemctlQuery::TimedOut => return Err(systemctl_timeout_error(duration)),
+    };
     unit_enablement_from_systemctl_is_enabled(svc, &output.status, &output.stdout, &output.stderr)
 }
 
@@ -361,15 +374,129 @@ pub async fn get_service_restart_policy(unit: &RunnerServiceUnit) -> HostResult<
     )
 }
 
-async fn run_systemctl_show(svc: &str, properties: &[&str]) -> HostResult<Output> {
-    let mut cmd = tokio::process::Command::new("systemctl");
-    cmd.args(["show", svc]);
+fn systemctl_show_args(svc: &str, properties: &[&str]) -> Vec<String> {
+    let mut args = Vec::with_capacity(2 + properties.len());
+    args.push("show".to_string());
+    args.push(svc.to_string());
     for property in properties {
-        cmd.arg(format!("--property={property}"));
+        args.push(format!("--property={property}"));
     }
-    cmd.output()
-        .await
-        .map_err(|e| HostError::Internal(format!("spawn systemctl show: {e}")))
+    args
+}
+
+fn next_transient_retry_backoff(
+    attempt: usize,
+    output: &Output,
+    deadline: Option<Instant>,
+) -> Option<Duration> {
+    let &backoff = SYSTEMCTL_TRANSIENT_RETRY_BACKOFFS.get(attempt)?;
+    if !is_transient_systemd_disconnect(output) {
+        return None;
+    }
+    if let Some(deadline) = deadline
+        && deadline.saturating_duration_since(Instant::now()) <= backoff
+    {
+        return None;
+    }
+    Some(backoff)
+}
+
+fn log_transient_systemd_disconnect(
+    args: &[&str],
+    attempt: usize,
+    backoff: Duration,
+    stderr: &[u8],
+) {
+    let stderr = String::from_utf8_lossy(stderr);
+    warn!(
+        args = ?args,
+        attempt,
+        backoff_ms = backoff.as_millis(),
+        stderr = %status_field_preview(stderr.trim()),
+        "systemctl read-only query hit transient systemd bus disconnect; retrying"
+    );
+}
+
+async fn run_readonly_systemctl_query_with_exec<F, Fut>(
+    args: &[&str],
+    mut exec: F,
+) -> HostResult<Output>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = HostResult<Output>>,
+{
+    let mut attempt = 0;
+    loop {
+        let output = exec().await?;
+        let Some(backoff) = next_transient_retry_backoff(attempt, &output, None) else {
+            return Ok(output);
+        };
+        attempt += 1;
+        log_transient_systemd_disconnect(args, attempt, backoff, &output.stderr);
+        tokio::time::sleep(backoff).await;
+    }
+}
+
+async fn run_readonly_systemctl_query_bounded_with_exec<F, Fut>(
+    args: &[&str],
+    duration: Duration,
+    mut exec: F,
+) -> HostResult<BoundedSystemctlQuery<Output>>
+where
+    F: FnMut(Duration) -> Fut,
+    Fut: Future<Output = HostResult<BoundedSystemctlQuery<Output>>>,
+{
+    let deadline = Instant::now().checked_add(duration);
+    let mut attempt = 0;
+    loop {
+        let attempt_timeout = match deadline {
+            Some(deadline) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if attempt > 0 && remaining.is_zero() {
+                    return Ok(BoundedSystemctlQuery::TimedOut);
+                }
+                remaining
+            }
+            None => duration,
+        };
+        let output = match exec(attempt_timeout).await? {
+            BoundedSystemctlQuery::Completed(output) => output,
+            BoundedSystemctlQuery::TimedOut => return Ok(BoundedSystemctlQuery::TimedOut),
+        };
+        let Some(backoff) = next_transient_retry_backoff(attempt, &output, deadline) else {
+            return Ok(BoundedSystemctlQuery::Completed(output));
+        };
+        attempt += 1;
+        log_transient_systemd_disconnect(args, attempt, backoff, &output.stderr);
+        tokio::time::sleep(backoff).await;
+    }
+}
+
+async fn run_readonly_systemctl_query(args: &[&str]) -> HostResult<Output> {
+    run_readonly_systemctl_query_with_exec(args, || async {
+        tokio::process::Command::new("systemctl")
+            .args(args)
+            .output()
+            .await
+            .map_err(|e| HostError::Internal(format!("spawn systemctl: {e}")))
+    })
+    .await
+}
+
+async fn run_readonly_systemctl_query_bounded(
+    args: &[&str],
+    duration: Duration,
+) -> HostResult<BoundedSystemctlQuery<Output>> {
+    run_readonly_systemctl_query_bounded_with_exec(args, duration, |attempt_timeout| {
+        run_systemctl_output_bounded_query(args, attempt_timeout)
+    })
+    .await
+}
+
+async fn run_systemctl_show(svc: &str, properties: &[&str]) -> HostResult<Output> {
+    let args = systemctl_show_args(svc, properties);
+    let arg_refs = args.iter().map(String::as_str).collect::<Vec<_>>();
+    run_readonly_systemctl_query(&arg_refs).await
 }
 
 async fn run_systemctl_show_bounded(
@@ -388,12 +515,9 @@ async fn run_systemctl_show_bounded_query(
     properties: &[&str],
     duration: Duration,
 ) -> HostResult<BoundedSystemctlQuery<Output>> {
-    let mut args = vec!["show".to_string(), svc.to_string()];
-    for property in properties {
-        args.push(format!("--property={property}"));
-    }
+    let args = systemctl_show_args(svc, properties);
     let arg_refs = args.iter().map(String::as_str).collect::<Vec<_>>();
-    run_systemctl_output_bounded_query(&arg_refs, duration).await
+    run_readonly_systemctl_query_bounded(&arg_refs, duration).await
 }
 
 #[cfg(test)]
