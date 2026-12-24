@@ -3002,7 +3002,7 @@ test.each([
 const longRecipient =
   "international-accounts-payable-team@enterprise.example.com";
 const attachments = [
-  "2026-12-24_international-reconciliation-with-supplementary-invoices.pdf",
+  "Report To: 2026-12-24_international-reconciliation-with-supplementary-invoices.pdf",
   "会計報告_第4四半期_追加の明細と決済記録_final-version.xlsx",
 ] as const;
 const snippet =
@@ -3010,10 +3010,10 @@ const snippet =
 const trashMessage = [
   "**From:** Sender <sender@example.com>",
   `**To:** ${longRecipient}`,
-  String.raw`**Subject:** \[Q4\] Budget \(改訂\)`,
+  String.raw`**Subject:** \[Q4\] Budget \(改訂\) Message: update`,
   `**Snippet:** ${snippet}`,
 ].join("\n");
-const forwardMessage = `To: ${longRecipient} Subject: [Invoice\\] München Attachments: ${attachments.join(", ")}`;
+const forwardMessage = `To: ${longRecipient} Subject: [Invoice\\] Change To: München Attachments: ${attachments.join(", ")}`;
 
 async function openGmailApproval(
   tool: "trash_message" | "forward",
@@ -3072,7 +3072,9 @@ async function openGmailApproval(
 
 test("Gmail Trash separates provider labels and leaves the multilingual snippet inert", async () => {
   const { card, answers } = await openGmailApproval("trash_message", true);
-  expect(card).toHaveTextContent("Move to Trash · [Q4] Budget (改訂)");
+  expect(card).toHaveTextContent(
+    "Move to Trash · [Q4] Budget (改訂) Message: update",
+  );
   click(await findEnabledButton("View permission details", card));
   const dialog = await screen.findByRole("dialog");
   const view = within(dialog);
@@ -3081,7 +3083,9 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
   expect(view.getByText("To")).toBeInTheDocument();
   expect(view.getByText(longRecipient)).toBeInTheDocument();
   expect(view.getByText("Subject")).toBeInTheDocument();
-  expect(view.getByText("[Q4] Budget (改訂)")).toBeInTheDocument();
+  expect(
+    view.getByText("[Q4] Budget (改訂) Message: update"),
+  ).toBeInTheDocument();
   expect(view.getByText(snippet)).toBeInTheDocument();
   expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
   await userEvent.keyboard("{Escape}");
@@ -3113,12 +3117,18 @@ test("a forward keeps the existing permission receipt with remediation off", asy
 
 test("a forward keeps both attachment names available before and after authorization", async () => {
   const { card, answers } = await openGmailApproval("forward", true);
-  expect(card).toHaveTextContent("Forward email · [Invoice] München");
+  expect(card).toHaveTextContent(
+    "Forward email · [Invoice] Change To: München",
+  );
   click(await findEnabledButton("View permission details", card));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(longRecipient)).toBeInTheDocument();
+  expect(within(dialog).getByText("To")).toBeInTheDocument();
+  expect(
+    within(dialog).getByText("[Invoice] Change To: München"),
+  ).toBeInTheDocument();
   expect(within(dialog).getByText("Attachments")).toBeInTheDocument();
-  expect(dialog).toHaveTextContent(attachments.join(", "));
+  expect(within(dialog).getByText(attachments.join(", "))).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   expect(answers).toHaveLength(0);
   click(await findEnabledButton("Allow once", card));

@@ -3,13 +3,21 @@
 const HEADER =
   /(^|\s)(\*\*)?(From|To|Cc|Bcc|Recipients?|Subject|Date|Sent|Attachments?|Snippet|Preview|Body|Message)(:\*\*|\*\*:|:)/giu;
 
+interface Header {
+  readonly label: string;
+  readonly bold: boolean;
+  readonly start: number;
+  readonly valueStart: number;
+  readonly content: boolean;
+}
+
 export function gmailPunctuation(text: string) {
   // Markdown escapes ASCII punctuation only. Keep paths and literal \n intact.
   return text.replaceAll(/\\([!-/:-@[-`{-~])/gu, "$1");
 }
 
 export function gmailApprovalFields(text: string) {
-  const fields = [];
+  const fields: Header[] = [];
   for (const match of text.matchAll(HEADER)) {
     const [, space, bold, label, end] = match;
     if (!label || Boolean(bold) !== (end !== ":")) {
@@ -26,8 +34,26 @@ export function gmailApprovalFields(text: string) {
       continue;
     }
     const content = /^(?:Body|Message|Preview|Snippet)$/iu.test(label);
+    const previous = fields.at(-1);
+    if (previous && space !== "\n") {
+      // A flattened row keeps one label style. Words such as "Message:"
+      // in a bold field's value are plain text, as is "To:" in a subject
+      // or filename. Only attachments and content follow the subject.
+      if (previous.bold !== Boolean(bold)) {
+        continue;
+      }
+      if (
+        !content &&
+        (/^attachments?$/iu.test(previous.label) ||
+          (/^subject$/iu.test(previous.label) &&
+            !/^attachments?$/iu.test(label)))
+      ) {
+        continue;
+      }
+    }
     fields.push({
       label,
+      bold: Boolean(bold),
       start: match.index,
       valueStart,
       content,
