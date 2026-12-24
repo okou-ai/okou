@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.3](https://github.com/okou-ai/okou/compare/ios-v0.130.2...ios-v0.130.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** keep chat image frames stable while previews load ([#59284](https://github.com/okou-ai/okou/issues/59284)) ([766bc48](https://github.com/okou-ai/okou/commit/766bc4816db237b1798f4586f643dd2274a92b7c))
+
 ## [0.130.2](https://github.com/okou-ai/okou/compare/ios-v0.130.1...ios-v0.130.2) (2026-12-24)
 
 
