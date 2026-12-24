@@ -356,7 +356,9 @@ internal class ReplyMarkdownCache(
         val readOnlyHtmlPreview: Boolean,
     ) {
         internal val threadId: String?
-            get() = actionContext?.threadId ?: readOnlyOptions?.threadId
+            get() =
+                actionContext?.threadId?.takeIf { it.isNotBlank() }
+                    ?: readOnlyOptions?.threadId?.takeIf { it.isNotBlank() }
     }
 
     private class Entry(val layout: ReplyMarkdown, val sourceChars: Long, val threadId: String?)
@@ -366,17 +368,19 @@ internal class ReplyMarkdownCache(
     private var totalSourceChars = 0L
 
     fun get(key: Key, threadId: String? = key.threadId): ReplyMarkdown? {
-        if (!isCacheable(key, threadId)) return null
+        val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
+        if (!isCacheable(key, ownerThreadId)) return null
         return synchronized(lock) { entries[key]?.layout }
     }
 
     fun put(key: Key, layout: ReplyMarkdown, threadId: String? = key.threadId) {
-        if (!isCacheable(key, threadId)) return
+        val ownerThreadId = threadId?.takeIf { it.isNotBlank() }
+        if (!isCacheable(key, ownerThreadId)) return
         val sourceChars = key.estimatedSourceChars()
         if (sourceChars > maxSourceChars.toLong()) return
         synchronized(lock) {
-            if (threadId != null && isThreadUnavailable(threadId)) return
-            entries.put(key, Entry(layout, sourceChars, threadId))?.let { previous ->
+            if (ownerThreadId != null && isThreadUnavailable(ownerThreadId)) return
+            entries.put(key, Entry(layout, sourceChars, ownerThreadId))?.let { previous ->
                 totalSourceChars -= previous.sourceChars
             }
             totalSourceChars += sourceChars
@@ -464,7 +468,10 @@ internal fun rememberReplyMarkdown(
     val artifactCards = artifacts != null
     val inlineImages = artifacts?.images != null
     val effectiveEarlier = if (artifactCards) earlier else emptyList()
-    val cacheThreadId = actionContext?.threadId ?: readOnlyOptions?.threadId ?: artifacts?.threadId
+    val cacheThreadId =
+        actionContext?.threadId?.takeIf { it.isNotBlank() }
+            ?: readOnlyOptions?.threadId?.takeIf { it.isNotBlank() }
+            ?: artifacts?.threadId?.takeIf { it.isNotBlank() }
     val timeFormat =
         if (blocks.any { it.kind == HistoryBlockKind.Text && it.text.mayContainMarkdownTime() })
             LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()

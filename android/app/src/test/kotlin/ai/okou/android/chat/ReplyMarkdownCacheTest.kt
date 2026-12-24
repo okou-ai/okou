@@ -386,22 +386,26 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val projectKey =
             key(messageId = "m3", actionContext = ConversationActionContext(CHAT_IN_PROJECT))
         val unattributedKey = key(messageId = "m4", actionContext = null, readOnlyOptions = null)
+        val blankThreadKey = key(messageId = "m5", actionContext = null, readOnlyOptions = null)
 
         val personalLayout = parsed(personalKey)
         val personalOptionsLayout = parsed(personalOptionsKey)
         val projectLayout = parsed(projectKey)
         val unattributedLayout = parsed(unattributedKey)
+        val blankThreadLayout = parsed(blankThreadKey)
 
         cache.put(personalKey, personalLayout)
         cache.put(personalOptionsKey, personalOptionsLayout)
         cache.put(projectKey, projectLayout)
         cache.put(unattributedKey, unattributedLayout)
+        cache.put(blankThreadKey, blankThreadLayout, threadId = "")
 
         cache.evictThreads(setOf(CHAT_PERSONAL))
 
         assertNull(cache.get(personalKey))
         assertNull(cache.get(personalOptionsKey))
         assertNull(cache.get(unattributedKey))
+        assertNull(cache.get(blankThreadKey, threadId = ""))
         assertSame(projectLayout, cache.get(projectKey))
     }
 
