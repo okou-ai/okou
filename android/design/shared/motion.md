@@ -2,11 +2,11 @@
 
 ## Timing, curves, and reduced motion
 
-Every animation reads one token set, `OkouMotion` in
-`core/ui/designsystem/foundations`, named and timed as on iOS. Navigation,
-sheets, the keyboard and system choosers keep the platform's transitions.
-Update background refreshes, progress numbers, and same-size states in place
-without motion.
+Every animation reads the shared mobile motion token set (see
+[Android Design System](../../../docs/android/android-design-system.md#typography-layout-and-motion)).
+Navigation, sheets, the keyboard, and system choosers keep the platform's
+transitions. Update background refreshes, progress numbers, and same-size
+states in place without motion.
 
 | Token        | Timing                                                    | Standard use                                                                          |
 | ------------ | --------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -29,8 +29,8 @@ A movement with several parts runs on one progress value that every part reads;
 parallel animations with the same duration still drift apart.
 
 - **Working spinner:** A `14dp` `Running` arc over `28%` of a circle on a `20%`
-  track of the same blue, one turn per second. Each spinner keeps its own
-  clock today (iOS shares one).
+  track of the same blue, one turn per second. All visible spinners turn in
+  phase on one shared frame clock.
 - **Skeleton shimmer:** Every skeleton block reads one clock and draws one soft
   band of the page's ground, slanted `12°`, in window coordinates, so separate
   blocks shimmer as one every `1.6s`.
@@ -91,8 +91,8 @@ for live-underlay side-effect deferral and guarded Back routes.
 
 ## Sending a message
 
-The text the reader typed becomes the message, as in iOS
-`ConversationSendTransition`. One `send` progress drives all of it:
+The text the reader typed becomes the message. One `send` progress drives all
+of it:
 
 - The text leaves the composer from where it was drawn and travels to its
   bubble. Its frame, wrap width and size move together, and the bubble's fill

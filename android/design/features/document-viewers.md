@@ -27,7 +27,7 @@ outside document preview so hosted/static sites keep their own boundary).
 
 - **Truncation ceiling:** Files up to `256 KiB` load in full; larger text
   documents load a `256 KiB` leading prefix and display a concise truncation
-  notice above the body as a status banner (iOS `OkouBanner` `.status`: a
+  notice above the body as a status banner (a
   `TonalFill` card at the `16dp` chat corner, `12dp` by `10dp` padding, a `16dp`
   `info` glyph beside one `13sp` `OnSurfaceVariant` sentence; never a coloured
   fill) reporting the shown byte or row scope and total file size when known,
@@ -48,7 +48,7 @@ outside document preview so hosted/static sites keep their own boundary).
 - **Formatted JSON:** Pretty-print valid JSON, HAR, and GeoJSON (`2`-space
   indent, preserving key order and compact empty containers within size, depth,
   and `4,096`-character single-line budgets) in the syntax-highlighted code
-  block shared with code and configuration files (iOS `OkouCodeBlockStyle`:
+  block shared with code and configuration files (
   `fillHover` ground, `8dp` corner, `12dp` text padding, monospace at `14.45sp`
   (85 % of Body) on a `1.45` line; `>= 4.5:1` contrast against that ground,
   fixed `JSON` + `Copy code` header, LTR, boundary handoff). When
@@ -92,8 +92,8 @@ sorting, and filtering contract:
   [Find](artifacts.md#find-and-filter-in-previews) composes cleanly with
   sorting, emphasizes matches, shows `No matching rows` beneath the header when
   empty, and leaves `Copy table` copying the full previewed table.
-- **CSV & TSV specifics:** Render as the web's Markdown table (iOS
-  `OkouMarkdownTableStyle`: `8dp` card inside a gray-400 hairline, `15sp` cells
+- **CSV & TSV specifics:** Render in the shared Markdown table card (`8dp`
+  card inside a gray-400 hairline, `15sp` cells
   with `12dp` padding on every side) (`CSV`/`TSV` +
   `Copy table` fixed header, `64–240dp` columns, horizontal boundary handoff);
   require at least two complete rows when truncated, and fall back to raw
@@ -184,9 +184,9 @@ packages (`.apk`, `.xapk`, `.apks`, `.apkm`) or office/ebook ZIP formats
   `bodyMedium` `OnSurfaceVariant` summary (entry count, total uncompressed size,
   encrypted count when present). List root files first in an unheaded segmented
   card group, followed by alphabetically sorted subdirectories (`16dp` `folder`
-  glyph in `quietMark` + relative path heading in `15sp` medium `OnSurface`, as
-  iOS `okouSectionHeader()`, + segmented file group). Rows follow iOS's archive
-  list: a muted `20dp` kind glyph in the `28dp` leading slot, the `17sp` name
+  glyph in `quietMark` + relative path section heading in `15sp` medium
+  `OnSurface`, + segmented file group). Archive rows show
+  a muted `20dp` kind glyph in the `28dp` leading slot, the `17sp` name
   (two lines) over a muted `13sp` size, and a muted `16dp` chevron.
 - **Recursive entry browsing:** Tapping any settled entry opens a nested
   continuous viewer sequence (the bar names the entry, reusing
@@ -211,8 +211,8 @@ queries during overview discovery.
 
 - **Database overview:** Centered `768dp` reading frame with a single-line
   `bodyMedium` `OnSurfaceVariant` summary (table count, view count when present,
-  file size). Group items under `15sp` medium `OnSurface` headings (iOS
-  `okouSectionHeader()`) in segmented list cards with the archive row look
+  file size). Group items under `15sp` medium `OnSurface` section headings
+  in segmented list cards with the archive row look
   (`28dp` glyph slot, `17sp` name, `13sp` subtitle, `16dp` chevron) (`Tables`
   with `table`, `Views` with `eye`, and disabled `Unsupported` virtual tables
   with `ban`, `38%` `OnSurface`, `Virtual table · Unsupported` subtitle, and no

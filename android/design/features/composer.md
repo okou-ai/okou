@@ -11,16 +11,15 @@ existing chats, [reply forks](#reply-forks), and
 [For You](for-you.md#directions-and-send-outcomes) at equivalent pre-IME window
 and pane widths.
 
-- **Surface:** The branded iOS composer surface (`OkouComposerSurface`): the
-  `card` fill (white in light) with the floating controls' `1dp` edge, the
-  same focused or not, and no shadow or elevation, even over the scrolling
-  transcript. Reserve amber for `Send`. Use `OnSurface` text and the same
-  `bodyLarge` with `16sp` type and `24sp` line height for prose, typed
-  references and quote notes, even before the first reference is inserted.
+- **Surface:** The shared mobile composer surface: a borderless `ComposerFill`
+  surface, unchanged whether focused or not, with no shadow or elevation, even
+  over the scrolling transcript. Reserve amber for `Send`. Use `OnSurface` text
+  and the same `bodyLarge` with `16sp` type and `24sp` line height for prose,
+  typed references and quote notes, even before the first reference is inserted.
   The single-line `What can I help with?` placeholder is `Placeholder`.
 - **Capsule and open surface:** At one line the surface is a `48dp` capsule
   with `+` flush at its leading edge and the trailing action flush at its
-  trailing edge. It opens, as iOS does, while the editor has focus or the
+  trailing edge. It opens while the editor has focus or the
   draft holds anything (text, a quote, attachments, a voice clip being
   recorded or converted): `28dp` corners, the text across the full width at
   least two lines tall and aligned to the top, `17dp` below the top and `62dp`
@@ -29,20 +28,20 @@ and pane widths.
   bottom), and the open text starts on the `+` glyph's edge. It folds back to
   the capsule when the draft is empty and either the editor loses focus or the
   keyboard goes away. For You's direction editor focuses as it appears, so its
-  surface opens too (iOS `writesDirection`). Add to chat opened from the
+  surface opens too. Add to chat opened from the
   editor hands focus back when it closes, so the surface stays open under it
   instead of folding and reopening. The surface keeps the capsule while typing
   in a short window (`< 480dp`), or when less than `360dp` of the window shows
   above the keyboard. One `220ms` progress moves corners, height, text and
   toolbar together, and snaps with reduced motion; the editor keeps its focus
   and IME session throughout.
-- **Rows above the card:** The quota banner, notices (`OkouBanner`), voice
+- **Rows above the card:** The quota banner, status banners, voice
   drafts and attachments sit above the card with an `8dp` gap, never inside
-  it. Each arrives and leaves on the same progress (`ComposerSlot`).
+  it. Each arrives and leaves on the same animated slot progress.
 
 | Area               | Specification                                                                                                                                                                                                                                                                                               |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Outer insets       | `24dp` sides, the iOS page inset, so the surface lines up with the transcript (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                   |
+| Outer insets       | `24dp` sides so the surface lines up with the transcript (`12dp` in a short window); `6dp` bottom on phone (`16dp` in two panes, `8dp` in a short window) above safe and IME insets.                                                                                                                        |
 | Single & multiline | At one line the text region is at least `max(48dp, 1 line + 22dp)`, vertically centred, `8dp` after `+` and `4dp` before the trailing action. Open, it is at least two lines.                                                                                                                               |
 | Height cap         | The editor grows to six lines, then scrolls; the text area is also capped at `30%` of pre-IME window height (`48–160dp` at default scale), measuring attachments separately.                                                                                                                                |
 | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready), then the chosen model's mark while open. Trailing: the plain ink mic, then the primary action in a `48dp` circle. Both always show; `Send` is neutral grey while there is nothing to send. |
@@ -54,7 +53,7 @@ complete lines up to the top of the editor.
 The primary action keeps one place and changes role in it: `Send` (amber
 `PrimaryAction`, ink `arrow-up`), `Stop` while a run is active and the draft is
 empty (`interrupt` fill, a square, then a spinner and `Stopping…` until the
-stop is confirmed), or `Accept suggestion` (neutral with an edge). The
+stop is confirmed), or `Accept suggestion` (borderless neutral tonal fill). The
 suggested follow-up is the empty composer's placeholder; accepting it puts the
 prompt in the draft and holds the action for `300ms`, so the same tap cannot
 also send it. Typing always brings `Send` back.
@@ -65,7 +64,7 @@ warning badge when the chosen model can no longer answer. A window of
 `Model` row in Add to chat.
 
 Send, stop, accept, record start, a changed model setting and an error each
-play one short touch feedback (`OkouHaptic`), under the phone's own setting.
+play short platform touch feedback under the phone's own setting.
 
 ## Short windows and keyboard
 
@@ -119,8 +118,8 @@ take a recording.
 | Other release, stop, Back, interruption, or `60s`    | Keep as a voice draft (`60s` limit overrides a highlighted target).                                                                          |
 | No speech, quota/transcription failure, or edit race | Keep the recording and current editor text intact.                                                                                           |
 
-- **Voice drafts:** One row above the card holds the clips as the chat draws
-  them (`VoiceClip`, compact, with a `1dp` edge), each with play/pause, `To
+- **Voice drafts:** One row above the card holds compact voice-clip pills
+  (`FloatingControl` fill, no edge), each with play/pause, `To
 text`, remove, and upload retry on the clip itself (up to
   `32` clips / `25 MiB` audio per message; pause send/draft sync
   with a limit notice if a restored rejection + new clips exceed the limit).
@@ -298,7 +297,7 @@ Projects`, `New Project`, then active Projects in order). `New Project` opens
 ## Add to chat
 
 `+` (`Add attachments and tools`) opens the shared adaptive panel titled `Add to
-chat`, as iOS `ComposerAddSheet`: an `88dp` `Camera` tile when a camera exists,
+chat`: an `88dp` `Camera` tile when a camera exists,
 a card with `All photos` and `Choose Files`, and, while the draft holds
 anything, `Clear draft` in a card of its own. The app asks for no photo
 permission, so the strip shows no recent photos; `All photos` opens the system
@@ -337,7 +336,7 @@ keep that change even if the next selection matches the submitted one.
 
 ### Per-chat settings
 
-`Model settings` has two pages, as iOS. The first is one card of value rows:
+`Model settings` has two pages. The first is one card of value rows:
 `Model`, `Thinking effort` and `Speed` (`Standard` or `Fast`, with its
 subscription cost under the card), the last two as value menus and only when
 the model offers them. `Model` opens `Chat models`: `Okou` and Okou's own
@@ -380,9 +379,9 @@ tokens in the user's text and quote notes. Ignore quoted passages and bound
 references, including a skill with the same name as a workflow. A path such
 as `/tmp/build.log` must never trigger a lookup.
 
-- **Popup presentation:** Panel as iOS `OkouSuggestionPanel` (a title of
+- **Popup presentation:** Floating suggestion panel (a title of
   `Search workflows` or `Workflows` with a `Dismiss suggestions` close button,
-  the floating controls' fill and `1dp` edge, `20dp` card corners, flat with no
+  `FloatingControl` fill with no edge, `20dp` card corners, flat with no
   shadow, max `264dp` high, `8dp` above composer / below app bar,
   [150ms popup motion](../shared/motion.md#in-place-transitions)) with `>= 56dp`
   rows at the `16dp` chat radius (`20dp` workflow icon, `labelLarge` command
@@ -486,8 +485,8 @@ clipboard/drag grants survive slow uploads or cold start).
   header instead of a card, so the save confirmation cannot cover it.
   Discard pending taps if another screen or Share selection takes over first.
 - **Card geometry & upload states:** One horizontal row above the card, `8dp`
-  gaps, `FloatingControl` fill and its `1dp` edge, `14dp` control corners as iOS
-  `ChatAttachmentChips`. Every kind is one `240sp` wide chip: a `40dp`
+  gaps, borderless `FloatingControl` fill, `14dp` control corners. Every kind is
+  one `240sp` wide chip: a `40dp`
   thumbnail or `file` icon, the name, one status line, and a `circle-x` remove
   button. A scrim and spinner cover the thumbnail while it uploads; a failure
   shows its reason with `Try again` or `Choose file again`. Uploaded
@@ -495,7 +494,7 @@ clipboard/drag grants survive slow uploads or cold start).
   OS-supported animated formats) place the compact `GIF` badge `6dp` from
   bottom-start (hidden while the bottom upload/error status overlay is shown).
   Sent messages place attachments end-aligned above the text bubble, outside
-  it and without a fill, `8dp` apart as iOS `UserMessageView` (up to `85%`
+  it and without a fill, `8dp` apart (up to `85%`
   width, `4:3` single image `<= 180dp` tall, 2-column grid
   `<= 160dp` each for multiple images with `8dp` bottom-start `GIF` badges and
   merged `Animated image` TalkBack state descriptions on animated images,

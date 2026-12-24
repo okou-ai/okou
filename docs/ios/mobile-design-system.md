@@ -1,11 +1,15 @@
 # Okou Mobile Design System
 
-This is the design authority for first-party iOS UI. Its executable foundations
+This is the iOS design-system guide for first-party Okou UI. Its executable foundations
 and reusable primitives live in [`ios/Okou/DesignSystem`](../../ios/Okou/DesignSystem).
-New screens and design revisions start here. Web owns shared brand/color
-definitions; Mobile owns native geometry, component composition, and interaction
-adaptation. A component uses semantic roles rather than choosing palette stops
-independently in each screen.
+New screens and design revisions start here. Web owns shared brand/color definitions;
+iOS and Android stay consistent on mobile product design, information architecture,
+visual tokens, signature surfaces, and shipped copy, while each platform owns its own
+native capabilities and system mechanics (for example, Liquid Glass and HIG controls on
+iOS; Material 3 system chrome, opaque flat surfaces, and predictive Back on Android; see
+the [Android Design System](../android/android-design-system.md) and
+[Android design specification](../../android/design/README.md)). A component uses
+semantic roles rather than choosing palette stops independently in each screen.
 
 ## How the system is organised
 
@@ -48,11 +52,18 @@ reference their semantic name through the shared layer.
 
 ## Principles
 
-Okou is warm, clear, and capable. Preserve the Web's Amber/Ink action pair,
-Geist typography, Lucide artwork with native optical weight, wordmark, and default assistant artwork.
-Quiet neutral surfaces let work and agent identity lead; amber identifies a
-primary commitment, rather than decorating every control. Do not substitute a
-competitor's primary palette, typeface, illustrations, or brand motion.
+Okou is warm, clear, and capable across Web, iOS, and Android. Preserve the shared
+Amber/Ink action pair, Geist typography, Lucide artwork with native optical weight,
+wordmark, and default assistant artwork. Quiet neutral surfaces let work and agent
+identity lead; amber identifies a primary commitment rather than decorating every
+control. Do not substitute a competitor's primary palette, typeface, illustrations, or
+brand motion.
+
+Keep product design, page hierarchy, and shipped copy consistent across iOS and Android
+without treating either client as a copy of the other. Platform-specific capabilities
+belong only on the platform that provides them: iOS uses native Liquid Glass, `.soft`
+scroll-edge blur, and HIG system chrome where appropriate, while Android uses Material 3
+system chrome and opaque flat tonal surfaces without replicating iOS-only materials.
 
 Interaction conventions are references, not visual templates. Use a bottom
 composer and predictable navigation; group related tools behind one entry and
@@ -228,11 +239,11 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 - **Fills on white are neutral.** The warm `muted` and `control-surface` read pink on `card`
   and `background`; tiles, placeholders, media backdrops, zebra rows and tracks use the
   `state-hover` or `nested-fill` layers instead.
-- **Glass controls** use `OkouGlassControl`: native `.glassEffect(.regular.interactive())`
+- **Glass controls (iOS-only native capability)** use `OkouGlassControl`: native `.glassEffect(.regular.interactive())`
   drawn on an exact 44 pt shape — `.circle` for a single glyph (the chat's menu),
   `.capsule` at the same 44 pt height for a labeled control or a group (the sidebar's search
   field; its chat list menu and back, which share one capsule). Every bar control is the
-  same clear glass, the sidebar's new chat included —
+  same clear glass, the sidebar's "New Message" capsule included —
   no dark-tinted "prominent" circle. `.buttonStyle(.glass)`
   drew a ~35 pt circle inside its 44 pt frame and looked smaller than the UIKit glass
   "…" menu beside it. UIKit menu entries keep `UIButton.Configuration.glass()`, unless a
@@ -272,7 +283,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
   inside the sheet's `NavigationStack` (as part of `okouGroupedBackground()` once was), the
   ground reaches the sheet after its slide has begun: the sheet appears in place and only
   its rows slide up.
-- **Edges under bars**: the top scroll edge defaults to native `.soft` and the bottom
+- **Edges under bars (iOS-only native capability)**: the top scroll edge defaults to native `.soft` and the bottom
   edge is hidden everywhere (`OkouAppearance`, and `okouGroupedBackground()` for sheets).
   Content passes plainly under the composer, the sidebar footer and other floating
   controls, which carry their own glass. Where a custom bar's text sits over scrolling text
@@ -1097,6 +1108,12 @@ feature; the catalog shows each one.
   custom-connector fallback.
 
 ## Platform and SDK exceptions
+
+iOS-only platform capabilities—such as Liquid Glass (`.glassEffect`), veiled scene glass,
+partial-detent sheet materials, `.soft` progressive scroll-edge blur, UIKit interactive
+pop, and HIG control chrome—belong exclusively to iOS and are not cross-platform
+requirements for Android. The items below document iOS platform ownership and SDK
+boundaries:
 
 - System menus, alerts, keyboard, selection handles, sheets, share/preview/media
   controllers, and native Form/List row chrome retain platform interaction and
