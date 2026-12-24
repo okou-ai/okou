@@ -649,7 +649,7 @@ interface ControllerLinks {
 
 type ClosingTargets = ReadonlyMap<
   string,
-  { readonly preceding: ReadonlySet<string>; readonly sent: boolean }
+  { readonly preceding: ReadonlySet<string>; readonly keepsWindow: boolean }
 >;
 
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
@@ -735,25 +735,18 @@ function createTabOpeningGraph(
   creation$: Computed<ReturnType<typeof createTabCreation> | null>,
 ) {
   const openings$ = state<ReadonlyMap<object, ReadonlySet<string>>>(new Map());
-  const hasSurvivor$ = command(
-    (
-      { get },
-      targets: readonly ViewerTarget[],
-      closing: ClosingTargets,
-      reserved: ClosingTargets = closing,
-    ) => {
-      const openings = [...get(openings$).values()];
-      return targets.some(({ id }) => {
-        return (
-          !reserved.has(id) &&
-          !closing.get(id)?.sent &&
-          openings.every((keepers) => {
-            return keepers.has(id);
-          })
-        );
+  const established$ = computed((get) => {
+    const targets = get(model.targets$);
+    const openings = [...get(openings$).values()];
+    if (!openings.length) {
+      return targets;
+    }
+    return targets.filter(({ id }) => {
+      return openings.every((keepers) => {
+        return keepers.has(id);
       });
-    },
-  );
+    });
+  });
   const open$ = command(async ({ get, set }, signal: AbortSignal) => {
     const opening = {};
     // Known identities predate this opening even before membership settles.
@@ -780,7 +773,7 @@ function createTabOpeningGraph(
     );
     return targetId;
   });
-  return { open$, hasSurvivor$ };
+  return { open$, established$ };
 }
 
 interface ControllerOwner {
@@ -849,6 +842,7 @@ function createControllerState(
   connection: BrowserConnection,
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
+  links$: ControllerDependencies<"discovery$">,
 ) {
   const { authority$, nativeHost, preferredTargetId } = owner;
   const atoms = createControllerAtoms(canvas);
@@ -934,14 +928,15 @@ function createControllerState(
   });
   const creation$ = computed((get) => {
     const client = get(clientState$);
-    const directory = get(directory$);
+    const discovery = get(get(links$).discovery$);
     const native = get(atoms.nativeState$);
-    return client && directory && native
-      ? createTabCreation(client, directory, {
+    return client && discovery && native
+      ? createTabCreation(client, {
           native,
           windowId: connection.windowId,
           admission: get(checks.tabAdmission$),
           assertCurrent$: checks.assertTabCurrent$,
+          assertMember$: discovery.assertTabMember$,
         })
       : null;
   });
@@ -4133,58 +4128,86 @@ type TabClosingContext = ControllerContext<
   | "assertTabCurrent$"
   | "clientState$"
   | "closingTargets$"
-  | "directory$"
   | "model"
   | "tabAdmission$"
   | "tabOpening"
   | "targetRevision$"
 >;
 
-function createReplacementCheck(
-  {
-    model,
-    assertTabCurrent$,
-  }: ControllerContext<"model" | "assertTabCurrent$">,
+interface CloseIntent {
+  readonly targetId: string;
+  readonly generation: number;
+  readonly admission: object;
+}
+
+function createWindowProtection(
+  { assertTabCurrent$, model, closingTargets$, tabOpening }: TabClosingContext,
   links$: ControllerDependencies<"discovery$">,
 ) {
-  // A failed background lookup hides the blank. A fresh close must recheck
-  // that page before deciding whether to create another one.
-  const unverifiedState$ = state<string | null>(null);
-  const lookupFailed$ = command(({ get }, id: string) => {
-    const entry = get(model.inventoryState$).entries.get(id);
-    return entry?.membership?.member === null;
-  });
-  const checkReplacement$ = command(
-    async (
-      { get, set },
-      id: string,
-      admission: object,
-      signal: AbortSignal,
-    ) => {
-      if (set(lookupFailed$, id)) {
-        set(unverifiedState$, id);
-        set(assertTabCurrent$, admission, signal);
-        const discovery = get(get(links$).discovery$)!;
-        await set(discovery.refreshTarget$, id, signal);
-        set(assertTabCurrent$, admission, signal);
-        if (set(lookupFailed$, id)) {
-          throw new CdpFault(
-            "scope",
-            "Window membership could not be verified for the new tab.",
-          );
-        }
+  // A pending close can protect the window only if it owns replacement
+  // preparation and has not been sent.
+  const canClose$ = command(
+    ({ get, set }, intent: CloseIntent, signal: AbortSignal) => {
+      const { targetId, generation, admission } = intent;
+      set(assertTabCurrent$, admission, signal);
+      const target = get(model.inventoryState$).entries.get(targetId);
+      if (
+        get(model.inventory$).status !== "complete" ||
+        target?.generation !== generation ||
+        !target.membership?.member
+      ) {
+        throw cancelled();
       }
-      if (get(unverifiedState$) === id) {
-        set(unverifiedState$, null);
+      const closing = get(closingTargets$);
+      return get(tabOpening.established$).some(({ id }) => {
+        const close = closing.get(id);
+        return id !== targetId && (!close || close.keepsWindow);
+      });
+    },
+  );
+  // A failed background lookup hides the blank. Reuse it on the next close
+  // instead of opening a second one while its membership is still unknown.
+  const replacement$ = state<string | null>(null);
+  const unverified$ = computed((get) => {
+    const id = get(replacement$);
+    return id &&
+      get(model.inventoryState$).entries.get(id)?.membership?.member === null
+      ? id
+      : null;
+  });
+  const confirmReplacement$ = command(
+    async ({ get, set }, admission: object, signal: AbortSignal) => {
+      const id = get(unverified$);
+      if (!id) {
+        return;
+      }
+      set(assertTabCurrent$, admission, signal);
+      await set(get(get(links$).discovery$)!.refreshTarget$, id, signal);
+      set(assertTabCurrent$, admission, signal);
+      if (get(unverified$) === id) {
+        throw new CdpFault(
+          "scope",
+          "Window membership could not be verified for the new tab.",
+        );
       }
     },
   );
-  return {
-    unverifiedReplacement$: computed((get) => {
-      return get(unverifiedState$);
-    }),
-    checkReplacement$,
-  };
+  const ensureSurvivor$ = command(
+    async ({ get, set }, intent: CloseIntent, signal: AbortSignal) => {
+      const discovery = get(get(links$).discovery$)!;
+      await set(confirmReplacement$, intent.admission, signal);
+      // A sibling can finish closing while we verify this page.
+      await set(discovery.readComplete$, signal);
+      if (set(canClose$, intent, signal)) {
+        return;
+      }
+      const id = await set(tabOpening.open$, signal);
+      set(replacement$, id);
+      await set(discovery.refresh$, signal);
+      await set(confirmReplacement$, intent.admission, signal);
+    },
+  );
+  return { canClose$, ensureSurvivor$ };
 }
 
 function createTabClosingGraph(
@@ -4202,15 +4225,11 @@ function createTabClosingGraph(
     targetRevision$,
     closingTargets$,
     assertAvailable$,
-    assertTabCurrent$,
-    directory$,
-    tabOpening,
   } = context;
-  const { unverifiedReplacement$, checkReplacement$ } = createReplacementCheck(
+  const { canClose$, ensureSurvivor$ } = createWindowProtection(
     context,
     links$,
   );
-  const { hasSurvivor$ } = tabOpening;
   const closeTab$ = command(
     async (
       { get, set },
@@ -4219,25 +4238,25 @@ function createTabClosingGraph(
     ): Promise<void> => {
       set(assertAvailable$, signal);
       const admission = get(context.tabAdmission$);
+      const target = get(model.inventoryState$).entries.get(targetId);
+      if (!target) {
+        throw cancelled();
+      }
+      const intent = { targetId, generation: target.generation, admission };
       // Input can be ready before the inventory is complete. Revalidate a failed
       // read or join the current scan before counting survivors for a close.
       if (get(get(links$).canRetryDiscovery$)) {
         await set(get(links$).retryDiscovery$, signal);
       }
-      const { inventory: initial } = await set(
-        get(get(links$).discovery$)!.readComplete$,
-        signal,
-      );
-      set(assertTabCurrent$, admission, signal);
-      const preceding = predecessorsBeforeClose(initial.targets, targetId);
-      const client = get(clientState$)!;
-      const directory = get(directory$)!;
       const discovery = get(get(links$).discovery$)!;
-      const reserved = new Map(get(closingTargets$)).set(targetId, {
-        preceding,
-        sent: false,
-      });
-      set(closingTargets$, reserved);
+      await set(discovery.readComplete$, signal);
+      const keepsWindow = !set(canClose$, intent, signal);
+      const preceding = predecessorsBeforeClose(get(model.targets$), targetId);
+      const client = get(clientState$)!;
+      set(
+        closingTargets$,
+        new Map(get(closingTargets$)).set(targetId, { preceding, keepsWindow }),
+      );
       using _closing = {
         [Symbol.dispose]: () => {
           set(get(links$).discoveryChanged$, client.signal);
@@ -4246,48 +4265,31 @@ function createTabClosingGraph(
           set(closingTargets$, closing);
         },
       };
-      // Reserve the replacement before awaiting: other pending closes cannot
-      // keep the assigned native window alive once their requests complete.
-      const preserveWindow = !set(hasSurvivor$, initial.targets, reserved);
-      // A concurrent close can invalidate a positive membership read.
-      const membership = { targetId, onChange: "recheck" } as const;
-      await set(directory.assertMember$, membership, signal);
-      if (preserveWindow) {
-        const unverified = get(unverifiedReplacement$);
-        if (unverified) {
-          await set(checkReplacement$, unverified, admission, signal);
-        }
-        const { targets } = get(model.snapshot$).inventory;
-        if (!set(hasSurvivor$, targets, get(closingTargets$))) {
-          set(assertTabCurrent$, admission, signal);
-          const replacement = await set(tabOpening.open$, signal);
-          await set(discovery.refresh$, signal);
-          await set(checkReplacement$, replacement, admission, signal);
-        }
+      await set(discovery.assertTabMember$, targetId, signal);
+      if (keepsWindow) {
+        await set(ensureSurvivor$, intent, signal);
       }
       // During a native refresh the previous inventory can still list a moved tab.
-      const refreshing = get(model.snapshot$).inventory.status !== "complete";
+      const refreshing = get(model.inventory$).status !== "complete";
       if (refreshing) {
         await set(discovery.readComplete$, signal);
       }
-      if (preserveWindow || refreshing) {
-        await set(directory.assertMember$, membership, signal);
+      if (keepsWindow || refreshing) {
+        await set(discovery.assertTabMember$, targetId, signal);
       }
-      // A later close can still protect the window only until it is sent.
-      const closing = get(closingTargets$);
-      const excluded = preserveWindow ? closing : reserved;
-      const { inventory } = get(model.snapshot$);
-      if (
-        inventory.status !== "complete" ||
-        !set(hasSurvivor$, inventory.targets, closing, excluded)
-      ) {
+      // Decide and dispatch without yielding to another close.
+      if (!set(canClose$, intent, signal)) {
         throw cancelled();
       }
-      set(assertTabCurrent$, admission, signal);
-      set(
-        closingTargets$,
-        new Map(closing).set(targetId, { preceding, sent: true }),
-      );
+      if (keepsWindow) {
+        set(
+          closingTargets$,
+          new Map(get(closingTargets$)).set(targetId, {
+            preceding,
+            keepsWindow: false,
+          }),
+        );
+      }
       const receipt = await client.request(
         "Target.closeTarget",
         { targetId },
@@ -4364,7 +4366,7 @@ function createCrashedPageReload(
       // Never use a crash or a reload to erase unconfirmed original input effects.
       await set(get(links$).waitRetirement$, targetId, signal);
       current();
-      const membership = { targetId, onChange: "recheck" } as const;
+      const membership = { targetId, onChange: directory.contains$ };
       await set(directory.assertMember$, membership, signal);
       current();
       const attached: unknown = await client.request(
@@ -5245,11 +5247,17 @@ export function createBrowserController(
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
 ) {
-  const context = createControllerState(model, connection, canvas, owner);
   // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedSession$.result.failure$
   const links$: Computed<ControllerLinks> = computed(() => {
     return graph;
   });
+  const context = createControllerState(
+    model,
+    connection,
+    canvas,
+    owner,
+    links$,
+  );
   const discovery = createDiscoveryGraph(context, links$);
   const imageRecovery = createImageRecoveryGraph(context, links$);
   const captureRecovery = createCaptureRecoveryGraph(context, links$);

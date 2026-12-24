@@ -38,12 +38,16 @@ export type TargetResolution =
     };
 
 type MembershipCheck =
-  string | { readonly targetId: string; readonly onChange: "recheck" };
+  | string
+  | {
+      readonly targetId: string;
+      readonly onChange: Command<Promise<boolean>, [string, AbortSignal]>;
+    };
 
 export interface TargetDirectory {
   readonly invalidate$: Command<void, []>;
   readonly assertWindow$: Command<Promise<void>, [AbortSignal]>;
-  readonly contains$: Command<Promise<boolean>, [string, AbortSignal]>;
+  readonly contains$: Command<Promise<boolean>, [MembershipCheck, AbortSignal]>;
   readonly assertMember$: Command<
     Promise<void>,
     [MembershipCheck, AbortSignal]
@@ -186,10 +190,7 @@ export function createTargetDirectory(
       signal: AbortSignal,
     ): Promise<boolean> => {
       set(assertNative$, signal);
-      const { targetId, onChange } =
-        typeof target === "string"
-          ? { targetId: target, onChange: "fail" }
-          : target;
+      const targetId = typeof target === "string" ? target : target.targetId;
       const revision = get(revision$);
       const result = await set(lookup$, targetId, signal);
       set(assertNative$, signal);
@@ -203,10 +204,9 @@ export function createTargetDirectory(
       if (revision === get(revision$)) {
         return member;
       }
-      // An unrelated tab can invalidate a positive read. Renew only the
-      // read, once, while the original operation still owns the selection.
-      if (member && onChange === "recheck") {
-        return await set(contains$, targetId, signal);
+      // Only a superseded positive read can be renewed by its owner.
+      if (member && typeof target !== "string") {
+        return await set(target.onChange, targetId, signal);
       }
       throw new CdpFault(
         "scope",

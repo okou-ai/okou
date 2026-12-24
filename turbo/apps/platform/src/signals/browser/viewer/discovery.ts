@@ -748,9 +748,48 @@ export function createTargetDiscovery(
     targets.removed$,
     drain$,
   );
+  // When a second notification overtakes the foreground read, the latest
+  // discovery round already covers it and any further window changes.
+  const currentMember$ = command(
+    async ({ get, set }, id: string, signal: AbortSignal) => {
+      await set(readComplete$, signal);
+      const entry = get(model.inventoryState$).entries.get(id);
+      if (!entry) {
+        throw new DOMException("The browser target was removed.", "AbortError");
+      }
+      const member = entry.membership?.member;
+      if (typeof member !== "boolean") {
+        throw new CdpFault("scope", "Window membership could not be verified.");
+      }
+      return member;
+    },
+  );
+  // A foreground lookup must not hide the tab (and its error) on failure.
+  const renewMember$ = command(
+    ({ get, set }, targetId: string, signal: AbortSignal) => {
+      if (!get(model.inventoryState$).entries.has(targetId)) {
+        throw new DOMException("The browser target was removed.", "AbortError");
+      }
+      return set(
+        directory.contains$,
+        { targetId, onChange: currentMember$ },
+        signal,
+      );
+    },
+  );
+  const assertTabMember$ = command(
+    ({ set }, targetId: string, signal: AbortSignal) => {
+      return set(
+        directory.assertMember$,
+        { targetId, onChange: renewMember$ },
+        signal,
+      );
+    },
+  );
   return {
     active$: nodes.active$,
     admitted$: nodes.admitted$,
+    assertTabMember$,
     selectedTargetId$: nodes.selectedTargetId$,
     start$,
     readComplete$,

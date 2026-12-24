@@ -8,7 +8,11 @@ import {
   arrangeNativePage,
   expectStreamingAt,
 } from "./browser-native-page-fixture.ts";
-import { fill, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+} from "../../../__tests__/page-helper.ts";
 
 const context = testContext();
 const home = "https://example.com";
@@ -682,14 +686,18 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
-test("Example stays open when Other is already closing and its replacement disappears", async () => {
-  const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+async function closeOtherBeforeExampleIsVerified(remote: Remote) {
   const proof = remote.holdNextMembership("main");
-  await userEvent.click(screen.getByLabelText("Close Example"));
+  click(screen.getByLabelText("Close Example"));
   await proof.received;
   const second = remote.holdClose("notes");
-  await userEvent.click(screen.getByLabelText("Close Other"));
+  click(screen.getByLabelText("Close Other"));
   await second.received;
+  return { proof, second };
+}
+test("Example stays open when Other is already closing and its replacement disappears", async () => {
+  const remote = await localPair();
+  const { proof, second } = await closeOtherBeforeExampleIsVerified(remote);
   const blank = created(remote);
   await act(async () => {
     remote.event("Target.targetDestroyed", { targetId: blank.targetId });
@@ -702,6 +710,108 @@ test("Example stays open when Other is already closing and its replacement disap
   expect(remote.targets).toStrictEqual([primary]);
   await expectStreamingAt(home);
   selected("Example");
+});
+test("Other finishes closing while Example is rechecked after the blank opens", async () => {
+  const errors = context.mocks.sentry();
+  const remote = await localPair();
+  initSentry();
+  const { proof, second } = await closeOtherBeforeExampleIsVerified(remote);
+  const blank = created(remote);
+  const renewed = remote.holdNextMembership("main");
+  await proof.release();
+  await renewed.received;
+  await act(async () => {
+    await second.release();
+    await renewed.release();
+  });
+  expect(remote.targets).toStrictEqual([blank]);
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(errors.reports).toStrictEqual([]);
+});
+test.each(["before", "after"])(
+  "A late window check cannot close Other again %s its native removal arrives",
+  async (order) => {
+    const errors = context.mocks.sentry();
+    const remote = await localPair();
+    initSentry();
+    const proof = remote.holdNextMembership("notes");
+    click(screen.getByLabelText("Close Other"));
+    await proof.received;
+    remote.event("Target.targetDestroyed", { targetId: "notes" });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Close Other")).toBeNull();
+    });
+    const removed = () => {
+      remote.nativeEvent("tab-removed", { ...sibling, windowId: 0 });
+    };
+    if (order === "after") {
+      await act(removed);
+    }
+    await act(async () => {
+      await proof.release();
+    });
+    if (order === "before") {
+      await act(removed);
+    }
+    await expectStreamingAt(home);
+    expect(remote.targets).toStrictEqual([primary]);
+    expect(errors.reports).toStrictEqual([]);
+  },
+);
+test("A failed window recheck after another tab opens leaves Other open and reports the error", async () => {
+  const errors = context.mocks.sentry();
+  const remote = await localPair();
+  initSentry();
+  const proof = remote.holdNextMembership("notes");
+  click(screen.getByLabelText("Close Other"));
+  await proof.received;
+  await act(() => {
+    remote.duplicate("main");
+  });
+  const renewed = remote.holdNextMembership("notes");
+  await proof.release();
+  await renewed.received;
+  await renewed.releaseFailure("Window lookup failed");
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(home);
+  expect(remote.targets).toContainEqual({ ...sibling, windowId: 0 });
+  expect(errors.reports).toMatchObject([{ type: "exception" }]);
+});
+test("Delayed removals of two closed neighbors cannot interrupt closing Example", async () => {
+  const errors = context.mocks.sentry();
+  const notes = { ...sibling, windowId: 0 };
+  const third = { ...notes, targetId: "third", title: "Third" };
+  const remote = await openWindow(0, [primary, notes, third]);
+  initSentry();
+  for (const page of [third, notes]) {
+    remote.acknowledgeNextCloseBeforeDestruction();
+    const label = "Close " + page.title;
+    click(screen.getByLabelText(label));
+    await waitFor(() => {
+      expect(screen.queryByLabelText(label)).toBeNull();
+    });
+    remote.event("Target.targetDestroyed", { targetId: page.targetId });
+  }
+  const proof = remote.holdNextMembership("main");
+  click(screen.getByLabelText("Close Example"));
+  await proof.received;
+  await act(() => {
+    remote.nativeEvent("tab-removed", third);
+  });
+  const renewed = remote.holdNextMembership("main");
+  await proof.release();
+  await renewed.received;
+  await act(async () => {
+    remote.nativeEvent("tab-removed", notes);
+    await renewed.release();
+  });
+  expect(remote.targets).toStrictEqual([
+    expect.objectContaining({ windowId: 0, url: "about:blank" }),
+  ]);
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(errors.reports).toStrictEqual([]);
 });
 async function holdCloseVerification(
   remote: Remote,

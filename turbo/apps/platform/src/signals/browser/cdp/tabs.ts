@@ -7,7 +7,6 @@ import type {
 import { createDeferredPromise } from "../../utils.ts";
 import type { CdpClient, CdpEvent } from "./client.ts";
 import { CdpFault, isRecord } from "./errors.ts";
-import type { TargetDirectory } from "./targets.ts";
 
 /** An established created target failed later publication; never create again. */
 export class CreatedTabFault extends CdpFault {
@@ -31,10 +30,10 @@ interface CreationOptions {
   readonly windowId: number;
   readonly admission: { onRevoked(listener: () => void): () => void };
   readonly assertCurrent$: Command<void, [object, AbortSignal]>;
+  readonly assertMember$: Command<Promise<void>, [string, AbortSignal]>;
 }
 interface CreationResources extends CreationOptions {
   readonly client: CdpClient;
-  readonly directory: TargetDirectory;
 }
 
 /** Only nonce correlation, observations and acquired session receipts are local. */
@@ -422,8 +421,7 @@ function createNativeCreation(
       }
       attempt.targetId = id;
       const prepared = await set(prepare$, attempt, signal);
-      const membership = { targetId: id, onChange: "recheck" } as const;
-      await set(resources.directory.assertMember$, membership, signal);
+      await set(resources.assertMember$, id, signal);
       set(check$, attempt, prepared, signal);
       return id;
     },
@@ -466,12 +464,8 @@ function createCreationCleanup(resources: CreationResources) {
 }
 
 /** Preconstructed commands; an ID alone never confers created-tab authority. */
-export function createTabCreation(
-  client: CdpClient,
-  directory: TargetDirectory,
-  options: CreationOptions,
-) {
-  const resources = { client, directory, ...options };
+export function createTabCreation(client: CdpClient, options: CreationOptions) {
+  const resources = { client, ...options };
   const evidence = createCreationEvidence(resources);
   const verify$ = createCreationVerification(resources, evidence);
   const prepare$ = createCreationPreparation(resources, evidence, verify$);
