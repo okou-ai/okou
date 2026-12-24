@@ -8,6 +8,7 @@ import { test, expect } from "vitest";
 import {
   chatThreadByIdContract,
   chatThreadsContract,
+  type ChatThreadEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   click,
@@ -38,7 +39,7 @@ const route = (id: string) => {
 async function workspace(
   threads: ReturnType<typeof chatListThread>[],
   path: string,
-  unread?: string,
+  configure?: () => void,
 ) {
   context.mocks.browser.matchMedia((q) => {
     return q.includes("min-width");
@@ -48,18 +49,21 @@ async function workspace(
     threads,
   });
   mockSidebarThreadStory(context, threads);
-  if (unread) {
-    context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
-      return respond(200, {
-        threads: { [unread]: "unread" },
-        unreadAt: { [unread]: "2026-10-01T12:00:00Z" },
-      });
-    });
-  }
+  configure?.();
   await setupPage({ context, ...pageOptions, path });
   await waitFor(() => {
     return expect(sidebarThreadTitles()).toContain(threads[0]!.title);
   });
+}
+function unreadThread(id: string) {
+  return () => {
+    context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
+      return respond(200, {
+        threads: { [id]: "unread" },
+        unreadAt: { [id]: "2026-10-01T12:00:00Z" },
+      });
+    });
+  };
 }
 function menuChoice(label: string) {
   return waitFor(() => {
@@ -132,15 +136,16 @@ test.each([
   },
 );
 test("Switching chats during deletion keeps the new destination and removes the confirmed chat", async () => {
-  await workspace([release, incident], route(release.id));
-  const dialog = await deletion("Release plan");
   const received = context.mocks.deferred<void>();
   const complete = context.mocks.deferred<void>();
-  context.mocks.api(chatThreadByIdContract.delete, async ({ respond }) => {
-    received.resolve();
-    await complete.promise;
-    return respond(204);
+  await workspace([release, incident], route(release.id), () => {
+    context.mocks.api(chatThreadByIdContract.delete, async ({ respond }) => {
+      received.resolve();
+      await complete.promise;
+      return respond(204);
+    });
   });
+  const dialog = await deletion("Release plan");
   click(await findFastControl("button", "Delete", dialog));
   await received.promise;
   try {
@@ -156,12 +161,24 @@ test("Switching chats during deletion keeps the new destination and removes the 
   expect(location.pathname).toBe(route(incident.id));
 });
 
-function rejectMissingChat() {
-  context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
-    return respond(404, {
-      error: { code: "NOT_FOUND", message: "Chat thread not found" },
+async function missingChatDialog(
+  activeId: string,
+  events: readonly ChatThreadEvent[] = [],
+) {
+  const threads = [release, incident];
+  await workspace(threads, route(activeId), () => {
+    const stream = installChatListStream(context, {
+      caseId: 864,
+      snapshot: threads,
+    });
+    context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+      stream.setEvents(events);
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Chat thread not found" },
+      });
     });
   });
+  return deletion("Release plan");
 }
 
 test.each([
@@ -170,21 +187,14 @@ test.each([
 ] as const)(
   "Confirming after the chat was %s elsewhere reconciles the sidebar and keeps other chats open",
   async (change, active, destination) => {
-    await workspace([release, incident], route(active.id));
-    const dialog = await deletion("Release plan");
-    rejectMissingChat();
-    installChatListStream(context, {
-      caseId: 864,
-      snapshot: [release, incident],
-      events: [
-        change === "deleted"
-          ? chatListEvent(864, 2, "deleted", release.id)
-          : chatListEvent(864, 2, "sort_touched", release.id, { hidden: true }),
-        chatListEvent(864, 3, "renamed", incident.id, {
-          title: "Latest notes",
-        }),
-      ],
-    });
+    const dialog = await missingChatDialog(active.id, [
+      change === "deleted"
+        ? chatListEvent(864, 2, "deleted", release.id)
+        : chatListEvent(864, 2, "sort_touched", release.id, { hidden: true }),
+      chatListEvent(864, 3, "renamed", incident.id, {
+        title: "Latest notes",
+      }),
+    ]);
     click(await findFastControl("button", "Delete", dialog));
     await titles("Latest notes");
     await waitFor(() => {
@@ -195,9 +205,7 @@ test.each([
 );
 
 test("A rejected deletion keeps the still-visible chat accessible", async () => {
-  await workspace([release, incident], route(release.id));
-  const dialog = await deletion("Release plan");
-  rejectMissingChat();
+  const dialog = await missingChatDialog(release.id);
   click(await findFastControl("button", "Delete", dialog));
   await screen.findByText("Chat thread not found");
   await titles("Release plan", "Incident notes");
@@ -205,7 +213,7 @@ test("A rejected deletion keeps the still-visible chat accessible", async () => 
 });
 
 test("sidebar-chat-history-012 Undoing a mute restores the unread marker after explaining notification behavior", async () => {
-  await workspace([release, quiet], route(release.id), quiet.id);
+  await workspace([release, quiet], route(release.id), unreadThread(quiet.id));
   await findFastControl("link", /Quiet task Unread/);
   await action("Quiet task", "Mute");
   await screen.findByText(
@@ -269,7 +277,7 @@ test("sidebar-chat-history-008 Unread and All filters navigate among genuinely a
   await workspace(
     [release, shipped, archived, review],
     route(release.id),
-    review.id,
+    unreadThread(review.id),
   );
   await filter("Unread");
   await titles("Waiting for review");
