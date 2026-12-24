@@ -265,6 +265,8 @@ grep -Eq 'name=ci-gate-security .*conclusion=failure' "$GH_LOG" ||
   fail "the inconsistent release head should receive a failing security gate"
 grep -Eq "name=ci-gate-android .*head_sha=${INVALID_HEAD} .*conclusion=success" "$GH_LOG" ||
   fail "the inconsistent release head should still publish skipped ci-gate-android"
+grep -Eq "name=ci-gate-desktop .*head_sha=${INVALID_HEAD} .*conclusion=success" "$GH_LOG" ||
+  fail "the inconsistent release head should still publish deferred ci-gate-desktop"
 [ "$(git -C "$CALLER" rev-parse HEAD)" = "$MAIN_HEAD" ] ||
   fail "exact-head validation changed the caller checkout"
 jq -e 'has("native/guest-control-tests") | not' \
@@ -309,10 +311,10 @@ valid_output=$(run_gates "$VALID_HEAD" 2>&1) || {
 assert_contains \
   "$valid_output" \
   "workspace coverage passed for exact head $VALID_HEAD"
-[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 5 ] ||
-  fail "the valid fast path should create exactly five required gate checks"
-for gate in ci-gate-turbo ci-gate-crates ci-gate-android ci-gate-security ci-gate-ios; do
-  grep -Eq "name=${gate} .*conclusion=success" "$GH_LOG" ||
+[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 6 ] ||
+  fail "the valid fast path should create exactly six gate checks"
+for gate in ci-gate-turbo ci-gate-crates ci-gate-android ci-gate-desktop ci-gate-security ci-gate-ios; do
+  grep -Eq "name=${gate} .*head_sha=${VALID_HEAD} .*conclusion=success" "$GH_LOG" ||
     fail "the valid fast path should pass ${gate}"
 done
 
@@ -324,11 +326,11 @@ fi
 assert_contains \
   "$db_without_api_output" \
   "turbo/packages/db release PR changes must ship with turbo/apps/api."
-[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 5 ] ||
-  fail "the DB-without-API failure path should create all five required gate checks"
+[ "$(wc -l <"$GH_LOG" | tr -d ' ')" = 6 ] ||
+  fail "the DB-without-API failure path should create all six gate checks"
 grep -Eq "name=ci-gate-turbo .*head_sha=${DB_WITHOUT_API_HEAD} .*conclusion=failure" "$GH_LOG" ||
   fail "a DB release without an API release should fail ci-gate-turbo"
-for gate in ci-gate-crates ci-gate-android ci-gate-security ci-gate-ios; do
+for gate in ci-gate-crates ci-gate-android ci-gate-desktop ci-gate-security ci-gate-ios; do
   grep -Eq "name=${gate} .*head_sha=${DB_WITHOUT_API_HEAD} .*conclusion=success" "$GH_LOG" ||
     fail "the DB-without-API failure path should publish ${gate} as success"
 done
