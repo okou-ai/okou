@@ -142,9 +142,17 @@ mod lifecycle {
 }
 
 #[tokio::test]
-async fn command_configures_parent_death_signal() {
-    let mut command = tokio::process::Command::new("/bin/true");
+async fn command_reads_boot_timestamps_and_configures_parent_death_signal() {
+    // Exercise the host utility and the monitor flags without reading /dev/kmsg.
+    let sample = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        sample.path(),
+        "<6>[   42.123456] VM0:10.0.0.1:IN=eth0 SRC=10.0.0.1 DST=192.0.2.1 LEN=64 PROTO=UDP DPT=53\n",
+    )
+    .unwrap();
+    let mut command = tokio::process::Command::new("dmesg");
     configure_command(&mut command);
+    command.arg("--file").arg(sample.path()).kill_on_drop(true);
 
     // SAFETY: `prctl(PR_GET_PDEATHSIG)` is async-signal-safe. The hook
     // only reads the configured signal and returns fixed OS errors.
@@ -161,9 +169,19 @@ async fn command_configures_parent_death_signal() {
         });
     }
 
-    let status = command.status().await.unwrap();
-
-    assert!(status.success());
+    let output = tokio::time::timeout(std::time::Duration::from_secs(2), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let line = std::str::from_utf8(&output.stdout).unwrap().trim_end();
+    let (timestamp, message) = dmesg::parse_raw_record(line).unwrap();
+    assert_eq!(timestamp, dmesg::Timestamp::from_micros(42_123_456));
+    assert_eq!(parse_log_message(message).unwrap().dst_ip, "192.0.2.1");
 }
 
 #[test]

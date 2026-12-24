@@ -24,7 +24,8 @@ pub fn timestamp_now() -> Timestamp {
     )
 }
 
-/// Split a `dmesg --time-format=raw` line into timestamp and message.
+/// Split the default `dmesg` output into a boot-relative timestamp and message.
+/// util-linux 2.39 emits this format by default but rejects an explicit `raw` format.
 pub fn parse_raw_record(line: &str) -> Option<(Timestamp, &str)> {
     let (timestamp, message) = line.trim_start().strip_prefix('[')?.split_once(']')?;
     let (seconds, micros) = timestamp.trim().split_once('.')?;

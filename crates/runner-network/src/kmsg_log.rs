@@ -101,7 +101,7 @@ pub fn spawn(network_log_manager: NetworkLogManager) -> std::io::Result<KmsgHand
 
 fn configure_command(command: &mut tokio::process::Command) {
     command
-        .args(["-w", "--time-format=raw"])
+        .args(["-w"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 

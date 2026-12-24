@@ -21,9 +21,7 @@ const HOST_OOM_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 /// Returns `false` when the command exits unsuccessfully, execution fails, the
 /// operation times out, or record freshness cannot be established.
 pub(in crate::executor) async fn check_host_oom(pid: u32, since: HostOomEvidenceSince) -> bool {
-    let mut command = Command::new("dmesg");
-    command.arg("--time-format=raw");
-    check_host_oom_command(pid, since, command, HOST_OOM_CHECK_TIMEOUT).await
+    check_host_oom_command(pid, since, Command::new("dmesg"), HOST_OOM_CHECK_TIMEOUT).await
 }
 
 async fn check_host_oom_command(
