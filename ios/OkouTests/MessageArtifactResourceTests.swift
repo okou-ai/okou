@@ -27,7 +27,58 @@ final class MessageArtifactResourceTests: XCTestCase {
     ratios[items[3].id] = 1.16
     let mixed = MessageArtifactBody.mediaRows(items, ratios: ratios)
     XCTAssertEqual(mixed.map { $0.items.count }, [1, 2, 1, 5])
-    XCTAssertEqual(mixed[1].ratio, 1)
+    XCTAssertEqual(mixed[1].ratio, 1.1)
+  }
+
+  func testLongPagePreviewRetainsWidthForTheTopCrop() {
+    let page = ChatArtifacts.ThumbnailSize.frame(for: 1080.0 / 15040)
+    XCTAssertEqual(page.maximumWidth, 588)
+    XCTAssertEqual(page.maximumPixelSize, 8192)
+    XCTAssertEqual(ChatArtifacts.ThumbnailSize.frame(for: 9.0 / 16), .galleryFrame)
+  }
+
+  private func galleryRows(_ text: String) async throws -> [MessageArtifactBody.MediaRow] {
+    let fixture = try await ArtifactReadFixture.make(owner: self)
+    let viewer = fixture.viewer
+    let cache = MessageMarkdownCache(baseURL: viewer.webURL)
+    let content = await cache.content(for: text)
+    var rows: [MessageArtifactBody.MediaRow] = []
+    MessageArtifactBody.forEachReplyPart(
+      in: content,
+      resolve: { ChatArtifactReference.parse($0, webURL: viewer.webURL, apiURL: viewer.apiURL) },
+      inlineMedia: true, markdown: { _ in },
+      card: { card in
+        if let gallery = card.gallery {
+          rows.append(contentsOf: MessageArtifactBody.mediaRows(gallery, ratios: [:]))
+        }
+      })
+    return rows
+  }
+
+  func testGalleryUsesPreviewDimensionsBeforeLoadingAnyImage() async throws {
+    let rows = try await galleryRows(
+      """
+      ![Train](</artifacts/image00001.png> "1600x900") · ![Lake](</artifacts/image00002.png> "800x450")
+
+      ![Letter](</artifacts/image00003.png> "900x1200") · ![Long](</artifacts/image00004.png> "1080x15040")
+      """)
+    XCTAssertEqual(rows.map { $0.items.count }, [2, 1, 1])
+    XCTAssertEqual(rows.compactMap(\.ratio), [16.0 / 9, 0.75, 9.0 / 16])
+  }
+
+  func testOnlySizedImagesDetermineTheTenPercentGalleryBoundary() async throws {
+    let rows = try await galleryRows(
+      """
+      `![Code](</artifacts/image00001.png> "100x100")`
+      ![First](</artifacts/image00001.png> "480x700")
+      ![Second](</artifacts/image00004.png> "480x770")
+      ![Third](</artifacts/image00005.png> "480x771")
+      ![Plain](/artifacts/image00002.png "300x0")
+      [Link](/artifacts/image00003.png "100x100")
+      """)
+    XCTAssertEqual(
+      rows.map { $0.items.map(\.label) }, [["First", "Second"], ["Third"], ["Plain", "Link"]])
+    XCTAssertEqual(rows.compactMap(\.ratio), [480.0 / 700, 480.0 / 771])
   }
 
   func testInlineGalleryPreservesProseAndSeparatesMediaOnlyAtTextBoundaries() async throws {

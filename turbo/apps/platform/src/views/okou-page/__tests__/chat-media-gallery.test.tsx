@@ -143,20 +143,22 @@ test("a horizontal swipe switches the gallery while vertical scrolling leaves th
   );
 });
 
-test("the strip thumbnail holds the frame until the selected image loads", async () => {
+test("the gallery reuses a tall attachment preview while the selected image loads", async () => {
   await reply(`[01](${prefix}one.png) · [02](${prefix}two.jpg)`);
   const second = await findAction("button", "2 / 2 · 02");
   click(second);
   const selected = await screen.findByRole("img", { name: "02" });
   const frame = selected.closest("a");
   const placeholder = frame?.querySelector('img[aria-hidden="true"]');
-  expect(placeholder).toHaveAttribute(
+  const thumbnail = second.querySelector("img");
+  expect(thumbnail).toHaveAttribute(
     "src",
-    second.querySelector("img")?.getAttribute("src"),
+    expect.stringContaining("width=128,height=2048,fit=scale-down"),
   );
+  expect(placeholder).toHaveAttribute("src", thumbnail?.getAttribute("src"));
   Object.defineProperties(selected, {
-    naturalWidth: { value: 900 },
-    naturalHeight: { value: 1600 },
+    naturalWidth: { value: 155 },
+    naturalHeight: { value: 2160 },
   });
   fireEvent.load(selected);
   expect(placeholder).not.toBeInTheDocument();
@@ -176,7 +178,7 @@ test("gallery thumbnails resize supported direct images and retain external URLs
   const small = getAction("button", "1 / 2 · Letter").querySelector("img");
   expect(small).toHaveAttribute(
     "src",
-    expect.stringContaining("width=128,height=128"),
+    expect.stringContaining("width=128,height=2048,fit=scale-down"),
   );
   const cover = getAction("button", "2 / 2 · Cover");
   expect(cover.querySelector("img")).toHaveAttribute("src", outside);
@@ -321,4 +323,73 @@ test("explicit images open in message order", async () => {
       expect.stringContaining("/illustrations/book"),
     );
   });
+});
+
+test("sized previews separate consecutive heights before load and keep viewer order", async () => {
+  context.mocks.http.get(prefix + ":name", () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
+  await reply(
+    [
+      `![Train](<${prefix}train.png> "1600x900")`,
+      `![Beach](<${prefix}beach.png> "800x450")`,
+      `![Book](<${prefix}book.png> "900x1200")`,
+      `![Letter](<${prefix}letter.png> "750x1000")`,
+      `![Sky](<${prefix}sky.png> "1600x900")`,
+    ].join(" · "),
+  );
+
+  await screen.findByRole("img", { name: "Train" });
+  const book = getAction("button", "1 / 2 · Book");
+  expect(book).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("img", { name: "Sky" })).toBeVisible();
+  click(getAction("button", "2 / 2 · Beach"));
+  const beach = await screen.findByRole("img", { name: "Beach" });
+  loaded(beach, 800, 450);
+  expect(book).toHaveAttribute("aria-pressed", "true");
+  expect(beach.closest("a")).toHaveAttribute("href", prefix + "beach.png");
+  click(beach);
+  const viewer = await screen.findByTestId("artifact-sidebar");
+  click(await findAction("button", "Next image artifact", viewer));
+  await waitFor(() => {
+    expect(viewer.querySelector("img")).toHaveAttribute(
+      "src",
+      expect.stringContaining("book.png"),
+    );
+  });
+});
+
+test("includes exactly 10% across the entire row and keeps long previews together", async () => {
+  await reply(
+    [
+      `<img alt="A" src="${prefix}a.png" width="480" height="700">`,
+      `![B](${prefix}b.png "480x770")`,
+      `![C](${prefix}c.png "480x771")`,
+      `![D](${prefix}d.png "1080x15040")`,
+      `![E](${prefix}e.png "600x1800")`,
+    ].join(" · "),
+  );
+  await screen.findByRole("img", { name: "A" });
+  click(getAction("button", "2 / 2 · B"));
+  await expect(screen.findByRole("img", { name: "B" })).resolves.toBeVisible();
+  expect(screen.getByRole("img", { name: "C" })).toBeVisible();
+  await expect(
+    screen.findByRole("img", { name: "D" }),
+  ).resolves.toHaveAttribute(
+    "src",
+    expect.stringContaining("width=588,fit=scale-down"),
+  );
+  click(getAction("button", "2 / 2 · E"));
+  await expect(screen.findByRole("img", { name: "E" })).resolves.toBeVisible();
+});
+
+test("ordinary titles and invalid sizes never split a legacy gallery", async () => {
+  await reply(
+    `![One](${prefix}a.png "10x0") · ![Two](${prefix}b.png "A 2x3 print") · ![Three](${prefix}c.png "4x5.5")`,
+  );
+  await findAction("button", "1 / 3 · One");
+  click(getAction("button", "3 / 3 · Three"));
+  await expect(
+    screen.findByRole("img", { name: "Three" }),
+  ).resolves.toBeVisible();
 });

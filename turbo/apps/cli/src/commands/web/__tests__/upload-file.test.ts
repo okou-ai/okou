@@ -70,6 +70,23 @@ describe("okou web upload-file command", () => {
     it.each([
       {
         createPath: () => {
+          return join(tmpDir, "portrait.svg");
+        },
+        contentType: "image/svg+xml",
+        image:
+          '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"></svg>',
+        title: ' "900x1200"',
+      },
+      {
+        createPath: () => {
+          return join(tmpDir, "unknown.png");
+        },
+        contentType: "image/png",
+        image: "unrecognized header",
+        title: "",
+      },
+      {
+        createPath: () => {
           return join(tmpDir, "report.md");
         },
         contentType: "text/markdown; charset=utf-8",
@@ -94,10 +111,13 @@ describe("okou web upload-file command", () => {
       },
     ])(
       "delivers $contentType with original bytes",
-      async ({ createPath, contentType }) => {
+      async ({ createPath, contentType, image, title }) => {
         const filePath = createPath();
         const filename = basename(filePath);
-        const bytes = Buffer.from("中文 / 日本語 / 한글 / emoji 😀\n", "utf8");
+        const bytes = Buffer.from(
+          image ?? "中文 / 日本語 / 한글 / emoji 😀\n",
+          "utf8",
+        );
         writeFileSync(filePath, bytes);
         const file = {
           id: "00000000-0000-4000-8000-000000000028",
@@ -143,7 +163,11 @@ describe("okou web upload-file command", () => {
         expect(uploadedBytes).toEqual(new Uint8Array(bytes).buffer);
         expect(
           JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
-        ).toMatchObject(file);
+        ).toMatchObject({
+          ...file,
+          previewMarkdownBlock: `![${filename}](<${file.url}>${title ?? ""})`,
+          inlineMarkdownLink: `[${filename}](<${file.url}>)`,
+        });
       },
     );
 

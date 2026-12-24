@@ -234,6 +234,7 @@ sealed interface MarkdownInsert {
         val source: String?,
         val description: String,
         val outerLink: String?,
+        val title: String? = null,
     ) : MarkdownInsert
 }
 
@@ -1488,6 +1489,7 @@ private fun renderMarkdownNode(
                                 source,
                                 description,
                                 outer,
+                                node.title,
                             ),
                         )
                         return

@@ -148,7 +148,7 @@ describe("okou generate image command", () => {
         ownerUrl: artifact.ownerUrl,
         visibility,
         inlineMarkdownLink: `[${IMAGE_RESULT.filename}](<${artifact.url}>)`,
-        previewMarkdownBlock: `![${IMAGE_RESULT.filename}](<${artifact.url}>)`,
+        previewMarkdownBlock: `![${IMAGE_RESULT.filename}](<${artifact.url}> "1024x1024")`,
       });
       if (visibility === "public") {
         expect(output).not.toContain(artifact.sharingUrl);
@@ -288,7 +288,7 @@ describe("okou generate image command", () => {
       `[${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)`,
     );
     expect(stdout).toContain(
-      `\n\n![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)\n\n`,
+      `\n\n![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}> "1024x1024")\n\n`,
     );
     expect(stdout).toContain("creates two user-facing references");
   });
@@ -431,7 +431,7 @@ describe("okou generate image command", () => {
     expect(JSON.parse(String(mockConsoleLog.mock.calls[0]?.[0]))).toEqual({
       ...IMAGE_RESULT,
       inlineMarkdownLink: `[${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)`,
-      previewMarkdownBlock: `![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)`,
+      previewMarkdownBlock: `![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}> "1024x1024")`,
       artifactPresentationContext: expect.stringContaining(
         "outside code fences",
       ),
@@ -465,7 +465,7 @@ describe("okou generate image command", () => {
         filename,
         url,
         inlineMarkdownLink: `[${label}](<${url}>)`,
-        previewMarkdownBlock: `![${label}](<${url}>)`,
+        previewMarkdownBlock: `![${label}](<${url}> "1024x1024")`,
         artifactPresentationContext: expect.stringContaining(
           "own Markdown paragraph",
         ),
@@ -1195,7 +1195,9 @@ describe("okou generate image command", () => {
       expect(submissions).toBe(1);
       expect(reconciliations).toBe(1);
       expect(stdout).toContain(`Image generated: ${expectedUrl}`);
-      expect(stdout).toContain(`![${IMAGE_RESULT.filename}](<${expectedUrl}>)`);
+      expect(stdout).toContain(
+        `![${IMAGE_RESULT.filename}](<${expectedUrl}> "1024x1024")`,
+      );
     },
   );
 
@@ -1263,7 +1265,7 @@ describe("okou generate image command", () => {
       JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),
     ).toMatchObject({
       ...IMAGE_RESULT,
-      previewMarkdownBlock: `![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}>)`,
+      previewMarkdownBlock: `![${IMAGE_RESULT.filename}](<${IMAGE_RESULT.url}> "1024x1024")`,
     });
   });
 

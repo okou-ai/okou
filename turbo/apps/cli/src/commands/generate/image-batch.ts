@@ -54,6 +54,7 @@ const imageBatchArtifactsSchema = object({
     object({
       assetId: string(),
       asset: string(),
+      imageSize: string().optional(),
       url: artifactUrlSchema,
       ownerUrl: artifactUrlSchema.optional(),
       visibility: zEnum(["only-me", "org", "public"]).optional(),
@@ -250,10 +251,16 @@ async function runBatch(
           job.id,
           stateDirectory,
         );
-        const presentation = createArtifactPresentation(job.id, result.url);
+        const presentation = createArtifactPresentation(
+          job.id,
+          result.url,
+          undefined,
+          result.imageSize,
+        );
         results[index] = {
           assetId: job.id,
           asset,
+          imageSize: result.imageSize,
           url: result.url,
           ...(result.ownerUrl ? { ownerUrl: result.ownerUrl } : {}),
           ...(result.visibility ? { visibility: result.visibility } : {}),
@@ -423,6 +430,8 @@ async function readBatchArtifacts(stateDirectory: string) {
         const presentation = createArtifactPresentation(
           artifact.assetId,
           url,
+          undefined,
+          artifact.imageSize,
         ).json;
         return {
           ...artifact,
