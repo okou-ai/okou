@@ -696,6 +696,8 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Validate iOS check results
+        id: validate
+        continue-on-error: ${{ needs.detect.result == 'success' && needs.detect.outputs.release == 'false' && (vars.CI_BYPASS_IOS_TEST == 'true' || vars.CI_BYPASS_IOS_TEST == '1') }}
         env:
           EVENT_NAME: ${{ github.event_name }}
           DETECT_RESULT: ${{ needs.detect.result }}
@@ -718,6 +720,7 @@ jobs:
       - name: Record ordinary queue test evidence
         id: receipt
         if: >-
+          steps.validate.outcome == 'success' &&
           github.event_name == 'merge_group' && github.run_attempt == 1 &&
           needs.detect.outputs.needed == 'true' && needs.detect.outputs.release == 'false' &&
           needs.detect.outputs.bypass-ios-test != 'true'

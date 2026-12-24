@@ -736,6 +736,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - name: Validate CI results
+        id: validate
+        continue-on-error: ${{ needs.detect.result == 'success' && needs.detect.outputs.android-release != 'true' && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
         env:
           EVENT_NAME: ${{ github.event_name }}
           DETECT: ${{ needs.detect.result }}
@@ -820,18 +822,21 @@ jobs:
             esac
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+        if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
         with:
           sparse-checkout: android/scripts
           persist-credentials: false
       - name: Download Debug device shard results
-        if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+        id: download
+        if: steps.validate.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+        continue-on-error: ${{ needs.detect.result == 'success' && needs.detect.outputs.android-release != 'true' && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: android-native-results-${{ github.sha }}-shard-*
           path: native-results
       - name: Verify complete Debug device coverage
-        if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+        if: steps.validate.outcome == 'success' && steps.download.outcome == 'success' && needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+        continue-on-error: ${{ needs.detect.result == 'success' && needs.detect.outputs.android-release != 'true' && (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
         run: |
           set -euo pipefail
           prefix="native-results/android-native-results-${GITHUB_SHA}-shard-"

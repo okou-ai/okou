@@ -73,6 +73,10 @@ enum ComposerAttributedDocument {
     -> ChatDraftDocument
   {
     let edited = inlineDocument(value)
+    // A single text run has nothing to anchor. Keep the original fields on a no-op edit.
+    if let before = plainText(in: original), let after = plainText(in: edited) {
+      return before == after ? original : edited
+    }
     let old = tokens(original)
     let new = tokens(edited)
     if old == new { return original }
@@ -143,6 +147,14 @@ enum ComposerAttributedDocument {
       default: return name
       }
     }.joined()
+  }
+
+  private static func plainText(in document: ChatDraftDocument) -> String? {
+    if document.parts.isEmpty { return "" }
+    guard document.parts.count == 1, let part = document.parts.first,
+      part["type"]?.string == "text"
+    else { return nil }
+    return part["text"]?.string
   }
 
   private enum Token: Equatable {

@@ -19,18 +19,35 @@ final class DraftDecisionTests: XCTestCase {
     let server = DraftServer()
     server.setOffline(true)
     let phone = server.composer(storage: server.storage())
-    phone.text = "draft\n第二行"
+    let intro = String(repeating: "北区 ✈️ café\n", count: 512)
+    let before = ChatDraftDocument(parts: [
+      .object([
+        "type": .string("text"), "text": .string(intro + "end"), "language": .string("mixed")
+      ])
+    ])
+    let unchanged = ComposerAttributedDocument.document(
+      NSAttributedString(string: (intro + "end").decomposedStringWithCanonicalMapping),
+      preserving: before)
+    XCTAssertEqual(unchanged.parts.first?["language"], .string("mixed"))
+    let revised = intro + "Tuesday 🏕️\nend"
+    let text = ComposerAttributedDocument.document(
+      NSAttributedString(string: revised), preserving: unchanged)
+    XCTAssertEqual(text.text, revised)
+    phone.text = text.text
     await phone.synchronize()
     XCTAssertNotNil(phone.syncWarning)
     phone.close()
     server.setOffline(false)
     let next = server.composer(storage: server.storage())
     defer { next.close() }
-    XCTAssertEqual(next.text, "draft\n第二行")
+    XCTAssertEqual(next.text, revised)
     await next.synchronize()
     let confirmed = try await server.readBack()
     XCTAssertEqual(confirmed.draftUserMessage?.text, next.text)
     XCTAssertNil(next.syncWarning)
+    let empty = ComposerAttributedDocument.document(
+      NSAttributedString(string: ""), preserving: next.document)
+    XCTAssertTrue(empty.parts.isEmpty)
   }
 
   func testTypingDuringTheFirstReadCannotBeReplacedByAStaleResponse() async throws {
@@ -183,10 +200,28 @@ final class DraftDecisionTests: XCTestCase {
     let editor = server.composer()
     defer { editor.close() }
     editor.text = "use the blue version"
-    try await editor.prependSuggestion(note("prepare a summary"))
+    let context = MessageJSON.object([
+      "type": .string("additional_info"), "text": .string("From suggestions")
+    ])
+    let typed = ComposerAttributedDocument.document(
+      NSAttributedString(string: "prepare a summary"), preserving: .init(parts: [context]))
+    XCTAssertEqual(typed.parts.first, context)
+    let input = NSMutableAttributedString(
+      attributedString: ComposerAttributedDocument.attributed(typed))
+    let project = MessageJSON.object([
+      "type": .string("project"), "projectId": .string(storeThreadID),
+      "nameSnapshot": .string("Forecast")
+    ])
+    input.append(ComposerAttributedDocument.attributed(.init(parts: [project])))
+    let suggestion = ComposerAttributedDocument.document(input, preserving: typed)
+    XCTAssertTrue(suggestion.parts.contains(project))
+    try await editor.prependSuggestion(ComposerDraft(document: suggestion))
     XCTAssertEqual(editor.text, "prepare a summary\n\nuse the blue version")
     await editor.synchronize()
     XCTAssertEqual(server.remote.draftUserMessage?.text, editor.text)
+    let saved = try await server.readBack()
+    XCTAssertEqual(saved.draftUserMessage?.parts.first, context)
+    XCTAssertTrue(try XCTUnwrap(saved.draftUserMessage).parts.contains(project))
   }
 
   func testSuggestionWithAMissingFileLeavesTheCurrentDraftUntouched() async throws {
@@ -200,6 +235,7 @@ final class DraftDecisionTests: XCTestCase {
       XCTFail("Unresolved file accepted")
     } catch ChatError.composerUnavailable { XCTAssertEqual(editor.text, "keep me") }
     XCTAssertFalse(editor.attachments.hasAttachments)
+    XCTAssertEqual(server.remote.draftUserMessage?.text, editor.text)
   }
 
   func testMovingTheNewChatDraftDoesNotLeaveAPhantomSecondCopy() async throws {

@@ -146,36 +146,8 @@ final class ConversationHandoffTests: XCTestCase {
     let identity = try XCTUnwrap(messages.first?["clientEventId"]?.string)
     XCTAssertEqual(messages.last?["clientEventId"], .string(identity))
   }
-
-  func testForYouInsertsTheSuggestedActionBeforeTheMembersOwnNote() async throws {
-    let server = DraftServer()
-    let editor = server.composer()
-    defer { editor.close() }
-    editor.text = "Keep amounts in USD"
-    var suggestion = ChatDraftDocument()
-    suggestion.replaceText("Summarize this report")
-    try await editor.prependSuggestion(ComposerDraft(document: suggestion))
-    await editor.synchronize()
-    let persisted = try await server.readBack()
-    XCTAssertEqual(persisted.draftUserMessage?.text, "Summarize this report\n\nKeep amounts in USD")
-  }
-
-  func testSuggestionReferencingAMissingFileLeavesTheCurrentDraftIntact() async throws {
-    let server = DraftServer()
-    let editor = server.composer()
-    defer { editor.close() }
-    editor.text = "Keep my notes"
-    let draft = ChatDraftDocument(parts: [
-      .object(["type": .string("file"), "fileId": .string(storeEventID(2))])
-    ])
-    do {
-      try await editor.prependSuggestion(ComposerDraft(document: draft))
-      XCTFail("The file is missing")
-    } catch ChatError.composerUnavailable {}
-    XCTAssertEqual(editor.text, "Keep my notes")
-    XCTAssertEqual(server.remote.draftUserMessage?.text, editor.text)
-  }
 }
+
 private final class ForkFixture: Sendable {
   static let runID = "91000000-0000-4000-8000-000000000001"
   struct Writes: Sendable {

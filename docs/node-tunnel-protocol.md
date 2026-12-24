@@ -680,6 +680,26 @@ relative to that directory, even for a project inside a larger repository.
   Renames appear as delete/add pairs. Submodules are ignored.
 - `GET /v1/fs/git/diff?path=&file=&kind=` → `{text}` containing a unified
   patch for one staged, unstaged or untracked file.
+
+Desktop and standalone nodes also expose local coding agent status and approval
+handling under `svc:local-agent` (mapped to the Control `fs` permission).
+External Claude Code, Codex CLI, and Antigravity (`agy`) hooks forward events
+over a same-UID Unix domain socket via `okou-node hook-relay`, keeping project
+directories untouched and failing open on disconnect or timeout (`130s` hook
+timeout > `126s` relay wait > `122s` daemon hold).
+
+- `GET /v1/local-agent/summary` → `{revision, hooks, byCwd}` aggregating waiting
+  and running counts per canonical directory. With `Accept: text/event-stream`,
+  streams HTTP/1.0 SSE snapshots (`data: <json>\n\n`) and `: keepalive\n\n`.
+- `GET /v1/local-agent/sessions?path=` → `{revision, path, hooks, approvals,
+sessions, lastResolution}` filtered to `path` and its descendants. Supports
+  HTTP/1.0 SSE with `Accept: text/event-stream` or a single JSON snapshot.
+- `POST /v1/local-agent/approvals/<id>` → `{decision: "allow" | "deny",
+message?}` resolves a pending Claude Code or Codex `PermissionRequest` hold.
+  Returns `200 {status: "applied"}`, `409 {code: "already_resolved", outcome}`,
+  or `404 {code: "not_found"}`.
+- `GET /v1/local-agent/hooks` → `{claude, codex, antigravity}` install/health
+  statuses (`ready`, `missing`, `outdated`, `untrusted`, `cli_not_found`).
 - `GET /v1/fs/git/file?path=&file=` → `{text}` for one UTF-8 working copy file.
 
 Reads time out after 10 seconds and reject output above 512 KiB or 1,000

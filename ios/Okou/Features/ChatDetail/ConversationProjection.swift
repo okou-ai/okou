@@ -68,6 +68,7 @@ final class ConversationProjection {
   let value: Computed<Value>
   let pendingMessages: Computed<[ConversationStore.PendingMessage]>
   let persistedEventIDs: Computed<Set<String>>
+  let inputReceipts: Computed<[String: ChatInputReceipt]>
   private let write: Command<Void, (inout Input) -> Void>
 
   init(store: CCState.Store, featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil) {
@@ -75,6 +76,7 @@ final class ConversationProjection {
     let input = input
     pendingMessages = Computed { get in try get(input).pending }
     persistedEventIDs = Computed { get in try get(input).history?.persistedEventIDs ?? [] }
+    inputReceipts = Computed { get in try get(input).history?.inputReceipts ?? [:] }
     let streamedInput = streamedInput
     let messages = Computed<[ChatMessage]> { get in
       let value = try get(input)

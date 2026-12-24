@@ -162,12 +162,19 @@ public struct ChatRemoteDevices: Sendable {
       "/api/remote-devices/batch-approval", method: "POST", body: JSONEncoder().encode(body))
   }
 
-  public func hasSubmittedContinuation(_ action: ChatRemoteDeviceApprovalAction) async throws
-    -> Bool
+  public func continuationReceipt(_ action: ChatRemoteDeviceApprovalAction) async throws
+    -> ChatInputReceipt?
   {
-    try await client.hasSubmittedInput(
+    let status = try await client.inputStatus(
       threadID: action.threadID.uuidString.lowercased(),
       requestID: action.id.uuidString.lowercased())
+    switch status {
+    case "unavailable": return nil
+    case "rejected": return .rejected
+    case "revoked": return .revoked
+    case "queued", "consumed", "completed", "failed", "cancelled": return .sent
+    default: throw APIClientError.incompatibleData
+    }
   }
 
   public func approve(
