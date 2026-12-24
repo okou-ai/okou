@@ -90,7 +90,7 @@ private fun ComposerMentions.artifactResults(
             page.projectId != project.id ||
             !page.hasMore ||
             query.isEmpty() ||
-            query.length > 500
+            !query.hasAtMostCodePoints(500)
     )
         return first
     return key(query) {

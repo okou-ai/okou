@@ -295,6 +295,26 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun aSupplementaryCharacterInALongArtifactQueryCountsOnce() {
+        val title = "📄".repeat(251) + ".pdf"
+        fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") { request ->
+            if (request.requestUrl?.queryParameter("keyword") == title) mentionArtifacts(title)
+            else mentionArtifacts("Other", more = true)
+        }
+        val input = open()
+        input.performClick().performTextInput("@$title")
+        val result = hasContentDescription("$title, Artifact · Project chat")
+        waitExists(result)
+        node(result).performClick()
+        input.assertIsFocused()
+        sendButton().performClick()
+        val part = sentParts().first()
+        assertEquals("artifact", part.getValue("type").jsonPrimitive.content)
+        assertEquals(MentionArtifactId, part.getValue("artifactId").jsonPrimitive.content)
+        assertEquals(title, part.getValue("titleSnapshot").jsonPrimitive.content)
+    }
+
+    @Test
     fun aPartialCatalogIgnoresRetiredKeywordsAndChangedDestinations() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
