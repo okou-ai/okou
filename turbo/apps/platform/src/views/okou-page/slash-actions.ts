@@ -45,7 +45,6 @@ import {
 } from "../../signals/chat-page/chat-event.ts";
 import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
-import { pendingChatThreadActions$ } from "../../signals/chat-page/chat-thread-submission.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { startComposerThreadSharing$ } from "../../signals/okou-page/slash-actions.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -139,7 +138,9 @@ export function useSlashActionsEnabled(): boolean {
 function useModelPickerShown(composer: ComposerSignals): boolean {
   const models = useLastResolved(userModels$);
   const selection = useLastLoadable(composer.model.modelSelection$);
+  const pending = useGet(composer.threadActionsPending$);
   return (
+    !pending &&
     models !== undefined &&
     models.models.some((runModel) => {
       return !isAutoSelectedModel(runModel.id);
@@ -400,7 +401,7 @@ function useThreadActions(
   const setArchived = useSet(setChatThreadArchivedWithFeedback$);
   const startSharing = useSet(startComposerThreadSharing$);
   const meta = useGet(chatThreadMetaMap$);
-  const pending = useGet(pendingChatThreadActions$);
+  const pending = useGet(composer.threadActionsPending$);
   const threadId = composer.threadId;
   if (threadId === undefined) {
     return [];
@@ -423,7 +424,7 @@ function useThreadActions(
       },
     },
   ];
-  if (pending.has(threadId)) {
+  if (pending) {
     return actions;
   }
   actions.push(

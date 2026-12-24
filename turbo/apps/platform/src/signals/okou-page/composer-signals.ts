@@ -47,6 +47,7 @@ import { createComposerWorkspaceFileSuggestions } from "./composer-workspace-fil
 import type { Project } from "@okouai/api-contracts/validators/projects";
 import type { WorkspaceSkill } from "@okouai/api-contracts/contracts/workspaces";
 import { eventDrivenChatThreads$ } from "../chat-page/chat-thread-event-sourcing.ts";
+import { chatThreadActionsPending } from "../chat-page/chat-thread-submission.ts";
 import {
   projectSkills$,
   subscribeProjectSkillsRealtime$,
@@ -282,6 +283,7 @@ export interface ComposerSignals {
   readonly taskChips: ComposerTaskChipsSignals;
   readonly imageModelUpgrade: ImageModelUpgradeDialogSignals;
   readonly threadId?: string;
+  readonly threadActionsPending$: Computed<boolean>;
   /** Present on a new chat's page composer, which can start it in a Project. */
   readonly project?: ComposerProjectSignals;
   readonly activeProject$: Computed<Project | null>;
@@ -708,6 +710,7 @@ export function createComposerSignals(
   });
   return {
     threadId: options.threadId,
+    threadActionsPending$: chatThreadActionsPending(options.threadId),
     activeProject$,
     localProject$,
     folderAccess: createFolderAccess(),

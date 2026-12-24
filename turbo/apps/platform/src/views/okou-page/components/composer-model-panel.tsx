@@ -73,6 +73,7 @@ interface ComposerModelPanelProps {
   placeholder: string;
   triggerClassName: string;
   iconOnly: boolean;
+  disabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -552,6 +553,7 @@ export function ComposerModelPanel({
   placeholder,
   triggerClassName,
   iconOnly,
+  disabled,
   open,
   onOpenChange,
 }: ComposerModelPanelProps) {
@@ -582,6 +584,7 @@ export function ComposerModelPanel({
       }}
     >
       <PopoverTrigger
+        disabled={disabled}
         render={<Button variant="ghost" />}
         aria-label={triggerAriaLabel}
         className={cn(

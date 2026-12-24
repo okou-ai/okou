@@ -7,6 +7,7 @@ import { chatThreadByIdContract } from "@okouai/api-contracts/client/chat-thread
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
+import { pendingChatThreadActions$ } from "../chat-page/chat-thread-submission.ts";
 import {
   canonicalProjectChatThreads$,
   eventDrivenChatThreads$,
@@ -85,6 +86,16 @@ function createDeletionSession(dialog: DeleteDialog) {
   const deletedThreadIds$ = state<readonly string[]>([]);
   const attemptedThreadIds$ = state<readonly string[]>([]);
   const projectDeleteEventId$ = state<string | null>(null);
+  const blocked$ = computed((get) => {
+    const confirmed = get(confirmation$);
+    if (!confirmed) {
+      return false;
+    }
+    const pending = get(pendingChatThreadActions$);
+    return confirmed.some((thread) => {
+      return pending.has(thread.id);
+    });
+  });
 
   const review$ = command(
     (
@@ -150,6 +161,10 @@ function createDeletionSession(dialog: DeleteDialog) {
       set(review$, current, true);
       return;
     }
+    // Check the whole confirmed batch before deleting even its first member.
+    if (get(blocked$)) {
+      return;
+    }
     const client = get(apiClient$)(chatThreadByIdContract);
     for (const thread of current) {
       const eventId = crypto.randomUUID();
@@ -198,6 +213,7 @@ function createDeletionSession(dialog: DeleteDialog) {
 
   return {
     dialog,
+    blocked$,
     confirmation$: computed((get) => {
       return get(confirmation$);
     }),
@@ -227,6 +243,10 @@ export const projectDeletionThreads$ = computed((get) => {
 export const projectDeletionConfirmation$ = computed((get) => {
   const session = get(deletionSession$);
   return session ? get(session.confirmation$) : null;
+});
+export const projectThreadDeletionBlocked$ = computed((get) => {
+  const session = get(deletionSession$);
+  return session ? get(session.blocked$) : false;
 });
 export const projectDeletionChanged$ = computed((get) => {
   const session = get(deletionSession$);

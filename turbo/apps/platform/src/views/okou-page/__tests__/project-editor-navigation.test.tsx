@@ -22,6 +22,8 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { sendText } from "./chat-run-test-fixtures.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -37,6 +39,7 @@ import {
   queryMenuItemByText,
 } from "./sidebar-test-helpers.tsx";
 import {
+  chatEventsContract,
   chatThreadByIdContract,
   chatThreadsContract,
   chatThreadPinOrderContract,
@@ -258,6 +261,64 @@ test("Project deletion previews ten titles and deletes all eleven confirmed thre
       })
       .sort(),
   );
+});
+
+test("Permanent project deletion waits for the first input in a confirmed chat", async () => {
+  const collection = project("Field notes");
+  const sending = context.mocks.deferred<void>();
+  const finish = context.mocks.deferred<void>();
+  mockChatLifecycle(context, {
+    onThreadCreate: ({ clientThreadId, eventId }) => {
+      if (!clientThreadId || !eventId) {
+        throw new Error("Missing chat creation identity");
+      }
+      stream.setEvents([
+        chatListEvent(719, 2, "created", clientThreadId, {
+          id: eventId,
+          projectId: collection.id,
+          title: "Orchid survey",
+        }),
+      ]);
+    },
+  });
+  const stream = installChatListStream(context, { caseId: 719, snapshot: [] });
+  context.mocks.api(projectsContract.snapshot, ({ respond }) => {
+    return respond(200, {
+      projects: [collection],
+      latestEventId: null,
+      latestSeqId: 1,
+    });
+  });
+  context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
+    sending.resolve();
+    await finish.promise;
+    return respond(201, { threadId: body.threadId! });
+  });
+  await setupPage({ context, path: "/projects/" + collection.id });
+  await sendText("Start a survey");
+  try {
+    await sending.promise;
+    context.mocks.ably.trigger("threadListChanged");
+    await screen.findByText("Orchid survey", {
+      selector: '[data-testid="chat-thread-header-title"]',
+    });
+    const choices = await options(collection.name, "Delete");
+    click(
+      await findFastControl("button", "Delete project and 1 thread", choices),
+    );
+    const review = await screen.findByRole("dialog", {
+      name: "Delete project and threads?",
+    });
+    expect(within(review).getByText("Orchid survey")).toBeInTheDocument();
+    await expect(
+      findFastControl("button", "Permanently delete", review),
+    ).resolves.toBeDisabled();
+  } finally {
+    finish.resolve();
+  }
+  await waitFor(() => {
+    expect(queryFastControl("button", "Permanently delete")).toBeEnabled();
+  });
 });
 
 test("Deleting an empty project offers only project-only deletion", async () => {

@@ -1,5 +1,6 @@
 import { command, computed, state } from "ccstate";
 import type { UserMessageRequest } from "./send-raw-event.ts";
+import { deletingChatThreadIds$ } from "./chat-thread-submission.ts";
 import type { SessionOutputDelta } from "@okouai/api-contracts/contracts/realtime";
 import type {
   OptimisticChatEvent,
@@ -124,7 +125,10 @@ export const takeFailedUserMessage$ = command(
     const failed = entries.find((entry) => {
       return entry.event.id === eventId;
     });
-    if (!failed?.failedRequest) {
+    if (
+      !failed?.failedRequest ||
+      get(deletingChatThreadIds$).has(failed.threadId)
+    ) {
       return;
     }
     const { failedRequest, ...sending } = failed;

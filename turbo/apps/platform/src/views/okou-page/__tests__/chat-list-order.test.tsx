@@ -31,6 +31,7 @@ import {
   type ChatThreadEvent,
   type ChatThreadSnapshotProjection,
   chatEventsContract,
+  chatThreadByIdContract,
   chatThreadMuteContract,
   chatThreadsContract,
   chatThreadDraftContract,
@@ -46,6 +47,7 @@ import userEvent from "@testing-library/user-event";
 import {
   createChatRunFixtures,
   findEnabledButton,
+  sendText,
   RUN_PATH,
 } from "./chat-run-test-fixtures.ts";
 
@@ -324,6 +326,7 @@ test("chat-list-optimistic-007 restores actions and the confirmed title even wit
       chatListEvent(292, 2, "created", body.clientThreadId, {
         id: body.eventId,
         title: "Confirmed conversation",
+        selectedModel: body.model ?? null,
       }),
     ]);
     return respond(201, {
@@ -378,6 +381,8 @@ test("chat-list-optimistic-007 restores actions and the confirmed title even wit
   expect(menuItemByText("Delete")).not.toHaveAttribute("aria-disabled", "true");
   expect(sidebarThreadTitles()).toStrictEqual(["Confirmed conversation"]);
   expect(sidebarThreadLinks()[0]).toHaveAttribute("href", `/chats/${threadId}`);
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  await expect(composerModelTrigger("Claude Sonnet 5")).resolves.toBeEnabled();
 });
 
 test("An early list confirmation cannot enable actions during creation, first send or retry", async () => {
@@ -497,6 +502,68 @@ test("An early list confirmation cannot enable actions during creation, first se
       "true",
     );
   });
+});
+
+test("A failed first input stays retryable after a rejected deletion", async () => {
+  const deleting = context.mocks.deferred<void>();
+  const finishDelete = context.mocks.deferred<void>();
+  const inputs: unknown[] = [];
+  createChatRunFixtures(context).installRunChat({
+    onThreadCreate: ({ clientThreadId, eventId }) => {
+      if (!clientThreadId || !eventId) {
+        throw new Error("Missing chat creation identity");
+      }
+      stream.setEvents([
+        chatListEvent(295, 2, "created", clientThreadId, {
+          id: eventId,
+          title: "Delivery interrupted",
+        }),
+      ]);
+    },
+  });
+  const stream = installChatListStream(context, { caseId: 295, snapshot: [] });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    inputs.push(body);
+    if (inputs.length > 1) {
+      return respond(201, { threadId: body.threadId! });
+    }
+    return respond(503, {
+      error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+    });
+  });
+  context.mocks.api(chatThreadByIdContract.delete, async ({ respond }) => {
+    deleting.resolve();
+    await finishDelete.promise;
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Chat thread not found" },
+    });
+  });
+  await setupPage({ context, path: "/" });
+  await sendText("Keep this message");
+  const retry = await findEnabledButton("Retry sending message");
+  const list = within(await screen.findByTestId("chat-list-column"));
+  await list.findByText("Delivery interrupted");
+  openThreadMenu("Delivery interrupted");
+  click(menuItemByText("Delete"));
+  const dialog = await screen.findByRole("dialog", { name: "Delete chat?" });
+  try {
+    click(await findFastControl("button", "Delete", dialog));
+    await deleting.promise;
+    await waitFor(() => {
+      expect(retry).toBeDisabled();
+    });
+    click(retry);
+  } finally {
+    finishDelete.resolve();
+  }
+  await screen.findByText("Chat thread not found");
+  expect(inputs).toHaveLength(1);
+  click(await findEnabledButton("Retry sending message"));
+  await waitFor(() => {
+    expect(inputs).toHaveLength(2);
+  });
+  expect(inputs[1]).toStrictEqual(inputs[0]);
+  expect(screen.getAllByText("Keep this message")).toHaveLength(1);
 });
 
 async function createChatAcrossSnapshot(
@@ -724,13 +791,14 @@ test.each([
     click(await findEnabledButton("Send"));
     const { id, model } = await creation.promise;
     expect(model).toBe("claude-sonnet-5");
-    await expect(
-      composerModelTrigger("Claude Sonnet 5"),
-    ).resolves.toBeVisible();
     await waitFor(() => {
       expect(sidebarThreadTitles()).toStrictEqual(["New chat"]);
       expect(sidebarThreadLinks()[0]).toHaveAttribute("href", "/chats/" + id);
     });
+    await screen.findByText(prompt);
+    const picker = await composerModelTrigger("Claude Sonnet 5");
+    expect(picker).toBeVisible();
+    expect(picker).toBeDisabled();
     expect(
       screen.getByRole("textbox", { name: "Message" }),
     ).not.toHaveTextContent(savedDraft);

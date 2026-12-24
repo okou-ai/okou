@@ -27,6 +27,7 @@ import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 
 import {
   mockSidebarThreadStory,
+  menuItemByText,
   openThreadMenu,
 } from "./sidebar-test-helpers.tsx";
 const context = testContext(),
@@ -151,6 +152,9 @@ test("Switching chats during deletion keeps the new destination and removes the 
   await received.promise;
   try {
     await titles("Release plan", "Incident notes");
+    openThreadMenu("Release plan");
+    expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
     click(await findFastControl("link", "Incident notes"));
     await waitFor(() => {
       expect(location.pathname).toBe(route(incident.id));
@@ -263,6 +267,7 @@ test("A late startup refresh keeps the deletion confirmed by a newer list sync",
     path: route(incident.id),
   });
   try {
+    await page.content;
     await started.promise;
     await titles("Release plan", "Incident notes");
     const dialog = await deletion("Release plan");
@@ -287,6 +292,8 @@ test("A rejected deletion keeps the still-visible chat accessible", async () => 
   await screen.findByText("Chat thread not found");
   await titles("Release plan", "Incident notes");
   expect(location.pathname).toBe(route(release.id));
+  openThreadMenu("Release plan");
+  expect(menuItemByText("Delete")).not.toHaveAttribute("aria-disabled", "true");
 });
 
 test("sidebar-chat-history-012 Undoing a mute restores the unread marker after explaining notification behavior", async () => {

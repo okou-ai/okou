@@ -3168,6 +3168,7 @@ function ComposerModelPickerControls({
   const { t } = useTranslation();
   const open = useGet(signals.model.modelPickerOpen$);
   const setOpen = useSet(signals.model.setModelPickerOpen$);
+  const pending = useGet(signals.threadActionsPending$);
   return (
     <>
       <ComposerModelPanel
@@ -3179,7 +3180,8 @@ function ComposerModelPickerControls({
         })}
         triggerClassName={composerModelPickerTriggerClassName(iconOnly)}
         iconOnly={iconOnly}
-        open={open}
+        disabled={pending}
+        open={open && !pending}
         onOpenChange={setOpen}
       />
       <ComposerModelSlotDivider />

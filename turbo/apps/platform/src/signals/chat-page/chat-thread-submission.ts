@@ -6,61 +6,76 @@ import {
   optimisticChatThreadCreateIds$,
 } from "./chat-thread-event-sourcing.ts";
 
-// A list receipt can retire the optimistic creation before the first input
-// is sent. Keep this ownership across route changes and independent of reads.
-interface FirstSubmission {
+// List visibility can precede the first input and outlive a delete request.
+// Own both operations across route changes, independently of list reads.
+interface ThreadOperation {
+  readonly kind: "first-input" | "delete";
   readonly threadId: string;
 }
-const submissions$ = state<readonly FirstSubmission[]>([]);
+const operations$ = state<readonly ThreadOperation[]>([]);
+
+// An unconfirmed creation may itself need a retry. Only deletion prevents it.
+export const deletingChatThreadIds$ = computed((get): ReadonlySet<string> => {
+  return new Set(
+    get(operations$).flatMap((operation) => {
+      return operation.kind === "delete" ? [operation.threadId] : [];
+    }),
+  );
+});
 
 export const pendingChatThreadActions$ = computed(
   (get): ReadonlySet<string> => {
     const creating = get(optimisticChatThreadCreateIds$);
-    const submissions = get(submissions$);
-    if (!submissions.length) {
+    const operations = get(operations$);
+    if (!operations.length) {
       return creating;
     }
     const pending = new Set(creating);
-    for (const submission of submissions) {
-      pending.add(submission.threadId);
+    for (const operation of operations) {
+      pending.add(operation.threadId);
     }
     return pending;
   },
 );
 
-export function chatThreadActionsPending(threadId: string) {
+export function chatThreadActionsPending(threadId: string | undefined) {
   return computed((get) => {
-    return get(pendingChatThreadActions$).has(threadId);
+    return (
+      threadId !== undefined && get(pendingChatThreadActions$).has(threadId)
+    );
   });
 }
 
-const releaseSubmission$ = command(({ set }, submission: FirstSubmission) => {
-  set(submissions$, (active) => {
+const releaseOperation$ = command(({ set }, operation: ThreadOperation) => {
+  set(operations$, (active) => {
     return active.filter((item) => {
-      return item !== submission;
+      return item !== operation;
     });
   });
 });
 
-export function withFirstSubmission<
-  Input extends { readonly body: { readonly threadId: string } },
-  Result,
->(submit$: Command<Promise<Result>, [Input, AbortSignal]>) {
+export function withPendingChatThreadActions<Input, Result>(
+  action$: Command<Promise<Result>, [Input, AbortSignal]>,
+  operationFor: (input: Input) => ThreadOperation,
+) {
   return command(async ({ get, set }, input: Input, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const submission = { threadId: input.body.threadId };
-    set(submissions$, (active) => {
-      return [...active, submission];
+    const operation = operationFor(input);
+    set(operations$, (active) => {
+      return [...active, operation];
     });
-    const [result] = await Promise.allSettled([set(submit$, input, signal)]);
+    const [result] = await Promise.allSettled([set(action$, input, signal)]);
     if (signal.aborted) {
-      set(releaseSubmission$, submission);
+      set(releaseOperation$, operation);
       signal.throwIfAborted();
     }
-    set(releaseSubmission$, submission);
+    set(releaseOperation$, operation);
     // Only a lagging list needs a catch-up. Never retry the input on a
     // synchronization failure or tie its outcome to the list read.
-    if (get(optimisticChatThreadCreateIds$).has(submission.threadId)) {
+    if (
+      operation.kind === "first-input" &&
+      get(optimisticChatThreadCreateIds$).has(operation.threadId)
+    ) {
       detach(
         set(catchUpChatThreadEventSource$, get(rootSignal$)),
         Reason.Daemon,
@@ -71,5 +86,14 @@ export function withFirstSubmission<
       throw result.reason;
     }
     return result.value;
+  });
+}
+
+export function withFirstSubmission<
+  Input extends { readonly body: { readonly threadId: string } },
+  Result,
+>(submit$: Command<Promise<Result>, [Input, AbortSignal]>) {
+  return withPendingChatThreadActions(submit$, (input) => {
+    return { kind: "first-input", threadId: input.body.threadId };
   });
 }

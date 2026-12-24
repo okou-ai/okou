@@ -307,6 +307,7 @@ import type {
 } from "../../signals/chat-page/chat-event.ts";
 import type { ChatInputEvent } from "../../signals/chat-page/chat-event-types.ts";
 import { retryUserMessage$ } from "../../signals/chat-page/send-raw-event.ts";
+import { deletingChatThreadIds$ } from "../../signals/chat-page/chat-thread-submission.ts";
 import { userMessageDelivery$ } from "../../signals/chat-page/optimistic-chat-events.ts";
 import {
   AUTO_SELECTED_MODEL,
@@ -6492,9 +6493,10 @@ function inputPromptRunAnchor(inputEvent: ChatInputEvent | undefined) {
     : undefined;
 }
 
-function RetryUserMessage({ eventId }: { eventId: string }) {
+function RetryUserMessage({ event }: { event: EnrichedChatEvent }) {
   const { t } = useTranslation();
   const retry = useSet(retryUserMessage$);
+  const deleting = useGet(deletingChatThreadIds$).has(event.threadId);
   const rootSignal = useGet(rootSignal$);
   const label = t(($) => {
     return $.chat.messageDocument.retrySend;
@@ -6502,11 +6504,12 @@ function RetryUserMessage({ eventId }: { eventId: string }) {
   return (
     <button
       type="button"
+      disabled={deleting}
       aria-label={label}
       title={label}
       className="group/retry -mx-1.5 flex size-6.5 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => {
-        detach(retry(eventId, rootSignal), Reason.DomCallback);
+        detach(retry(event.id, rootSignal), Reason.DomCallback);
       }}
     >
       <AlertCircle
@@ -6522,13 +6525,13 @@ function RetryUserMessage({ eventId }: { eventId: string }) {
 }
 
 // Keep the same first-line slot across sends, failures and confirmations.
-function UserMessageDelivery({ eventId }: { eventId: string }) {
-  const delivery = useGet(userMessageDelivery$).get(eventId);
+function UserMessageDelivery({ event }: { event: EnrichedChatEvent }) {
+  const delivery = useGet(userMessageDelivery$).get(event.id);
   return (
     <div className="flex shrink-0 py-3 text-[0.9375rem] leading-[1.7]">
       <span className="flex h-[1.7em] w-3.5 items-center">
         {delivery === "failed" ? (
-          <RetryUserMessage eventId={eventId} />
+          <RetryUserMessage event={event} />
         ) : delivery === "sending" ? (
           <LazySpinner
             aria-hidden
@@ -6629,7 +6632,7 @@ function PagedUserMessage({
                     viewSignal,
                   );
                 }}
-                leading={<UserMessageDelivery eventId={event.id} />}
+                leading={<UserMessageDelivery event={event} />}
               />
               {/* The row belongs to the bubble, not to the button inside it.
                   Sharing hides the button and a message nobody can copy has

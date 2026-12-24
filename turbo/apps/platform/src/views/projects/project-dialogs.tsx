@@ -46,6 +46,7 @@ import { eventDrivenChatThreads$ } from "../../signals/chat-page/chat-thread-eve
 import {
   projectDeletionThreads$,
   projectDeletionConfirmation$,
+  projectThreadDeletionBlocked$,
   projectDeletionChanged$,
   confirmProjectThreadDeletion$,
   backFromProjectThreadDeletion$,
@@ -475,6 +476,7 @@ function ProjectDeleteConfirmation({
 }) {
   const { t } = useTranslation();
   const confirmation = useGet(projectDeletionConfirmation$);
+  const blocked = useGet(projectThreadDeletionBlocked$);
   const changed = useGet(projectDeletionChanged$);
   const back = useSet(backFromProjectThreadDeletion$);
   return (
@@ -541,7 +543,11 @@ function ProjectDeleteConfirmation({
             return $.projects.back;
           })}
         </Button>
-        <Button variant="destructive" disabled={pending} onClick={onDelete}>
+        <Button
+          variant="destructive"
+          disabled={pending || blocked}
+          onClick={onDelete}
+        >
           {pending
             ? t(($) => {
                 return $.projects.deletingThreads;

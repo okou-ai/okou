@@ -31,7 +31,10 @@ import { settle } from "../utils.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import { sideChatId$ } from "./panel-location.ts";
-import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
+import {
+  pendingChatThreadActions$,
+  withPendingChatThreadActions,
+} from "./chat-thread-submission.ts";
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
@@ -135,7 +138,7 @@ export interface ChatEventGroup {
 // Delete thread
 // ---------------------------------------------------------------------------
 
-const deleteChatThread$ = command(
+const requestChatThreadDeletion$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
@@ -187,6 +190,13 @@ const deleteChatThread$ = command(
         return $.chat.toasts.deleted;
       }),
     );
+  },
+);
+
+const deleteChatThread$ = withPendingChatThreadActions(
+  requestChatThreadDeletion$,
+  (threadId) => {
+    return { kind: "delete", threadId };
   },
 );
 
