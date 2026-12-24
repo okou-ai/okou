@@ -587,11 +587,18 @@ const submitNewThread$ = withFirstSubmission(
           signal,
         );
       }
-      await Promise.all([
+      // Clearing a saved draft can fail before creation responds. Keep the
+      // chat busy until the send has recorded whether creation needs a retry.
+      const results = await Promise.allSettled([
         sent,
         set(flushNewThreadDraft$, cleared, sent, signal),
       ]);
       signal.throwIfAborted();
+      for (const result of results) {
+        if (result.status === "rejected") {
+          throw result.reason;
+        }
+      }
       return true;
     },
   ),

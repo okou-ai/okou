@@ -2,6 +2,8 @@ import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   click,
   setupPage,
@@ -385,13 +387,9 @@ test("chat-list-optimistic-007 restores actions and the confirmed title even wit
   await expect(composerModelTrigger("Claude Sonnet 5")).resolves.toBeEnabled();
 });
 
-test("An early list confirmation cannot enable actions during creation, first send or retry", async () => {
+function installEarlyChatCreation() {
   const created = context.mocks.deferred<ChatThreadEvent>();
   const finishCreate = context.mocks.deferred<void>();
-  const sending = context.mocks.deferred<void>();
-  const failSend = context.mocks.deferred<void>();
-  const retrying = context.mocks.deferred<void>();
-  const finishRetry = context.mocks.deferred<void>();
   const peer = chatListThread(1, "Other chat");
   createChatRunFixtures(context).installRunChat({
     selectedModel: "claude-sonnet-5",
@@ -400,12 +398,6 @@ test("An early list confirmation cannot enable actions during creation, first se
   const stream = installChatListStream(context, {
     caseId: 294,
     snapshot: [peer],
-  });
-  context.mocks.api(chatThreadMuteContract.mute, ({ respond }) => {
-    return respond(204);
-  });
-  context.mocks.api(chatThreadMuteContract.unmute, ({ respond }) => {
-    return respond(204);
   });
   context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
     const { clientThreadId: id, eventId } = body;
@@ -425,6 +417,74 @@ test("An early list confirmation cannot enable actions during creation, first se
       selectedModel: body.model ?? null,
       serviceTier: null,
     });
+  });
+  return { created, finishCreate, stream };
+}
+
+test("A failed draft clear keeps actions pending until chat creation finishes", async () => {
+  const { created, finishCreate, stream } = installEarlyChatCreation();
+  const sent: string[] = [];
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    if (body.draftUserMessage) {
+      return respond(204);
+    }
+    return respond(500, {
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Cannot clear draft" },
+    });
+  });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.push(body.threadId!);
+    return respond(201, { threadId: body.threadId! });
+  });
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
+  });
+  try {
+    await sendText("First message");
+    stream.setEvents([await created.promise]);
+    context.mocks.ably.trigger("threadListChanged");
+    const list = within(await screen.findByTestId("chat-list-column"));
+    await list.findByText("Early confirmation");
+    await screen.findByText("Cannot clear draft");
+    await fill(await screen.findByRole("textbox", { name: "Message" }), "Next");
+    await expect(findFastControl("button", "Send")).resolves.toBeDisabled();
+    openThreadMenu("Early confirmation");
+    expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    finishCreate.resolve();
+  }
+  await waitFor(() => {
+    expect(menuItemByText("Delete")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+  const retry = await findEnabledButton("Retry sending message");
+  expect(sent).toStrictEqual([]);
+  click(retry);
+  const { chatThreadId } = await created.promise;
+  await waitFor(() => {
+    expect(sent).toStrictEqual([chatThreadId]);
+  });
+  expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+    "Next",
+  );
+});
+
+test("An early list confirmation cannot enable actions during creation, first send or retry", async () => {
+  const { created, finishCreate, stream } = installEarlyChatCreation();
+  const sending = context.mocks.deferred<void>();
+  const failSend = context.mocks.deferred<void>();
+  const retrying = context.mocks.deferred<void>();
+  const finishRetry = context.mocks.deferred<void>();
+  context.mocks.api(chatThreadMuteContract.mute, ({ respond }) => {
+    return respond(204);
+  });
+  context.mocks.api(chatThreadMuteContract.unmute, ({ respond }) => {
+    return respond(204);
   });
   context.mocks.api(chatEventsContract.send, async ({ respond }) => {
     if (!sending.settled()) {
