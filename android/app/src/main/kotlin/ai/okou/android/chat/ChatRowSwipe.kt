@@ -241,10 +241,8 @@ internal class SwipeRowGroup {
             if (currentOpen === value) return
             val previousClose = closeOpenRow
             currentOpen = value
-            if (value == null) {
-                closeOpenRow = null
-                openRow = null
-            }
+            closeOpenRow = null
+            openRow = null
             previousClose?.invoke()
         }
 
@@ -474,7 +472,7 @@ internal fun <T : Any> ListRowSwipe(
             settleTarget = null
         }
     }
-    if (group != null && (revealDisplaced || dragging)) {
+    if (group != null && (revealDisplaced || dragging || settleTarget != null)) {
         DisposableEffect(group) { onDispose { group.release(token) } }
     }
     // A row whose actions went away (a pending change, an open menu) cannot stay open.
@@ -493,7 +491,6 @@ internal fun <T : Any> ListRowSwipe(
         if (!hasActions) Modifier.cancelClickOnRowSwipe()
         else
             Modifier.pointerInput(Unit) {
-                val flingSpeed = swipeFlingSpeed.toPx()
                 fun actionsOnSide(fromStart: Boolean): List<T> =
                     when {
                         fromStart -> listOfNotNull(inputState.startAction)
@@ -549,7 +546,7 @@ internal fun <T : Any> ListRowSwipe(
                             val open = openOffset(fromStart)
                             val outward = if (fromStart) velocity else -velocity
                             val opens =
-                                if (abs(velocity) >= flingSpeed) outward > 0f
+                                if (abs(velocity) >= swipeFlingSpeed.toPx()) outward > 0f
                                 else abs(offset) >= abs(open) / 2f
                             if (opens) {
                                 claimOpen()

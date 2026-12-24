@@ -559,6 +559,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                         wasLastProjectChild = false,
                     )
             }
+            nextFrameAndSettle()
             val compositionsAtStart = contentCompositions
             advance(32)
             val firstLeft = foreground.getUnclippedBoundsInRoot().left
@@ -598,6 +599,58 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         compose.runOnIdle {
             assertNull(group.open)
             assertNull(group.openRow)
+        }
+    }
+
+    @Test
+    fun subPixelFlingRetainsSwipeRowGroupOwnershipAndDirectOpenReassignmentClearsPreviousSlot() {
+        val group = SwipeRowGroup()
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+                Box(Modifier.width(300.dp).testTag("swipe")) {
+                    ChatRowSwipe(ChatRowAction.MarkRead, ChatRowAction.Archive, {}) { modifier ->
+                        Box(modifier.fillMaxWidth().height(56.dp).testTag("swipe_foreground"))
+                    }
+                }
+            }
+        }
+        val row = tag("swipe")
+        val foreground = tag("swipe_foreground")
+        val restingLeft = foreground.getUnclippedBoundsInRoot().left
+
+        compose.runWithManualClock {
+            row.performTouchInput {
+                down(center)
+                moveTo(center + Offset(-60.dp.toPx(), 0f))
+                moveBy(Offset.Zero, delayMillis = 120)
+                moveTo(center + Offset(-40.dp.toPx(), 0f), delayMillis = 10)
+                moveTo(center + Offset(-20.dp.toPx(), 0f), delayMillis = 10)
+                moveTo(center + Offset(0.2f, 0f), delayMillis = 10)
+                up()
+            }
+            nextFrameAndSettle()
+            assertNotNull(
+                "Sub-pixel fling into open settle must keep SwipeRowGroup ownership",
+                group.open,
+            )
+            advanceAndSettle(300)
+            assertTrue(foreground.getUnclippedBoundsInRoot().left > restingLeft)
+            assertNotNull(group.open)
+        }
+
+        // Direct non-null reassignment clears the old row's callback and coordinates so clearing
+        // again does not re-invoke the previous owner.
+        compose.runOnIdle {
+            var closes = 0
+            val firstToken = Any()
+            val secondToken = Any()
+            group.claim(firstToken, group.openRow) { closes++ }
+            assertNotNull(group.openRow)
+            group.open = secondToken
+            assertEquals(1, closes)
+            assertNull(group.openRow)
+            group.open = null
+            assertEquals(1, closes)
         }
     }
 

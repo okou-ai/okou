@@ -134,7 +134,7 @@ fun OkouRunningSpinner(modifier: Modifier = Modifier, size: Dp = OkouIconSize.ru
             modifier
                 .size(side)
                 .clearAndSetSemantics {}
-                .graphicsLayer { rotationZ = if (reduced) 0f else turn.floatValue * 360f },
+                .graphicsLayer { rotationZ = if (!active) 0f else turn.floatValue * 360f },
         color = color,
         strokeWidth = maxOf(OkouSpace.one + OkouSpace.hairline, side / 7),
         trackColor = color.copy(alpha = TrackAlpha),
