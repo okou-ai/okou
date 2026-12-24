@@ -60,6 +60,7 @@ enum ControlMessage {
         name: Option<String>,
     },
     RefreshIrohTransport,
+    RefreshLocalAgentHooks,
     PrepareUpdate,
     AccessRevoked,
     DevAgentAccessRevoked,
@@ -266,6 +267,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                         .map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
                 }
+            }
+            ControlMessage::RefreshLocalAgentHooks => {
+                #[cfg(target_os = "macos")]
+                ctx.local_agent
+                    .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
             }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);

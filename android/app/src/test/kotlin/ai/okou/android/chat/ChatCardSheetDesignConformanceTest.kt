@@ -1,38 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.assertDisplayed
-import ai.okou.android.connectors.ConnectorAccountTarget
-import ai.okou.android.connectors.ConnectorAction
-import ai.okou.android.connectors.ConnectorAuthGrantKind
-import ai.okou.android.connectors.ConnectorAuthMethod
-import ai.okou.android.connectors.ConnectorAuthorization
-import ai.okou.android.connectors.ConnectorAuthorizationSheet
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorManualField
-import ai.okou.android.connectors.ConnectorManualFieldInputType
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorProblem
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorServiceDetail
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.CustomConnectorAuthMode
-import ai.okou.android.connectors.CustomConnectorAuthorization
-import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
-import ai.okou.android.connectors.CustomConnectorAuthorizationState
-import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.inTag
-import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.*
+import ai.okou.android.connectors.*
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Column
@@ -457,8 +426,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 card.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
                 card.assertIsNotFocused()
             }
-            clickableCard.performClick()
-            artifactCard.performClick()
+            clickThrough(clickableCard, artifactCard)
             assertEquals(0, cardClicks)
             assertEquals(0, restored)
             assertTrue(openedArtifacts.isEmpty())
@@ -467,8 +435,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             artifactCard.assertIsFocused()
             assertEquals(1, restored)
 
-            clickableCard.performClick()
-            artifactCard.performClick()
+            clickThrough(clickableCard, artifactCard)
             assertEquals(1, cardClicks)
             assertEquals(listOf("https://files.example/report.pdf"), openedArtifacts)
 

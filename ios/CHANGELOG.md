@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.131.0](https://github.com/okou-ai/okou/compare/ios-v0.130.3...ios-v0.131.0) (2026-12-24)
+
+
+### Features
+
+* add svc:local-agent and local panel coding agent status and approvals ([#59411](https://github.com/okou-ai/okou/issues/59411)) ([945e959](https://github.com/okou-ai/okou/commit/945e959145ee75cf48a445d5e6e954ea2ecb4b11))
+* sort computers by recent personal access on web, ios and android ([#59347](https://github.com/okou-ai/okou/issues/59347)) ([f9b2694](https://github.com/okou-ai/okou/commit/f9b2694aa01582d64884694ea2eba8fd04e4841d))
+
+
+### Bug Fixes
+
+* **chat:** fit tall phone screenshots in inline galleries ([#59338](https://github.com/okou-ai/okou/issues/59338)) ([c4d8495](https://github.com/okou-ai/okou/commit/c4d8495aa536e9c223c95bc51d68a2b46cd32040))
+* **chat:** preserve inline media and render explicit image layouts across clients ([#59410](https://github.com/okou-ai/okou/issues/59410)) ([bb203e0](https://github.com/okou-ai/okou/commit/bb203e0165408d7dc0d673be68bbc73ed2d1cc78))
+* **chat:** reuse full-size previews when switching gallery images ([#59400](https://github.com/okou-ai/okou/issues/59400)) ([5bd3628](https://github.com/okou-ai/okou/commit/5bd3628d01ac76d0be6840950e1bf640fea95127))
+* **chat:** scope unread indicators to the requested project ([#59342](https://github.com/okou-ai/okou/issues/59342)) ([0a27ac0](https://github.com/okou-ai/okou/commit/0a27ac0a34b55f97d03b3ab8360741407e8d5e64))
+* **ios:** align live usage meters and share matching capacity units ([#59451](https://github.com/okou-ai/okou/issues/59451)) ([8eabd40](https://github.com/okou-ai/okou/commit/8eabd40d05d96ad68836599e580ffb30d670c84f))
+* **ios:** center the use button beside wrapped follow-up suggestions ([#59455](https://github.com/okou-ai/okou/issues/59455)) ([2d19668](https://github.com/okou-ai/okou/commit/2d196685c936c2ffec6df5b3663ac9d0eeafc48b))
+* **ios:** fix markdown table sizing, cache measurements, and align reply cards symmetrically ([#59270](https://github.com/okou-ai/okou/issues/59270)) ([a923370](https://github.com/okou-ai/okou/commit/a92337070b3474955586efcbbfa6df01fee30c32))
+* **ios:** keep cancelled prompts out of quick answer shares ([#59322](https://github.com/okou-ai/okou/issues/59322)) ([48b98ee](https://github.com/okou-ai/okou/commit/48b98ee6b8956b61453136792f38a5f05a591cbd))
+* **ios:** keep gmail drafts readable during send confirmation ([#59276](https://github.com/okou-ai/okou/issues/59276)) ([596155c](https://github.com/okou-ai/okou/commit/596155c9643261a0c208355cfd13ba79ca851945))
+* **ios:** keep the selected mention when search results change ([#59391](https://github.com/okou-ai/okou/issues/59391)) ([ab9686b](https://github.com/okou-ai/okou/commit/ab9686b930ddb6b85e1f499bae638218e2e3afe6))
+* **ios:** make zip previews searchable and report archive limits ([#59330](https://github.com/okou-ai/okou/issues/59330)) ([c023e07](https://github.com/okou-ai/okou/commit/c023e074dcc9fbde7e154a97a3bde8e20f5262e5))
+* **ios:** preserve full identifiers in inline code and quotes ([#59285](https://github.com/okou-ai/okou/issues/59285)) ([3de625d](https://github.com/okou-ai/okou/commit/3de625d3de98b47bf4c81a86e87bf250fbb9f677))
+* **ios:** preserve unicode when copying markdown ([#59415](https://github.com/okou-ai/okou/issues/59415)) ([de00859](https://github.com/okou-ai/okou/commit/de00859b7e9ab4d6c5f8217c5ad885f84923a546))
+* **ios:** prevent a crash on first text selection ([#59373](https://github.com/okou-ai/okou/issues/59373)) ([a193d43](https://github.com/okou-ai/okou/commit/a193d4300c71c3c2c37e59351c68aeb4eee61e9a))
+* **ios:** reconcile remote device approvals with live access and chat receipts ([#59321](https://github.com/okou-ai/okou/issues/59321)) ([69e0f17](https://github.com/okou-ai/okou/commit/69e0f176dfbc955832e59132cd6cd1946134e6c1))
+* **ios:** share pending image authorization across gallery sizes ([#59372](https://github.com/okou-ai/okou/issues/59372)) ([8d167f0](https://github.com/okou-ai/okou/commit/8d167f0b538a4a9252d47106fabd63fbb2904ae6))
+* **ios:** show rejected and withdrawn remote task continuations ([#59428](https://github.com/okou-ai/okou/issues/59428)) ([7be1c03](https://github.com/okou-ai/okou/commit/7be1c032a50bd75cddfa82efe0e1b3424f83ab31))
+
+
+### CI
+
+* add merge-group bypass switches for ios and android checks ([#59389](https://github.com/okou-ai/okou/issues/59389)) ([63313e6](https://github.com/okou-ai/okou/commit/63313e63486adceb177a6f9144d4d02da5f89a15))
+
+
+### Refactoring
+
+* omit placeholder rows for empty expanded projects on web, ios, and android ([#59275](https://github.com/okou-ai/okou/issues/59275)) ([1b3cf34](https://github.com/okou-ai/okou/commit/1b3cf34125ccd1247da498cd500d12f23f35f849))
+
+
+### Performance Improvements
+
+* **ios:** avoid rebuilding plain text drafts character by character ([#59439](https://github.com/okou-ai/okou/issues/59439)) ([0fb195b](https://github.com/okou-ai/okou/commit/0fb195b16843617e34f689487b4b139a93c5e5a8))
+
 ## [0.130.3](https://github.com/okou-ai/okou/compare/ios-v0.130.2...ios-v0.130.3) (2026-12-24)
 
 

@@ -218,8 +218,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         compose.waitText("Gmail")
         withLatch({ fixture.detailReplyGate = it }) {
             tag(GMAIL_TAG).performClick()
-            assertDisplayed("Gmail")
-            assertMissing("Connect")
+            assertDisplayedWithout("Gmail", "Connect")
         }
         awaitNode(hasText("Connect") and isEnabled())
         // With no account yet the hero's Connect stands alone: no Accounts heading or card.

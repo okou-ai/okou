@@ -330,7 +330,7 @@ export function FilePreviewIcon({
     <span
       aria-hidden="true"
       data-testid={testId}
-      className={`relative flex overflow-hidden border border-[#E1DBD5] bg-white shadow-sm ${sizeClass.root}${
+      className={`relative flex overflow-hidden border border-[#E1DBD5] bg-[#ffffff] shadow-sm ${sizeClass.root}${
         className ? ` ${className}` : ""
       }`}
     >
@@ -338,7 +338,7 @@ export function FilePreviewIcon({
         className={`absolute inset-x-0 top-0 bg-[#F0EBE5] ${sizeClass.top}`}
       />
       <span
-        className={`absolute inset-x-0 bottom-0 flex items-center justify-center font-bold text-white ${sizeClass.band} ${bandClassName}`}
+        className={`absolute inset-x-0 bottom-0 flex items-center justify-center font-bold text-on-filled ${sizeClass.band} ${bandClassName}`}
       >
         {label}
       </span>

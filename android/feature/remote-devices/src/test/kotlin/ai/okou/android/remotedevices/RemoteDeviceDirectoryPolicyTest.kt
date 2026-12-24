@@ -13,9 +13,7 @@ import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.enqueueJson
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class RemoteDeviceDirectoryPolicyTest {

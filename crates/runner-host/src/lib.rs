@@ -7,6 +7,7 @@ pub mod bounded_command;
 pub mod byte_size;
 pub mod child_cleanup;
 pub mod cleanup_progress;
+pub mod dmesg;
 pub mod error;
 pub mod gc;
 pub mod home_observation;

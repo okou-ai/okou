@@ -58,7 +58,7 @@ class LicenseCatalogTest(unittest.TestCase):
         self.bundled.mkdir()
         self.geist = self.root / "Geist-LICENSE.txt"
         self.geist.write_text("Font terms.", encoding="utf-8")
-        (self.bundled / "Material-Symbols-LICENSE.txt").write_text(
+        (self.licenses / "Apache-2.0.txt").write_text(
             "Apache terms.", encoding="utf-8"
         )
         (self.bundled / "Lucide-LICENSE.txt").write_text(
@@ -142,6 +142,17 @@ class LicenseCatalogTest(unittest.TestCase):
         self.assertEqual(lobe_entry["copyright"], ["Copyright (c) 2023 LobeHub"])
         self.assertEqual(lobe_entry["sources"], ["@lobehub/icons-static-svg 1.107.0"])
         self.assertEqual(lobe_entry["website"], "https://github.com/lobehub/lobe-icons")
+        lucide_entry = next(
+            entry for entry in catalog["entries"] if entry["name"] == "Lucide"
+        )
+        self.assertEqual(lucide_entry["licenseNames"], ["ISC"])
+        bundled_assets = {
+            entry["name"]
+            for entry in catalog["entries"]
+            if not entry["coordinates"]
+            and not (entry["website"] or "").startswith("https://crates.io/")
+        }
+        self.assertEqual(bundled_assets, {"Geist", "Geist Mono", "Lucide", "Lobe Icons"})
 
     def test_preserves_bundled_mermaid_license_and_copyright(self):
         copyright_line = "Copyright 2026 Botiverse"

@@ -2,10 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.DraftReceipt
-import ai.okou.android.api.generated.DraftReceiptSync
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle

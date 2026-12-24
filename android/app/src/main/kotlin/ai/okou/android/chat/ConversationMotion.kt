@@ -45,20 +45,30 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.graphics.vector.VectorGroup
+import androidx.compose.ui.graphics.vector.VectorPath
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -239,6 +249,9 @@ internal class ConversationMotion(
     val placement: FiniteAnimationSpec<IntOffset>?,
     private val send: SendMotion? = null,
 ) {
+    fun forRow(row: ConversationTimelineRow): ConversationMotion =
+        if (playing.any { row.key in it.arrivals.rows }) this else Immediate
+
     fun entrance(row: ConversationTimelineRow, part: ConversationEntrance): RowEntrance? =
         arrival(row, part)
             ?: when {
@@ -291,6 +304,13 @@ internal class PresentedConversation {
 }
 
 @Composable
+internal fun rememberIdleConversationMotion(send: SendMotion? = null): ConversationMotion =
+    remember(send) {
+        if (send == null) ConversationMotion.Immediate
+        else ConversationMotion(emptyList(), null, send)
+    }
+
+@Composable
 internal fun rememberConversationMotion(
     frame: ConversationMotionFrame,
     following: Boolean,
@@ -298,6 +318,8 @@ internal fun rememberConversationMotion(
 ): ConversationMotion {
     val presented = remember { PresentedConversation() }
     val playing = remember { mutableStateListOf<ConversationArrivalAnimation>() }
+    val idleNone = rememberIdleConversationMotion(send)
+    val idleImmediate = remember(send) { ConversationMotion(emptyList(), ImmediatePlacement, send) }
     val trackPlacement = frame.output.messages.isEmpty()
     val starting =
         if (following) {
@@ -312,7 +334,7 @@ internal fun rememberConversationMotion(
         presented.record(frame)
         if (!following) playing.clear() else if (starting != null) playing.add(starting)
     }
-    if (!following) return ConversationMotion(emptyList(), null, send)
+    if (!following) return idleNone
     val visible = if (starting == null) playing.toList() else playing.toList() + starting
     for (animation in visible) {
         key(animation) {
@@ -325,7 +347,9 @@ internal fun rememberConversationMotion(
     // Even snap placement keeps the previous offset until a frame arrives. In a reverse
     // list that offset combines with the new height and briefly shifts the growing reply.
     // A send scrolls the list itself while the composer folds under it.
-    if (!trackPlacement || frame.sendCarried) return ConversationMotion(visible, null, send)
+    if (!trackPlacement || frame.sendCarried) {
+        return if (visible.isEmpty()) idleNone else ConversationMotion(visible, null, send)
+    }
     val lastPlacement = visible.lastOrNull { it.placementTimeline != null }
     val arrivalLayout = lastPlacement != null && lastPlacement.placementTimeline === frame.timeline
     var clearedPlacement by remember(lastPlacement) { mutableStateOf(false) }
@@ -345,6 +369,9 @@ internal fun rememberConversationMotion(
             // Register positions for the next arrival without moving rows on ordinary layouts.
             else -> ImmediatePlacement
         }
+    if (visible.isEmpty()) {
+        return if (placement === ImmediatePlacement) idleImmediate else idleNone
+    }
     return ConversationMotion(visible, placement, send)
 }
 
@@ -358,12 +385,86 @@ private val ThinkingPalette =
         Color(0xFF3363D3) to Color(0xFFB4DEF5),
         Color(0xFF008D76) to Color(0xFFBFE123),
     )
-private val ThinkingPaletteFilters = ThinkingPalette.map { (ground, ink) ->
-    ColorFilter.tint(ground) to ColorFilter.tint(ink)
-}
+private val ThinkingInkFilters = ThinkingPalette.map { (_, ink) -> ColorFilter.tint(ink) }
 private val ThinkingCurve = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 /** The common period of the palette (8 s), breath (2.8 s) and sweep (5.6 s) cycles. */
 private const val THINKING_LOOP_NANOS = 56_000_000_000L
+
+private class ThinkingMarkAssets(
+    val width: Float,
+    val height: Float,
+    val markPath: Path,
+    val maskedTexture: ImageBitmap,
+    val sweepBrush: Brush,
+)
+
+/**
+ * Caches the scaled four-petal path, pre-masked brush texture, and sweep gradient by pixel size so
+ * scrolling or switching chats reuses one rasterization without per-frame offscreen layers.
+ */
+private object ThinkingMarkCache {
+    private var cached: ThinkingMarkAssets? = null
+
+    fun obtain(
+        width: Float,
+        height: Float,
+        logo: ImageVector,
+        texture: Painter,
+        density: Density,
+        layoutDirection: LayoutDirection,
+    ): ThinkingMarkAssets =
+        synchronized(this) {
+            val current = cached
+            if (current != null && current.width == width && current.height == height) {
+                return current
+            }
+            val markPath = buildThinkingMarkPath(logo, width, height)
+            val widthPx = ceil(width).toInt().coerceAtLeast(1)
+            val heightPx = ceil(height).toInt().coerceAtLeast(1)
+            val markSize = Size(width, height)
+            val rawTexture = ImageBitmap(widthPx, heightPx)
+            CanvasDrawScope().draw(density, layoutDirection, Canvas(rawTexture), markSize) {
+                with(texture) { draw(markSize) }
+            }
+            val maskedTexture = ImageBitmap(widthPx, heightPx)
+            CanvasDrawScope().draw(density, layoutDirection, Canvas(maskedTexture), markSize) {
+                drawPath(markPath, Color.White)
+                drawImage(rawTexture, blendMode = BlendMode.SrcIn)
+            }
+            val sweepBrush =
+                Brush.linearGradient(
+                    0.24f to Color.White.copy(alpha = 0f),
+                    0.48f to Color.White.copy(alpha = 0.72f),
+                    0.52f to Color.White.copy(alpha = 0.9f),
+                    0.76f to Color.White.copy(alpha = 0f),
+                    start = Offset.Zero,
+                    end = Offset(width, height * 0.36f),
+                )
+            ThinkingMarkAssets(width, height, markPath, maskedTexture, sweepBrush).also {
+                cached = it
+            }
+        }
+}
+
+private fun buildThinkingMarkPath(logo: ImageVector, width: Float, height: Float): Path {
+    val path = Path()
+    fun appendGroup(group: VectorGroup) {
+        for (node in group) {
+            when (node) {
+                is VectorPath -> {
+                    path.fillType = node.pathFillType
+                    path.addPath(PathParser().addPathNodes(node.pathData).toPath())
+                }
+                is VectorGroup -> appendGroup(node)
+            }
+        }
+    }
+    appendGroup(logo.root)
+    val matrix = Matrix()
+    matrix.scale(width / logo.viewportWidth, height / logo.viewportHeight)
+    path.transform(matrix)
+    return path
+}
 
 /**
  * The transcript's current activity, as iOS draws it. [frame] is the running clock; a missing or
@@ -371,96 +472,73 @@ private const val THINKING_LOOP_NANOS = 56_000_000_000L
  */
 @Composable
 internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Modifier) {
-    val mark = painterResource(UiR.drawable.okou_logomark)
+    val logo = ImageVector.vectorResource(UiR.drawable.okou_logomark)
     val texture = painterResource(R.drawable.thinking_texture)
     Spacer(
-        modifier
-            .size(OkouIconSize.inline)
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithCache {
-                if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
-                // Web centers a 17-unit canvas in the 16-unit slot; the mark spans 39 of its 48
-                // units.
-                val canvas = size.width * 17f / 16f
-                val width = canvas * 39f / 48f
-                val height = width * 803f / 800f
-                val topLeft =
-                    Offset((size.width - width) / 2f + canvas / 96f, (size.height - height) / 2f)
-                val markSize = Size(width, height)
-                // Rasterize once into an ImageBitmap so drawImage can apply SrcAtop directly
-                // without a nested saveLayer inside this offscreen graphicsLayer.
-                val textureBitmap =
-                    ImageBitmap(
-                        ceil(width).toInt().coerceAtLeast(1),
-                        ceil(height).toInt().coerceAtLeast(1),
-                    )
-                CanvasDrawScope().draw(this, layoutDirection, Canvas(textureBitmap), markSize) {
-                    with(texture) { draw(markSize) }
+        modifier.size(OkouIconSize.inline).drawWithCache {
+            if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
+            // Web centers a 17-unit canvas in the 16-unit slot; the mark spans 39 of its 48
+            // units.
+            val canvas = size.width * 17f / 16f
+            val width = canvas * 39f / 48f
+            val height = width * 803f / 800f
+            val topLeft =
+                Offset((size.width - width) / 2f + canvas / 96f, (size.height - height) / 2f)
+            val markSize = Size(width, height)
+            val assets =
+                ThinkingMarkCache.obtain(width, height, logo, texture, this, layoutDirection)
+            onDrawBehind {
+                val nanos = frame?.longValue ?: STATIC_RUNNING_FRAME
+                val still = nanos == STATIC_RUNNING_FRAME
+                val seconds =
+                    if (still) 0.0 else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
+                val phase = (seconds % 8.0) / 2.0
+                val index = phase.toInt().coerceIn(0, ThinkingPalette.lastIndex)
+                val blend = ((phase - index - 0.72) / 0.28).coerceIn(0.0, 1.0).toFloat()
+                val halfCycles = ((seconds / 1.4) % 2.0).toFloat()
+                val breath = if (still) 0f else ThinkingCurve.transform(1f - abs(1f - halfCycles))
+                val sweep = ((seconds / 5.6) % 1.0).toFloat()
+                val groundColor: Color
+                val inkFilter: ColorFilter
+                if (blend == 0f) {
+                    groundColor = ThinkingPalette[index].first
+                    inkFilter = ThinkingInkFilters[index]
+                } else {
+                    val from = ThinkingPalette[index]
+                    val to = ThinkingPalette[(index + 1) % ThinkingPalette.size]
+                    groundColor = lerp(from.first, to.first, blend)
+                    inkFilter = ColorFilter.tint(lerp(from.second, to.second, blend))
                 }
-                val sweepBrush =
-                    Brush.linearGradient(
-                        0.24f to Color.White.copy(alpha = 0f),
-                        0.48f to Color.White.copy(alpha = 0.72f),
-                        0.52f to Color.White.copy(alpha = 0.9f),
-                        0.76f to Color.White.copy(alpha = 0f),
-                        start = Offset.Zero,
-                        end = Offset(width, height * 0.36f),
-                    )
-                onDrawBehind {
-                    val nanos = frame?.longValue ?: STATIC_RUNNING_FRAME
-                    val still = nanos == STATIC_RUNNING_FRAME
-                    val seconds =
-                        if (still) 0.0
-                        else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
-                    val phase = (seconds % 8.0) / 2.0
-                    val index = phase.toInt().coerceIn(0, ThinkingPalette.lastIndex)
-                    val blend = ((phase - index - 0.72) / 0.28).coerceIn(0.0, 1.0).toFloat()
-                    val halfCycles = ((seconds / 1.4) % 2.0).toFloat()
-                    val breath =
-                        if (still) 0f else ThinkingCurve.transform(1f - abs(1f - halfCycles))
-                    val sweep = ((seconds / 5.6) % 1.0).toFloat()
-                    val groundFilter: ColorFilter
-                    val inkFilter: ColorFilter
-                    if (blend == 0f) {
-                        val filters = ThinkingPaletteFilters[index]
-                        groundFilter = filters.first
-                        inkFilter = filters.second
-                    } else {
-                        val from = ThinkingPalette[index]
-                        val to = ThinkingPalette[(index + 1) % ThinkingPalette.size]
-                        groundFilter = ColorFilter.tint(lerp(from.first, to.first, blend))
-                        inkFilter = ColorFilter.tint(lerp(from.second, to.second, blend))
-                    }
-                    val inkOpacity = if (still) 0.7f else 0.18f + 0.82f * breath
+                val inkOpacity = if (still) 0.7f else 0.18f + 0.82f * breath
 
-                    scale(1f + 0.06f * breath) {
-                        translate(topLeft.x, topLeft.y) {
-                            with(mark) { draw(markSize, colorFilter = groundFilter) }
-                        }
+                scale(1f + 0.06f * breath) {
+                    translate(topLeft.x, topLeft.y) {
+                        drawPath(assets.markPath, groundColor)
                         drawImage(
-                            textureBitmap,
-                            topLeft = topLeft,
+                            assets.maskedTexture,
                             alpha = inkOpacity,
                             colorFilter = inkFilter,
-                            blendMode = BlendMode.SrcAtop,
                         )
                         if (!still && sweep > 0.12f && sweep < 0.44f) {
                             val position = ThinkingCurve.transform((sweep - 0.12f) / 0.32f)
                             val fade = minOf(1f, (sweep - 0.12f) / 0.06f, (0.44f - sweep) / 0.06f)
                             val shift = width * (2.4f * position - 1.2f)
-                            translate(topLeft.x + shift, topLeft.y) {
-                                drawRect(
-                                    sweepBrush,
-                                    topLeft = Offset(-shift, 0f),
-                                    size = markSize,
-                                    alpha = 0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f)),
-                                    blendMode = BlendMode.SrcAtop,
-                                )
+                            clipPath(assets.markPath) {
+                                translate(shift, 0f) {
+                                    drawRect(
+                                        assets.sweepBrush,
+                                        topLeft = Offset(-shift, 0f),
+                                        size = markSize,
+                                        alpha =
+                                            0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f)),
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            },
+            }
+        },
     )
 }
 
@@ -504,7 +582,7 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
         }
     val playback = if (reduced) null else rememberReplyAvatarPlayback()
     Column(
-        if (playback == null) modifier else modifier.layoutBounds(playback.viewport),
+        modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
     ) {

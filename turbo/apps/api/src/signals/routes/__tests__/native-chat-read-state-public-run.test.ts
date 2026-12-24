@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
+import { projectsContract } from "@okouai/api-contracts/contracts/projects";
+import { v7 } from "uuid";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -8,9 +10,10 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { mockNow, now } from "../../../lib/time";
+import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { chatThreadRoutes } from "../chat-threads";
 import { iosNotificationsRoutes } from "../ios-notifications";
+import { projectRoutes } from "../projects";
 import { createBddApi, type ApiTestUserOptions } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -41,10 +44,8 @@ async function readState() {
   api.acceptTelemetryIngest();
   context.mocks.ably.publish.mockResolvedValue(undefined);
   await api.configureRunnerGroup();
-  let clock = now();
   function advance() {
-    clock += 1000;
-    mockNow(clock);
+    mockNow(now() + 1000);
   }
   async function member(options: ApiTestUserOptions = {}, paid = true) {
     const user = bdd.user(options);
@@ -509,6 +510,66 @@ test("ios-notifications-008 expires unread and badge counts after seven days wit
   await chat.markThreadUnread(owner.actor, unread.threadId);
   expect(apns.requests.slice(beforeUnread).at(-1)?.payload).toMatchObject({
     aps: { badge: 0 },
+  });
+});
+
+test("ios-notifications-009 clears a Project's badge on archive and counts only new replies after restore", async () => {
+  const apns = createApnsFixture(context);
+  // Project archives use the database clock. Complete the first reply before it.
+  mockNow(now() - 60_000);
+  const { member } = await readState();
+  const owner = await member();
+  const phone = await registerIosPush(context, owner.actor);
+  function expectCounts(expected: number) {
+    return expect(reconcile(owner, phone, [], 1)).resolves.toMatchObject({
+      unreadCount: expected,
+      badgeCount: expected,
+    });
+  }
+  await expectCounts(0);
+  const previous = await owner.completed("Review the launch plan");
+  const projects = setupApp({ context, routes: projectRoutes })(
+    projectsContract,
+  );
+  const headers = { authorization: "Bearer clerk-session" };
+  const id = v7({ msecs: now() });
+  await accept(
+    projects.create({
+      headers,
+      body: {
+        id,
+        eventId: id,
+        name: "Launch",
+        fromThreadId: previous.threadId,
+      },
+    }),
+    [201],
+  );
+  function setArchived(archived: boolean) {
+    return accept(
+      projects.update({
+        headers,
+        params: { id },
+        body: { eventId: v7({ msecs: now() }), archived },
+      }),
+      [200],
+    );
+  }
+  await expectCounts(1);
+  const beforeArchive = apns.requests.length;
+  await setArchived(true);
+  expect(apns.requests.slice(beforeArchive).at(-1)?.payload).toStrictEqual({
+    aps: { badge: 0 },
+  });
+  await expectCounts(0);
+
+  await setArchived(false);
+  await expectCounts(0);
+  clearMockNow();
+  await owner.completed("Check the revised plan", previous.threadId);
+  await expectCounts(1);
+  expect(apns.requests.at(-1)?.payload).toMatchObject({
+    aps: { badge: 1, alert: expect.anything() },
   });
 });
 

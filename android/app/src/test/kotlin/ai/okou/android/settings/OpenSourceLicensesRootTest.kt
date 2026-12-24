@@ -1,20 +1,11 @@
 package ai.okou.android.settings
 
-import ai.okou.android.FreshWorkspaceAccessApplication
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.PendingWorkspaceApplication
-import ai.okou.android.UnscopedSettingsColdStartApplication
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
-import ai.okou.android.sessionModel
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withTestFontScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*

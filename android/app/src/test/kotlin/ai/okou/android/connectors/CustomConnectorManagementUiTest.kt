@@ -1,23 +1,8 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ActivityComposeFixture
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.FixtureCustomField
-import ai.okou.android.FixtureCustomInjection
-import ai.okou.android.FixtureCustomOAuthConfig
-import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.focus
-import ai.okou.android.inTag
-import ai.okou.android.press
-import ai.okou.android.releaseLatches
-import ai.okou.android.stateDesc
-import ai.okou.android.withKeyboardInput
 import android.view.WindowManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
@@ -27,13 +12,8 @@ import androidx.compose.ui.unit.width
 import androidx.core.net.toUri
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -327,8 +307,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
         compose.withConnectorHub(configure = ::seedCustomFixture) { fixture, _ ->
             openCustomRow(UI_CUSTOM_HTTP_ID)
             compose.waitText("HTTP · billing.internal/v1")
-            assertDisplayed("Workspace · Can view")
-            assertMissing("Permissions")
+            assertDisplayedWithout("Workspace · Can view", "Permissions")
             clickTag("connector-account-$UI_CUSTOM_HTTP_ACCOUNT")
             val onSheet = inTag("connector-sheet")
             val reconnect = hasText("Reconnect") and onSheet
@@ -362,8 +341,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             assertDisplayed("MCP · mcp.internal/sse")
             text("Docs MCP").performScrollTo().performClick()
             compose.waitTag("connector-detail")
-            assertDisplayed("Only me")
-            assertMissing("Permissions")
+            assertDisplayedWithout("Only me", "Permissions")
         }
 
     @Test
@@ -659,7 +637,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             val saveButton = editorButton("Save")
             saveButton.assertIsNotEnabled()
             val optionsToggle = tag("custom-connector-oauth-options-toggle")
-            val toggleBounds = optionsToggle.performScrollTo().assertIsDisplayed().bounds()
+            val toggleBounds = optionsToggle.performScrollTo().displayedBounds()
             assertTrue(toggleBounds.width >= 48.dp)
             assertTrue(toggleBounds.height >= 48.dp)
             // Over-limit optional OAuth param error persists across collapsing/re-expanding.

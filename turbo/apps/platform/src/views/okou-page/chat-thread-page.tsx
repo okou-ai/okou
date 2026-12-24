@@ -3875,7 +3875,7 @@ function customCreditsFromForm(form: HTMLFormElement | null): number | null {
 
 /** Actions remain reachable in one row without growing the transcript frame. */
 const CHAT_NOTICE_ACTION_SLOT_CLASS =
-  "flex h-9 w-full shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden @[640px]:w-auto @[640px]:max-w-[60%]";
+  "flex h-9 w-full shrink-0 items-center gap-2 overflow-x-auto overflow-y-hidden [scrollbar-width:none] @[640px]:w-auto @[640px]:max-w-[60%]";
 
 const ERROR_CARD_ACTION_CLASS = "h-8 shrink-0 whitespace-nowrap text-center";
 
@@ -6505,7 +6505,6 @@ function RetryUserMessage({ eventId }: { eventId: string }) {
     <button
       type="button"
       aria-label={label}
-      title={label}
       className="group/retry -mx-1.5 flex size-6.5 shrink-0 items-center justify-center rounded-full text-destructive hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
       onClick={() => {
         detach(retry(eventId, rootSignal), Reason.DomCallback);
@@ -7187,47 +7186,23 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
     card.signals.kind,
     card.signals.filename,
   );
-  const row = (
-    <Button
-      type="button"
-      variant="quiet"
-      className="group/artifact h-auto w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left font-normal"
-      aria-label={
-        previewSupported
-          ? t(
-              ($) => {
-                return $.chat.attachments.previewFile;
-              },
-              { filename: name },
-            )
-          : t(
-              ($) => {
-                return $.artifacts.attachments.download;
-              },
-              { filename: name },
-            )
-      }
-      data-chat-run-related-artifact-url={card.signals.url}
-      nativeButton={!download}
-      render={
-        download ? (
-          <a
-            href={download.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={download.onClick}
-            role="link"
-          />
-        ) : undefined
-      }
-      onClick={
-        download
-          ? undefined
-          : () => {
-              detach(openArtifact(card, viewSignal), Reason.DomCallback);
-            }
-      }
-    >
+  const label = previewSupported
+    ? t(
+        ($) => {
+          return $.chat.attachments.previewFile;
+        },
+        { filename: name },
+      )
+    : t(
+        ($) => {
+          return $.artifacts.attachments.download;
+        },
+        { filename: name },
+      );
+  const rowClassName =
+    "group/artifact h-auto w-full justify-start gap-3 rounded-xl px-3 py-2.5 text-left font-normal";
+  const content = (
+    <>
       <RelatedArtifactIcon kind={card.signals.kind} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-foreground">
@@ -7243,9 +7218,45 @@ function RelatedArtifactRow({ card }: { readonly card: RelatedArtifactCard }) {
         size={16}
         className="shrink-0 text-muted-foreground/60"
       />
-    </Button>
+    </>
   );
-  const previewAction = <DialogClose render={row} />;
+  const previewAction = download ? (
+    <DialogClose
+      nativeButton={false}
+      render={
+        <a
+          href={download.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={download.onClick}
+          // The close primitive would otherwise announce the link as a button.
+          role="link"
+          className={cn(buttonVariants({ variant: "quiet" }), rowClassName)}
+          aria-label={label}
+          data-chat-run-related-artifact-url={card.signals.url}
+        />
+      }
+    >
+      {content}
+    </DialogClose>
+  ) : (
+    <DialogClose
+      render={
+        <Button
+          type="button"
+          variant="quiet"
+          className={rowClassName}
+          aria-label={label}
+          data-chat-run-related-artifact-url={card.signals.url}
+          onClick={() => {
+            detach(openArtifact(card, viewSignal), Reason.DomCallback);
+          }}
+        />
+      }
+    >
+      {content}
+    </DialogClose>
+  );
   if (card.signals.kind !== "markdown") {
     return previewAction;
   }

@@ -1,22 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationLinkSource
-import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.ConversationLinkReturn
-import ai.okou.android.state.SettingsDestination
-import ai.okou.android.state.WorkflowsMode
-import ai.okou.android.state.WorkflowsRoute
-import ai.okou.android.state.WorkspaceNavigation
-import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.chat.*
+import ai.okou.android.state.*
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.SceneStrategyScope
 import androidx.navigation3.scene.SinglePaneSceneStrategy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 /**

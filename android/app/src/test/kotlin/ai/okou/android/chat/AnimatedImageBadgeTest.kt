@@ -1,26 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.InlineImageRequest
-import ai.okou.android.artifacts.InlineImageStatus
-import ai.okou.android.artifacts.allowAnimatedImage
-import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
-import ai.okou.android.assertDisplayed
+import ai.okou.android.*
+import ai.okou.android.artifacts.*
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.setOkouContent
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.stateDesc
-import ai.okou.android.testPngBytes
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModel
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.util.Base64
@@ -46,9 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -507,8 +487,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
             imageNode.assertIsNotFocused()
             fileNode.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
             fileNode.assertIsNotFocused()
-            imageNode.performClick()
-            fileNode.performClick()
+            clickThrough(imageNode, fileNode)
             assertEquals(0, restored)
             assertTrue(opened.isEmpty())
             compose.runOnIdle { interactive = true }

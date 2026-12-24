@@ -23,6 +23,10 @@ Both turn a rejection into an ordinary value. Code after the call then decides,
 locally and without a shared boundary, what a failure means. That is where
 duplicate request state, rollback, and silent fallbacks accumulate.
 
+`Promise.allSettled([operation])` with a single operation is the same conversion
+under another name. Use `Promise.allSettled` only when several independent
+operations must all finish and each outcome matters.
+
 ## Anti-patterns and correct alternatives
 
 ### Optimistic state repaired on failure

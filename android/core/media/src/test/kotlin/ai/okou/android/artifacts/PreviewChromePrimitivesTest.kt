@@ -1,12 +1,8 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.withTouchMode
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri

@@ -1,17 +1,6 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.CanonicalApi
-import ai.okou.android.api.generated.CanonicalEmptyArray
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant2
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatSnapshotVariant1
-import ai.okou.android.api.generated.ChatSnapshotVariant2
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.api.generated.*
 import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest

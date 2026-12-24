@@ -1,9 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionEntryScreen
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.SessionUiState
-import ai.okou.android.auth.WorkspaceInvitation
+import ai.okou.android.auth.*
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.InputMode
@@ -42,7 +39,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
 
     private fun waitText(@StringRes id: Int) = waitText(string(id))
 
-    private fun updateAuth(block: TestAuthentication.() -> Unit) = compose.runOnIdle {
+    private fun updateAuth(block: TestAuthentication.() -> Unit) = onIdle {
         auth().block()
     }
 

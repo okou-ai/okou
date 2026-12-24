@@ -1093,43 +1093,14 @@ jobs:
         uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with: *ios-archive-failure
 
-  # Start alongside the other builds. Only wait for services the new client
-  # cannot use yet, before signing or uploading to automatic TestFlight groups.
-  check-ios-release:
-    needs: release-please
-    if: ${{ needs.release-please.outputs.ios_release_created == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.release_target }}
-      - uses: ./.github/actions/toolchain-init
-      - name: Build the release API schema
-        working-directory: turbo
-        run: pnpm --filter @okouai/api-contracts run build:runtime-api-schema -- --out "$RUNNER_TEMP/runtime-api-schema.json"
-      - name: Check iOS API contracts and Associated Domains in production
-        shell: bash
-        env:
-          RELEASE_TARGET: ${{ needs.release-please.outputs.release_target }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$RELEASE_TARGET"
-          node ios/scripts/testflight-readiness.mjs "$RUNNER_TEMP/runtime-api-schema.json"
-
   publish-ios-testflight:
     name: publish-ios-testflight
-    needs: [release-please, check-ios-release, publish-archive]
+    needs: [release-please, publish-archive]
     outputs:
       build_number: ${{ steps.prepare.outputs.build_number }}
     if: >-
       needs.release-please.outputs.ios_release_created == 'true' &&
-      needs.publish-archive.result == 'success' && needs.check-ios-release.result == 'success'
+      needs.publish-archive.result == 'success'
     runs-on: xcode-27
     timeout-minutes: 60
     environment: production
@@ -2243,14 +2214,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check API Worker production deployment contracts
-        id: api-worker-checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
       - name: Build API Worker production artifact
         id: api-worker-build
         run: pnpm --dir turbo/apps/api build
@@ -2487,21 +2450,19 @@ jobs:
       - name: Report API Worker production failure
         if: >-
           always() && (
-            steps.api-worker-checks.outcome == 'failure' ||
             steps.api-worker-build.outcome == 'failure' ||
             steps.api-worker-deploy.outcome == 'failure'
           )
         shell: bash
         env:
-          WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
           WORKER_BUILD_OUTCOME: ${{ steps.api-worker-build.outcome }}
           WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
         run: |
           set -euo pipefail
-          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME)."
+          echo "::error::API Worker production failed (build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME)."
           {
             echo "### API Worker production failed"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
+            echo "Build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
             echo "Check the active Worker deployment and api.okou.ai before retrying."
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -3,10 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.OkouTheme
 import ai.okou.android.feature.settings.R
 import ai.okou.android.formatShortDateTime
-import ai.okou.android.push.NotificationPostResult
-import ai.okou.android.push.PushDiagnosticEvent
-import ai.okou.android.push.PushDiagnosticSnapshot
-import ai.okou.android.push.PushRegistrationOutcome
+import ai.okou.android.push.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf

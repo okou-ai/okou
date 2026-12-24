@@ -392,7 +392,7 @@ describe("sends and drafts", () => {
 function syncDraft(
   member: Member,
   threadId: string,
-  body: input<typeof chatThreadDraftContract.saveComposer.body>,
+  body: input<typeof chatThreadDraftContract.syncComposer.body>,
 ) {
   return threadsClient(member)(chatThreadDraftContract).syncComposer({
     headers: sessionHeaders,
@@ -459,6 +459,49 @@ test("concurrent thread edits retain inline references, attachment metadata and 
   );
   await expect(draftThreadIds(member)).resolves.not.toContain(id);
   expect((await accept(readDraft(member, id), [200])).body.sync?.epoch).toBe(0);
+  await expect(draftTransitions(member, id)).resolves.toStrictEqual([
+    true,
+    false,
+  ]);
+});
+
+test("a delayed delivery clears only the submitted version of a private draft", async () => {
+  const member = newMember();
+  const id = await createThread(member);
+  await updateFeatureSwitchesForUser(context, member, { realtimeDrafts: true });
+  const initial = (await accept(readDraft(member, id), [200])).body;
+  const document = textDocument("Please check this again");
+  const saved = await accept(
+    syncDraft(member, id, { sync: initial.sync, draftUserMessage: document }),
+    [200],
+  );
+  const receipt = {
+    sync: saved.body.sync,
+    draftUserMessage: null,
+    sent: "ifUnchanged" as const,
+  };
+  const newer = await accept(
+    syncDraft(member, id, {
+      sync: saved.body.sync,
+      draftUserMessage: document,
+    }),
+    [200],
+  );
+  const stale = await accept(syncDraft(member, id, receipt), [200]);
+  expect(stale.body).toStrictEqual({ sync: newer.body.sync, refresh: true });
+  expect(
+    (await accept(readDraft(member, id), [200])).body.draftUserMessage,
+  ).toStrictEqual(document);
+  await expect(draftThreadIds(member)).resolves.toContain(id);
+  const cleared = await accept(
+    syncDraft(member, id, { ...receipt, sync: newer.body.sync }),
+    [200],
+  );
+  expect(cleared.body).toMatchObject({ refresh: false });
+  expect(cleared.body.sync.epoch).toBe(newer.body.sync.epoch + 1);
+  expect(
+    (await accept(readDraft(member, id), [200])).body.draftUserMessage,
+  ).toBeNull();
   await expect(draftTransitions(member, id)).resolves.toStrictEqual([
     true,
     false,

@@ -1,15 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+import ai.okou.android.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.inTag
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.releaseLatches
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -18,9 +13,7 @@ import androidx.compose.ui.unit.width
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableSharedFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -117,8 +110,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                     actionContext = ConversationActionContext(threadId),
                 )
             }
-            waitAny(connectButton)
-            node(connectButton).performClick()
+            awaitAnyMatch(connectButton).performClick()
             waitAny(hasText("Connect account · Internal CRM") and onSheet)
             node(hasText("From your dashboard") and onSheet).assertIsDisplayed()
             val sheetSubmit = connectButton and onSheet
@@ -283,8 +275,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(customApi(authMode = "manual", iconDataUrl = VALID_ICON)) {
             renderCard(connectBlock(), dark = true)
             awaitAnyMatch(connectButton).performClick()
-            val cancelBounds =
-                awaitAnyMatch(hasText("Cancel") and onSheet).getUnclippedBoundsInRoot()
+            val cancelBounds = awaitAnyMatch(hasText("Cancel") and onSheet).bounds()
             val submitBounds = node(connectButton and onSheet).getUnclippedBoundsInRoot()
             assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
             assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
@@ -348,7 +339,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             val gate = CountDownLatch(1)
             fixture.accountsReplyGate = gate
             releaseLatches(gate) {
-                compose.runOnIdle {
+                onIdle {
                     check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
                 }
                 waitAny(hasText("Checking request…", substring = true))

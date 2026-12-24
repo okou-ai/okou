@@ -117,8 +117,8 @@ and the source commit's presence on main. A discrepancy blocks publication.
 
 The publisher writes the verified selection once to the release's
 `validation.json` in R2. Retries can revalidate this binding after the
-GitHub transfer expires. TestFlight requires both this job and
-`check-ios-release`. Other products have no dependency on the iOS archive.
+GitHub transfer expires. TestFlight requires this job and starts in parallel
+with server deployments. Other products have no dependency on the iOS archive.
 
 A failed selection or build alerts the configured release channel without
 waiting for the production queue. A failed publication also sends an alert.

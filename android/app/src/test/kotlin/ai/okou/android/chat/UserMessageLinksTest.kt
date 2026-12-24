@@ -1,17 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.*
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
-import ai.okou.android.setOkouContent
-import ai.okou.android.testInputModeManager
-import ai.okou.android.textLayoutResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode

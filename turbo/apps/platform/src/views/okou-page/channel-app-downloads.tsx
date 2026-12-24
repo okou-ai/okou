@@ -73,7 +73,7 @@ function IosDownload() {
             return $.works.apps.ios.scan;
           })}
         </p>
-        <div className="mt-3 flex justify-center rounded-lg bg-white p-2">
+        <div className="mt-3 flex justify-center rounded-lg bg-[#ffffff] p-2">
           <QRCodeSVG
             value={IOS_TESTFLIGHT_URL}
             size={192}

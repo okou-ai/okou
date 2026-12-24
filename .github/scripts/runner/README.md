@@ -12,7 +12,7 @@ Native behavior scenarios and their fixtures belong to the
 | Committed build inputs, digest, materialization and compilation  | `runner-binary-build/`                                                                                                                                                     |
 | Binary reuse, GitHub lookup, bounded downloads and R2 transport  | `runner-binary-cache-plan.sh`, `runner-binary-cache.sh`, `runner-binary-github.sh`, `runner-binary-r2.sh`, `runner-binary-download.sh`, `runner-binary-transport.sh`       |
 | Guest inventory and architecture selection                       | `runner-guest-binaries.sh`, `runner-image-target.sh`, `runner-host-architecture-groups.sh`                                                                                 |
-| Image planning, preparation, manifests and readiness             | `runner-image-context.sh`, `runner-image-architecture.sh`, `prepare-runner-image.sh`, `runner-image-manifest.sh`, `wait-runner-image.sh`, `wait-runner-image-groups.sh`    |
+| Image planning, preparation, manifests and readiness             | `runner-image-context.sh`, `runner-image-architecture.sh`, `prepare-runner-image.sh`, `runner-image-manifest.sh`, `runner-image-host-check.sh`, `wait-runner-image.sh`, `wait-runner-image-groups.sh` |
 | Image execution identity, result recovery and retirement         | `runner-image-operation.py`                                                                                                                                                |
 | Group reconciliation and startup                                 | `reconcile-runner-binary-groups.sh`, `reconcile-and-start-runner-groups.sh`                                                                                                |
 | Lifecycle ownership and cleanup                                  | `with-runner-lifecycle-lock.sh`, `cleanup-metal-runners.py`, `cleanup-metal-resources.py`, `start-stripe-listener.sh`, `deploy-stripe-listener.py`, `prune-runner-idle.sh` |
@@ -159,6 +159,17 @@ during download or failure handling restarts selection within the original
 deadline. Consumer retries can reuse a publication from the same open
 interval. Pushes, merge groups and PRs without reopenings retain the
 artifact-first lookup.
+
+Before publishing selected-host outputs (`wait-runner-image.sh` when both
+`SELECTED_HOST` and `METAL_USER` are set) or retiring preview services
+(`reconcile-and-start-runner-groups.sh`), `runner-image-host-check.sh` inspects
+the expected rootfs and snapshot files on `SELECTED_HOST` via read-only SSH.
+When host GC has removed files referenced by a retained manifest, the consumer
+fails without publishing outputs or receipts, identifies the affected host,
+architecture and hashes, and prints the ordered recovery commands to rerun the
+matching `Runner Image` build job (or full producer run if the 1-day CLI input
+artifact expired) before rerunning the consumer workflow. SSH inspection errors
+fail separately without misreporting missing image files.
 
 ## Image operation recovery
 

@@ -58,6 +58,7 @@ const ANTIGRAVITY_EVENTS: &[&str] = &[
 pub struct HookReport {
     pub health: HooksHealth,
     pub notes: Vec<(Harness, String)>,
+    pub codex_needs_manual_trust: bool,
 }
 
 pub fn inspect_hooks(home: &Path) -> HooksHealth {
@@ -72,6 +73,7 @@ pub fn inspect_hooks(home: &Path) -> HooksHealth {
 pub async fn install_hooks(home: &Path) -> io::Result<HookReport> {
     let exe = resolve_relay_binary();
     let mut notes = Vec::new();
+    let mut codex_needs_manual_trust = false;
 
     if cli_installed("claude", &home.join(".claude")) {
         install_claude(home, &exe)?;
@@ -89,6 +91,7 @@ pub async fn install_hooks(home: &Path) -> io::Result<HookReport> {
                 "Hooks installed and trusted in ~/.codex/hooks.json".into(),
             ));
         } else {
+            codex_needs_manual_trust = true;
             notes.push((
                 Harness::Codex,
                 "Hooks installed in ~/.codex/hooks.json (approve once on next codex start if prompted)".into(),
@@ -109,6 +112,7 @@ pub async fn install_hooks(home: &Path) -> io::Result<HookReport> {
     Ok(HookReport {
         health: inspect_hooks(home),
         notes,
+        codex_needs_manual_trust,
     })
 }
 

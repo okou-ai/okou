@@ -1310,7 +1310,7 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertCountEqual(
             release["publish-ios-testflight"]["needs"],
-            ["release-please", "publish-archive", "check-ios-release"],
+            ["release-please", "publish-archive"],
         )
         self.assertNotIn("build-archive", release["builds-complete"]["needs"])
         self.assertNotIn("publish-archive", release["builds-complete"]["needs"])

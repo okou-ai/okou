@@ -1,37 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.FakeMediaPlayer
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalWideDetailExpandHost
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WideDetailExpandHost
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalFilePreviewItem
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
-import ai.okou.android.artifacts.MAX_TEXT_BYTES
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.normalizeExportMediaType
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.assertMissing
-import ai.okou.android.clipboardManager
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.own
-import ai.okou.android.recordingWebOpener
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithCleanups
-import ai.okou.android.testPngBytes
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.Context
@@ -241,8 +215,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             ) {
                 tapAttachment("voice-memo.m4a")
                 waitTag("artifact_audio_player")
-                tag("artifact_preview_title").assertIsDisplayed()
-                text("Open with").assertDoesNotExist()
+                assertDisplayedWithout(tag("artifact_preview_title"), text("Open with"))
                 val activePlayer = assertActiveMediaPlayer(players, false, audioFile)
                 // Playback failure renders unavailable state in place.
                 compose.runOnIdle { activePlayer.emitGenericError() }
@@ -1053,7 +1026,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val attachments: MutableState<List<DraftChatAttachment>>,
         val openedUploaded: MutableList<ChatAttachmentReference>,
     ) {
-        fun setAttachments(vararg items: DraftChatAttachment) = compose.runOnIdle {
+        fun setAttachments(vararg items: DraftChatAttachment) = onIdle {
             attachments.value = items.toList()
         }
 

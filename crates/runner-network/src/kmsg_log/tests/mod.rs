@@ -142,9 +142,17 @@ mod lifecycle {
 }
 
 #[tokio::test]
-async fn command_configures_parent_death_signal() {
-    let mut command = tokio::process::Command::new("/bin/true");
+async fn command_reads_boot_timestamps_and_configures_parent_death_signal() {
+    // Exercise the host utility and the monitor flags without reading /dev/kmsg.
+    let sample = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        sample.path(),
+        "<6>[   42.123456] VM0:10.0.0.1:IN=eth0 SRC=10.0.0.1 DST=192.0.2.1 LEN=64 PROTO=UDP DPT=53\n",
+    )
+    .unwrap();
+    let mut command = tokio::process::Command::new("dmesg");
     configure_command(&mut command);
+    command.arg("--file").arg(sample.path()).kill_on_drop(true);
 
     // SAFETY: `prctl(PR_GET_PDEATHSIG)` is async-signal-safe. The hook
     // only reads the configured signal and returns fixed OS errors.
@@ -161,9 +169,19 @@ async fn command_configures_parent_death_signal() {
         });
     }
 
-    let status = command.status().await.unwrap();
-
-    assert!(status.success());
+    let output = tokio::time::timeout(std::time::Duration::from_secs(2), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let line = std::str::from_utf8(&output.stdout).unwrap().trim_end();
+    let (timestamp, message) = dmesg::parse_raw_record(line).unwrap();
+    assert_eq!(timestamp, dmesg::Timestamp::from_micros(42_123_456));
+    assert_eq!(parse_log_message(message).unwrap().dst_ip, "192.0.2.1");
 }
 
 #[test]
@@ -295,7 +313,7 @@ async fn append_log_entry_registered_source_writes_file() {
         protocol: "udp".to_string(),
         packet_size: 64,
     };
-    assert!(append_log_entry(&manager, &entry, Utc::now()).await);
+    assert!(append_log_entry(&manager, &entry, dmesg::timestamp_now(), Utc::now()).await);
     manager.flush_path(&path).await;
     let content = std::fs::read_to_string(&path).unwrap();
     let parsed: serde_json::Value = serde_json::from_str(content.trim()).unwrap();
@@ -322,6 +340,11 @@ fn network_log_row_icmp_entry() {
     assert_eq!(parsed["request_size"], 84);
 }
 
+fn live_packet(message: &str) -> String {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    format!("[{}.{:06}] {message}", now.tv_sec, now.tv_nsec / 1_000)
+}
+
 #[tokio::test]
 async fn packet_bytes_follow_the_run_across_failed_writes_retries_and_ip_reuse() {
     let dir = tempfile::tempdir().unwrap();
@@ -332,16 +355,16 @@ async fn packet_bytes_follow_the_run_across_failed_writes_retries_and_ip_reuse()
     let traffic = Arc::new(NonTcpTraffic::default());
     // The directory cannot be opened as an append file.
     let first = manager.register_run_source(ip, dir.path().to_owned(), traffic.clone());
-    handle_kmsg_line(&manager, packet).await;
+    handle_kmsg_line(&manager, &live_packet(packet)).await;
     let closed = first
         .close_for_upload(run, &NetworkLogDrainCoordinator::noop())
         .await;
     assert!(closed.writer_failed());
     assert!(traffic.is_partial());
     assert_eq!(traffic.tx_bytes(), 64);
-    handle_kmsg_line(&manager, packet).await;
+    handle_kmsg_line(&manager, &live_packet(packet)).await;
     let retry = manager.register_run_source(ip, dir.path().join("retry"), traffic.clone());
-    handle_kmsg_line(&manager, packet).await;
+    handle_kmsg_line(&manager, &live_packet(packet)).await;
     manager
         .append_for_ip(ip, serde_json::json!({"type": "dns", "request_size": 42}))
         .await;
@@ -350,11 +373,15 @@ async fn packet_bytes_follow_the_run_across_failed_writes_retries_and_ip_reuse()
         .await;
 
     let next = Arc::new(NonTcpTraffic::default());
-    let session = manager.register_run_source(ip, dir.path().join("other"), next.clone());
+    // The next assignment on the same source only collects traffic totals.
+    let session = manager.register_run_source(ip, Default::default(), next.clone());
+    handle_kmsg_line(&manager, &format!("[0.000000] {packet}")).await;
     handle_kmsg_line(&manager, packet).await;
-    session
+    handle_kmsg_line(&manager, &live_packet(packet)).await;
+    let closed = session
         .close_for_upload(RunId::new_v4(), &NetworkLogDrainCoordinator::noop())
         .await;
+    assert!(!closed.writer_failed());
     assert_eq!(traffic.tx_bytes(), 128);
     assert_eq!(next.tx_bytes(), 64);
 }
@@ -376,6 +403,7 @@ async fn append_log_entry_appends_multiple_entries() {
                     protocol: "udp".to_string(),
                     packet_size: 64,
                 },
+                dmesg::timestamp_now(),
                 Utc::now(),
             )
             .await
@@ -417,6 +445,7 @@ async fn append_log_entry_without_mapping_is_ignored() {
                 protocol: "udp".to_string(),
                 packet_size: 64,
             },
+            dmesg::timestamp_now(),
             Utc::now(),
         )
         .await
@@ -442,12 +471,14 @@ async fn drain_barrier_processes_queued_kmsg_line_before_ack() {
         drain_rx,
     ));
 
-    writer
-            .write_all(
-                b"[12345.678901] VM0:10.0.0.1:IN=vm0-ve OUT=ens5 SRC=10.0.0.1 DST=8.8.8.8 LEN=64 PROTO=UDP SPT=45678 DPT=53\n",
-            )
-            .await
-            .unwrap();
+    // dmesg can deliver an older packet from the same IP before the live one.
+    let live = live_packet(
+        "VM0:10.0.0.1:IN=vm0-ve OUT=ens5 SRC=10.0.0.1 DST=8.8.8.8 LEN=64 PROTO=UDP SPT=45678 DPT=53",
+    );
+    let records = format!(
+        "[    0.000000] VM0:10.0.0.1:IN=vm0-ve OUT=ens5 SRC=10.0.0.1 DST=192.0.2.1 LEN=48 PROTO=UDP DPT=9999\n{live}\n"
+    );
+    writer.write_all(records.as_bytes()).await.unwrap();
 
     session
         .close_for_upload(

@@ -21,7 +21,7 @@ import { RailViewport } from "./rail-viewport.tsx";
 const RAIL = cn(
   "min-w-0 snap-x snap-mandatory overflow-x-auto scroll-smooth",
   "scroll-pl-14",
-  "motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+  "motion-reduce:scroll-auto [scrollbar-width:none]",
   // The capability tray scrolls its choices downward in a window of its own,
   // so there the row is not a scroller: it neither clips nor fades, and the
   // window owns vertical scrolling and the room a focus ring needs.

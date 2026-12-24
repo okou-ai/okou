@@ -1,24 +1,12 @@
 package ai.okou.android.auth
 
-import ai.okou.android.SuspendGate
-import ai.okou.android.completeOnExit
-import ai.okou.android.runStep
-import ai.okou.android.withTestMain
+import ai.okou.android.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

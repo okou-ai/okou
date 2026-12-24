@@ -13,7 +13,18 @@ import { chatEvents } from "@okouai/db/schema/chat-event";
 import { chatEventSearchMessageWatermarks } from "@okouai/db/schema/chat-event-search";
 import { chatEventSnapshots } from "@okouai/db/schema/chat-event-snapshot";
 import { command, computed, type Computed } from "ccstate";
-import { and, asc, desc, eq, gt, isNotNull, lte, not, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  lte,
+  not,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
@@ -54,6 +65,7 @@ export const loadCompletedRunOutput$ = command(
 );
 
 const THREAD_START_SEQ_ID = 0;
+const CHAT_EVENT_RETENTION_DAYS = 30;
 
 export const snapshotCandidateHead = alias(
   chatEventSnapshots,
@@ -91,6 +103,10 @@ export function chatEventRowSelection() {
     seqId: chatEvents.seqId,
     createdAt: chatEvents.createdAt,
   };
+}
+
+export function chatEventRetentionCutoff() {
+  return sql`(timezone('UTC', now()) - ${CHAT_EVENT_RETENTION_DAYS} * interval '1 day')::timestamp`;
 }
 
 export function retentionEventRowSelection() {
@@ -281,6 +297,11 @@ function cursorContinuationSeqId(
     if (args.sinceSeqId === THREAD_START_SEQ_ID) {
       return snapshot.physicalLastSeqId === null ? THREAD_START_SEQ_ID : null;
     }
+    // Retention can keep a revoking input while deleting later archived rows.
+    // Once the cursor is old enough, its presence no longer proves a complete tail.
+    const behindSnapshot =
+      snapshot.physicalLastSeqId !== null &&
+      args.sinceSeqId < snapshot.physicalLastSeqId;
     const [physicalCursorRow] = await get(db$)
       .select({ id: chatEvents.id })
       .from(chatEvents)
@@ -288,6 +309,9 @@ function cursorContinuationSeqId(
         and(
           eq(chatEvents.chatThreadId, args.threadId),
           eq(chatEvents.seqId, args.sinceSeqId),
+          behindSnapshot
+            ? gte(chatEvents.createdAt, chatEventRetentionCutoff())
+            : undefined,
         ),
       )
       .limit(1);

@@ -34,10 +34,7 @@ export function MyOkouAvatarButton({
       <OkouMessageAvatar
         size={size}
         animated={animated}
-        className={cn(
-          "transition-opacity group-hover/avatar:opacity-80",
-          className,
-        )}
+        className={cn("group-hover/avatar:opacity-80", className)}
       />
     </IconButton>
   );

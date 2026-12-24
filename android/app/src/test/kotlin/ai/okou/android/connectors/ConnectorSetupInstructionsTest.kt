@@ -6,15 +6,7 @@ import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.FontWeight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -110,8 +102,7 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
             ),
         ) {
             desc("Region").assertIsDisplayed()
-            unmergedText("Optional").assertIsDisplayed()
-            text("Setup instructions").assertDoesNotExist()
+            assertDisplayedWithout(unmergedText("Optional"), text("Setup instructions"))
             text("Connect account").assertIsEnabled()
         }
 

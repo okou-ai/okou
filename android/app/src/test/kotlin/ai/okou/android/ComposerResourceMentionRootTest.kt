@@ -1,14 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerInlineMention
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.HistoryInlineReference
-import ai.okou.android.chat.editableContent
-import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -71,7 +64,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun destination(id: String?) {
-        compose.runOnIdle {
+        onIdle {
             checkNotNull(editor).selectDestination(newChat, DraftSendDestination(id))
         }
     }
@@ -109,8 +102,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             input.performClick().performTextInput("Before @wee  after @Weekly")
             input.performTextInputSelection(TextRange(11))
             waitExists(computer)
-            waitExists(artifact)
-            node(artifact).performClick()
+            awaitMatch(artifact).performClick()
             input.assertIsFocused().assertTextContains("Weekly", substring = true)
             input.assertRawDraft("Before Weekly  after @Weekly")
             input.performTextInput("@wee")
@@ -150,8 +142,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         fixture.rejectSend = true
         val input = open(existingChat = true)
         input.performClick().performTextInput("@wee")
-        waitExists(artifact)
-        node(artifact).performClick()
+        awaitMatch(artifact).performClick()
         input.performKeyInput { pressKey(Key.Backspace) }
         input.assertRawDraft("Weekly")
         sendButton().performClick()
@@ -172,8 +163,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     fun remoteReplacementWithIdenticalTextKeepsItsNewIdAcrossReopen() {
         val input = open()
         input.performClick().performTextInput("@wee")
-        waitExists(artifact)
-        node(artifact).performClick()
+        awaitMatch(artifact).performClick()
         awaitConversation {
             fixture.drafts[workspacePath]?.editableContent()?.mentions?.singleOrNull()?.target ==
                 ComposerMentionTarget.Artifact(MentionArtifactId, "Weekly")
@@ -217,13 +207,11 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("composer_gap_${draft.textGaps[1].id}") and isEnabled())
         gap.performClick().performTextInputSelection(TextRange(8))
         gap.performTextInput("@wee")
-        waitExists(artifact)
-        node(artifact).performClick()
+        awaitMatch(artifact).performClick()
         gap.assertIsFocused()
         val note = tag("composer_quote_note_${draft.feedbackBlocks.first().id}")
         note.performClick().performTextInput("@wee")
-        waitExists(computer)
-        node(computer).performClick()
+        awaitMatch(computer).performClick()
         note.assertIsFocused()
         assertTrue(fixture.inputs.isEmpty())
         sendButton().performClick()
@@ -251,8 +239,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         input.performClick().performTextInput("@spare")
         waitExists(hasText("No matching references"))
         tag("composer-mention-search").performTextReplacement("wee")
-        waitExists(computer)
-        node(computer).performClick()
+        awaitMatch(computer).performClick()
         input.assertIsFocused()
         captureOwners()
         awaitConversation {
@@ -289,9 +276,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         }
         val input = open()
         input.performClick().performTextInput("@$title")
-        val result = hasContentDescription("$title, Artifact · Project chat")
-        waitExists(result)
-        node(result).performClick()
+        awaitMatch(hasContentDescription("$title, Artifact · Project chat")).performClick()
         input.assertIsFocused()
         sendButton().performClick()
         val part = sentParts().first()
@@ -384,7 +369,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
                 mentionDevices("Weekly B", id = CHAT_PERSONAL)
             }
-            val session = compose.runOnIdle {
+            val session = onIdle {
                 ViewModelProvider(compose.activity)[SessionModel::class.java]
             }
             (app.authentication as TestAuthentication).state.value =

@@ -1,26 +1,9 @@
 package ai.okou.android.settings
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouNavDisplay
-import ai.okou.android.OkouTheme
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.SettingsDetailRow
-import ai.okou.android.SettingsGroup
-import ai.okou.android.SettingsRow
-import ai.okou.android.TestBrowser
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.WorkspaceFeedbackTimeout
+import ai.okou.android.*
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.bounds
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.focus
-import ai.okou.android.press
-import ai.okou.android.setOkouContent
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
@@ -29,14 +12,7 @@ import ai.okou.android.settings.SubscriptionQuotaWindow as SubFiveHour
 import ai.okou.android.settings.SubscriptionQuotaWindow as SubWeekly
 import ai.okou.android.settings.SubscriptionUsage as SubUsage
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.testInputModeManager
-import ai.okou.android.textLayoutResult
-import ai.okou.android.updates.AppUpdateSettings
-import ai.okou.android.updates.UpdateCheck
-import ai.okou.android.updates.UpdateTransfer
-import ai.okou.android.updates.UpdateUiState
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.updates.*
 import android.content.ActivityNotFoundException
 import android.icu.util.Calendar
 import android.os.Looper
@@ -51,17 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -71,10 +40,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -320,7 +286,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     fun keyboardFocusReturnsOnCancelAndTransfersToAccountRowWhenLastCreditExhausts() {
         val codex = account()
         val state = mutableStateOf(accountsState(codex))
-        fun setCredits(credits: Long) = compose.runOnIdle {
+        fun setCredits(credits: Long) = onIdle {
             state.value = accountsState(codex.copy(subscriptionResetCredits = credits))
         }
         compose.withKeyboardInput {
@@ -511,7 +477,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         compose.runOnIdle { state.value = accountsState(chatGpt, googleAi) }
         assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
         text("google@example.test").assertExists()
-        compose.runOnIdle {
+        onIdle {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
         assertMissing("Google AI")

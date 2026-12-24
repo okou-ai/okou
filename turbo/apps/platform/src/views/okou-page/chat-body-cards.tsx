@@ -101,7 +101,7 @@ type ChatImagePreviewLinkProps = {
 const CHAT_INLINE_IMAGE_THUMBNAIL_SIZE = { width: 160, height: 144 } as const;
 
 const CHAT_INLINE_MEDIA_PREVIEW_CHROME_CLASS = cn(
-  "border border-foreground/10 transition-all duration-200",
+  "border border-foreground/10 transition-[scale,border-color] duration-200",
   "hover:scale-[1.015] hover:border-foreground/20",
 );
 
@@ -255,12 +255,12 @@ export function ChatVideoPreviewButton({
     >
       <span
         data-testid="chat-video-preview-poster"
-        className="block bg-black h-full w-full"
+        className="block bg-overlay h-full w-full"
       />
       {unavailableLabel ? (
         <span
           role="status"
-          className="absolute inset-0 flex items-center justify-center p-3 text-sm text-white"
+          className="absolute inset-0 flex items-center justify-center p-3 text-sm text-on-filled"
         >
           {unavailableLabel}
         </span>
@@ -276,8 +276,8 @@ export function ChatVideoPreviewButton({
         videoFallback
       )}
       {!unavailableLabel && (
-        <span className="absolute inset-0 flex items-center justify-center bg-black/10 transition-colors group-hover/video-preview:bg-black/35">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white shadow-lg transition-transform group-hover/video-preview:scale-105">
+        <span className="absolute inset-0 flex items-center justify-center bg-overlay/10 transition-colors group-hover/video-preview:bg-overlay/35">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-overlay/55 text-on-filled shadow-lg transition-transform group-hover/video-preview:scale-105">
             <Play size={17} />
           </span>
         </span>

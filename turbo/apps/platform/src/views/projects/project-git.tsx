@@ -556,7 +556,10 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
       {activeTab === null ? (
         <LoadingChanges />
       ) : activeTab === "agents" ? (
-        <LocalAgentListView localAgent={reader.localAgent} />
+        <LocalAgentListView
+          localAgent={reader.localAgent}
+          connectionId={project.connectionId}
+        />
       ) : (
         <ReviewChangesBody status={status} ready={ready} />
       )}

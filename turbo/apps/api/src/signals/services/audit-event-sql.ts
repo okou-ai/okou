@@ -1,8 +1,10 @@
+import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { connectors } from "@okouai/db/runtime/connector";
 import { sql, type SQLWrapper } from "drizzle-orm";
 import type {
   AuditAction,
   AuditDetails,
+  AuditEvent,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
 import { currentAuditContext } from "../../lib/audit-context";
@@ -54,7 +56,7 @@ export function auditEventPayloadSql(args: {
   readonly accountId?: string | SQLWrapper;
   readonly deviceId?: string | null | SQLWrapper;
   readonly connectionId?: string | SQLWrapper;
-  readonly connectionKind?: "ssh" | "vnc" | "desktop";
+  readonly connectionKind?: AuditEvent["connectionKind"] | SQLWrapper;
   readonly threadId?: string | null | SQLWrapper;
   readonly runId?: string | null | SQLWrapper;
   readonly sessionId?: string | null | SQLWrapper;
@@ -188,30 +190,20 @@ export function connectorAccountAuditSql(
 }
 
 export function remoteConnectionAuditSql(
-  table: {
-    readonly id: SQLWrapper;
-    readonly orgId: SQLWrapper;
-    readonly userId: SQLWrapper;
-    readonly displayName: SQLWrapper;
-    readonly createdAt?: SQLWrapper;
-    readonly credentialId?: SQLWrapper;
-  },
-  kind: "ssh" | "vnc" | "desktop",
-  action: AuditAction | SQLWrapper,
+  action: AuditAction,
   when?: SQLWrapper,
 ) {
   const event = auditEventSql({
-    orgId: table.orgId,
-    userId: table.userId,
+    orgId: computerUseHosts.orgId,
+    userId: computerUseHosts.userId,
     type: "remote_device",
     action,
-    deviceId: table.id,
-    connectionId: table.id,
-    connectionKind: kind,
+    deviceId: computerUseHosts.id,
+    connectionId: computerUseHosts.id,
+    connectionKind: computerUseHosts.hostKind,
     details: auditDetailsSql({
-      displayName: table.displayName,
-      configurationCreatedAt: table.createdAt,
-      credentialId: table.credentialId,
+      displayName: computerUseHosts.displayName,
+      configurationCreatedAt: computerUseHosts.createdAt,
     }),
   });
   return when

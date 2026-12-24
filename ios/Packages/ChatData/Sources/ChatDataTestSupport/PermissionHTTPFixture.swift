@@ -152,7 +152,7 @@ public final class PermissionHTTPFixture: Sendable {
           )
         }
         if request.httpMethod == "GET", path == threadPath {
-          return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+          return ChatHTTPResponse.noReadMarker
         }
         if let continuation {
           return try Self.continueChat(continuation, state: &value)

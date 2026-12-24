@@ -1,41 +1,13 @@
 package ai.okou.android.push
 
-import ai.okou.android.AppEntryTestApplication
-import ai.okou.android.EmptyComposeFixture
-import ai.okou.android.MainActivity
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.SuspendGate
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestChatBackend
-import ai.okou.android.TestChatService
-import ai.okou.android.WorkspaceThreadSpec
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.awaitClerkWorkspaceSelection
+import ai.okou.android.auth.*
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chatEventWire
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.createdChatEvent
-import ai.okou.android.decodeChatEvents
-import ai.okou.android.inTag
-import ai.okou.android.openChatListSettings
-import ai.okou.android.readyWorkspaceId
-import ai.okou.android.replyEvent
-import ai.okou.android.replyPage
-import ai.okou.android.sessionModel
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.waitMainIdle
-import ai.okou.android.waitMainNode
-import ai.okou.android.waitMainTag
-import ai.okou.android.waitMainText
-import ai.okou.android.withMainController
-import ai.okou.android.workspaceChatService
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -48,9 +20,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -426,8 +396,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             holdHistory.complete(Unit)
             sendNewIntent(notificationTapIntent(runId = RUN_B))
             waitMainIdle { historyGate.started.isCompleted }
-            partialText("Known reply").assertIsDisplayed()
-            text(missingRun).assertDoesNotExist()
+            assertDisplayedWithout(partialText("Known reply"), text(missingRun))
 
             historyGate.release.complete(Unit)
             waitMainText(missingRun)

@@ -1,13 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.historyEventWire
-import ai.okou.android.jsonResponse
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -50,15 +44,13 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
 
         val sent = stops.get()
         text(R.string.conversation_stop_again).performClick()
-        compose.waitUntil(10_000) { compose.runOnIdle { stops.get() > sent } }
+        waitIdle(10_000) { stops.get() > sent }
 
         val settled = historyEventWire(SETTLED_ID, 2, type = "run.cancelled", payload = "null")
         fixture.setHistoryEvents(CHAT_PERSONAL, listOf(prompt, settled))
         compose.runOnIdle { model.history.refresh() }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                model.history.uiState.value.transcript?.execution != HistoryExecution.Running
-            }
+        waitIdle(10_000) {
+            model.history.uiState.value.transcript?.execution != HistoryExecution.Running
         }
         notice.assertDoesNotExist()
     }

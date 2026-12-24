@@ -9,6 +9,10 @@ final class ComputerDesktopInput {
     case unchanged, paused, start
   }
 
+  enum WindowAction {
+    case allWindows, showDesktop
+  }
+
   private enum Packet {
     case acknowledgement
     case command(Data)
@@ -68,16 +72,23 @@ final class ComputerDesktopInput {
   @ObservationIgnored private var queue: [Packet] = []
   @ObservationIgnored private var sending: Task<Void, Never>?
   private var closed = false
-  @ObservationIgnored private var dragging = false
+  private(set) var dragging = false
   private var modifierState = ComputerModifiers()
   private var presses: [DesktopModifier: ContinuousClock.Instant] = [:]
   @ObservationIgnored private var usedPresses: Set<DesktopModifier> = []
-  @ObservationIgnored private var dragKeys: [DesktopModifier] = []
+  private var dragKeys: [DesktopModifier] = []
   var modifiers: [DesktopModifier: DesktopModifier.Hold] {
     var values = modifierState.values
     for key in presses.keys where values[key] == nil { values[key] = .once }
     return values
   }
+  // A one-shot key consumed on mouse-down is still held until mouse-up.
+  var feedbackModifiers: [DesktopModifier: DesktopModifier.Hold] {
+    var values = modifiers
+    for key in dragKeys where values[key] == nil { values[key] = .once }
+    return values
+  }
+
   @ObservationIgnored private var held: [DesktopModifier] = []
   @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
@@ -164,6 +175,7 @@ final class ComputerDesktopInput {
   func close() {
     closed = true
     controlling = false
+    dragging = false
     // The host releases held input when the stream ends.
     modifierState = ComputerModifiers()
     presses.removeAll()
@@ -346,6 +358,23 @@ final class ComputerDesktopInput {
     for key in dragKeys { chord[key] = .locked }
     enqueue(.chord(action, chord))
     modifierState.consume()
+  }
+
+  func windowAction(_ action: WindowAction) {
+    guard controlling, hasVideo, !dragging else { return }
+    releaseModifiers()
+    // Keep each macOS shortcut in a single droppable input packet. The Mac
+    // helper maps ISO_Level5_Shift to Fn for the standard F11 binding.
+    let (modifier, key): (UInt32, UInt32) =
+      switch action {
+      case .allWindows: (DesktopModifier.control.rawValue, 0xff52)
+      case .showDesktop: (0xfe11, 0xffc8)
+      }
+    var data = Data()
+    data.appendKey(modifier, down: true)
+    data.appendStroke(key)
+    data.appendKey(modifier, down: false)
+    enqueue(.input(data))
   }
 
   func key(_ name: String) {

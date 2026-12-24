@@ -1,16 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
-import ai.okou.android.api.generated.workflows.WorkflowAccess
-import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
-import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
-import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
-import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.httpError
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab

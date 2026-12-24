@@ -11,6 +11,55 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.0](https://github.com/okou-ai/okou/compare/api-v3.114.5...api-v3.115.0) (2026-12-24)
+
+
+### Features
+
+* add svc:local-agent and local panel coding agent status and approvals ([#59411](https://github.com/okou-ai/okou/issues/59411)) ([945e959](https://github.com/okou-ai/okou/commit/945e959145ee75cf48a445d5e6e954ea2ecb4b11))
+* **core:** enable google oauth remediation by default for staff ([#59299](https://github.com/okou-ai/okou/issues/59299)) ([7ab5544](https://github.com/okou-ai/okou/commit/7ab55443324af910f55a8d68db618a5f49c02faa))
+* sort computers by recent personal access on web, ios and android ([#59347](https://github.com/okou-ai/okou/issues/59347)) ([f9b2694](https://github.com/okou-ai/okou/commit/f9b2694aa01582d64884694ea2eba8fd04e4841d))
+
+
+### Bug Fixes
+
+* **api:** drop redirect error option and ban it via eslint ([#59363](https://github.com/okou-ai/okou/issues/59363)) ([304d6dd](https://github.com/okou-ai/okou/commit/304d6dd662a0a5ccde39368dd8c4b63abe92580d))
+* **api:** exclude archived project replies before limiting unread chats ([#59446](https://github.com/okou-ai/okou/issues/59446)) ([75f1c48](https://github.com/okou-ai/okou/commit/75f1c483aa3694753a10b871ca97bca8fcd35c84))
+* **api:** expire old chat cursors before retention can skip replies ([#59463](https://github.com/okou-ai/okou/issues/59463)) ([22280db](https://github.com/okou-ai/okou/commit/22280db100dca0716ab7e4decedbc1d9281710cf))
+* **api:** isolate codex subscription usage by workspace and email ([#59360](https://github.com/okou-ai/okou/issues/59360)) ([5e4d1c3](https://github.com/okou-ai/okou/commit/5e4d1c38315412035d241ae4c132fc4c500b8981))
+* **api:** keep cancelled runs from disabling recurring workflows ([#59335](https://github.com/okou-ai/okou/issues/59335)) ([b43487c](https://github.com/okou-ai/okou/commit/b43487c636ca1e1b273b14c28eaeb59323468a89))
+* **api:** let the original runner finish after successful completion ([#59331](https://github.com/okou-ai/okou/issues/59331)) ([5ebe3c9](https://github.com/okou-ai/okou/commit/5ebe3c9878ed889fb16bd97f782e099aee9b9087))
+* **api:** make workflow schedule toggles idempotent ([#59387](https://github.com/okou-ai/okou/issues/59387)) ([210f799](https://github.com/okou-ai/okou/commit/210f799278aee8bc34f5a71e6d347c0674a3a5af))
+* **api:** preserve rescheduled one-time workflows while queued ([#59424](https://github.com/okou-ai/okou/issues/59424)) ([1a8846e](https://github.com/okou-ai/okou/commit/1a8846e5fe11513c30a2c555eb324ae942df72ab))
+* **api:** preserve the next run when retrying a recurring schedule edit ([#59445](https://github.com/okou-ai/okou/issues/59445)) ([01c9bcd](https://github.com/okou-ai/okou/commit/01c9bcd3f86d3442229bdf42c9b643fc79b2fd57))
+* **api:** require a compatible web client before recording audit host kinds ([#59399](https://github.com/okou-ai/okou/issues/59399)) ([5925f78](https://github.com/okou-ai/okou/commit/5925f787dcbdaa9cffe04ce261ec6a01c77a19c9))
+* **api:** title short chats from the first completed reply ([#59392](https://github.com/okou-ai/okou/issues/59392)) ([cf2a82d](https://github.com/okou-ai/okou/commit/cf2a82dc4ea264bc673d9f5fbbc7000a0cfcfa55))
+* **ccstate:** bind lazy reads to their owners and restrict api store creation ([#59332](https://github.com/okou-ai/okou/issues/59332)) ([1687e06](https://github.com/okou-ai/okou/commit/1687e06b1be43eb4a96f6d5e81f59a223fb18643))
+* **chat:** scope unread indicators to the requested project ([#59342](https://github.com/okou-ai/okou/issues/59342)) ([0a27ac0](https://github.com/okou-ai/okou/commit/0a27ac0a34b55f97d03b3ab8360741407e8d5e64))
+* **mail:** offer gmail access for remaining recipients after a partial bounce ([#59280](https://github.com/okou-ai/okou/issues/59280)) ([88bae31](https://github.com/okou-ai/okou/commit/88bae319a8fa4d00de0f157f01d3b1a2d0ae6165))
+* **workflows:** restore recap cards when creating workflows in chat ([#59341](https://github.com/okou-ai/okou/issues/59341)) ([d864106](https://github.com/okou-ai/okou/commit/d864106d51c44c0759d942db7ec9b130fb617b32))
+
+
+### Refactoring
+
+* remove redundant timeouts and make mcp deadline tests deterministic ([#59431](https://github.com/okou-ai/okou/issues/59431)) ([77708c9](https://github.com/okou-ai/okou/commit/77708c92ab62662bf7d06b39b9b82e141c0f5047))
+
+
+### Performance Improvements
+
+* **android:** right-size message artifact covers and computer drawables ([#59383](https://github.com/okou-ai/okou/issues/59383)) ([d2e6b0f](https://github.com/okou-ai/okou/commit/d2e6b0fa95e5032de3e219f54a3111071838434a))
+* **platform:** refresh run estimates and data exports over ably ([#59354](https://github.com/okou-ai/okou/issues/59354)) ([0b0efec](https://github.com/okou-ai/okou/commit/0b0efecbecb2f771e2f27a583cc1bb65fb039646))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.0
+    * @okouai/core bumped to 8.1033.0
+    * @okouai/db bumped to 3.53.0
+    * @okouai/pi-agent-runtime bumped to 1.59.56
+
 ## [3.114.5](https://github.com/okou-ai/okou/compare/api-v3.114.4...api-v3.114.5) (2026-12-24)
 
 

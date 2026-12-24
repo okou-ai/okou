@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3Template as GenerationTemplate
-import ai.okou.android.remotedevices.ChromeProfile
-import ai.okou.android.remotedevices.isComputerLabel
 import java.net.URI
 import java.net.URISyntaxException
 import kotlinx.serialization.SerialName
@@ -34,10 +32,17 @@ sealed interface ComposerMentionTarget {
     data class Computer(
         val deviceId: String,
         val nameSnapshot: String,
-        val chromeProfiles: List<ChromeProfile> = emptyList(),
+        val chromeProfiles: List<ComputerChromeProfile> = emptyList(),
     ) : Suggestion {
+        constructor(
+            reference: ComputerReference,
+        ) : this(reference.deviceId, reference.nameSnapshot, reference.chromeProfiles)
+
         override val title: String
             get() = nameSnapshot
+
+        fun toComputerReference(): ComputerReference =
+            ComputerReference(deviceId, nameSnapshot, chromeProfiles)
     }
 
     @Serializable
@@ -144,12 +149,7 @@ private fun String.hasValidMentionLength(maxCodePoints: Int) =
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
         is ComposerMentionTarget.Chat -> isStrictUuid(threadId) && titleSnapshot.isNotEmpty()
-        is ComposerMentionTarget.Computer ->
-            isStrictUuid(deviceId) &&
-                nameSnapshot.hasValidMentionLength(120) &&
-                nameSnapshot.isComputerLabel() &&
-                chromeProfiles.size <= 32 &&
-                chromeProfiles.all { it.valid }
+        is ComposerMentionTarget.Computer -> toComputerReference().isValid
         is ComposerMentionTarget.Project ->
             isStrictUuid(projectId) && nameSnapshot.hasValidMentionLength(120)
         is ComposerMentionTarget.Artifact -> isStrictUuid(artifactId) && titleSnapshot.isNotEmpty()
@@ -211,23 +211,21 @@ private fun JsonObject.isValidTemplate(): Boolean {
 
 // The serial names and fields of bound references match their message parts. Decode strictly
 // so a newer field (including a forwarded chat's runId) cannot disappear on the next save.
-internal fun JsonObject.mentionTarget(): ComposerMentionTarget? =
-    try {
-        val target = Json.decodeFromJsonElement<ComposerMentionTarget>(this)
-        // The contract omits an unscoped selection. An explicit empty list is malformed.
-        if (
-            target is ComposerMentionTarget.Computer &&
-                target.chromeProfiles.isEmpty() &&
-                "chromeProfiles" in this
-        )
-            null
-        else target.takeIf(ComposerMentionTarget::isValidMention)
+internal fun JsonObject.mentionTarget(): ComposerMentionTarget? {
+    if (stringField("type") == ComputerReferenceType) {
+        return decodeComputerReference()?.let(ComposerMentionTarget::Computer)
+    }
+    return try {
+        Json.decodeFromJsonElement<ComposerMentionTarget>(this)
+            .takeIf(ComposerMentionTarget::isValidMention)
     } catch (_: IllegalArgumentException) {
         null
     }
+}
 
 internal fun ComposerMentionTarget.messagePart() =
-    Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
+    if (this is ComposerMentionTarget.Computer) toComputerReference().toMessagePart()
+    else Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
 
 internal data class ComposerTextChange(val start: Int, val removed: String, val inserted: String)
 

@@ -1,25 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WORKFLOW_SHARED
-import ai.okou.android.connectors.ConnectedService
-import ai.okou.android.connectors.ConnectorBrowse
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.*
+import ai.okou.android.connectors.*
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.resolvePalette
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -226,8 +210,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         }
         val firstCard = tag("message_${first.id}").getUnclippedBoundsInRoot()
         fun secondCard() = tag("message_${second.id}").getUnclippedBoundsInRoot()
-        fun gapBefore(label: String) =
-            text(label).getUnclippedBoundsInRoot().top - secondCard().bottom
+        fun gapBefore(label: String) = text(label).bounds().top - secondCard().bottom
         assertEquals(8.dp, secondCard().top - firstCard.bottom)
         assertEquals(12.dp, gapBefore("Saved"))
         row.value = reply(first, second, recapEvent(4, "[Report](/artifacts/aaaaaaaaaa.pdf)"))
@@ -245,11 +228,8 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             }
         }
         fun gap() =
-            tag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
-                compose
-                    .onNodeWithTag("message_${row.value.message.id}")
-                    .getUnclippedBoundsInRoot()
-                    .bottom
+            tag("conversation_reply_actions").bounds().top -
+                compose.onNodeWithTag("message_${row.value.message.id}").bounds().bottom
         assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
         text("Saved").assertIsDisplayed()

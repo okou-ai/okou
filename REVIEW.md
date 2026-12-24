@@ -60,6 +60,31 @@ API and Platform tests must also follow [external behavior](docs/testing.md#exte
 Read the selected guide beyond its index.
 Do not load unrelated references merely because they share a parent directory.
 
+## Answer the Keyword Prompts
+
+[`docs/reviews/`](docs/reviews/) holds prompts for patterns that need judgment
+rather than lint. `scripts/review-prompts.mjs` greps the lines a PR adds and
+returns the prompts whose keywords appear. Run it for every PR that changes
+code. Use a checkout of the practice revision, never the PR branch, so that a PR
+cannot change its own review:
+
+```bash
+MERGE_BASE=$(gh api 'repos/okou-ai/okou/compare/<PRACTICE_SHA>...<HEAD_SHA>' --jq '.merge_base_commit.sha')
+REVIEW_CHECKOUT=$(mktemp -d)
+git init --quiet "$REVIEW_CHECKOUT"
+git -C "$REVIEW_CHECKOUT" remote add origin https://github.com/okou-ai/okou.git
+git -C "$REVIEW_CHECKOUT" sparse-checkout set docs scripts
+git -C "$REVIEW_CHECKOUT" fetch --quiet --depth 1 --filter=blob:none origin <PRACTICE_SHA> "$MERGE_BASE" <HEAD_SHA>
+git -C "$REVIEW_CHECKOUT" checkout --quiet <PRACTICE_SHA>
+node "$REVIEW_CHECKOUT/scripts/review-prompts.mjs" "$MERGE_BASE" <HEAD_SHA>
+```
+
+The script prints one file path per matched prompt, or nothing. Read every file
+and check each line it lists. A match only says where to look: report a finding
+when the code violates the prompt, and otherwise state briefly in the review why
+the match is acceptable. If the script fails, include its error in the review
+instead of treating the prompts as passed. Run it again when HEAD changes.
+
 ## Review Gates
 
 ### Documentation Scope
@@ -115,12 +140,11 @@ For changed browser UI interactions, apply the
   ownership. Preserve legitimate cancellation; verify the destination of a
   focus handoff and default focus return for ordinary dismissal.
 - Evidence covers the applicable behavior: keyboard activation/navigation,
-  Escape and focus return, IME confirmation, modifier-key links and
-  disabled/loading states. Apply the existing coverage requirements to the
-  affected behavior, reusing adequate tests and adding focused regressions
-  where needed. Record test or preview evidence and material gaps; synthetic
-  IME events do not establish real input-method behavior, and green CI alone
-  does not establish browser interaction correctness.
+  Escape and focus return, modifier-key links and disabled/loading states.
+  Apply the existing coverage requirements to the affected behavior, reusing
+  adequate tests and adding focused regressions where needed. Record test or
+  preview evidence and material gaps; green CI alone does not establish
+  browser interaction correctness.
 
 ### Persisted Data and Compatibility
 

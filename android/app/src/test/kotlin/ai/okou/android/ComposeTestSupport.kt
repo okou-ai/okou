@@ -4,15 +4,7 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceEntryModels
-import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListScreen
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatManagement
-import ai.okou.android.chat.ChatManagementPanel
-import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ForYouEntry
-import ai.okou.android.chat.ProjectExpansionModel
+import ai.okou.android.chat.*
 import ai.okou.android.push.NotificationDestination
 import android.app.Application
 import android.content.ClipboardManager
@@ -46,11 +38,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -74,19 +62,11 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -233,6 +213,19 @@ internal interface ComposeRuleFixture {
     fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
     fun assertDisplayed(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
+
+    fun assertDisplayedWithout(visible: String, vararg absent: String) {
+        text(visible).assertIsDisplayed()
+        assertMissing(*absent)
+    }
+
+    fun assertDisplayedWithout(
+        visible: SemanticsNodeInteraction,
+        vararg absent: SemanticsNodeInteraction,
+    ) {
+        visible.assertIsDisplayed()
+        assertMissing(*absent)
+    }
 
     fun SemanticsNodeInteraction.clickAndSettle() {
         performClick()
@@ -615,6 +608,8 @@ internal fun SemanticsNodeInteraction.copyTable() {
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
 
+internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
+
 internal fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
@@ -827,7 +822,6 @@ internal fun dispatchImeInsets(
     decorView: View,
     imeHeightPx: Int,
     visible: Boolean = imeHeightPx > 0,
-    statusBarHeightPx: Int? = null,
     preserveExisting: Boolean = false,
 ) {
     val ime = WindowInsets.Type.ime()
@@ -837,12 +831,6 @@ internal fun dispatchImeInsets(
         } else {
             WindowInsets.Builder()
         }
-    if (statusBarHeightPx != null) {
-        val statusBars = WindowInsets.Type.statusBars()
-        builder
-            .setInsets(statusBars, Insets.of(0, statusBarHeightPx, 0, 0))
-            .setVisible(statusBars, statusBarHeightPx > 0)
-    }
     val insets =
         builder.setInsets(ime, Insets.of(0, 0, 0, imeHeightPx)).setVisible(ime, visible).build()
     decorView.dispatchApplyWindowInsets(insets)
@@ -869,7 +857,7 @@ internal fun assertColorClose(
 ) = assertTrue(message, isColorClose(actual, expected, tolerance))
 
 internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
-    val pixels = row.captureToImage().toPixelMap()
+    val pixels = row.pixels()
     val x = pixels.width / 2
     assertColorClose(pixels[x, 0], surface)
     assertColorClose(pixels[x, 2], surface)

@@ -1,21 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.OkouTypography
-import ai.okou.android.TestBrowser
-import ai.okou.android.assertMissing
-import ai.okou.android.hasTableCopy
-import ai.okou.android.remotedevices.ChromeProfile
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.textLayoutResult
+import ai.okou.android.*
 import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +9,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -41,9 +22,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -202,22 +181,18 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             }
             val list = "conversation_share_review_content"
             val preview = "conversation_html_preview"
-            waitTag(list)
-            tag(list).performScrollToKey(prompt.id)
+            awaitTagNode(list).performScrollToKey(prompt.id)
             text(example).assertIsDisplayed()
             tag(list).performScrollToKey(reply.id)
             waitTag(preview)
             val visual = tag(preview).assertHasNoClickAction().getUnclippedBoundsInRoot()
             assertTrue(text("Before").getUnclippedBoundsInRoot().bottom <= visual.top)
             assertTrue(
-                visual.bottom <=
-                    text("After").assertHasNoClickAction().getUnclippedBoundsInRoot().top,
+                visual.bottom <= text("After").assertHasNoClickAction().bounds().top,
             )
-            text("<p>Code</p>").assertIsDisplayed()
-            partialText(html).assertDoesNotExist()
+            assertDisplayedWithout(text("<p>Code</p>"), partialText(html))
             compose.runOnIdle { host = null }
-            text(html).assertIsDisplayed()
-            tag(preview).assertDoesNotExist()
+            assertDisplayedWithout(text(html), tag(preview))
             compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
             waitTag("conversation_code_card")
             partialText(html).assertIsDisplayed()
@@ -334,8 +309,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             }
         }
         val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        text("Review Artifact spec.md before release").assertIsDisplayed()
-        text("spec.md").assertDoesNotExist()
+        assertDisplayedWithout("Review Artifact spec.md before release", "spec.md")
         assertStyledText("Reference", type.bodySmall.fontSize, palette.onSurfaceVariant)
         assertStyledText("brief.pdf", type.bodyMedium.fontSize, palette.onSurfaceVariant)
         assertEquals(
@@ -369,7 +343,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
                         HistoryInlineReference.Computer(
                             CHAT_PERSONAL,
                             listOf(
-                                ChromeProfile(CHAT_PERSONAL, "Private profile"),
+                                ComputerChromeProfile(CHAT_PERSONAL, "Private profile"),
                             ),
                         ),
                     ),
@@ -621,7 +595,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         val row = tag("conversation_share_choice_focus-choice")
         val outlineY = with(compose.density) { 2.dp.roundToPx() }
         fun assertOutlineColor(expected: Color) {
-            val pixels = row.captureToImage().toPixelMap()
+            val pixels = row.pixels()
             val actual = pixels[pixels.width / 2, outlineY]
             val tolerance = 1.01f / 255f
             assertTrue(
@@ -660,8 +634,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
         browser.assertCustomTab("https://debug.okou.ai/runs/$SAMPLE_RUN_ID")
         assertEquals(0, unavailableCount)
         compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
-        button.performClick()
-        text("View run logs").performClick()
+        clickThrough(button, text("View run logs"))
         assertEquals(1, unavailableCount)
     }
 

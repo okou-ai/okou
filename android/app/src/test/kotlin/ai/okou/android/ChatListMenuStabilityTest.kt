@@ -4,20 +4,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceChats
-import ai.okou.android.chat.ChatCacheStore
-import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatPinOrderLock
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.chat.EditorPanel
-import ai.okou.android.chat.ProjectListUiState
-import ai.okou.android.chat.ProvisionalChat
-import ai.okou.android.chat.chatStatusChoices
-import ai.okou.android.chat.openChatCache
+import ai.okou.android.chat.*
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import androidx.compose.foundation.layout.Row
@@ -34,18 +21,13 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -420,7 +402,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
-    private fun assertIdleEmpty(message: String, values: List<*>) = compose.runOnIdle {
+    private fun assertIdleEmpty(message: String, values: List<*>) = onIdle {
         assertTrue("$message $values", values.isEmpty())
     }
 
@@ -1023,11 +1005,9 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         setChatListContent(uiState)
         longClickChat(MENU_CHAT_A)
         text("Manage chat").performClick()
-        assertDisplayed("Rename")
-        assertMissing("Status")
+        assertDisplayedWithout("Rename", "Status")
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
-        assertDisplayed("Rename")
-        assertMissing("Status")
+        assertDisplayedWithout("Rename", "Status")
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
         assertDisplayed("Status")
     }
@@ -1437,11 +1417,9 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val state = mutableStateOf(networkList())
         val filters = mutableListOf<ChatListFilter>()
         setChatListContent(state, selectFilter = { filters += it })
-        text("Your chats will appear here.").assertIsDisplayed()
-        text("Show archived chats").assertDoesNotExist()
+        assertDisplayedWithout("Your chats will appear here.", "Show archived chats")
         state.setOnIdle(networkList(chat(MENU_CHAT_A, "Old", archived = true)))
-        text("Your inbox is empty").assertIsDisplayed()
-        text("Your chats will appear here.").assertDoesNotExist()
+        assertDisplayedWithout("Your inbox is empty", "Your chats will appear here.")
         text("Show archived chats").performClick()
         compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
     }
@@ -1541,7 +1519,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         durationMillis: Long? = null,
     ) = swipeHorizontal(1f, distance, durationMillis)
 
-    protected fun <T> MutableState<T>.setOnIdle(newValue: T): Unit = compose.runOnIdle {
+    protected fun <T> MutableState<T>.setOnIdle(newValue: T): Unit = onIdle {
         value = newValue
     }
 
@@ -1694,7 +1672,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
                     val start = Offset(centerX, (headerTop + 4.dp).toPx())
                     swipe(start, start + Offset(96.dp.toPx(), 0f), durationMillis = 48)
                 }
-                compose.runOnIdle {
+                onIdle {
                     assertTrue("Departing header opened $destinations", destinations.isEmpty())
                 }
                 header.assertDoesNotExist()
@@ -1762,8 +1740,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
         val outgoing = chatNode(MENU_CHAT_A)
         val neighbor = chatNode(MENU_CHAT_B)
         if (scrollToPin) {
-            val list = chatList().performScrollToIndex(2)
-            assertEquals(list.bounds().top, outgoing.bounds().top)
+            assertEquals(chatList().performScrollToIndex(2).bounds().top, outgoing.bounds().top)
         }
         val outgoingBounds = outgoing.bounds()
         val originalTop = neighbor.bounds().top
@@ -1796,7 +1773,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             swipeAndTrackNextRow(first = MENU_CHAT_C, interruptAt = 5) { advance ->
                 second.swipeLeft(durationMillis = 48)
                 advance(framesBeforeRollback)
-                compose.runOnIdle {
+                onIdle {
                     state.setArchived(MENU_CHAT_C, initial.filter == ChatListFilter.Archived)
                 }
             }

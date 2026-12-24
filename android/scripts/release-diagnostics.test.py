@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import signal
 import subprocess
 import sys
@@ -162,6 +163,61 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                  ):
                 main(str(root / "app.apk"), str(mapping))
 
+    def test_retrofit_play_channel_checks_aab_dex_and_rejects_banking_api(self):
+        module = runpy.run_path(str(SCRIPTS / "check-release-api.py"))
+        main = module["main"]
+        play_services = module["PLAY_SERVICES"]
+        self.assertNotIn(module["BANKING_SERVICE"], play_services)
+        self.assertEqual(len(play_services), len(module["SERVICES"]) - 1)
+        suspend = """
+.method public abstract a(Lc;)Ljava/lang/Object;
+    .annotation system Ldalvik/annotation/Signature;
+        value = { "(Lc<", "-", "Lr<", "Litem;", ">;>;)", "Ljava/lang/Object;" }
+    .end annotation
+    .annotation runtime Lx;
+        value = "/api/items"
+    .end annotation
+.end method
+"""
+        mapping_lines = [
+            *(f"{service} -> p.{letter}:" for service, letter in zip(play_services, "abcdefghi", strict=True)),
+            "retrofit2.Response -> r:",
+            "retrofit2.Call -> call:",
+            "retrofit2.http.GET -> x:",
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mapping = root / "play-mapping.txt"
+            mapping.write_text("\n".join(mapping_lines) + "\n", encoding="utf-8")
+            aab = root / "tested-app.aab"
+            with zipfile.ZipFile(aab, "w") as archive:
+                archive.writestr("base/dex/classes.dex", b"dex-1")
+                archive.writestr("base/dex/classes2.dex", b"dex-2")
+            inspected = []
+            seen_dex = []
+
+            def fake_analyzer(argv, text):
+                self.assertTrue(text)
+                inspected.append(argv[4])
+                with zipfile.ZipFile(argv[5]) as temp_apk:
+                    seen_dex.append(sorted(temp_apk.namelist()))
+                return suspend
+
+            with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
+                 mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
+                main(str(aab), str(mapping), channel="play")
+            self.assertEqual(inspected, [f"p.{letter}" for letter in "abcdefghi"])
+            self.assertEqual(seen_dex[0], ["classes.dex", "classes2.dex"])
+
+            # Fail closed if BankingApi leaks into the Play mapping.
+            mapping.write_text(
+                "\n".join(mapping_lines + [f"{module['BANKING_SERVICE']} -> p.z:"]) + "\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
+                 self.assertRaisesRegex(ValueError, "Unexpected Play-excluded Retrofit service.*BankingApi"):
+                main(str(aab), str(mapping), channel="play")
+
     def test_release_smoke_requires_app_owned_auth_surface(self):
         smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
 
@@ -274,6 +330,210 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                     "observedSurface": "mandatory-update",
                     "minimumSupportedVersion": minimum,
                 })
+
+    def test_play_required_update_datastore_codec_and_launch_surface(self):
+        import base64
+        smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
+        version = "0.213.2"
+        encoded = smoke["encode_play_blocked_version"](version)
+        self.assertEqual(smoke["decode_play_blocked_version"](encoded), version)
+        self.assertIsNone(smoke["decode_play_blocked_version"](b"\xff\xff"))
+
+        run_launch = smoke["run_launch"]
+        hierarchy = f"""<hierarchy>
+          <node package="ai.okou.android" text="Update Okou to continue"/>
+          <node package="ai.okou.android" text="Installed"/>
+          <node package="ai.okou.android" text="{version}"/>
+        </hierarchy>"""
+
+        def check_once(_emulator, check, description, _seconds):
+            if not check():
+                self.fail(f"Unexpected timeout waiting for {description}")
+
+        def device(*args, **_options):
+            if args[:2] == ("exec-out", "cat"):
+                output = hierarchy
+            elif args[:4] == ("shell", "su", "0", "base64"):
+                self.assertTrue(args[-1].endswith("/no_backup/play-updates.preferences_pb"))
+                output = base64.b64encode(encoded).decode("ascii") + "\n"
+            elif args[:3] == ("shell", "am", "start"):
+                output = "Status: ok"
+            else:
+                output = ""
+            return subprocess.CompletedProcess(args, 0, output, "")
+
+        run_launch.__globals__["wait_until"] = check_once
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary) / "required-update"
+            run_launch(
+                device, None, evidence, "mandatory update", (), "ai.okou.android/.MainActivity",
+                version, expected_required=True, channel="play",
+            )
+            self.assertEqual(json.loads((evidence / "launch-outcome.json").read_text()), {
+                "testedVersion": version,
+                "expectedSurface": "mandatory-update",
+                "observedSurface": "mandatory-update",
+                "minimumSupportedVersion": None,
+            })
+
+    def test_verify_all_classes_enforces_abort_flag_restores_prop_and_fails_closed(self):
+        smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
+        verify = smoke["verify_all_classes"]
+        cases = [
+            ("pass-empty-prev", ""),
+            ("pass-multi-prev", "existing-flag --other"),
+            ("rejected", "existing-flag"),
+            ("compile-fail", "existing-flag"),
+            ("missing-flag-proof", "existing-flag"),
+            ("wrong-package-proof", "existing-flag"),
+            ("reused-input-vdex", "existing-flag"),
+            ("missing-marker", "existing-flag"),
+            ("setprop-ignored", "existing-flag"),
+        ]
+
+        for mode, initial_prop in cases:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temporary:
+                artifacts = Path(temporary)
+                prop = initial_prop
+                setprop_history = []
+                marker_seen = []
+                commands = []
+
+                def device(*args, **_options):
+                    nonlocal prop
+                    commands.append(args)
+                    if args == ("shell", "getprop", "dalvik.vm.dex2oat-flags"):
+                        return subprocess.CompletedProcess(args, 0, prop + "\n", "")
+                    if args[:4] == ("shell", "su", "0", "setprop") and args[4] == "dalvik.vm.dex2oat-flags":
+                        raw_arg = args[5]
+                        setprop_history.append(raw_arg)
+                        parsed = shlex.split(raw_arg)
+                        self.assertEqual(len(parsed), 1, f"Expected single shell-quoted arg, got {raw_arg!r}")
+                        if mode != "setprop-ignored":
+                            prop = parsed[0]
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    if args == ("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"):
+                        return subprocess.CompletedProcess(args, 0, "Freed 655152 bytes\n", "")
+                    if args[:3] == ("shell", "log", "-t"):
+                        marker_seen.append(args[4])
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    if args == ("shell", "cmd", "package", "compile", "-m", "verify", "-f", "ai.okou.android"):
+                        if mode == "compile-fail":
+                            return subprocess.CompletedProcess(args, 1, "Failure\n", "dex2oat exited 1\n")
+                        return subprocess.CompletedProcess(args, 0, "Success\n", "")
+                    if args[:1] == ("logcat",):
+                        marker = marker_seen[-1]
+                        lines = [
+                            "12-24 10:00:00.000 100 100 I artd: Running dex2oat: "
+                            "--compiler-filter=verify --abort-on-hard-verifier-error "
+                            "--comments=app-name:ai.okou.android,app-version-name:0.0.1",
+                        ]
+                        if mode != "missing-marker":
+                            lines.append(f"12-24 10:00:01.000 100 100 I OkouReleaseSmoke: {marker}")
+                        if mode == "missing-flag-proof":
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--compiler-filter=verify --comments=app-name:ai.okou.android"
+                            )
+                        elif mode == "wrong-package-proof":
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--compiler-filter=verify --abort-on-hard-verifier-error "
+                                "--comments=app-name:com.other.app"
+                            )
+                        elif mode == "reused-input-vdex":
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--input-vdex-fd=13 --compiler-filter=verify --abort-on-hard-verifier-error "
+                                "--comments=app-name:ai.okou.android"
+                            )
+                        else:
+                            lines.append(
+                                "12-24 10:00:02.000 100 100 I artd: Running dex2oat: "
+                                "--compiler-filter=verify --abort-on-hard-verifier-error "
+                                "--comments=app-name:ai.okou.android"
+                            )
+                        if mode == "rejected":
+                            lines.append("12-24 10:00:02.100 101 101 W dex2oat64: Verifier rejected class uz1: bad")
+                        return subprocess.CompletedProcess(args, 0, "\n".join(lines) + "\n", "")
+                    raise AssertionError(f"Unexpected adb call: {args}")
+
+                if mode.startswith("pass-"):
+                    verify(device, artifacts)
+                    self.assertIn("--abort-on-hard-verifier-error", (artifacts / "art-verify.txt").read_text())
+                    delete_idx = commands.index(("shell", "cmd", "package", "delete-dexopt", "ai.okou.android"))
+                    compile_idx = commands.index(("shell", "cmd", "package", "compile", "-m", "verify", "-f", "ai.okou.android"))
+                    self.assertLess(delete_idx, compile_idx)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        verify(device, artifacts)
+                expected_target = f"{initial_prop} --abort-on-hard-verifier-error".strip()
+                self.assertEqual(setprop_history[0], shlex.quote(expected_target))
+                self.assertEqual(setprop_history[-1], shlex.quote(initial_prop))
+                if mode != "setprop-ignored":
+                    self.assertEqual(prop, initial_prop)
+
+    def test_install_package_builds_and_installs_device_matched_play_splits(self):
+        smoke = runpy.run_path(str(SCRIPTS / "release-smoke.py"))
+        install = smoke["install_package"]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            aab = root / "tested-app.aab"
+            aab.write_bytes(b"aab")
+            installed = []
+            observed_pass_paths = []
+
+            def device(*args, **_options):
+                if args == ("shell", "getprop", "ro.product.cpu.abilist"):
+                    return subprocess.CompletedProcess(args, 0, "x86_64,arm64-v8a\n", "")
+                if args == ("shell", "getprop", "ro.build.version.sdk"):
+                    return subprocess.CompletedProcess(args, 0, "35\n", "")
+                if args == ("shell", "getprop", "ro.sf.lcd_density"):
+                    return subprocess.CompletedProcess(args, 0, "420\n", "")
+                if args == ("shell", "getprop", "persist.sys.locale"):
+                    return subprocess.CompletedProcess(args, 0, "en-US\n", "")
+                if args[0] == "install-multiple":
+                    installed.extend(Path(p).name for p in args[1:])
+                    return subprocess.CompletedProcess(args, 0, "Success\n", "")
+                raise AssertionError(f"Unexpected adb call: {args}")
+
+            def fake_bundletool(argv, **_options):
+                self.assertEqual(argv[:4], ["java", "-jar", str(root / "bundletool.jar"), "build-apks"])
+                out_arg = next(a for a in argv if a.startswith("--output="))
+                spec_arg = next(a for a in argv if a.startswith("--device-spec="))
+                ks_pass_arg = next(a for a in argv if a.startswith("--ks-pass="))
+                key_pass_arg = next(a for a in argv if a.startswith("--key-pass="))
+                self.assertTrue(ks_pass_arg.startswith("--ks-pass=file:"), ks_pass_arg)
+                self.assertTrue(key_pass_arg.startswith("--key-pass=file:"), key_pass_arg)
+                self.assertNotIn("secret", " ".join(argv))
+                pass_file = Path(ks_pass_arg.removeprefix("--ks-pass=file:"))
+                self.assertEqual(pass_file, Path(key_pass_arg.removeprefix("--key-pass=file:")))
+                self.assertEqual(pass_file.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(pass_file.read_text(encoding="utf-8"), "secret\n")
+                observed_pass_paths.append(pass_file)
+                spec = json.loads(Path(spec_arg.split("=", 1)[1]).read_text())
+                self.assertEqual(spec["supportedAbis"], ["x86_64", "arm64-v8a"])
+                self.assertEqual(spec["screenDensity"], 420)
+                self.assertEqual(spec["sdkVersion"], 35)
+                with zipfile.ZipFile(out_arg.split("=", 1)[1], "w") as apks:
+                    apks.writestr("splits/base-master.apk", b"base")
+                    apks.writestr("splits/base-x86_64.apk", b"x86_64")
+                    apks.writestr("splits/base-xxhdpi.apk", b"xxhdpi")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            with mock.patch.dict(os.environ, OKOU_RELEASE_KEYSTORE_PASSWORD="secret"), \
+                 mock.patch.object(subprocess, "run", side_effect=fake_bundletool):
+                install(
+                    device, aab, root,
+                    bundletool=root / "bundletool.jar",
+                    keystore=root / "test.p12",
+                    key_alias="release-test",
+                )
+            self.assertEqual(len(observed_pass_paths), 1)
+            self.assertFalse(observed_pass_paths[0].exists())
+            self.assertEqual(installed, ["base-master.apk", "base-x86_64.apk", "base-xxhdpi.apk"])
+            splits_json = json.loads((root / "installed-splits.json").read_text())
+            self.assertEqual([entry["name"] for entry in splits_json], installed)
 
     def test_release_smoke_leaves_a_competing_emulator_untouched(self):
         with tempfile.TemporaryDirectory() as temporary:

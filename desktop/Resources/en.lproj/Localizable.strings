@@ -56,3 +56,12 @@
 "Retry update" = "Retry update";
 "Download latest" = "Download latest";
 "Okou will finish any running command, then update and restart automatically." = "Okou will finish any running command, then update and restart automatically.";
+"Coding Agents" = "Coding Agents";
+"Manage Coding Agents" = "Manage Coding Agents";
+"Update" = "Update";
+"Disable" = "Disable";
+"Re-check" = "Re-check";
+"%@ · Live status and approvals in Okou." = "%@ · Live status and approvals in Okou.";
+"Update %@ to sync status and approve requests from Okou." = "Update %@ to sync status and approve requests from Okou.";
+"Sync %@ status and approve permission requests from Okou." = "Sync %@ status and approve permission requests from Okou.";
+"Codex may ask you to approve Okou once next time it starts." = "Codex may ask you to approve Okou once next time it starts.";

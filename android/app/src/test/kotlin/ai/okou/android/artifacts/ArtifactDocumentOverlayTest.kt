@@ -1,39 +1,14 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.InlineImageFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.markContentReadStart
-import ai.okou.android.own
-import ai.okou.android.releaseLatches
-import ai.okou.android.runStep
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.testPngBytes
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withCheckedActivities
-import ai.okou.android.withViewModelStore
 import android.content.Intent
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -44,15 +19,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -73,16 +41,11 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.ByteString
@@ -549,7 +512,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 )
         }
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        fun launch(onFailure: (() -> Unit)? = null) = compose.runOnIdle {
+        fun launch(onFailure: (() -> Unit)? = null) = onIdle {
             focus.launch(compose.activity, url, onLaunchFailure = onFailure)
         }
         launch()

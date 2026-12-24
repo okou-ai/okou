@@ -1,32 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.ComposerWorkflowApiFixture
-import ai.okou.android.SettingsSheet
+import ai.okou.android.*
 import ai.okou.android.api.httpError
-import ai.okou.android.jsonResponse
-import ai.okou.android.setOkouContent
-import ai.okou.android.testModel
-import ai.okou.android.waitMainIdle
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowService
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
-import ai.okou.android.workflows.WorkflowModel
-import ai.okou.android.workflows.WorkflowRepository
+import ai.okou.android.workflows.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.*
 import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -39,19 +23,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.File
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -110,7 +84,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             position.requestScrollToItem(1)
         }
         assertDisplayed("/check-2")
-        compose.runOnIdle {
+        onIdle {
             skills = ComposerSkills.Loaded(rows.drop(1))
         }
         assertDisplayed("/check-2")
@@ -155,8 +129,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             val updated = beta.copy(displayName = "New title")
             picker.refresh(listOf(updated, item("gamma")), emptyList())
             assertMissing("/deploy-alpha")
-            assertDisplayed("/deploy-beta")
-            assertMissing("New title", "/deploy-gamma")
+            assertDisplayedWithout("/deploy-beta", "New title", "/deploy-gamma")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-gamma"), 5_000)
             assertDisplayed("New title")
@@ -182,8 +155,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     fun reopeningTheSameQueryAdoptsTheRefreshedCatalog() =
         withPicker(alpha) { picker ->
             picker.refresh(listOf(alpha, beta), listOf(beta.id))
-            assertDisplayed("/deploy-alpha")
-            assertMissing("/deploy-beta")
+            assertDisplayedWithout("/deploy-alpha", "/deploy-beta")
             compose.runOnIdle { picker.visible = false }
             assertMissing("/deploy-alpha")
             compose.runOnIdle { picker.visible = true }
@@ -208,8 +180,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         withPicker() { picker ->
             assertDisplayed("No workflows available")
             picker.refresh(listOf(alpha), emptyList())
-            assertDisplayed("No workflows available")
-            assertMissing("/deploy-alpha")
+            assertDisplayedWithout("No workflows available", "/deploy-alpha")
             tag("composer-workflow-search").performClick().performTextInput("deploy")
             waitExists(hasText("/deploy-alpha"), 5_000)
         }
@@ -258,8 +229,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                 picker.catalog = picker.newCatalog()
             }
             picker.awaitIdle()
-            assertDisplayed("/deploy-beta")
-            assertMissing("/deploy-alpha")
+            assertDisplayedWithout("/deploy-beta", "/deploy-alpha")
             // Replace a usable owner too: the current query must not retain beta.
             compose.runOnIdle {
                 picker.rows = listOf(alpha)
@@ -267,8 +237,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
             picker.awaitIdle()
             assertEquals(listOf(alpha), picker.catalog.state.value.snapshot?.workflows)
-            assertDisplayed("/deploy-alpha")
-            assertMissing("/deploy-beta")
+            assertDisplayedWithout("/deploy-alpha", "/deploy-beta")
         }
 
     @Test
@@ -337,8 +306,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                     it.displayName == "Review changes"
                 } == true
             }
-            assertDisplayed("After")
-            assertMissing("Before")
+            assertDisplayedWithout("After", "Before")
             tag("message_input").performTextInput("review")
             waitExists(hasText("Review changes") and hasText("Review the current changes"), 5_000)
         }
@@ -517,7 +485,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     private fun promoteReview(model: ChatComposerModel) {
         // An earlier accepted send can change the recent ordering during this visit.
         val catalog = checkNotNull(model.workflowCatalog)
-        compose.runOnIdle {
+        onIdle {
             catalog.accepted(wireMessage(listOf(textDraftPart("/review-changes"))))
         }
         waitMainIdle(5_000) {

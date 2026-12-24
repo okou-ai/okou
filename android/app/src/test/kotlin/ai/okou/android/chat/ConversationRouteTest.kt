@@ -1,40 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.LatchGate
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SettledRunUsage
-import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
-import ai.okou.android.bounds
-import ai.okou.android.clipboardManager
-import ai.okou.android.completedEventWire
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.displayedBounds
-import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.waitThroughRetries
-import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -46,7 +20,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
@@ -57,17 +30,12 @@ import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -595,7 +563,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         // The jump control is the flat floating surface shared with the chat's floating controls.
         val okou = okouColors(dark = false)
         fun assertJumpSurface() {
-            val pixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
+            val pixels = jump.assertIsDisplayed().pixels()
             assertEquals(okou.floatingControl, pixels[pixels.width / 2, pixels.height / 6])
             // No outline: the fill runs to the circle's edge.
             assertEquals(okou.floatingControl, pixels[pixels.width / 2, 2])
@@ -709,14 +677,15 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstReplyPreservesTheMessageUnderAnActiveDrag() {
         val received = AtomicInteger(12)
         val model = openScrollHistory(received)
-        fun animatedAvatarCount() = onIdle {
+        fun imageViewCount() = onIdle {
             (compose.activity.window.decorView as ViewGroup)
                 .descendants
                 .filterIsInstance<ImageView>()
-                .count { it.drawable is AnimatedVectorDrawable }
+                .count()
         }
         val readCount = fixture.readRequests.get()
         val conversation = tag("conversation")
@@ -726,11 +695,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             withActiveDrag(conversation) {
                 val reading = anchor.bounds()
                 assertTrue(reading.bottom > latest.bottom)
-                assertEquals(1, animatedAvatarCount())
+                assertEquals(0, imageViewCount())
                 receiveFirstReply(model, received)
                 assertEquals(reading, anchor.bounds())
-                // The newest answer's avatar keeps moving after its run ends.
-                assertEquals(1, animatedAvatarCount())
+                assertEquals(0, imageViewCount())
                 conversation.performTouchInput { moveBy(Offset(x = 0f, y = 4.dp.toPx())) }
                 val moved = anchor.bounds()
                 assertEquals(4f, (moved.bottom - reading.bottom).value, 1f)
@@ -738,9 +706,23 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             }
         assertEquals(afterDrag, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
-        tag("conversation_jump").performClick()
-        assertDisplayed("The first reply")
-        awaitReadAcknowledgment(model, readCount + 1)
+        compose.runWithManualClock {
+            tag("conversation_jump").performClick()
+            advanceAndSettle(400)
+            assertDisplayed("The first reply")
+            awaitReadAcknowledgment(model, readCount + 1)
+            assertEquals(0, imageViewCount())
+            val replyAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag(messageTag(13)))
+                    .assertIsDisplayed()
+            val settledStart = replyAvatar.pixels().buffer.copyOf()
+            advanceAndSettle(2_000)
+            val settledAfter = replyAvatar.pixels().buffer
+            assertFalse(
+                "Expected the newest answer's avatar to keep moving after its run ends",
+                settledStart.contentEquals(settledAfter),
+            )
+        }
     }
 
     @Test

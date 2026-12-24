@@ -18,6 +18,7 @@ import {
   DropdownMenuCheckboxItemIndicator,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  TooltipHint,
   cn,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
@@ -562,7 +563,7 @@ export function RemoteDesktop({
         {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-on-filled"
           >
             {t(($) => {
               if (catalog.selected) {
@@ -630,17 +631,22 @@ export function RemotePanelActions({
   return (
     <>
       {href && (
-        <a
-          className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={popoutLabel}
-          title={popoutLabel}
-          onClick={onClose}
+        <TooltipHint
+          render={
+            <a
+              className={buttonVariants({ variant: "quiet", size: "icon-sm" })}
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={popoutLabel}
+              onClick={onClose}
+            >
+              <ExternalLink size={16} />
+            </a>
+          }
         >
-          <ExternalLink size={16} />
-        </a>
+          {popoutLabel}
+        </TooltipHint>
       )}
       <Button
         showTooltip

@@ -64,7 +64,9 @@ export function arrangeNativePage(
   context.mocks.api(browserContract.takeOver, ({ respond }) => {
     return respond(200, {});
   });
-  context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+  const heartbeat = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
+    await heartbeat.promise;
     return respond(200, { browser: viewer.browser });
   });
   return {

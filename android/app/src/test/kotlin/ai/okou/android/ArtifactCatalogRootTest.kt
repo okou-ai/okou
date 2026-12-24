@@ -1,26 +1,13 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogFailure
-import ai.okou.android.artifacts.ArtifactCatalogSearchDebounceMillis
-import ai.okou.android.artifacts.ArtifactCatalogState
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPage
-import ai.okou.android.artifacts.ArtifactPreviewEdge
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.artifacts.ConfirmedArtifactCatalog
-import ai.okou.android.artifacts.ConfirmedWorkflowResources
-import ai.okou.android.artifacts.WorkflowResource
+import ai.okou.android.artifacts.*
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConversationHistorySync
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.okouStyle
 import ai.okou.android.state.SavedStatePolicy
 import android.app.Activity
@@ -37,25 +24,18 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
@@ -157,7 +137,7 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     protected fun loadedWebsiteUrl(): String? = websiteView()?.let { shadowOf(it).lastLoadedUrl }
 
-    protected fun websiteView(): WebView? = compose.runOnIdle {
+    protected fun websiteView(): WebView? = onIdle {
         compose.activity.window.decorView.website()
     }
 
@@ -208,8 +188,7 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
     }
 
     protected fun openArtifactActions() {
-        val control = toolbarMore()
-        awaitMatch(control).performClick()
+        awaitMatch(toolbarMore()).performClick()
     }
 
     protected fun closeArtifactActions() {
@@ -1147,7 +1126,7 @@ internal class ArtifactCatalogPreviewReturnRootTest : ArtifactCatalogRootTestFix
         val row = node(row(fixture.image.title))
         val bounds = row.bounds()
         fun thumbnailColor(): Int {
-            val image = row.captureToImage().toPixelMap()
+            val image = row.pixels()
             return with(compose.density) { image[36.dp.roundToPx(), 36.dp.roundToPx()].toArgb() }
         }
         releaseLatches(requestGate.release) {
@@ -1897,8 +1876,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         val (_, respond) =
             openSeededWithFailedRefresh(fixture, emptyList(), ageMinutes = 9) {
                 awaitText(empty)
-                art.assertIsDisplayed()
-                desc("Syncing chat resources").assertDoesNotExist()
+                assertDisplayedWithout(art, desc("Syncing chat resources"))
                 assertFalse(hasSkeletons())
             }
         awaitText(REFRESH_FAILURE)
@@ -2001,8 +1979,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             realtime.invalidate()
             waitTextGone(command)
             list.performScrollToNode(hasText("Slack"))
-            assertDisplayed("Slack")
-            assertMissing("Previously triggered workflows")
+            assertDisplayedWithout("Slack", "Previously triggered workflows")
         }
     }
 
@@ -2089,8 +2066,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             waitExists(hasText(workflowFailure) and host, 8_000)
             releaseArtifacts.countDown()
             waitIdle(8_000) { catalog.value.refreshFailure != null }
-            text(workflowFailure).assertIsDisplayed()
-            text(REFRESH_FAILURE).assertDoesNotExist()
+            assertDisplayedWithout(text(workflowFailure), text(REFRESH_FAILURE))
             advance(5_500)
             waitExists(hasText(REFRESH_FAILURE) and host, 8_000)
             tag("chat_resources_list").performScrollToNode(hasText(workflows.releaseTitle))
@@ -2519,8 +2495,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         fixture.downloadGranted = false
         saveChecklist(fixture) { error("Denied save opened the destination") }
         awaitSaveResult(ArtifactSaveResult.Denied)
-        assertDisplayed("Download access is unavailable.")
-        assertMissing("Save file")
+        assertDisplayedWithout("Download access is unavailable.", "Save file")
         assertEquals(2, fixture.requestedDownloads.size)
     }
 
@@ -2649,8 +2624,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         assertTrue(fixture.catalogScopes.isEmpty())
         summary.focus().assertIsFocused().press(Key.Enter)
         awaitPreview("summary.md")
-        tag("artifact_preview").assertIsDisplayed()
-        assertMissing("Save file")
+        assertDisplayedWithout(tag("artifact_preview"), text("Save file"))
         assertTrue("/api/artifact-references/artifacts2.md" in fixture.requestedReferences)
         assertTrue(fixture.catalogScopes.isEmpty())
         clickBack()
@@ -2723,8 +2697,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val card = node(cardLabel)
         card.assertIsDisplayed().performClick()
         awaitPreview("summary.md")
-        tag("chat_list").assertIsDisplayed()
-        tag("conversation").assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), tag("conversation"))
         back()
         waitAny(cardLabel and isFocused())
         card.assertIsDisplayed().assertIsFocused()
@@ -2776,8 +2749,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val readingTop = marker.displayedBounds().top
         val jump = hasTestTag("conversation_jump")
         waitAny(jump)
-        actions.performClick()
-        resources.performClick()
+        clickThrough(actions, resources)
         tag("chat_artifact_resources").assertIsDisplayed()
         back()
         tag("chat_artifact_resources").assertDoesNotExist()
@@ -2807,10 +2779,9 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
     private val FakeMediaPlayerRegistry.active
         get() = compose.runOnIdle { current }
 
-    private fun FakeMediaPlayerRegistry.withCurrent(block: FakeMediaPlayer.() -> Unit) =
-        compose.runOnIdle {
-            checkNotNull(current).apply(block)
-        }
+    private fun FakeMediaPlayerRegistry.withCurrent(block: FakeMediaPlayer.() -> Unit) = onIdle {
+        checkNotNull(current).apply(block)
+    }
 
     private fun SemanticsNodeInteraction.hasAction(label: String) =
         customActions().any { it.label == label }
@@ -2936,8 +2907,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 advanceFrame()
                 advance(ContentReadFeedbackDelayMillis)
                 advanceFrame()
-                loading.assertIsDisplayed()
-                assertMissing("Loading image…")
+                assertDisplayedWithout(loading, text("Loading image…"))
                 val loadingFrame = surfaceBounds()
                 val skeleton = loading.bounds()
                 assertEquals(260.dp, skeleton.width)
@@ -2957,8 +2927,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             }
         awaitText("Image unavailable")
         assertEquals(pendingFrame, surfaceBounds())
-        loading.assertDoesNotExist()
-        assertMissing(text("Save image"), desc("Image actions"))
+        assertMissing(loading, text("Save image"), desc("Image actions"))
     }
 
     @Test
@@ -3086,8 +3055,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             releaseOriginal.countDown()
             waitGone(hasContentDescription("Image actions"))
             awaitText("Image unavailable")
-            actions.assertDoesNotExist()
-            assertMissing("Original image unavailable")
+            assertMissing(actions, text("Original image unavailable"))
             assertEquals(0, extraInfoReads.get())
             assertEquals(listOf(cover.readyReference), cover.originals.toList())
             assertTrue(cover.thumbnails.isEmpty())
@@ -3108,8 +3076,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
             clickAfter(fixture.image.title)
             tag("artifact_image_toolbar").assertIsDisplayed()
             awaitLatch(grantGate.started, "original grant requested", 5_000)
-            val thumbnail = imageNode(fixture.image.title)
-            awaitMatch(thumbnail, 5_000).assertIsDisplayed()
+            awaitMatch(imageNode(fixture.image.title), 5_000).assertIsDisplayed()
             assertMissing(desc("Loading image…"), desc("Image actions"))
         }
         awaitText("Image unavailable")
@@ -3586,18 +3553,49 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
                 with(compose.density) {
                     val x = ((target.left + target.right) / 2 - origin.left).roundToPx()
                     val y = ((target.top + target.bottom) / 2 - origin.top).roundToPx()
-                    preview.captureToImage().toPixelMap()[x, y]
+                    preview.pixels()[x, y]
                 }
             assertEquals(theme.surface, centerPixel(frame, viewport))
             advance(320)
             loading.assertIsDisplayed()
             val settledFrame = surfaceBounds()
             val settledViewport = preview.bounds()
-            assertEquals(theme.surfaceContainerHigh, centerPixel(loading.bounds(), settledViewport))
+            val settledLoading = loading.bounds()
             assertEquals(frame.width, settledFrame.width)
             assertEquals(frame.height, settledFrame.height)
             assertEquals(frame.left - viewport.left, settledFrame.left - settledViewport.left)
             assertEquals(frame.top - viewport.top, settledFrame.top - settledViewport.top)
+            val base = theme.surfaceContainerHigh
+            val peak = lerp(base, theme.surface, OkouMotion.shimmerStrength)
+            val baseArgb = base.toArgb()
+            val peakArgb = peak.toArgb()
+            fun inShimmerRange(argb: Int): Boolean {
+                fun channel(actual: Int, low: Int, high: Int) =
+                    actual in minOf(low, high)..(maxOf(low, high) + 1)
+                return channel(Color.red(argb), Color.red(baseArgb), Color.red(peakArgb)) &&
+                    channel(Color.green(argb), Color.green(baseArgb), Color.green(peakArgb)) &&
+                    channel(Color.blue(argb), Color.blue(baseArgb), Color.blue(peakArgb))
+            }
+            val samples =
+                List(8) { step ->
+                    if (step > 0) {
+                        advance(OkouMotion.shimmerMillis / 8L)
+                        loading.assertIsDisplayed()
+                        assertEquals(settledFrame, surfaceBounds())
+                        assertEquals(settledViewport, preview.bounds())
+                        assertEquals(settledLoading, loading.bounds())
+                    }
+                    centerPixel(settledLoading, settledViewport).also { pixel ->
+                        assertNotEquals(theme.surface, pixel)
+                        val argb = pixel.toArgb()
+                        assertEquals(0xFF, Color.alpha(argb))
+                        assertTrue(
+                            "Unexpected loading shade $pixel ($base..$peak)",
+                            inShimmerRange(argb),
+                        )
+                    }
+                }
+            assertTrue("Expected unlit $base across shimmer cycle: $samples", base in samples)
         }
     }
 
@@ -3855,8 +3853,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertMissing("Open in browser")
         desc(fixture.site.title).assertIsFocused()
         tag("image_viewer_pager").press(Key.DirectionRight)
-        val next = hasContentDescription(fixture.coverlessSite.title)
-        awaitMatch(next, 8_000).assertIsFocused()
+        awaitMatch(hasContentDescription(fixture.coverlessSite.title), 8_000).assertIsFocused()
     }
 
     @Test

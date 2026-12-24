@@ -55,13 +55,13 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
         'needs.detect-native-only.outputs.workflow-script-tests-needed': 'true',
-        'needs.prepare.outputs.api-changed': str(api).lower(),
-        'needs.prepare.outputs.crates-changed': str(crates).lower(),
-        'needs.prepare.outputs.ci-changed': str(ci).lower(),
-        'needs.prepare.outputs.turbo-runner-consumer-needed': 'false',
-        'needs.prepare.outputs.playwright-runner-consumer-needed': 'false',
-        'needs.prepare.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
-        'needs.prepare.outputs.job-ref': 'pr-42',
+        'needs.preflight.outputs.api-changed': str(api).lower(),
+        'needs.preflight.outputs.crates-changed': str(crates).lower(),
+        'needs.preflight.outputs.ci-changed': str(ci).lower(),
+        'needs.preflight.outputs.turbo-runner-consumer-needed': 'false',
+        'needs.preflight.outputs.playwright-runner-consumer-needed': 'false',
+        'needs.preflight.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
+        'needs.preflight.outputs.job-ref': 'pr-42',
     }
     for job in set(turbo) | set(security) | set(benchmark):
         values[f'needs.{job}.result'] = 'success'
@@ -135,7 +135,7 @@ assert not condition(ts_checks_step, {'steps.release.outputs.skip': 'true'})
 
 for result in ['failure', 'cancelled', 'skipped']:
     blocked = context(ios=False, ts=True) | {'needs.preflight.result': result}
-    for downstream in ['validate-release-presence', 'prepare', 'file-size-check', 'test-api', 'deploy-app']:
+    for downstream in ['validate-release-presence', 'file-size-check', 'test-api', 'deploy-api', 'deploy-app']:
         assert not condition(turbo[downstream], blocked), (downstream, result)
     assert condition(turbo['ci-gate-turbo'], blocked)
     gate(turbo, 'ci-gate-turbo', blocked, False)
@@ -248,7 +248,7 @@ e2e = ['cli-e2e-02-browser', 'cli-e2e-02-playwright',
 runner_e2e = e2e[2:]
 for needed in ['false', 'true']:
     selected = context(ios=False, ts=True) | {
-        'needs.prepare.outputs.turbo-runner-consumer-needed': needed,
+        'needs.preflight.outputs.turbo-runner-consumer-needed': needed,
     }
     for job in e2e:
         for failure in ['failure', 'cancelled']:
@@ -341,18 +341,19 @@ for event in ['pull_request', 'merge_group', 'push']:
 # Android must publish a result even when detection fails or native work is skipped.
 android = workflow('android')
 android_gate = android['ci-gate-android']
-validation_jobs = ['module-tests', 'lint', 'app-jvm-tests', 'node', 'instrumentation', 'release-smoke', 'play-bundle']
+validation_jobs = [
+    'module-tests', 'lint', 'app-jvm-tests', 'node', 'instrumentation',
+    'release-smoke-apk', 'release-smoke-aab',
+]
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
-for needed, play in [(True, True), (True, False), (False, False)]:
+for needed in (True, False):
     selected = dict.fromkeys(validation_jobs, needed)
-    selected['play-bundle'] = play
     values = {
         'github.event_name': 'pull_request',
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
         'needs.detect.outputs.android-release': '',
         'needs.detect.outputs.needed': str(needed).lower(),
-        'needs.detect.outputs.play-needed': str(play).lower(),
         'needs.detect.outputs.bypass-android-test': 'false',
         **{f'needs.{job}.result': 'success' if enabled else 'skipped' for job, enabled in selected.items()},
     }
@@ -370,13 +371,12 @@ for needed, play in [(True, True), (True, False), (False, False)]:
         for result in ['failure', 'cancelled', 'skipped' if selected[job] else 'success']:
             blocked = values | {f'needs.{job}.result': result}
             if job == 'node':
-                for consumer in ['instrumentation', 'release-smoke', 'play-bundle']:
+                for consumer in ['instrumentation', 'release-smoke-apk', 'release-smoke-aab']:
                     assert not condition(android[consumer], blocked)
             assert condition(android_gate, blocked)
             gate(android, 'ci-gate-android', blocked, False)
     for invalid in ['', 'unknown']:
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.needed': invalid}, False)
-        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.play-needed': invalid}, False)
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.bypass-android-test': invalid}, False)
 
 bypass_android = {
@@ -385,18 +385,15 @@ bypass_android = {
     'needs.detect.outputs.skip': 'false',
     'needs.detect.outputs.android-release': 'false',
     'needs.detect.outputs.needed': 'true',
-    'needs.detect.outputs.play-needed': 'true',
     'needs.detect.outputs.bypass-android-test': 'true',
     **{f'needs.{job}.result': 'skipped' for job in validation_jobs},
 }
 for job in validation_jobs:
     assert not condition(android[job], bypass_android), job
 gate(android, 'ci-gate-android', bypass_android, True)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.play-needed': 'false'}, True)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false'}, True)
 for event in ['pull_request', 'push', 'workflow_dispatch']:
     gate(android, 'ci-gate-android', bypass_android | {'github.event_name': event}, False)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false', 'needs.detect.outputs.play-needed': 'false'}, False)
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false'}, False)
 for job in validation_jobs:
     for result in ['success', 'failure', 'cancelled']:
         gate(android, 'ci-gate-android', bypass_android | {f'needs.{job}.result': result}, False)
@@ -411,7 +408,6 @@ for flag in ['true', '1', 'false']:
             'steps.release.outputs.skip': skip,
             'steps.target.outputs.android': target,
             'steps.changes.outputs.needed': 'true',
-            'steps.changes.outputs.play-needed': 'true',
             'vars.CI_BYPASS_ANDROID_TEST': flag,
         }
         bypass = condition({'if': outputs['bypass-android-test']}, inputs)
@@ -430,14 +426,10 @@ for job in validation_jobs:
 gate(android, 'ci-gate-android', release_android, True)
 gate(android, 'ci-gate-android', release_android | {'needs.detect.outputs.skip': 'false'}, True)
 gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.android-release': 'true'}, False)
-gate(android, 'ci-gate-android', release_android | {
-    'needs.detect.outputs.play-needed': 'false', 'needs.play-bundle.result': 'skipped',
-}, False)
 other_release = bypass_android | {
     'needs.detect.outputs.skip': 'true',
     'needs.detect.outputs.bypass-android-test': 'false',
     'needs.detect.outputs.needed': '',
-    'needs.detect.outputs.play-needed': '',
 }
 gate(android, 'ci-gate-android', other_release, True)
 for target in ['', 'unknown', 'true']:
