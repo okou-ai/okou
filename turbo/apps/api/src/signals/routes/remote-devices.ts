@@ -25,11 +25,7 @@ import {
   connectionFields,
   ownedConnection,
 } from "../services/remote-device-directory";
-import {
-  auditEventSql,
-  auditDetailsSql,
-  remoteConnectionAuditSql,
-} from "../services/audit-event-sql";
+import { remoteConnectionAuditSql } from "../services/audit-event-sql";
 import { command } from "ccstate";
 import {
   remoteDevicesContract,
@@ -70,22 +66,6 @@ import {
 } from "../services/remote-device-access";
 import { computerAccessPolicy$ } from "../services/computer-access-limit";
 
-function renameAudit() {
-  return auditEventSql({
-    orgId: computerUseHosts.orgId,
-    userId: computerUseHosts.userId,
-    type: "remote_device",
-    action: "device.renamed",
-    deviceId: computerUseHosts.id,
-    connectionId: computerUseHosts.id,
-    connectionKind: computerUseHosts.hostKind,
-    details: auditDetailsSql({
-      displayName: computerUseHosts.displayName,
-      allowed: computerUseHosts.accessAllowed,
-      expiresAt: computerUseHosts.accessExpiresAt,
-    }),
-  });
-}
 const missing = notFound("Remote device not found");
 const ownerAuth = {
   requireOrganization: true,
@@ -221,10 +201,7 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
     .update(computerUseHosts)
     .set({ displayName: body.data.displayName, nameCustomized: true })
     .where(managedConnection(owner, deviceId))
-    .returning({
-      ...connectionFields(),
-      auditEventId: renameAudit().as("audit_event_id"),
-    });
+    .returning(connectionFields());
   signal.throwIfAborted();
   if (!row) {
     return missing;
