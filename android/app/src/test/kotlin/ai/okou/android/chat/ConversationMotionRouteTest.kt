@@ -934,13 +934,18 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         node: SemanticsNodeInteraction = avatar(),
         stepMillis: Long = 2_000L,
     ): IntArray {
+        val clockBefore = compose.mainClock.currentTime
+        val stateBefore = debugLastAvatarPlayback?.debugSummary() ?: "null"
         val before = avatarPixels(node)
         advanceAndSettle(stepMillis)
         val after = avatarPixels(node)
+        val clockAfter = compose.mainClock.currentTime
+        val stateAfter = debugLastAvatarPlayback?.debugSummary() ?: "null"
         assertFalse(
             "Expected avatar pixels to change after ${stepMillis}ms " +
-                "(pixels=${before.size}, uniqueBefore=${before.toSet().size}, " +
-                "uniqueAfter=${after.toSet().size})",
+                "(clock=$clockBefore->$clockAfter, pixels=${before.size}, " +
+                "uniqueBefore=${before.toSet().size}, uniqueAfter=${after.toSet().size}, " +
+                "before=[$stateBefore], after=[$stateAfter])",
             before.contentEquals(after),
         )
         return after

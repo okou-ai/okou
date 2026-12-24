@@ -769,13 +769,19 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 .assertIsDisplayed()
         compose.runWithManualClock {
             nextFrameAndSettle()
+            val clockBefore = compose.mainClock.currentTime
+            val stateBefore = debugLastAvatarPlayback?.debugSummary() ?: "null"
             val settledStart = replyAvatar.captureToImage().toPixelMap().buffer.copyOf()
             advanceAndSettle(2_000)
             val settledAfter = replyAvatar.captureToImage().toPixelMap().buffer
+            val clockAfter = compose.mainClock.currentTime
+            val stateAfter = debugLastAvatarPlayback?.debugSummary() ?: "null"
             assertFalse(
                 "Expected the newest answer's avatar to keep moving after its run ends " +
-                    "(pixels=${settledStart.size}, uniqueBefore=${settledStart.toSet().size}, " +
-                    "uniqueAfter=${settledAfter.toSet().size})",
+                    "(clock=$clockBefore->$clockAfter, pixels=${settledStart.size}, " +
+                    "uniqueBefore=${settledStart.toSet().size}, " +
+                    "uniqueAfter=${settledAfter.toSet().size}, " +
+                    "before=[$stateBefore], after=[$stateAfter])",
                 settledStart.contentEquals(settledAfter),
             )
         }
