@@ -66,13 +66,14 @@ visible and manageable with its existing permissions.
   ([Catalog cards](connectors.md#catalog-cards)): `8dp` apart, `44dp` logo tile,
   name, supporting lines, `16dp` chevron; skeletons are the same card. Show
   purpose, visibility, and trigger per row (single-trigger icons:
-  schedule/calendar `event`, chat `message-square`, Gmail `mail`, other events
-  `bolt`, loop `update`; generic `workflow` for manual or mixed triggers,
-  listing mixed types in the supporting line). A row's status uses a `6dp` dot
-  `6dp` before a `bodySmall` `OnSurfaceVariant` label that names the state, the
-  dot in status green (`Success`) for enabled automations and `QuietMark`
-  while paused. `Needs connection` uses the shared attention label
-  (an orange `warning` glyph before words in the text color). Amber is never a
+  schedule/calendar `calendar`, chat `message-square`, Gmail `mail`, other
+  events `zap`, loop `refresh-cw`; generic `workflow` for manual or mixed
+  triggers, listing mixed types in the supporting line). A row's status uses a
+  `6dp` dot `6dp` before a `bodySmall` `OnSurfaceVariant` label that names the
+  state, the dot in status green (`Success`) for enabled automations and
+  `QuietMark` while paused. `Needs connection` uses the shared attention label
+  (an orange `triangle-alert` glyph before words in the text color). Amber is
+  never a
   status color; it stays for a primary commit.
 - **Fixed catalog actions:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while

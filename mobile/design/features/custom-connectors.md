@@ -42,8 +42,8 @@ custom connectors such as Feishu are excluded from catalog, search, and detail):
 - **iOS:** Connected custom connectors surface only inside the composer
   `Connectors` sheet (with `puzzle` fallback glyph) for per-chat account
   policies and management, and through in-chat authorization cards for
-  connecting or reconnecting accounts. Unconnected custom connectors are not
-  listed in Settings → Connections → `Connectors`.
+  connecting or reconnecting accounts. Custom connectors (connected or
+  unconnected) are not listed in Settings → Connections → `Connectors`.
 
 ## Custom connector editor
 

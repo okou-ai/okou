@@ -368,8 +368,8 @@ draft` appears as its own section/row.
 
 - **Android:** Opens the shared adaptive panel titled `Add to chat`: an `88dp`
   `Camera` tile when a camera exists, a card with `All photos` and
-  `Choose Files`, [`Templates`](#templates) (`grid_view`) and
-  [`Visualization`](#visualization) (`bar_chart`) as value rows (both omitted
+  `Choose Files`, [`Templates`](#templates) (`layout-grid`) and
+  [`Visualization`](#visualization) (`chart-column`) as value rows (both omitted
   in For You), `Model` only in a window too narrow and too short for the
   composer's own model mark, and `Clear draft` in its own card while non-empty.
   Android requests no photo library permission, so the strip shows no recent
@@ -436,7 +436,7 @@ generation, or grants access.
 ### Visualization
 
 Currently implemented on Android. In new chats, replies, and forks, open
-`Visualization` (`bar_chart`) for the current message: two grouped lists with
+`Visualization` (`chart-column`) for the current message: two grouped lists with
 trailing checks in one scrolling page. Under `Output format`, choose one of
 `No preference`, `Presentation`, `Website`, `Spreadsheet`, and `Report`. Under
 `Chart types`, check any combination. Apply each change to this draft
@@ -444,8 +444,8 @@ immediately. `Clear selections` (label on the rows' text edge) removes both
 choices. Opening, choosing, or leaving never submits the message.
 
 Show the selected format and charts in selection order above the composer on a
-flat `ComposerFill` row: a single-line `labelLarge` action with `bar_chart` and
-a separate `close` action, ellipsizing overflow while announcing all choices.
+flat `ComposerFill` row: a single-line `labelLarge` action with `chart-column` and
+a separate `x` action, ellipsizing overflow while announcing all choices.
 Tap the summary to edit and return directly to the composer. When the row would
 crowd the editor above the keyboard, keep the summary in Chat options and
 announce it on `+`.
@@ -506,7 +506,8 @@ send, run, or grant access; a typed or pasted command remains plain text.
     change also invalidates closed lists because personal skills span Projects;
     a denied/unavailable Project clears its skill rows and cache immediately
     while keeping workflows). Shows `Loading skills` only for a known
-    connection; after a 404 shows only workflows until next query/reopen; for
+    connection; when workspace skills are unavailable for the project, shows
+    only workflows until next query/reopen; for
     other failures keeps authorized choices and shows `Couldn’t load skills` in
     the picker header (never a Snackbar that would dismiss the popup).
   - Keeps displayed labels, hints, grouping, and order stable for the current
@@ -558,7 +559,7 @@ same text stays unbound; reference-only messages are sendable.
     draft, preserving device ID, name snapshot, and any existing draft content.
   - **`Chrome profiles` interactive picker (Android-only):** When Chrome
     profiles are enabled and the body, gap, or quote note contains a computer,
-    `+` lists one `Chrome profiles` row (`computer` glyph) per computer in
+    `+` lists one `Chrome profiles` row (`monitor` glyph) per computer in
     reading order (numbering repeats). Opening requests compatible profiles
     under existing Computer Control into the
     [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -676,9 +677,10 @@ indicator immediately and merges seamlessly when history syncs.
   - **Pending bubble & rejection:** Shows a `14dp` `OnSurfaceVariant` circular
     spinner (`Sending…`, static arc at reduced motion) in a `16dp` outer-start
     slot (`8dp` gap, on the bubble's first line). On existing-chat rejection,
-    replaces the spinner with a `14dp` `Error` `circle-alert` (`Not sent`) and
-    `48 × 48dp` `Retry this same message` target while safely replayable in
-    memory (resuming follow-up edit sync including deleting the last reference;
+    clears the spinner and shows a muted `Not sent` (`OnSurfaceVariant`) caption
+    with a `Check and retry` action below the bubble while safely replayable in
+    memory (matching [Conversation delivery status](conversation.md#transcript-and-app-bar),
+    resuming follow-up edit sync including deleting the last reference, and
     reopening the saved draft if the app exits before confirmation).
   - **Draft ownership:** Clears the saved draft only after acceptance and only
     if it belonged to that send. A quick reply sent before the first draft

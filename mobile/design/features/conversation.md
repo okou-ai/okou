@@ -74,8 +74,11 @@ owns the viewport. Share selection mode switches to opaque chrome.
     no inline title bar: a leading `44pt` Liquid Glass `menu` button (carrying
     the unread dot when unread chats exist, or `chevron-left` when opened from
     For You) and a trailing `44pt` Liquid Glass `…` overflow menu titled with
-    the chat name (`Pin`/`Unpin`, `Share chat`, `Rename`, `Move to project`,
-    `Status` submenu, `Mute`/`Unmute`, `Mark as unread`, `Archive`/`Unarchive`).
+    the chat name (`Pin chat`/`Unpin chat`, `Share chat`, `Move up`/`Move down`
+    when pinned with neighboring pins, `Rename`, `Move to project`, `Status`
+    submenu, `Mute chat`/`Unmute chat`, `Mark as unread`, `Archive chat`/
+    `Unarchive chat`, matching
+    [Inbox row menus](inbox.md#row-gestures-and-menu)).
   - **New Chat greeting motion:** Animates tagline words in over `720ms` with a
     `70ms` per-word stagger (settling immediately under reduced motion).
 
@@ -142,11 +145,11 @@ no transcript notice.
   - **Android:** Matches the editor’s `16sp` text and `24sp` line height in
     ordinary user bubbles and quote notes, scaling the `18dp` symbol with the
     actual text size on a `PrimaryContainer` fill with `OnPrimaryContainer`
-    symbol and text. Distinguishes `Chat` (`chat_bubble`), `Project` (`folder`),
-    `Computer` (`computer`, including saved browser profile names separated by
-    middle dots), `Artifact` (`description`), `Template` (`slideshow`),
-    workspace `File` (`description`) or `Folder` (`folder_open`) with the full
-    path relative to the selected Project, and `Skill` (`extension`) with its
+    symbol and text. Distinguishes `Chat` (`message-square`), `Project` (`folder`),
+    `Computer` (`monitor`, including saved browser profile names separated by
+    middle dots), `Artifact` (`file-text`), `Template` (`presentation`),
+    workspace `File` (`file-text`) or `Folder` (`folder-open`) with the full
+    path relative to the selected Project, and `Skill` (`puzzle`) with its
     slash name. Whole artifacts stay distinct from file attachments and quoted
     passages even with the same name. Leave line spacing and adjacent prose
     clear when a long label wraps, keeping normal line breaking so a short label
@@ -409,8 +412,8 @@ clearing automatically once the run settles.
 - **Activity fallback copy & icon:**
   - **Android:** Falls back to `Waiting in queue…` (Unicode ellipsis) when
     queued and `Thinking…` when active without a summary. Uses `>= 24dp` height
-    (or the avatar's `28dp` line when shared), `16dp` status slot (`clock` for
-    queued; animated thinking logomark when active in a slowly cycling brand
+    (or the avatar's `28dp` line when shared), `16dp` status slot (animated
+    thinking logomark in both queued and active states, cycling a brand
     palette—amber/coral, coral/pink, blue/light blue, teal/lime, `1.44s` hold
     and `0.56s` blend—with a `1.4s` breathing brush-stroke ink and a sheen sweep
     every `5.6s`; held still in amber at reduced motion and paused
@@ -551,7 +554,7 @@ and [color exceptions](../shared/foundations.md#color-exceptions)).
 - **Android:**
   - **Full action order:** **Copy reply**, **Share reply**, **Good response**,
     **Bad response**, **More reply actions** (`⋮`), and **Credit usage**
-    (`16dp` `paid` + tabular `labelMedium` count). Shown whenever at least one
+    (`16dp` `coins` + tabular `labelMedium` count). Shown whenever at least one
     action is available (including pending cold Credit usage; omitted on
     non-ended bare user-only steers; shown under a standard Okou header on ended
     textless completed turns when actions exist). The `⋮` menu holds **Fork from
@@ -678,7 +681,7 @@ Show settled per-run usage once per run at its last eligible display turn
 `Credit usage` sheet displaying `Total credits` and grouped breakdowns, merging
 built-in default/preset model aliases under `Okou`.
 
-- **Android:** Uses `16dp` `paid` icon + tabular `labelMedium` count. On a cold
+- **Android:** Uses `16dp` `coins` icon + tabular `labelMedium` count. On a cold
   read, reserves a blank non-interactive `72dp`-wide slot (no skeleton) and
   fades the total in over `150ms` decelerating when loaded, releasing width
   silently on empty or failed reads without shifting row height or sibling icons

@@ -236,7 +236,7 @@ retry on retryable load failures.
     outline `Retry` button (plus `Open in browser` for hosted sites),
     `Preview unavailable` (`Share this file or save it to Files to open it in
     another app.`) when Quick Look cannot open a file, and `You do not have
-    permission to view this result.` on `403` access refusal.
+    permission to view this result.` on access refusal.
 
 ## Continuous browsing
 

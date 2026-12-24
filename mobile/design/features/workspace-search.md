@@ -32,7 +32,7 @@ directory scope.
   search destination, restore Search directly without replaying the Home morph.
 - **iOS:** Presents as a native large-detent modal sheet with a visible drag
   indicator, fixed search field (`Search`), trailing circular Liquid Glass close
-  button (no separate inline clear button), and a `.hard` top scroll edge so
+  button (no separate inline clear button), and a hard top scroll edge so
   results terminate cleanly beneath the search header.
 
 ## Omnibox categories and filters
@@ -175,6 +175,11 @@ date, and `N matches` when multiple), workflows (`Workflows`), and artifacts
     `Workflows`, `Artifacts`) directly with scrolling section headers—without
     `Top match` promotion, heading result counts, `View all` buttons, or
     `Search all types`.
+  - **Assistant message excerpts:** Sanitizes `okou-options` and
+    `workflow-recap` blocks in assistant message search excerpts (hiding card
+    JSON, IDs, option previews, and diagram source, and mapping highlights to
+    visible fields only; standalone closed Mermaid and `html-preview` excerpt
+    sanitization remain Android-only).
   - **Emoji match highlighting:** Because color emoji ignore bold emphasis,
     matched emoji graphemes in message snippets receive a subtle `brand-subtle`
     background tint while leaving unmatched text and emoji unchanged.
@@ -233,7 +238,7 @@ date, and `N matches` when multiple), workflows (`Workflows`), and artifacts
   for Options cards / workflow recaps / Mermaid / closed HTML previews (with
   previews on and off), exact message jump, and wide two-pane hub persistence
   with dirty-editor discard guards at `200%` font scale.
-- On iOS: verify large-detent modal sheet presentation with `.hard` top
+- On iOS: verify large-detent modal sheet presentation with a hard top
   scroll edge and trailing circular Liquid Glass close button, 5-category chip
   rail, blank `Workflows` listing (`Loading workflows…`) and blank `Artifacts`
   empty state (`Search artifacts` / `Find a file, site or deck by its name.`),

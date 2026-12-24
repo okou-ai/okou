@@ -110,7 +110,7 @@ with no group titles: `Join` already tells them apart.
   - Under the actions, progress (`Checking workspaces…`) reads in `bodyMedium`
     `OnSurfaceVariant`; a failure reads in `bodySmall` `Error` behind a `16dp`
     `circle-alert`. Both are polite live regions, and neither moves the buttons
-    above them. The error page carries a round `user-x` mark and, while the read
+    above them. The error page carries a round `user-round-x` mark and, while the read
     is retried, `Trying again automatically. Check your connection.`
 - **iOS:**
   - Uses heading `Choose a workspace` over `Continue with one of your
@@ -237,8 +237,9 @@ this device.
     the session remains active, return to the initiating page with inline error
     feedback. Keep any pending workspace access check running so Settings
     becomes usable when verification completes.
-  - Inside the [native account profile](settings.md#account-and-security), Clerk
-    handles its own sign-out, account switching, and deletion prompts. When the
+  - Inside the [native account profile](settings.md#account-and-security), the
+    sign-in SDK handles its own sign-out, account switching, and deletion
+    prompts. When the
     active session ends or changes, close the previous profile and workspace and
     show sign-in or the new account's workspace flow.
 - **iOS:**
@@ -263,7 +264,8 @@ this device.
   workspace logo rounded-square `1/4` radius and neutral loading placeholder,
   and Team sensitive-action reverification in light/dark themes and large text.
 - On Android: verify multi-account sign-out retention and account switching in
-  Clerk's native profile, cold-start responsiveness across Workspace Search,
+  the sign-in SDK's native profile, cold-start responsiveness across Workspace
+  Search,
   Settings, New Chat, cached existing chats, and incoming system shares before
   readiness settles, header switcher inline pending invitations / `Create
   workspace` / inline errors, `Workspace access lost` cache clearing, and

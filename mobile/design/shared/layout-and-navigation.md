@@ -97,7 +97,7 @@ clear of them at rest.
     scroll-edge blur (limited to the status bar band via content insets in the
     chat transcript so text under the header's glass controls stays sharp; the
     sidebar workspace name fades out when rows scroll under the header) with
-    the bottom scroll edge hidden everywhere. Search uses a solid `.hard` top
+    the bottom scroll edge hidden everywhere. Search uses a solid hard top
     scroll edge so results end cleanly under its header.
 
 ## Full-screen entry screens
@@ -217,10 +217,11 @@ platforms.
   - For WebView profile isolation and implementation constraints, see
     [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 - **iOS:**
-  - Does not host an authenticated first-party `WKWebView` session: first-party
-    web pages (such as `Open Okou on web`, `Open on Web`, and account security)
-    open in the system browser, while Cloud Browser live viewers open in an
-    in-app Safari view controller that refreshes session state on dismissal.
+  - Does not host an authenticated first-party in-app web view session:
+    first-party web pages (such as `Open Okou on web`, `Open on Web`, and
+    account security) open in the system browser, while Cloud Browser live
+    viewers open in an in-app Safari view controller that refreshes session
+    state on dismissal.
 
 ## Back and restoration
 

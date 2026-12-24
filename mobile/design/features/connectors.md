@@ -97,8 +97,8 @@ connected/attention status).
   a `20dp` plus while it has none; the mark only names the state, and the whole
   card opens the connector either way.
   - _Connected state:_ Words in `bodySmall`, with no dot. Use supporting text
-    while the accounts work and the shared attention label (a `warning` glyph
-    before ink words) when any account needs attention (such as
+    while the accounts work and the shared attention label (a `triangle-alert`
+    glyph before ink words) when any account needs attention (such as
     `Reconnect required`).
   - _Section headings:_ `Connected`, `Custom`, `Recommended`, and `Discover` use
     the shared section header style (`bodyMedium` Medium in `OnSurface`, `8dp`
@@ -150,7 +150,7 @@ exposes firewall rules (omitted for custom connectors).
     one `CardFill` card holds Material 3 `ListItem` rows with hairline dividers
     inset `16dp`: `bodyLarge` name on one line, `bodySmall` identifier and
     status (`2dp` gap), and trailing chevron. Use the shared attention label (a
-    `warning` glyph before ink words) for `Reconnect required`,
+    `triangle-alert` glyph before ink words) for `Reconnect required`,
     `Permission update required`, `Setup incomplete`, and `Setup unavailable`.
     The `Facts` card follows the accounts card once the read settles.
   - **Account panel:** Tapping an account row opens the shared adaptive panel

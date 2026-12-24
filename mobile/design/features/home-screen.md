@@ -188,8 +188,8 @@ from the active workspace's confirmed snapshot.
     show `Open Okou to sign in`.
   - **Time-of-day timeline & moods:** Advances across 4 daily timeline steps
     (`05:00` morning, `11:00` day, `17:00` evening, `22:00` night), pairing
-    time-of-day new-chat greetings with 7 Okou moods (`ready`, `evening`,
-    `working`, `needs`, `done`, `oops`, `sleep` — textured continuous-corner
+    time-of-day new-chat greetings with 5 live Okou moods (morning/day,
+    evening, night/signed-out, working, and unread — textured continuous-corner
     avatar at `30%` corner radius on Home Screen, monochrome bust on Lock
     Screen) and switching quiet copy from `Nothing running` to
     `All quiet tonight` at night.

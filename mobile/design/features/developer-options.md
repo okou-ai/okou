@@ -87,7 +87,7 @@ Show automatic refresh failures only on Developer options, keeping the last
 confirmed cutoff visible. Leaving the page clears that feedback and cancels
 pending automatic reads. Keep the tapped button pending through confirmation.
 The tap and its readback belong to the workspace and can finish after navigation
-or an Activity pause.
+or app backgrounding.
 
 Preserve pending preference edits and time zone schedule repairs during a
 logging request. Run due preference retries before a queued cutoff refresh.

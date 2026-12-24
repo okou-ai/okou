@@ -252,8 +252,9 @@ up after reconnecting. Keep a pending choice visible until its save settles.
   [workspace preparation](workspace.md#cold-start-entry-and-readiness),
   show the shared delayed skeleton, or the shared read failure if preparation
   fails. Keep that loading or error state through access verification and
-  preference loading. Show Clerk's native profile in place once the workspace is
-  ready for edits and account switching. Clerk owns its toolbar, account details
+  preference loading. Show the sign-in SDK's native profile in place once the
+  workspace is ready for edits and account switching. The sign-in SDK owns its
+  toolbar, account details
   and security controls. Use the Settings page background behind the toolbar,
   avatar, actions and footer in both light and dark mode. Separate profile and
   session actions by a small gap (`16dp`). Leave extra room below the actions on
@@ -263,8 +264,8 @@ up after reconnecting. Keep a pending choice visible until its save settles.
   and provider configuration. Back navigates within the profile first. Closing
   the profile returns to Settings and restores focus to the initiating row for
   keyboard users.
-- **iOS:** Account deletion and security links open Clerk's hosted account
-  security page from the `Delete account` footer link under `Account`.
+- **iOS:** Account deletion and security links open the sign-in SDK's hosted
+  account security page from the `Delete account` footer link under `Account`.
 - On both platforms, confirmed
   [`Sign out`](workspace.md#sign-out-and-reauthenticate)
   applies only to the current account on this device. On sign-out failure,

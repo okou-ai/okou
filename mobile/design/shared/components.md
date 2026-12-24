@@ -22,7 +22,7 @@ is recorded here or in
   [Android Design System](../../../docs/android/android-design-system.md#component-index).
 - **iOS:** Uses native Apple HIG system chrome—inset-grouped `List`/`Form`,
   `Toggle`, `Menu`, `Picker`, sheets, confirmation dialogs, native alerts,
-  `NavigationStack`, `chevron-left` Back, `•••` overflow, and a trailing `✕`
+  navigation stacks, `chevron-left` Back, `•••` overflow, and a trailing `✕`
   close button—paired with native **Liquid Glass** for floating bar controls
   and subtle `0.5pt` hairlines on cards, resting fields, and outline buttons.
   In-flow content draws no shadows; only floating suggestion panels and raised
@@ -199,7 +199,7 @@ is recorded here or in
   - Requests initial focus during the sheet's incoming presentation; dismissing
     the keyboard while browsing results does not refocus it, and keyboard
     `Search` ends editing while preserving the query, results, and header
-    position. The header and filter rail sit on a solid `.hard` top scroll edge
+    position. The header and filter rail sit on a solid hard top scroll edge
     with one centered empty state above the keyboard.
   - **Filter chips:** `36pt` capsules in `gray-50` with a `gray-400` hairline
     and `Subheadline` medium text, stepping to `state-selected` and `OnSurface`
@@ -252,7 +252,7 @@ Platform surface treatments:
   - Over strongly colored scenes or photos, floating glass controls add an
     `85%` veil of the page `Background` so controls stay lifted off the scene
     in both themes, and prompt text switches from `Placeholder` to hierarchical
-    `.secondary` vibrancy so contrast holds over imagery.
+    secondary vibrancy so contrast holds over imagery.
 
 ## Tool directories and actions
 
@@ -413,7 +413,7 @@ or text aligned to the surrounding prose edge.
 - **iOS:**
   - **Anchored action menu:** Native UIKit/SwiftUI `Menu` (`20pt` compiled
     Lucide icons) sized to its triggering button.
-  - **Sheets:** Native sheets hosting a `NavigationStack` and inset-grouped
+  - **Sheets:** Native sheets hosting a navigation stack and inset-grouped
     `List` with an opaque grouped presentation background set at the sheet root
     (so partial detents stay opaque with white rows rather than glass with grey
     rows), visible drag indicator, trailing `✕` close button, `.soft` top

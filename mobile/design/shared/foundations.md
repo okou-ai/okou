@@ -263,7 +263,7 @@ commitments.
   - Uses native **Liquid Glass** for `44pt` circular/capsule bar controls and
     interactive bars. Over strongly colored scenes, glass controls carry an
     `85%` veil of the page background and prompts switch from placeholder grey
-    to vibrant `.secondary` text so contrast holds over imagery.
+    to vibrant secondary text so contrast holds over imagery.
   - Uses the system `.soft` top scroll-edge progressive blur (bottom edge
     hidden) and `0.5pt` hairline borders on general cards and resting inputs;
     grouped sheets present with an opaque system grouped ground from their root

@@ -212,7 +212,7 @@ Promote trusted current-chat Cloud Browser session links (bare or Markdown,
 outside tables) into a native card that refreshes on foreground return and
 realtime updates.
 
-- **Android:** Renders a summary card (`480dp` max width, `language` glyph)
+- **Android:** Renders a summary card (`480dp` max width, `globe` glyph)
   with the live page screenshot under its heading in a fixed `16:10` frame (a
   session without a screenshot shows the heading alone). Supporting line names
   the state: `Live · Open viewer`, `Stopped`, `Authorization required`, or
@@ -335,8 +335,9 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     cards) opening the approval sheet with status banners (`Checking
     permissions…`, `Saving permissions…`, `Permissions allowed · Continue
     chat`, `Permissions allowed · Chat continued`, `Permission request
-    unavailable`, `Check permission status`) and browser OAuth / in-app Safari
-    view for connector authorization flows.
+    unavailable`, `Check permission status`) and browser OAuth in the user's
+    default external browser (or supported native provider apps) for connector
+    authorization flows.
 
 ## Personal banking access
 
@@ -581,8 +582,9 @@ Shipped with copy parity on both Android and iOS.
 
 - When Gmail attachment review is enabled, show an inline card
   (`Read Gmail attachments?`, `paperclip` icon) for a single standalone
-  `#gmail-attachment?...` request in a completed assistant event in the current
-  writable chat. Show `From: <sender>`, exact filenames, and the next-run
+  one-run Gmail attachment request link in a completed assistant event in the
+  current writable chat. Show `From: <sender>`, exact filenames, and the
+  next-run
   access limit of 24 hours. Keep examples in quotes, lists, code, and tables
   out of the approval flow.
 - Check the event with Okou before enabling consent (`Checking request…`). Only
@@ -616,7 +618,7 @@ and a primary filled `Choose file` button:
   document picker (matching the composer’s `Files` attachment flow). Disable
   `Choose file` when composer attachment picking is unavailable (share mode,
   reply share sheet, provisional/unconfirmed or read-only state, unloaded draft
-  journal, missing attachment service, or an active picker/camera session).
+  state, missing attachment service, or an active picker/camera session).
 
 ## Cloud Browser authorization and usage resets
 

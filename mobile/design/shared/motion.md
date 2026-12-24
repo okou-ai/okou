@@ -67,7 +67,7 @@ parallel animations with the same duration still drift apart.
     easing `(0.2, 0, 0, 1)`, decelerating entry `(0, 0, 0, 1)`, and
     accelerating exit `(0.3, 0, 1, 1)` for previews, in-place header search,
     title crossfade, and sheet levels.
-  - `holdReveal`: `400ms` for the hold-to-talk panel opening from its button.
+  - `hold reveal`: `400ms` for the hold-to-talk panel opening from its button.
 - **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
   detents are system-owned. Send-transition composer motion synchronizes with
   the system keyboard animation curve when the keyboard is changing.

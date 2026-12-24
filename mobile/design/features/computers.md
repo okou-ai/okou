@@ -67,7 +67,7 @@ sharing, and general computer access controls off the phone entry.
     matches.
 - **iOS:**
   - Accessed from Settings → Connections → `Computers` (`monitor` icon) and
-    Composer `+` → `Computers` (when enabled for the workspace), with
+    Composer `+` → `Computers` (in an active workspace chat composer), with
     pull-to-refresh and foreground refresh.
   - Does not include directory search, scope filtering, or Okou Cloud Computers.
     Entries within `My computers` and `Shared with me` sort by recent session
@@ -373,12 +373,12 @@ iOS, outdated computers surface the Help card message
     `Workspace`, `Selected members`, or `Shared with me`); audience editing is
     not yet shipped on iOS.
   - **Rename alert:** Native alert titled `Rename device` (`Device name` text
-    field, `Cancel` / `Save`; note honest copy mismatch with Android's
-    `Rename computer`), validating nonblank trimmed names within length limits
+    field, `Cancel` / `Save`; currently differs from Android’s `Rename
+    computer`), validating nonblank trimmed names within length limits
     and surfacing save errors inline in the detail form.
   - **Delete alert:** Native destructive alert titled `Delete <name>?` with
     message `"This permanently deletes the device and all its connections."` and
-    destructive `Delete device` action (note honest copy mismatch with Android's
+    destructive `Delete device` action (currently differs from Android’s
     `Delete computer`), dismissing detail back to the directory on confirmation.
 
 ## Verification

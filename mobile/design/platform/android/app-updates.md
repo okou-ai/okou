@@ -5,7 +5,7 @@ website APK polling/verification/installation, the Settings `App updates` row,
 and the Inbox account avatar update dot are **Android-only**. iOS distributes
 updates through the App Store and TestFlight (exposing only the read-only
 `Version` row under Support in [Settings](../../features/settings.md#settings-layout))
-and shares only the full-screen blocking HTTP `426` required-update gate
+and shares only the full-screen blocking required-update gate
 described under [Check and download states](#check-and-download-states).
 
 ## Entry and presentation
@@ -14,7 +14,7 @@ described under [Check and download states](#check-and-download-states).
   [Inbox](../../features/inbox.md#home-toolbar) positions. The unread dot on the
   account avatar and an accessible state description indicate an available
   update. Do not move controls when the status changes.
-- Under **On this device**, show `App updates` with the `update` icon and
+- Under **On this device**, show `App updates` with the `refresh-cw` icon and
   `Current version: <version>` as supporting text. Reserve space for status,
   stacked on narrow screens and at large font scales. Allow two lines for a
   status next to the version. Indicate a new version with a dot. Opening the row
@@ -58,7 +58,7 @@ progress indicator.
 - For ordinary updates, let the user decide when to install a downloaded update.
   Canceling platform confirmation is a normal return. Do not reopen it
   automatically or report cancellation as a failure.
-- A required update (including an HTTP `426` server response) replaces the
+- A required update (including a server upgrade-required response) replaces the
   workspace with a blocking
   [full-screen entry screen](../../shared/layout-and-navigation.md#full-screen-entry-screens)
   that cannot be dismissed. Returning from a store or canceling does not lift
@@ -168,7 +168,7 @@ file is missing.
 - On Android: verify Play eligibility, consent, download, restart, store
   failures and required updates on a Play test track. Confirm both channels keep
   the required gate while an eligible release is unavailable.
-- On iOS: verify that an HTTP `426` required-update response presents the
+- On iOS: verify that a server upgrade-required response presents the
   non-dismissible `Update required` screen with the distribution-matched action
   (`Open App Store`, `Open TestFlight`, or `Try again`) and does not lift the
   block on return from the store.

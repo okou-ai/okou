@@ -30,6 +30,7 @@ PLUMBING_PATTERNS = (
             r"|java\.util\.[A-Za-z0-9_]+|androidx\.[A-Za-z0-9_.]+"
             r"|com\.strava"
             r"|SFSafariViewController|ASWebAuthenticationSession|AVPlayer|QLPreviewController"
+            r"|WKWebView|UIApplication|NavigationStack"
             r"|DisclosureGroup|confirmationDialog|SecureField"
             r"|systemSmall|systemMedium|systemLarge"
             r"|accessoryRectangular|accessoryCircular|accessoryInline"
@@ -63,7 +64,7 @@ PLUMBING_PATTERNS = (
             r"(?<![A-Za-z0-9_.-])(?:"
             r"/api/|/\?settings=|/browsers/|/options/|/chats/"
             r"|/share/threads/|/native/|/sign-in\b|/sign-up\b"
-            r")|ai\.okou\.android://|pv-<token>"
+            r")|ai\.okou\.android://|pv-<token>|#gmail-attachment\b"
         ),
     ),
 )

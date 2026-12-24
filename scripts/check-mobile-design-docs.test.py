@@ -120,8 +120,9 @@ class DesignDocsAuditTest(unittest.TestCase):
                 "mobile/design/features/f.md": (
                     "# Feature\n\n"
                     "Open AuthenticatedWebActivity at `/browsers/123` with `java.util.zip`.\n"
-                    "Avoid `ASWebAuthenticationSession`, `AVPlayer`, `FLAG_SECURE`, `.searchable`,\n"
-                    "`#if DEBUG`, `systemSmall`, and `brandSubtle`.\n"
+                    "Avoid `ASWebAuthenticationSession`, `AVPlayer`, `WKWebView`, `NavigationStack`,\n"
+                    "`FLAG_SECURE`, `.searchable`, `#if DEBUG`, `systemSmall`, `brandSubtle`,\n"
+                    "and `#gmail-attachment`.\n"
                     "Gate behind `_googleOAuthRemediation` or chatForms, not `banking`.\n"
                 ),
                 "turbo/packages/core/src/feature-switch-key.ts": (
@@ -141,11 +142,14 @@ class DesignDocsAuditTest(unittest.TestCase):
             "java.util.zip",
             "ASWebAuthenticationSession",
             "AVPlayer",
+            "WKWebView",
+            "NavigationStack",
             "FLAG_SECURE",
             ".searchable",
             "#if DEBUG",
             "systemSmall",
             "brandSubtle",
+            "#gmail-attachment",
             "_googleOAuthRemediation",
             "chatForms",
         ):

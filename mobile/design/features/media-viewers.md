@@ -87,10 +87,10 @@ on-canvas `Preview only` overlay over the image.
     (`1x ↔ 3x` double-tap, max `>= 4x`, VoiceOver custom actions `Zoom in` and
     `Zoom out` with label `"Image. Pinch to zoom, or double tap."`).
   - Routes oversized (`> 16 MP`), animated (GIF, APNG, WebP, HEIF), and SVG
-    images into a sandboxed zero-JS local web document (directory-scoped hard
-    link, strict `default-src 'none'; img-src file: data:` CSP, no network
-    access) so the platform web engine tiles large originals and plays animations
-    safely without allocating a full bitmap in app memory.
+    images into an isolated, script-free local web view restricted to that
+    single local image with no network access, so the platform web engine tiles
+    large originals and plays animations safely without allocating a full bitmap
+    in app memory.
   - Terminal failures replace the stage with the full-screen
     `"Unable to open result"` empty state and `"Retry"` rather than retaining
     the thumbnail under a bottom error pill.
@@ -108,7 +108,7 @@ video stage.
 
 - **Android:**
   - **Full-screen video viewer:** Hosts videos and video avatars (`Avatar` rows
-    keep their label and `videocam` icon) with `0dp` stage padding above a
+    keep their label and `video` icon) with `0dp` stage padding above a
     reserved bottom Material 3 control bar (keeping portrait and landscape
     frames unobscured, a known poster visible from opening until the first frame
     under the shared play mark, `16:9` `250ms` shimmering skeleton
@@ -228,7 +228,8 @@ external links off to the system browser.
     off to the system browser) for **both** hosted HTML presentations and hosted
     websites.
   - Overlays a floating `"Loading page…"` capsule while loading, automatically
-    renews an expired signed HTML preview URL once on `401`/`403` before showing
+    renews an expired signed HTML preview URL once on authorization failure or
+    expiry before showing
     an inline retryable error row, places `Share website link` (`share`) in the
     toolbar, and offers `"Open in browser"` alongside `"Retry"` on load failure.
   - File-backed `.pptx` files open in native **Quick Look** rather than a

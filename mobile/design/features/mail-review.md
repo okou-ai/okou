@@ -24,8 +24,9 @@ own top-level paragraph to a full-width
   delivery progress, wrapping the summary below the title when they no longer
   fit side by side.
 - **Recipient & queue summary:** Summarizes `To` recipients (or `Cc`/`Bcc` when
-  `To` is empty). Shows `Queued` when all batch members are queued, or a
-  localized queued count (`N queued`) when only some are queued.
+  `To` is empty). When batch members are queued, Android shows `Queued to send`
+  when all members are queued (or `N queued` when only some are queued), while
+  iOS always shows `N queued` on batch cards and summaries.
 - **Refresh:** Refreshes mounted mail cards, open reviews, and batch capability
   on foreground return and matching realtime updates while preserving known
   content.
@@ -75,16 +76,19 @@ Gmail times out while reading a single draft:
   flight (retaining keyboard focus on Android), and renders the recovered draft
   once the read succeeds. Tapping a timed-out card opens the review in the same
   timeout state rather than silently auto-retrying.
-- Keep non-timeout read failures (rate limiting, unavailable or deleted drafts,
-  workspace or session failures, and generic read failures) on their existing
-  presentation with no manual retry button. An unconfirmed write lock continues
-  to take precedence over read-timeout presentation.
+- On Android, keep non-timeout read failures (rate limiting, unavailable or
+  deleted drafts, workspace or session failures, and generic read failures) on
+  their existing presentation with no manual retry button. On iOS, omit the
+  inline card `Try again` button (`View details to try again`) and keep the
+  quiet `Try again` load-error row inside the review sheet (omitting retry when
+  a draft is unavailable or deleted). An unconfirmed write lock continues to
+  take precedence over read-timeout presentation on both platforms.
 
 ## Review panel
 
 On Android, group one draft in inset sections on the grouped ground: a status
 row when the draft is more than a draft (`Sent` with a check, `Bounced` in
-`Error`, `Queued` muted), then key-value rows for `From` (with the provider),
+`Error`, `Queued to send` muted), then key-value rows for `From` (with the provider),
 `To`, `Cc`, `Bcc`, `Subject`, and `Status`, omitting empty ones, then the body
 under a `Message` heading, then the attachments, and last `Open in Gmail` /
 `Open in Outlook` as an external link row. A batch lists its drafts as rows of
@@ -349,8 +353,10 @@ that stops being ready.
 
 - Verify Gmail read-timeout manual retry (`Couldn’t load draft`,
   `Gmail took too long to respond.`, primary amber `Try again`, shared in-flight
-  `Loading email draft…` state, duplicate-tap prevention, and no retry button on
-  non-timeout errors) on both Android and iOS.
+  `Loading email draft…` state, duplicate-tap prevention, and non-timeout
+  behavior: no manual retry button on Android; card-level `View details to try
+  again` with sheet-level `Try again` on iOS except for unavailable/deleted
+  drafts) on both Android and iOS.
 - Verify sequential reviewed Gmail Google approvals (`Allow once`,
   `Don't allow`, `More actions`, `Review access`, `Move to Trash`, 10-minute
   remaining-selection restoration, and decline leaving the draft editable) and
