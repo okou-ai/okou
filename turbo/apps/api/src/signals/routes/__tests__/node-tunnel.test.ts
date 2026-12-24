@@ -1462,13 +1462,13 @@ describe("node tunnel routes", () => {
     );
     expect(fsOnlyDenied.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
 
-    // Grant exec to complete Control access: svc:local-agent is now authorized.
+    // Grant Control access: svc:local-agent is now authorized.
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     await accept(
       remoteDevicesApi.setServiceAccess({
         headers,
         params: { deviceId: host.hostId },
-        body: { service: "exec", action: "allow", expiresIn: "1h" },
+        body: { service: "control", action: "allow", expiresIn: "1h" },
       }),
       [204],
     );
