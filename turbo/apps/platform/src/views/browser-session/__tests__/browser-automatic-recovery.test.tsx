@@ -41,17 +41,15 @@ function newTab() {
     selector: "button[data-browser-new-tab]",
   });
 }
+const RETRY_INTERVALS = [1000, 2000, 4000] as const;
+
 function clock() {
-  let base = 0;
-  let start = performance.now();
-  let speed = 0;
+  let current = 0;
   mockMonotonicNow(() => {
-    return base + (performance.now() - start) * speed;
+    return current;
   }, context.signal);
-  return (value: number, rate = 0) => {
-    base = value;
-    start = performance.now();
-    speed = rate;
+  return (value: number) => {
+    current = value;
   };
 }
 async function online(
@@ -74,12 +72,22 @@ async function nextImage(live: Live, failures: number) {
   let next = cdp.holdTargetFrames(primary.targetId);
   cdp.frame("!invalid", cdp.pageSession(primary.targetId));
   await screen.findByText("Reconnecting…");
-  live.time(0, 32);
-  await next.received;
-  for (let failed = 1; failed < failures; failed++) {
-    next.release("!invalid");
-    next = cdp.holdTargetFrames(primary.targetId);
-    await next.received;
+  let elapsed = 0;
+  for (let attempt = 0; attempt < failures; attempt++) {
+    elapsed += RETRY_INTERVALS[attempt];
+    await act(async () => {
+      live.time(elapsed);
+      await next.received;
+    });
+    if (attempt + 1 < failures) {
+      const stop = cdp.holdNext("Page.stopScreencast");
+      await act(async () => {
+        next.release("!invalid");
+        await stop.received;
+        await stop.release();
+      });
+      next = cdp.holdTargetFrames(primary.targetId);
+    }
   }
   expect(proxy()).toBeDisabled();
   return next;
@@ -154,6 +162,8 @@ test("browser-automatic-recovery-001 A confirmed Ledger image survives same-bind
   await write(live, "a");
   const another = live.cdp.holdTargetFrames(primary.targetId);
   live.cdp.frame("!later", live.cdp.pageSession(primary.targetId));
+  await screen.findByText("Reconnecting…");
+  live.time(2000);
   await another.received;
   another.release();
   await expectStreamingAt(primary.url);
@@ -346,7 +356,7 @@ test("browser-automatic-recovery-021 A new blank tab accepts the keystroke after
   await creating.received;
   live.cdp.frame("!missing", live.cdp.pageSession(primary.targetId));
   await screen.findByText("Reconnecting…");
-  live.time(0, 8);
+  live.time(1000);
   live.cdp.move(primary.targetId, foreign.windowId);
   await creating.release();
   await expectStreamingAt("");
@@ -385,7 +395,8 @@ test("browser-automatic-recovery-069 A replaced native worker restores Other in 
   await expectStreamingAt(sibling.url);
   const proof = live.cdp.holdNextMembership(sibling.targetId);
   live.cdp.resetWorker();
-  live.time(0, 8);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   await proof.received;
   expect(proxy()).toBeDisabled();
   await proof.release();
@@ -877,7 +888,9 @@ test.each([
     context.mocks.api(browserContract.get, ({ respond }) => {
       return respond(200, { browser, viewer: { ...viewer, browser } });
     });
-    context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+    const heartbeat = context.mocks.deferred<void>();
+    context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
+      await heartbeat.promise;
       return respond(200, { browser });
     });
     context.mocks.ably.trigger("browserSessionChanged", {
@@ -986,7 +999,8 @@ test("browser-automatic-recovery-098 Reconnecting on foreground return keeps one
   await screen.findByText("Viewing paused");
   live.cdp.disconnect({ code: 1006 });
   visibility.changeTo("visible");
-  live.time(0, 16);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   const reload = await screen.findByText("Reload", { selector: "button" });
   await waitFor(() => {
     expect(reload).toBeEnabled();
@@ -1002,7 +1016,7 @@ test("browser-automatic-recovery-099 A transient disconnect during revalidation 
   live.cdp.disconnect({ code: 1006 });
   await descriptor.release();
   await screen.findByText("Reconnecting…");
-  live.time(0, 16);
+  live.time(1000);
   await expectStreamingAt(primary.url);
   expect(live.cdp.connections()).toBe(2);
   expect(live.errors.reports).toStrictEqual([]);
@@ -1051,8 +1065,8 @@ test("browser-automatic-recovery-073 An empty reconnected window offers New tab 
   live.cdp.event("Target.targetDestroyed", { targetId: primary.targetId });
   live.cdp.event("Target.targetDestroyed", { targetId: sibling.targetId });
   live.cdp.disconnect({ code: 1006 });
-  live.time(0, 8);
   await screen.findByText("Reconnecting…");
+  live.time(1000);
   await screen.findByText("No tabs open");
   await waitFor(() => {
     return expect(newTab()).toBeEnabled();
@@ -1067,13 +1081,25 @@ test("browser-automatic-recovery-033 Two transient descriptor errors recover the
   await userEvent.click(pageTab(sibling.title));
   await expectStreamingAt(sibling.url);
   const errors = vi.spyOn(console, "error");
-  const failures: (503 | 500)[] = [503, 500];
+  const failures = [
+    {
+      status: 503 as const,
+      interval: 1000,
+      received: context.mocks.deferred<void>(),
+    },
+    {
+      status: 500 as const,
+      interval: 2000,
+      received: context.mocks.deferred<void>(),
+    },
+  ];
   const success = context.mocks.deferred<void>();
   const pending = context.mocks.deferred<void>();
   context.mocks.api(browserContract.get, async ({ respond }) => {
-    const status = failures.shift();
-    if (status !== undefined) {
-      return respond(status, {
+    const failure = failures.shift();
+    if (failure !== undefined) {
+      failure.received.resolve();
+      return respond(failure.status, {
         error: {
           code: "INTERNAL_SERVER_ERROR",
           message: "Browser service is temporarily unavailable",
@@ -1088,8 +1114,19 @@ test("browser-automatic-recovery-033 Two transient descriptor errors recover the
   });
   live.cdp.disconnect({ code: 1006 });
   await screen.findByText("Reconnecting…");
-  live.time(0, 32);
-  await pending.promise;
+  const [firstFailure, secondFailure] = failures;
+  await act(async () => {
+    live.time(1000);
+    await firstFailure.received.promise;
+  });
+  await act(async () => {
+    live.time(3000);
+    await secondFailure.received.promise;
+  });
+  await act(async () => {
+    live.time(7000);
+    await pending.promise;
+  });
   expect(proxy()).toBeDisabled();
   success.resolve();
   await expectStreamingAt(sibling.url);
@@ -1255,7 +1292,8 @@ test("Manual reconnect creates the next tab in the reassigned window after its d
     });
   });
   live.cdp.disconnect({ code: 1006 });
-  live.time(0, 32);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   const reconnect = await screen.findByText("Reconnect", {
     selector: "button",
   });
@@ -1314,7 +1352,8 @@ async function recoveringBrowser() {
     paintedWidth = 0;
   });
   live.cdp.disconnect({ code: 1006 }, 0);
-  live.time(0, 16);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   await handshake.received;
   expect(proxy()).toBeDisabled();
 
@@ -1445,8 +1484,10 @@ async function interruptSharedImageRecovery() {
   const initial = await nextImage(live, 1);
   live.time(140_000);
   const replacement = live.cdp.holdTargetFrames(primary.targetId);
-  live.cdp.disconnect({ code: 1006 }, 0);
-  live.time(141_000, 8);
+  await act(() => {
+    live.cdp.disconnect({ code: 1006 }, 0);
+  });
+  live.time(142_000);
   await replacement.received;
   return { live, initial, replacement };
 }
@@ -1617,7 +1658,7 @@ test("browser-response-deadlines-023 Returning to another chat keeps its picture
   const priorPicture = live.cdp.holdTargetFrames(primary.targetId);
   live.cdp.disconnect({ code: 1006 });
   await screen.findByText("Reconnecting…");
-  live.time(0, 32);
+  live.time(1000);
   await priorPicture.received;
   visibility.changeTo("hidden");
   await screen.findByText("Viewing paused");
@@ -1641,7 +1682,9 @@ test("browser-response-deadlines-023 Returning to another chat keeps its picture
       viewer: { ...live.viewer, browser, cdpUrl: endpoint },
     });
   });
-  context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+  const secondHeartbeat = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
+    await secondHeartbeat.promise;
     return respond(200, { browser });
   });
   history.pushState({}, "", "/browsers/" + threadId);
