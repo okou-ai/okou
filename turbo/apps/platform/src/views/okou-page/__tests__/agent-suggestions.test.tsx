@@ -874,7 +874,11 @@ async function openCustomDirection(item: SuggestionCard) {
 
 async function sendCustomDirection(
   confirmation:
-    "event" | "snapshot" | "deleted" | "deleted-before-create-response",
+    | "event"
+    | "snapshot"
+    | "deleted"
+    | "deleted-before-create-response"
+    | "deleted-after-create-error",
   firstRequestError?: string,
 ) {
   const launch = proposal("Launch plan", 40),
@@ -882,7 +886,9 @@ async function sendCustomDirection(
   feed([launch, second]);
   const wrote = context.mocks.deferred<UserMessageDocument | undefined>();
   const finishRequest = context.mocks.deferred<void>();
-  const delayedCreate = confirmation === "deleted-before-create-response";
+  const delayedCreate =
+    confirmation === "deleted-before-create-response" ||
+    confirmation === "deleted-after-create-error";
   const peer = chatListThread(1, "Other chat");
   const created = context.mocks.deferred<ChatThreadEvent>();
   const creates: string[] = [];
@@ -998,6 +1004,10 @@ async function sendCustomDirection(
         delayedCreate ? ["Other chat"] : ["Launch plan", "Other chat"],
       );
     });
+    if (confirmation === "deleted-after-create-error" && firstRequestError) {
+      finishRequest.resolve();
+      await screen.findByText(firstRequestError);
+    }
     const events = [chat];
     if (removed) {
       events.push(
@@ -1024,7 +1034,9 @@ async function sendCustomDirection(
       await checkPendingDirection();
     }
   } finally {
-    finishRequest.resolve();
+    if (!finishRequest.settled()) {
+      finishRequest.resolve();
+    }
   }
   return { wrote, direction, second, box, creates, inputs };
 }
@@ -1147,19 +1159,28 @@ test.each(["event", "snapshot"] as const)(
   },
 );
 
-test("A retained follow-up remembers a compacted creation even if its response failed", async () => {
-  const failure = "Creation temporarily unavailable";
-  const { box, creates, inputs } = await sendCustomDirection(
-    "deleted-before-create-response",
-    failure,
-  );
-  await screen.findByText(failure);
-  expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
-  click(await findFastControl("button", "Send", box));
-  await screen.findByText("Chat thread not found");
-  expect(creates).toHaveLength(1);
-  expect(inputs).toHaveLength(0);
-});
+test.each([
+  "deleted-before-create-response",
+  "deleted-after-create-error",
+] as const)(
+  "A retained follow-up remembers a compacted creation (%s)",
+  async (order) => {
+    const failure = "Creation temporarily unavailable";
+    const { box, creates, inputs, direction } = await sendCustomDirection(
+      order,
+      failure,
+    );
+    await screen.findByText(failure);
+    expect(sidebarThreadTitles()).toStrictEqual(["Updated peer"]);
+    click(await findFastControl("button", "Send", box));
+    await screen.findByText("Chat thread not found");
+    expect(creates).toHaveLength(1);
+    expect(inputs).toHaveLength(0);
+    expect(
+      within(box).getByRole("textbox", { name: "Message" }),
+    ).toHaveTextContent(direction);
+  },
+);
 
 test("A late creation response keeps the draft without sending to a concurrently deleted chat", async () => {
   const { box, direction, wrote } = await sendCustomDirection(

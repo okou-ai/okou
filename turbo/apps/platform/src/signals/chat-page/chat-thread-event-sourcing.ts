@@ -10,6 +10,7 @@ import {
   syncPrimaryThread$,
 } from "./sync-primary-thread.ts";
 import { rootSignal$ } from "../root-signal.ts";
+import { pageSignal$ } from "../page-signal.ts";
 import { pathParams$ } from "../route.ts";
 import { queryChatThreadEventDatabase$ } from "../chat-database/signals.ts";
 import { command, computed, state, type Command } from "ccstate";
@@ -670,6 +671,7 @@ const releaseCreationRequest$ = command(
 
 export function createThreadRegistration() {
   const createdThreadId$ = state<string | null>(null);
+  const resetRetry$ = resetSignal();
   return command(
     async (
       { get, set },
@@ -677,8 +679,8 @@ export function createThreadRegistration() {
       create: () => Promise<void>,
       signal: AbortSignal,
     ) => {
-      // A retained draft can outlive both its chat and the list receipt.
-      // Retry only the input once the server has created this exact thread.
+      // Finish matching the previous attempt before deciding what to retry.
+      const retry = set(resetRetry$, get(pageSignal$));
       if (get(createdThreadId$) === event.chatThreadId) {
         return;
       }
@@ -697,14 +699,24 @@ export function createThreadRegistration() {
         set(releaseCreationRequest$, request);
         signal.throwIfAborted();
       }
-      const unmatched = set(releaseCreationRequest$, request);
-      if (!unmatched || result.status === "fulfilled") {
-        set(createdThreadId$, event.chatThreadId);
-      }
       if (result.status === "rejected") {
+        // A failed POST can still appear in a later list sync. Leave its
+        // invisible registration in the same receipt buffer until the next
+        // attempt or page exit, even if the list compacts in between.
+        const finish = () => {
+          if (!set(releaseCreationRequest$, request)) {
+            set(createdThreadId$, request.chatThreadId);
+          }
+        };
+        if (retry.aborted) {
+          finish();
+        } else {
+          retry.addEventListener("abort", finish, { once: true });
+        }
         throw result.reason;
       }
-      if (unmatched) {
+      set(createdThreadId$, event.chatThreadId);
+      if (set(releaseCreationRequest$, request)) {
         set(registerOptimisticChatThreadEvent$, event);
       }
     },
