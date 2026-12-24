@@ -315,6 +315,34 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun clearingADeniedSearchRechecksTheCatalogBeforeBindingASameNameReplacement() {
+        fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            jsonResponse("""{"devices":[]}""")
+        }
+        fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") { request ->
+            if (request.requestUrl?.queryParameter("keyword") == null)
+                mentionArtifacts("Weekly", more = true)
+            else errorResponse("FORBIDDEN", "No access", 403)
+        }
+        val input = open()
+        input.performClick().performTextInput("@w")
+        waitExists(hasText("Some references are unavailable"))
+        input.assertIsFocused().assertTextContains("@w")
+
+        fixture.chats.interceptCommandPath(MentionCandidatesPath, "GET") {
+            mentionArtifacts("Weekly", id = CHAT_PERSONAL)
+        }
+        input.performKeyInput { pressKey(Key.Backspace) }
+        awaitMatch(artifact).performClick()
+        input.assertIsFocused()
+        sendButton().performClick()
+        assertEquals(
+            CHAT_PERSONAL,
+            sentParts().first().getValue("artifactId").jsonPrimitive.content,
+        )
+    }
+
+    @Test
     fun aPartialCatalogIgnoresRetiredKeywordsAndChangedDestinations() {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)

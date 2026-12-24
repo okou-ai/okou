@@ -13,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -83,20 +84,19 @@ private fun ComposerMentions.artifactResults(
     project: MentionProject,
     query: String,
 ): State<Result<ArtifactMentionPage>?> {
-    val first = mentionRead { artifacts.mentionCandidates(project.anchor, null) }
-    val page = first.value?.getOrNull()
-    if (
-        page == null ||
-            page.projectId != project.id ||
-            !page.hasMore ||
-            query.isEmpty() ||
-            !query.hasAtMostCodePoints(500)
-    )
-        return first
-    return key(query) {
+    // Keep only the active page. After a server search the original page may contain
+    // removed artifacts, even if the current chat list has not caught up yet.
+    var searchRemotely by remember(rememberDestinationResumed()) { mutableStateOf(false) }
+    val keyword = query.takeIf { searchRemotely && it.isNotEmpty() && it.hasAtMostCodePoints(500) }
+    return key(keyword) {
         mentionRead {
-            delay(250)
-            artifacts.mentionCandidates(project.anchor, query)
+            if (keyword != null) delay(250)
+            val page = artifacts.mentionCandidates(project.anchor, keyword)
+            if (keyword == null) {
+                currentCoroutineContext().ensureActive()
+                searchRemotely = page.projectId == project.id && page.hasMore
+            }
+            page
         }
     }
 }

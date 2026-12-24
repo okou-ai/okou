@@ -442,8 +442,10 @@ attachments.
   artifact remains a separate action.
 - Load each directory on demand. Keep other matches usable while loading or
   if a directory is unavailable. Search larger artifact lists after a pause
-  in typing. Clear obsolete results on access, workspace or destination
-  changes. Arrow keys highlight a result. Enter or a tap inserts that exact
+  in typing. When a search requires the server, clearing it loads the
+  current list again so an earlier result cannot replace a newer one.
+  Clear obsolete results on access, workspace or destination changes.
+  Arrow keys highlight a result. Enter or a tap inserts that exact
   item at the active query, preserving focus and surrounding text. Choosing
   a result never sends a message, runs a command or grants access.
 
