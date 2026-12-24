@@ -647,6 +647,42 @@ async function restoreTabControl(
   await write(live, "x");
 }
 test.each(["resume", "revalidation"] as const)(
+  "Closing Ledger after %s keeps Other while its cancelled close check is pending",
+  async (change) => {
+    const live = await online();
+    initSentry();
+    const check = live.cdp.holdNextMembership(sibling.targetId);
+    click(screen.getByLabelText("Close Other"));
+    await check.received;
+    await restoreTabControl(live, change);
+    click(screen.getByLabelText("Close Ledger"));
+    await expectStreamingAt(sibling.url);
+    await act(async () => {
+      await check.release();
+    });
+    await write(live, "y", sibling.targetId);
+    expect(live.cdp.targets).toStrictEqual([sibling, foreign]);
+    expect(live.errors.reports).toStrictEqual([]);
+  },
+);
+test("A close sent before pause still needs a replacement when Ledger closes on resume", async () => {
+  const live = await online();
+  initSentry();
+  const close = live.cdp.holdClose(sibling.targetId);
+  click(screen.getByLabelText("Close Other"));
+  await close.received;
+  await restoreTabControl(live, "resume");
+  click(screen.getByLabelText("Close Ledger"));
+  await expectStreamingAt("");
+  const blank = preparedBlank(live);
+  await act(async () => {
+    await close.release();
+  });
+  await write(live, "y", blank.targetId);
+  expect(live.cdp.targets).toStrictEqual([foreign, blank]);
+  expect(live.errors.reports).toStrictEqual([]);
+});
+test.each(["resume", "revalidation"] as const)(
   "Ledger is usable after %s without waiting for the replacement announcement",
   async (change) => {
     const { live } = await closeBeforeReplacementAnnouncement();

@@ -628,6 +628,15 @@ export function createTabLifecycle(
   const revokeTabAdmission$ = command(({ get, set }) => {
     const admission = get(admissionState$);
     set(admissionState$, createTabAdmission());
+    // Only sent closes survive revocation. All other tabs can keep the
+    // window open on resume without waiting for cancelled lookups.
+    const closing = get(closingTargets$);
+    const sent = [...closing].filter(([, close]) => {
+      return close.phase === "sent";
+    });
+    if (sent.length !== closing.size) {
+      set(closingTargets$, new Map(sent));
+    }
     admission.revoke();
     set(cancelCreation$);
   });
