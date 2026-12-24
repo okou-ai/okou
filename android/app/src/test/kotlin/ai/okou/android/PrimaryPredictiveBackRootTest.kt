@@ -126,8 +126,21 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val preview = compose.onRoot().captureToImage().toPixelMap()
         val shownInk = titleYs.flatMap { y -> titleXs.map { x -> preview[x, y].luminance() } }
         assertEquals("Home chat title faded or gone", titleInk, shownInk.min(), 0.12f)
+        fun rows(map: androidx.compose.ui.graphics.PixelMap) =
+            (0 until map.height)
+                .filter { y ->
+                    (56 until 160).any { x -> map[x, y].luminance() < 0.3f }
+                }
+                .let { all -> all.filter { it - 1 !in all } }
+        fun columns(map: androidx.compose.ui.graphics.PixelMap) =
+            (0 until map.width)
+                .filter { x ->
+                    titleYs.any { y -> map[x, y].luminance() < 0.3f }
+                }
+                .let { all -> all.filter { it - 1 !in all } }
         assertEquals(
-            "Home chat title during the drag",
+            "Home chat title during the drag; ink=$inkX,$inkY title=$titleBounds " +
+                "rows ${rows(home)} to ${rows(preview)}, columns ${columns(home)} to ${columns(preview)}",
             titleInk,
             preview[inkX, inkY].luminance(),
             0.12f,

@@ -163,7 +163,20 @@ mv "$device_sdk/system-images/android-35/default/x86_64" \
 rm -rf "$device_sdk"
 
 python3 scripts/run-native-tests.py build/reports/instrumentation/logcat -- \
-  ./gradlew "${test_args[@]}" 2>&1 | tee -a "$gradle_log"
+  ./gradlew "${test_args[@]}" 2>&1 | tee -a "$gradle_log" || {
+    status=$?
+    python3 - <<'PY'
+import glob
+import xml.etree.ElementTree as ET
+
+for path in glob.glob("app/build/outputs/androidTest-results/**/TEST-*.xml", recursive=True):
+    for case in ET.parse(path).iter("testcase"):
+        for failure in case.findall("failure"):
+            print("FAILED CASE", case.get("classname"), case.get("name"))
+            print("\n".join((failure.text or "").splitlines()[:25]))
+PY
+    exit "$status"
+  }
 
 if [[ -n "${OKOU_AVD_ROOT:-}" && -n "${GITHUB_OUTPUT:-}" ]]; then
   python3 scripts/release_avd.py --check-gmd-refresh
