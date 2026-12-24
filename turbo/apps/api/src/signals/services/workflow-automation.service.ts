@@ -3398,6 +3398,13 @@ const updateEventAutomationForWorkflow$ = command(
   },
 );
 
+function scheduleChanged(): AutomationActionFailure {
+  return {
+    kind: "conflict",
+    message: "The schedule changed. Refresh it and try again.",
+  };
+}
+
 export const updateWorkflowAutomation$ = command(
   async (
     { set },
@@ -3473,7 +3480,7 @@ export const updateWorkflowAutomation$ = command(
           : {}),
         updatedAt: now,
       })
-      .where(eq(workflowAutomations.id, automation.id))
+      .where(observedWorkflowAutomationCondition(automation))
       .returning(
         automationWithChatThreadColumns({
           orgId: automation.orgId,
@@ -3483,7 +3490,7 @@ export const updateWorkflowAutomation$ = command(
       );
     signal.throwIfAborted();
     if (!row) {
-      throw new Error("Failed to update workflow automation");
+      return scheduleChanged();
     }
     return {
       kind: "ok",
@@ -4286,10 +4293,7 @@ const resolveChangedScheduleToggle$ = command(
     if ("kind" in current) {
       return current;
     }
-    return {
-      kind: "conflict",
-      message: "The schedule changed. Refresh it and try again.",
-    };
+    return scheduleChanged();
   },
 );
 

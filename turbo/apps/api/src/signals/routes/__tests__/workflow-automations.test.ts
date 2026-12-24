@@ -632,6 +632,51 @@ describe("okou workflow automations", () => {
     });
   });
 
+  it.each(["enable", "disable"] as const)(
+    "keeps the saved cron and next run consistent when an edit races with %s",
+    async (action) => {
+      mockNow(new Date("2030-01-01T12:00:00.000Z"));
+      const { setupOrgWorkflow, automations } = setupClients();
+      const { workflowId } = await setupOrgWorkflow();
+      const schedule = {
+        type: "cron",
+        cronExpression: "5 * * * *",
+        timezone: "UTC",
+      } as const;
+      const replacement = { ...schedule, cronExpression: "35 * * * *" };
+      const enabled = action === "disable";
+      const { body: created } = await accept(
+        automations.create({
+          headers: AUTH_HEADERS,
+          params: { workflowId },
+          body: { kind: "schedule", enabled, schedule },
+        }),
+        [201],
+      );
+      const request = { headers: AUTH_HEADERS, params: { id: created.id } };
+      const [toggle, edit] = await Promise.all([
+        accept(automations[action](request), [200, 409]),
+        accept(
+          automations.update({ ...request, body: { schedule: replacement } }),
+          [200, 409],
+        ),
+      ]);
+      expect([toggle.status, edit.status]).toContain(200);
+
+      const { body: saved } = await accept(automations.get(request), [200]);
+      const expectedEnabled = toggle.status === 200 ? !enabled : enabled;
+      const nextRunAt =
+        edit.status === 200
+          ? "2030-01-01T12:35:00.000Z"
+          : "2030-01-01T12:05:00.000Z";
+      expect(saved).toMatchObject({
+        enabled: expectedEnabled,
+        schedule: edit.status === 200 ? replacement : schedule,
+        nextRunAt: expectedEnabled ? nextRunAt : null,
+      });
+    },
+  );
+
   it("notifies the delivery chat once per schedule change across concurrent and repeated requests", async () => {
     const { setupOrgWorkflow, automations } = setupClients();
     const { actor, workflowId } = await setupOrgWorkflow({ tier: "team" });
