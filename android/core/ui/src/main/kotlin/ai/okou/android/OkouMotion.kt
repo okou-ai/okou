@@ -64,8 +64,7 @@ fun rememberReducedMotion(): Boolean =
 /** True while decorative or status animations should run: motion is enabled and visible. */
 @Composable
 fun rememberAnimationActive(): Boolean =
-    !rememberReducedMotion() &&
-        rememberEffectiveLifecycleState().isAtLeast(Lifecycle.State.STARTED)
+    !rememberReducedMotion() && rememberEffectiveLifecycleState().isAtLeast(Lifecycle.State.STARTED)
 
 /** Unfold layout size changes with the one disclosure spring, honoring reduced motion. */
 @Composable

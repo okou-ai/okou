@@ -405,6 +405,11 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             }
             compose.mainClock.advanceTimeBy(1_000L)
             clip("0:06").assertIsDisplayed()
+
+            // Pausing after tick-only playback retains the elapsed position without flashing Ready.
+            desc(R.string.voice_pause).performClick()
+            play().assertIsEnabled()
+            clip("0:06").assertIsDisplayed()
         }
     }
 }

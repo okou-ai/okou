@@ -111,12 +111,12 @@ internal fun VoicePlayer(
         if (playback != null && playback.active === owner) playback.active = null
     }
     DisposableEffect(owner, interactive, enabled) { onDispose { stop() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
     var playing by remember(owner) { mutableStateOf(false) }
     if (!active && playing) playing = false
     var liveTime: ProgressStateWithTickInterval? = null
     var liveBars: ProgressStateWithTickCount? = null
+    var savePosition: (() -> Unit)? = null
     if (active) {
         val clipIndex = index
         key(owner, clipIndex) {
@@ -182,6 +182,7 @@ internal fun VoicePlayer(
                 )
             val player = controller.player
             if (player != null) {
+                savePosition = controller.savePosition
                 DisposableEffect(player) {
                     fun updatePlayback() {
                         if (playback.active !== owner || index != clipIndex) return
@@ -198,6 +199,7 @@ internal fun VoicePlayer(
                         } else if (
                             !player.playWhenReady && player.playbackState == Player.STATE_READY
                         ) {
+                            controller.savePosition()
                             stop()
                         }
                     }
@@ -226,6 +228,10 @@ internal fun VoicePlayer(
                 }
             }
         }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+        savePosition?.invoke()
+        stop()
     }
     val pausedElapsed by
         remember(position) {
@@ -260,9 +266,12 @@ internal fun VoicePlayer(
         seconds = displaySeconds,
         onClick = {
             if (!interactive) return@VoiceClip
-            if (onRetry != null) onRetry()
-            else if (active) stop()
-            else if (playback != null && !playback.recording) {
+            if (onRetry != null) {
+                onRetry()
+            } else if (active) {
+                savePosition?.invoke()
+                stop()
+            } else if (playback != null && !playback.recording) {
                 failed = false
                 playback.active = owner
             }

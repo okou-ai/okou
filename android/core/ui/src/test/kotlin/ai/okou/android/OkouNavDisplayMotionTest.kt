@@ -461,7 +461,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     }
 
     @Test
-    fun standardPushSettlesOffScreenAndFollowsWallClockMotionScale() {
+    fun standardPushSettlesOffScreenAndAdvancesOnWallClockAcrossSlowFrames() {
         render()
         val initialLeft = pageLeft(0)
         withManualClock {
@@ -470,14 +470,16 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 "Expected entering page to wait off screen during settle frames",
                 pageLeft(1) > initialLeft + 220f,
             )
-            compose.mainClock.advanceTimeBy(MidSlideMillis)
+            // Finish settle frames and start SeekableTransitionState.animateTo before stalling.
+            compose.drawFrames(PageSettleFrames + 2)
             assertTrue(
-                "Expected entering page mid-slide before motion scale drops to 0",
-                pageLeft(1) in (initialLeft + 10f)..(initialLeft + 260f),
+                "Expected entering page to remain in motion before the slow frame",
+                pageLeft(1) > initialLeft + 100f,
             )
-            // Native SeekableTransitionState.animateTo reacts to MotionDurationScale mid-flight.
-            applyOnIdle { scale.floatValue = 0f }
-            compose.drawFrames(2)
+            // A single slow frame past 24 ms must complete on wall-clock time.
+            val pageMillis = OkouMotion.pageMillis.toLong()
+            compose.mainClock.advanceTimeBy(pageMillis, ignoreFrameDuration = true)
+            compose.drawFrame()
             assertEquals(initialLeft, pageLeft(1), 0.5f)
             pageNode(0, unmerged = true).assertDoesNotExist()
 
