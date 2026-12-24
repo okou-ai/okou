@@ -8,7 +8,15 @@ import ai.okou.android.runWithManualClock
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -21,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -165,5 +174,93 @@ class ComposerSurfaceBehaviorTest {
             val card = card.getUnclippedBoundsInRoot()
             assertEquals(6f, (card.top - chip.bottom).value, 1f)
         }
+    }
+
+    @Test
+    fun composerSurfaceReusesCachedShapesAcrossExpansionFrames() {
+        val compact = OkouComposerSurfaceDefaults.shape(0f)
+        val open = OkouComposerSurfaceDefaults.shape(1f)
+        assertEquals(RoundedCornerShape(OkouComposerSurfaceDefaults.CompactRadius), compact)
+        assertEquals(RoundedCornerShape(OkouComposerSurfaceDefaults.OpenRadius), open)
+        assertSame(compact, OkouComposerSurfaceDefaults.shape(-0.5f))
+        assertSame(open, OkouComposerSurfaceDefaults.shape(1.5f))
+        assertSame(
+            OkouComposerSurfaceDefaults.shape(0.5f),
+            OkouComposerSurfaceDefaults.shape(0.501f),
+        )
+    }
+
+    @Test
+    fun surfaceLayoutSkipsContentRemeasureDuringOpenAndFoldAnimation() {
+        val expansion = mutableFloatStateOf(0f)
+        val open = mutableStateOf(false)
+        var contentMeasures = 0
+        compose.setContent {
+            OkouTheme {
+                OkouComposerSurfaceLayout(
+                    expansion = { expansion.floatValue },
+                    open = open.value,
+                    modifier = Modifier.fillMaxWidth().testTag("surface_layout"),
+                    compactContentHeight = 48.dp,
+                    openContentHeight = 60.dp,
+                    leading = { Box(Modifier.size(48.dp)) },
+                    trailing = { Box(Modifier.size(96.dp, 48.dp)) },
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().layout { measurable, constraints ->
+                            contentMeasures++
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        val surface = compose.onNodeWithTag("surface_layout")
+        fun surfaceHeight(): Dp = surface.getUnclippedBoundsInRoot().height
+
+        assertEquals(48.dp, surfaceHeight())
+        compose.runOnIdle {
+            open.value = true
+            expansion.floatValue = 0.1f
+        }
+        compose.waitForIdle()
+        val measuresAfterOpenStart = contentMeasures
+        var previousHeight = surfaceHeight()
+        for (step in listOf(0.25f, 0.5f, 0.75f, 0.9f)) {
+            compose.runOnIdle { expansion.floatValue = step }
+            compose.waitForIdle()
+            val height = surfaceHeight()
+            assertTrue("Expected $height > $previousHeight at $step", height > previousHeight)
+            previousHeight = height
+        }
+        assertEquals(measuresAfterOpenStart, contentMeasures)
+
+        compose.runOnIdle { expansion.floatValue = 1f }
+        compose.waitForIdle()
+        val openHeight = surfaceHeight()
+        assertTrue(
+            "Expected open height $openHeight > $previousHeight",
+            openHeight > previousHeight,
+        )
+
+        compose.runOnIdle {
+            open.value = false
+            expansion.floatValue = 0.9f
+        }
+        compose.waitForIdle()
+        val measuresAfterFoldStart = contentMeasures
+        previousHeight = surfaceHeight()
+        for (step in listOf(0.75f, 0.5f, 0.25f, 0f)) {
+            compose.runOnIdle { expansion.floatValue = step }
+            compose.waitForIdle()
+            val height = surfaceHeight()
+            assertTrue("Expected $height < $previousHeight at $step", height < previousHeight)
+            previousHeight = height
+        }
+        assertEquals(measuresAfterFoldStart, contentMeasures)
+        assertEquals(48.dp, surfaceHeight())
     }
 }
