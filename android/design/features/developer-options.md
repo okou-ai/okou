@@ -73,7 +73,7 @@ keys, descriptions, and maintainers locally after IME commit, plus a
 single-select `FilterChip` opening the maintainer choice panel).
 
 - **Catalog & caching:** Backed by the
-  [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+  [ten-minute catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
   (never loaded during app startup). Group switches in `Released`, `Beta`,
   `Alpha`, and `Internal` order (omitting empty groups). Each row displays the
   exact technical key (`bodyLarge`), server description (`bodyMedium`), and

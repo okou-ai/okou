@@ -6,11 +6,9 @@ import {
   remoteApprovalScope,
   type ApprovalService,
 } from "@okouai/api-contracts/validators/remote-device-approval";
+import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
 import {
-  accessDurations,
-  type ComputerAccessDuration,
-} from "@okouai/api-contracts/validators/computer-access";
-import {
+  createRemoteApprovalDuration,
   createRemoteBatchSignals,
   parseRemoteBatch,
   type RemoteBatch,
@@ -145,7 +143,6 @@ type ApprovalAttempt =
   | { readonly step: "save"; readonly revision: number }
   | { readonly step: "continuation" };
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.attempt$
 function createApprovalProgress(
   action: RemoteDeviceApprovalDescriptor,
   receipts$: CardInputReceipts,
@@ -177,6 +174,9 @@ function createApprovalProgress(
   // Scope a failed operation to the request that produced it. It never
   // determines whether a granted device has an outstanding follow-up.
   const attempt$ = state<ApprovalAttempt | null>(null);
+  const recordSaveAttempt$ = command(({ get, set }) => {
+    set(attempt$, { step: "save", revision: get(directoryRevision$) });
+  });
   const errorTarget$ = computed((get) => {
     const attempt = get(attempt$);
     if (
@@ -222,24 +222,23 @@ function createApprovalProgress(
     needsContinuation$,
     reloadReceipt$,
     continueTask$,
-    attempt$,
+    recordSaveAttempt$,
     errorTarget$,
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 function createRemoteDeviceApprovalSignals(
   action: RemoteDeviceApprovalDescriptor,
   receipts$: CardInputReceipts,
 ) {
-  const duration$ = state<ComputerAccessDuration>("1h");
+  const { duration$, selectDuration$ } = createRemoteApprovalDuration();
   const cancelled$ = state(false);
   const {
     status$,
     continueTask$,
     needsContinuation$,
     reloadReceipt$,
-    attempt$,
+    recordSaveAttempt$,
     errorTarget$,
   } = createApprovalProgress(action, receipts$);
   const cancel$ = command(({ get, set }) => {
@@ -277,11 +276,11 @@ function createRemoteDeviceApprovalSignals(
         ) {
           return;
         }
-        set(attempt$, { step, revision: get(directoryRevision$) });
+        set(recordSaveAttempt$);
         if (!(await set(reverify$, signal))) {
           return;
         }
-        set(attempt$, { step, revision: get(directoryRevision$) });
+        set(recordSaveAttempt$);
         const service = current.scope?.target;
         if (service) {
           await accept(
@@ -319,6 +318,7 @@ function createRemoteDeviceApprovalSignals(
   return {
     action,
     duration$,
+    selectDuration$,
     batch: action.batch
       ? createRemoteBatchSignals(action.batch, receipts$)
       : undefined,
@@ -337,7 +337,6 @@ export type RemoteDeviceApprovalSignals = ReturnType<
   typeof createRemoteDeviceApprovalSignals
 >;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.register$.result.duration$
 export function createRemoteDeviceApprovalRegistry(
   receipts$: CardInputReceipts,
 ) {
@@ -345,7 +344,6 @@ export function createRemoteDeviceApprovalRegistry(
     (action: RemoteDeviceApprovalDescriptor) => {
       return action.originalUrl;
     },
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
     (action) => {
       return createRemoteDeviceApprovalSignals(action, receipts$);
     },
@@ -369,7 +367,6 @@ export const remoteDeviceApprovalLink$ = computed((get) => {
 });
 
 const linkSignals$ = state<RemoteDeviceApprovalSignals | null>(null);
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 export const remoteDeviceApprovalLinkSignals$ = computed((get) => {
   return get(linkSignals$);
 });

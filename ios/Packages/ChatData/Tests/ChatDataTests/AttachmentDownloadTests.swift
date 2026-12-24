@@ -138,7 +138,9 @@ final class AttachmentDownloadTests: XCTestCase {
     do {
       _ = try await commands.downloadAttachment(image, thumbnail: true)
       XCTFail("Thumbnail transfer must be bounded")
-    } catch { XCTAssertTrue(error is URLError) }
+    } catch let error as URLError {
+      XCTAssertEqual(error.code, .dataLengthExceedsMaximum)
+    }
     let task = Task { try await commands.downloadAttachment(image) }
     task.cancel()
     do {

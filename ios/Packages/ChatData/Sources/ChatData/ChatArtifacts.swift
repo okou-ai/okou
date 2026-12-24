@@ -10,6 +10,7 @@ public struct ChatArtifactResolution: Sendable {
   public let expiresAt: Date?
   /// Canonical identity supplied by the authority, including files reached through a reference.
   public var fileID: String?
+  public internal(set) var downloadAllowed = true
 }
 
 /// Read-only artifact access through the existing API and credential-free storage transport.
@@ -94,7 +95,8 @@ public struct ChatArtifacts: Sendable {
           previewKind: artifact.previewKind, previewImageURL: artifact.previewImageURL),
         contentURL: contentURL, downloadURL: response.downloadUrl,
         previewImageURL: response.previewImageUrl, expiresAt: response.expiresAt,
-        fileID: response.target?.kind == "file" ? response.target?.id : nil)
+        fileID: response.target?.kind == "file" ? response.target?.id : nil,
+        downloadAllowed: response.downloadAllowed ?? true)
     case .file(let id):
       let response: FileResponse = try await client.request(
         "/api/web/file-url", query: [URLQueryItem(name: "file_id", value: id)])
@@ -143,25 +145,48 @@ public struct ChatArtifacts: Sendable {
   public func download(
     _ resolution: ChatArtifactResolution, maximumSize: Int = ChatAttachment.maximumSize
   ) async throws -> (ChatArtifact, ChatAttachmentFile) {
+    let (resolved, file) = try await readFile(
+      resolution, maximumSize: maximumSize, allowPreviewOnly: false)
+    return (resolved.artifact, file)
+  }
+
+  public func previewArchive(_ resolution: ChatArtifactResolution, maximumSize: Int) async throws
+    -> (ChatArtifactResolution, ChatAttachmentFile)
+  {
+    try await readFile(resolution, maximumSize: maximumSize, allowPreviewOnly: true)
+  }
+
+  private func readFile(
+    _ resolution: ChatArtifactResolution, maximumSize: Int, allowPreviewOnly: Bool
+  ) async throws -> (ChatArtifactResolution, ChatAttachmentFile) {
     var resolved = resolution
     for attempt in 0...1 {
       try Task.checkCancellation()
+      guard resolved.downloadAllowed || (allowPreviewOnly && resolved.artifact.kind == .zip) else {
+        throw APIClientError.downloadFailed(status: 403)
+      }
       let key: ChatArtifact.Source?
       switch resolved.artifact.source {
       case .hostedSite: key = nil  // A website can be republished at the same address.
       default: key = resolved.fileID.map(ChatArtifact.Source.file) ?? resolved.artifact.id
       }
-      if let key, let cached = files.file(for: key) {
+      if resolved.downloadAllowed, let key, let cached = files.file(for: key) {
         try checkSize(cached, maximumSize: maximumSize)
-        return (resolved.artifact, cached)
+        return (resolved, cached)
       }
       do {
+        // A preview grant never populates the workspace's shareable file cache.
+        if !resolved.downloadAllowed {
+          let file = try await download(
+            resolved.contentURL, filename: resolved.artifact.filename, maximumSize: maximumSize)
+          return (resolved, file)
+        }
         let file = try await download(
           resolved.downloadURL, filename: resolved.artifact.filename, maximumSize: maximumSize,
           attachmentID: resolved.fileID)
         try Task.checkCancellation()
         if let key { files.insert(file, for: key) }
-        return (resolved.artifact, file)
+        return (resolved, file)
       } catch let error as APIClientError {
         guard case .downloadFailed(let status) = error,
           attempt == 0, [401, 403].contains(status), resolved.artifact.source.requiresAuthorization
@@ -277,6 +302,7 @@ public struct ChatArtifacts: Sendable {
   private struct ReferenceResponse: Decodable, Sendable {
     let url: URL
     let downloadUrl: URL
+    let downloadAllowed: Bool?
     let filename: String
     let contentType: String
     let previewImageUrl: URL?

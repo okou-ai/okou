@@ -1,6 +1,6 @@
 {
   "name": "@okouai/desktop-browser-extension",
-  "version": "0.3.1",
+  "version": "0.3.3",
   "private": true,
   "type": "module",
   "scripts": {

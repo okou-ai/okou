@@ -723,6 +723,40 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
+    fun aProjectDeletedDuringVoiceUploadKeepsTheClipWithoutSendingOutside() =
+        check { service, _, create ->
+            val upload = service.gate()
+            service.setAttachmentService(
+                upload = { _, clip ->
+                    upload.await()
+                    voiceReference(clip.key)
+                },
+            )
+            val model = openIdle(create, project)
+            val editor = JournalEditor(TextFieldState())
+            val voice = voiceInput(model, project, editor, record = waveRecord(VoiceAction.Send))
+            startVoice(voice, holding = true)
+            assertTrue(voice.sending)
+
+            // The workspace keeps this editor mounted while moving the shared draft back Home.
+            assertTrue(model.recoverDeletedProjectDraft(project) { it == CHAT_PROJECT })
+            openAndRun(model, home)
+            voice.bind(
+                ComposerTextController(editor, model, home),
+                model.uiState.value.draftKey(home),
+            )
+            completeAndRun(upload)
+            val ready = model.awaitUploaded(home)
+            advanceUntilIdle()
+            assertFalse(voice.busy)
+            assertTrue(ready.attachments(home).single().voice)
+            assertTrue(ready.canSend(home))
+            assertTrue(service.firstInputs.isEmpty())
+            settleAfter { model.send(home) }
+            assertEquals(1, service.firstInputs.size)
+        }
+
+    @Test
     fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
         check { service, _, create ->
             service.enableAttachments { error("Directions must never upload voice clips") }

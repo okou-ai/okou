@@ -51,7 +51,12 @@ public struct ChatArtifact: Equatable, Hashable, Sendable, Identifiable {
   }
 
   public var kind: Kind {
-    if let previewKind { return previewKind }
+    guard let previewKind else { return inferredKind }
+    // The shared preview contract has no ZIP kind. Keep native archive browsing for generic files.
+    return previewKind == .file && inferredKind == .zip ? .zip : previewKind
+  }
+
+  private var inferredKind: Kind {
     let type =
       (contentType ?? "").split(separator: ";").first.map(String.init)?
       .trimmingCharacters(in: .whitespaces).lowercased() ?? ""

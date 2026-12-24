@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.130.3](https://github.com/okou-ai/okou/compare/ios-v0.130.2...ios-v0.130.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** keep chat image frames stable while previews load ([#59284](https://github.com/okou-ai/okou/issues/59284)) ([766bc48](https://github.com/okou-ai/okou/commit/766bc4816db237b1798f4586f643dd2274a92b7c))
+
+## [0.130.2](https://github.com/okou-ai/okou/compare/ios-v0.130.1...ios-v0.130.2) (2026-12-24)
+
+
+### CI
+
+* **ios:** reuse verified checks for metadata-only releases ([#59295](https://github.com/okou-ai/okou/issues/59295)) ([8007d67](https://github.com/okou-ai/okou/commit/8007d6764237c427cf1475fe328033c1c3aab001))
+
+
+### Performance Improvements
+
+* **ios:** optimize okou avatar idle rig, scroll pause, and work header ([#59268](https://github.com/okou-ai/okou/issues/59268)) ([ff55217](https://github.com/okou-ai/okou/commit/ff552170160b77d7720b5b5a09ed079363044a11))
+
+## [0.130.1](https://github.com/okou-ai/okou/compare/ios-v0.130.0...ios-v0.130.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** preserve project skills in chat drafts and slash suggestions ([#59240](https://github.com/okou-ai/okou/issues/59240)) ([a207385](https://github.com/okou-ai/okou/commit/a2073854bd0bf7f3bd3d6f8372f4b3f3cb2cbd73))
+
+## [0.130.0](https://github.com/okou-ai/okou/compare/ios-v0.129.7...ios-v0.130.0) (2026-12-24)
+
+
+### Features
+
+* **ios:** bring desktop controls and device monitoring to the remote viewer ([#59242](https://github.com/okou-ai/okou/issues/59242)) ([3ef3f7f](https://github.com/okou-ai/okou/commit/3ef3f7fab424b89f5bb42a2d2aedaa854c877df2))
+
 ## [0.129.7](https://github.com/okou-ai/okou/compare/ios-v0.129.6...ios-v0.129.7) (2026-12-24)
 
 

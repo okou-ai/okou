@@ -1,4 +1,5 @@
 import { ArtifactBanner } from "@okouai/ui/components/ui/artifact-banner";
+import { artifactHomePath } from "@okouai/core/artifact-referral";
 import { parseArtifactReference } from "@okouai/api-contracts/validators/artifact-references";
 import {
   PreserveScrollAnchor,
@@ -66,7 +67,10 @@ function ArtifactViewerActions({
     viewer.fullscreen.enter$,
   );
   const enterButtonRef = useSet(viewer.fullscreen.enterButtonRef$);
-  const continueUrl = new URL("/", window.location.origin);
+  const continueUrl = new URL(
+    artifactHomePath("shared_continue"),
+    window.location.origin,
+  );
   continueUrl.searchParams.set(
     "prompt",
     t(
@@ -269,7 +273,7 @@ export function SharedArtifactPage({
         <ArtifactBanner
           hidden={fullscreen}
           title={title}
-          homeUrl="/"
+          homeUrl={artifactHomePath("shared_logo")}
           brandName={BRAND_NAME}
           brandMark={<ProductBrandMark size="small" />}
           subtitle={
@@ -288,7 +292,7 @@ export function SharedArtifactPage({
             <ArtifactViewerActions artifact={artifact} viewer={viewer} />
           ) : (
             <a
-              href="/"
+              href={artifactHomePath("shared_back")}
               className={buttonVariants({ variant: "quiet", size: "sm" })}
             >
               <ArrowLeft aria-hidden />

@@ -36,6 +36,7 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
   public let sharedWithMe: Bool?
   public let sharing: Sharing?
   public let supportsTunnelV3: Bool?
+  public let supportsResources: Bool?
   public let serviceSessions: Bool?
 
   public var availablePolicies: [ChatRemoteDevices.Policy] {
@@ -58,10 +59,22 @@ public struct ChatRemoteDevice: Decodable, Sendable, Identifiable, Equatable {
     } == true
   }
 
+  private func grants(for action: ChatRemoteDeviceApprovalAction) -> [Grant] {
+    guard id == action.deviceID, let services else { return [] }
+    return action.service == .network ? services.filter { $0.service == "forward" } : control
+  }
+
   public func permitsRequest(_ action: ChatRemoteDeviceApprovalAction) -> Bool {
-    guard let services else { return false }
-    let grants = action.service == .network ? services.filter { $0.service == "forward" } : control
+    let grants = grants(for: action)
     return !grants.isEmpty && !grants.contains { $0.action == "deny" }
+  }
+
+  public func hasAccess(for action: ChatRemoteDeviceApprovalAction, at date: Date) -> Bool {
+    let grants = grants(for: action)
+    return !grants.isEmpty
+      && grants.allSatisfy {
+        $0.action == "allow" && ($0.expiresAt ?? .distantFuture) > date
+      }
   }
 }
 
@@ -148,14 +161,21 @@ public struct ChatRemoteDevices: Sendable {
       "/api/remote-devices/batch-approval", method: "POST", body: JSONEncoder().encode(body))
   }
 
+  public func hasSubmittedContinuation(_ action: ChatRemoteDeviceApprovalAction) async throws
+    -> Bool
+  {
+    try await client.hasSubmittedInput(
+      threadID: action.threadID.uuidString.lowercased(),
+      requestID: action.id.uuidString.lowercased())
+  }
+
   public func approve(
     _ action: ChatRemoteDeviceApprovalAction, on device: ChatRemoteDevice,
     duration: Policy = .oneHour
   )
     async throws
   {
-    guard action.batch == nil, device.id == action.deviceID, device.permitsRequest(action),
-      duration != .denied, device.availablePolicies.contains(duration)
+    guard action.batch == nil, action.choices(in: [device]).contains(duration)
     else {
       throw URLError(.noPermissionsToReadFile)
     }
@@ -209,8 +229,10 @@ public struct ChatRemoteDeviceApprovalAction: Hashable, Sendable {
 
   public func choices(in devices: [ChatRemoteDevice]) -> [ChatRemoteDevices.Policy] {
     guard let batch else {
-      return devices.first { $0.id == deviceID && $0.permitsRequest(self) }?
-        .availablePolicies.filter { $0 != .denied } ?? []
+      guard let device = devices.first(where: { $0.id == deviceID }),
+        device.permitsRequest(self), !device.hasAccess(for: self, at: .now)
+      else { return [] }
+      return device.availablePolicies.filter { $0 != .denied }
     }
     if batchGranted(in: devices) { return [] }
     var choices = ChatRemoteDevices.Policy.allCases.filter { $0 != .denied }

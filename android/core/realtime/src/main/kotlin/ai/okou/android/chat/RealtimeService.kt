@@ -60,6 +60,7 @@ data class ChatChanges(
     override val workflowThreads: Set<String> = emptySet(),
     val skillImport: Boolean = false,
     val templates: Boolean = false,
+    val workspaceSkills: Boolean = false,
 ) : ArtifactCatalogChanges {
     operator fun plus(other: ChatChanges) =
         ChatChanges(
@@ -94,6 +95,7 @@ data class ChatChanges(
             workflowThreads + other.workflowThreads,
             skillImport || other.skillImport,
             templates || other.templates,
+            workspaceSkills || other.workspaceSkills,
         )
 }
 

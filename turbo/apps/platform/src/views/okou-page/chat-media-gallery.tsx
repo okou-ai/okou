@@ -6,6 +6,7 @@ import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
   galleryFrameRatio,
+  minimumGalleryRatio,
   type ChatMedia,
   type ChatMediaGallery,
   type ChatMediaRow,
@@ -42,7 +43,7 @@ function ThumbnailImage({ src, strip }: { src: string; strip: boolean }) {
       loading="lazy"
       className={cn(
         "size-full",
-        strip ? "object-cover object-top" : "object-contain",
+        strip ? "object-cover object-top" : "object-contain object-left",
       )}
     />
   );
@@ -114,7 +115,7 @@ function GalleryImage({
   const setDisplay = useSet(selection.setDisplay$);
   const galleryImageClass = cn(
     "block size-full",
-    crop ? "object-cover object-top" : "object-contain",
+    crop ? "object-cover object-top" : "object-contain object-left",
   );
   return (
     <>
@@ -180,9 +181,9 @@ function imageLayout(
   if (!ratio || failed) {
     return { crop: false };
   }
-  const fit = Math.max(9 / 16, ratio);
+  const fit = Math.max(minimumGalleryRatio, ratio);
   return {
-    crop: ratio < 9 / 16,
+    crop: ratio < minimumGalleryRatio,
     style: { maxWidth: `${fit * 100}cqh`, maxHeight: `${100 / fit}cqw` },
   };
 }
@@ -233,7 +234,7 @@ function MediaFrame({
         "group/media block",
         item.kind === "video" && src && !failed
           ? "absolute top-2 right-2"
-          : "absolute inset-0 m-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
+          : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
       )}
       style={style}
       onClick={(event) => {
@@ -437,6 +438,7 @@ function GallerySlides({ gallery }: { gallery: ChatMediaRow }) {
 
 function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
   const { items, selection, index } = gallery;
+  const thumbnails = useGet(selection.thumbnailRatios$);
   const start = useSet(selection.startSwipe$);
   const move = useSet(selection.moveSwipe$);
   const end = useSet(selection.endSwipe$);
@@ -452,13 +454,33 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
       ? Math.max(widest, galleryFrameRatio(media.ratio))
       : widest;
   }, 0);
+  // Unsized photos reserve a square. Once every thumbnail is a portrait,
+  // bring the strip up to the widest picture. Scale width and aspect ratio
+  // together so loading or switching a photo never moves the text below.
+  const width =
+    !ratio && multiple
+      ? items.reduce((widest, media) => {
+          return Math.max(widest, thumbnails.get(media.url) ?? 1);
+        }, minimumGalleryRatio)
+      : 1;
+  const scale = Math.min(1, width);
   return (
     <div
       className={cn(
-        "w-full min-w-0 @[34rem]:flex-1",
-        ratio && ratio < 1.01 ? "max-w-[25rem]" : ratio < 2 && "max-w-[30rem]",
+        "relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] @[34rem]:flex-1",
         multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
       )}
+      style={{
+        aspectRatio: ratio || (items[0]?.kind === "video" ? 16 / 9 : scale),
+        width: `${scale * 100}%`,
+        flexGrow: scale,
+        maxWidth:
+          ratio && ratio < 1.01
+            ? "25rem"
+            : ratio < 2
+              ? `${scale * 30}rem`
+              : undefined,
+      }}
       onTouchStart={(event) => {
         const point = event.touches[0];
         // The native video controls own drag and seek gestures.
@@ -504,14 +526,7 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
         }
       }}
     >
-      <div
-        className="relative w-full overflow-hidden rounded-[var(--okou-chat-card-radius)]"
-        style={{
-          aspectRatio: ratio || (items[0]?.kind === "video" ? 16 / 9 : 1),
-        }}
-      >
-        <GallerySlides gallery={gallery} />
-      </div>
+      <GallerySlides gallery={gallery} />
     </div>
   );
 }
@@ -531,6 +546,7 @@ export function ChatMediaGalleryView({
   );
   const row = { ...gallery, index };
   const select = useSet(selection.select$);
+  const measureThumbnail = useSet(selection.measureThumbnail$);
   return (
     <div data-markdown-ui className="@container my-3">
       <div className="flex flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">
@@ -548,6 +564,20 @@ export function ChatMediaGalleryView({
                       key={media.url}
                       aria-label={`${position + 1} / ${items.length} · ${media.label}`}
                       selected={index === position}
+                      onLoad={({ target }) => {
+                        if (
+                          media.kind === "image" &&
+                          !media.ratio &&
+                          target instanceof HTMLImageElement &&
+                          target.naturalWidth &&
+                          target.naturalHeight
+                        ) {
+                          measureThumbnail(
+                            media.url,
+                            target.naturalWidth / target.naturalHeight,
+                          );
+                        }
+                      }}
                       onClick={(event) => {
                         select(row, position);
                         event.currentTarget.scrollIntoView({

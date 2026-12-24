@@ -12,6 +12,7 @@ import { capturePaidOnboardingFailure } from "./lib/paid-onboarding-diagnostics"
 import {
   completeRunnerOnboarding,
   createRunnerCheckout,
+  enableRunnerDebugCapture,
   readRunnerPaidEntitlement,
 } from "./lib/runner-onboarding";
 import { seedPreviewBypassCookie } from "./lib/preview-bypass";
@@ -26,6 +27,7 @@ interface RunnerCredentialTarget {
   readonly fileName: string;
   readonly organizationId: string;
   readonly upgradeToPro: boolean;
+  readonly checkModelRoute: boolean;
 }
 
 interface ProvisionRunnerCredentialOptions {
@@ -54,6 +56,7 @@ async function main(): Promise<void> {
   const targets: readonly RunnerCredentialTarget[] = [
     {
       email: accounts.codex,
+      checkModelRoute: true,
       fileName: "e2e-api-credentials-runner-real-codex.json",
       organizationId: requiredEnvironmentVariable(
         "E2E_RUNNER_CODEX_ORGANIZATION_ID",
@@ -62,6 +65,7 @@ async function main(): Promise<void> {
     },
     {
       email: accounts.mockClaude,
+      checkModelRoute: true,
       fileName: "e2e-api-credentials-runner-mock-claude.json",
       organizationId: requiredEnvironmentVariable(
         "E2E_RUNNER_MOCK_CLAUDE_ORGANIZATION_ID",
@@ -70,6 +74,7 @@ async function main(): Promise<void> {
     },
     {
       email: accounts.codexBuiltIn,
+      checkModelRoute: false,
       fileName: "e2e-api-credentials-runner-real-codex-built-in.json",
       organizationId: requiredEnvironmentVariable(
         "E2E_RUNNER_CODEX_BUILT_IN_ORGANIZATION_ID",
@@ -175,6 +180,13 @@ async function provisionRunnerCredential(
         options,
         clerkSessionToken,
       );
+    }
+    if (target.checkModelRoute) {
+      await enableRunnerDebugCapture({
+        apiUrl,
+        clerkSessionToken,
+        vercelAutomationBypassSecret,
+      });
     }
     const token = await issueCliToken({
       apiUrl,

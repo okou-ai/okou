@@ -407,10 +407,11 @@ final class DesktopModel: ObservableObject {
   }
   func synchronizeSession() async {
     guard sessionStarted else { return }
-    await sessionCoordinator.synchronize()
+    // On wake, reflect grants that expired during sleep before waiting for the network.
     accessNow = Date()
     scheduleAccessTick()
     didChange?()
+    await sessionCoordinator.synchronize()
     await host.refreshAccessState()
   }
   func setAccess(_ option: ServiceAccessOption) {

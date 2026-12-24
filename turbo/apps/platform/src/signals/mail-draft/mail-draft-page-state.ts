@@ -1,11 +1,15 @@
 import { parseTrustedPlatformLink } from "../chat-page/trusted-platform-url.ts";
-import { computed } from "ccstate";
+import { command, computed } from "ccstate";
 
 import {
   createMailDraftSignals,
   parseMailDraftUrl,
 } from "../chat-page/mail-draft.ts";
 import { pathParams$ } from "../route.ts";
+
+export const retryMailReview$ = command(() => {
+  location.reload();
+});
 
 export const mailDraftPageSignals$ = computed((get) => {
   const mailDraftId = String(get(pathParams$)?.mailDraftId ?? "");

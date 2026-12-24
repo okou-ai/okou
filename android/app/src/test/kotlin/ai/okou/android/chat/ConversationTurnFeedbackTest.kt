@@ -158,7 +158,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     ConversationMessageRow(entry) { failure ->
                         AssistantRecoveryPanel(
                             harness.recovery,
-                            harness.composer,
+                            harness.composer.uiState.collectAsStateWithLifecycle(),
+                            harness.composerLink,
                             harness.target,
                             failure = failure,
                             onOpenModelAccounts = onOpenModelAccounts,
@@ -514,7 +515,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             compose.setOkouContent {
                 AssistantRecoveryPanel(
                     harness.recovery,
-                    harness.composer,
+                    harness.composer.uiState.collectAsStateWithLifecycle(),
+                    harness.composerLink,
                     harness.target,
                     failure =
                         HistoryMessage(

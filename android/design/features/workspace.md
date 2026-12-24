@@ -32,7 +32,7 @@ before stepping back inside sign-in.
 | Signed in, no active workspace     | Show `Preparing workspace…` and read memberships, pending invitations, and workspace creation eligibility. Always show the picker if pending invitations exist; otherwise auto-select a sole membership, or auto-create and activate the localized default workspace (`My Workspace`) when creation is permitted (converging cleanly if another device creates it concurrently). Otherwise show the picker or empty-access screen. |
 | Pick, join, or create              | Show pending invitations above accessible workspaces, with `Create workspace` (when permitted) and `Sign out` below. Tapping an invitation joins and activates it; tapping a workspace opens it; tapping `Create workspace` creates and activates one. Block duplicate submission while the session settles; on failure return to the picker, place the error below actions, and restore focus to the attempted row.               |
 | Confirmed empty membership         | When initial creation is unavailable, fails, or follows access removal / manual check, show `No workspace access yet`. Offer filled `Create workspace` when permitted, then tonal `Check workspaces` and `Sign out`; otherwise tonal `Check workspaces` and `Sign out`.                                                                                                                                                 |
-| Membership read failure            | While no workspace is active, use [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries). Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure (continuing retries) or immediately on terminal failure.                                                                                                                                                 |
+| Membership read failure            | While no workspace is active, use [shared ongoing backoff](../../../mobile/design/shared/state-and-feedback.md#automatic-retries). Show `Couldn’t load your session or workspace` and `Sign out` on the third consecutive recoverable failure (continuing retries) or immediately on terminal failure.                                                                                                                                                 |
 | Confirmed loss of workspace access | Clear affected content and caches on confirmation. Show `Workspace access lost` with `Check access` and `Sign in again`, keeping other authorized workspaces accessible when selected.                                                                                                                                                                                                                                             |
 
 In the full-screen workspace picker, each invitation and workspace is its own
@@ -99,7 +99,7 @@ workspace):
   light and dark) overlaid with the first letter, digit, or written character
   (skipping leading emoji/symbols; texture alone for generated/unusable names).
 - Size the monogram per [typography
-  exceptions](../shared/foundations.md#registered-typography-exceptions) (`44%`
+  exceptions](../../../mobile/design/shared/foundations.md#registered-typography-exceptions) (`44%`
   diameter for wide glyphs, `50%` otherwise, SemiBold `0sp` tracking).
 - The Inbox header switcher clips the `28dp` logo to a circle, concentric in a
   `48dp` flat

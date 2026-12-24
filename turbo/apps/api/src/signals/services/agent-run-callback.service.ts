@@ -53,7 +53,7 @@ export const dispatchRunCallbacks$ = command(
           settleWorkflowAutomationRun$,
           {
             runId,
-            status,
+            status: runSnapshot?.status === "cancelled" ? "cancelled" : status,
             ...(runSnapshot
               ? { failureReason: runSnapshot.failureReason }
               : {}),

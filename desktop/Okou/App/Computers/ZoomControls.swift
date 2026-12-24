@@ -60,7 +60,6 @@ struct ZoomControls: View {
       if controlling {
         Button("Pan", systemImage: session.hand ? "hand.raised.fill" : "hand.raised") {
           session.hand.toggle()
-          session.surface?.focus()
         }.labelStyle(.iconOnly).help("Pan without sending input")
       }
     }.buttonStyle(.plain)

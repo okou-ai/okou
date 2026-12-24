@@ -33,9 +33,6 @@ function storage(host = "upload.example.org") {
   context.mocks.api(uploadsContract.completeMultipart, ({ respond }) => {
     return respond(200, record);
   });
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json([]);
-  });
   const telemetry = context.mocks.sentry();
   initSentry();
   return telemetry;

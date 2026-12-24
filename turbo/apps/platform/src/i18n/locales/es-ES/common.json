@@ -588,6 +588,7 @@
       "desktop": "Escritorio",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Nodo independiente",
       "vnc": "VNC"
     },
     "current": {
@@ -601,7 +602,6 @@
       "today": "Hoy, {{date}}",
       "yesterday": "Ayer, {{date}}"
     },
-    "deletedMarker": "Eliminado",
     "description": "Tus verificaciones de identidad, permisos de conectores, cuentas y accesos a dispositivos en este espacio de trabajo.",
     "detail": {
       "access": "Acceso",
@@ -660,7 +660,7 @@
       "allEvents": "Todos los eventos",
       "allResources": "Todos los recursos",
       "clearRunFilter": "Quitar filtro de ejecución",
-      "deletedResourceOption": "{{name}} (Eliminado)",
+      "deletedResourceOption": "Eliminado · {{name}}",
       "eventLabel": "Evento",
       "resourceLabel": "Conector o dispositivo",
       "runChip": "Ejecución {{id}}",
@@ -1812,6 +1812,8 @@
         "createDraft": "Crear borradores de correo",
         "createFilter": "Crear un filtro",
         "createLabel": "Crear una etiqueta",
+        "forwardAllowed": "Reenvío autorizado",
+        "forwardEmail": "Reenviar correo",
         "name": "Gmail",
         "policyReason": "Tu organización requiere aprobación para que Okou pueda leer estos correos.",
         "readConversation": "Leer una conversación de correo",
@@ -1976,10 +1978,13 @@
       "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
     "gmailTrigger": {
-      "authorize": "Conectar y crear",
-      "create": "Crear activador",
-      "created": "Activador de Gmail creado",
+      "authorize": "Conectar y supervisar",
+      "create": "Supervisar esta bandeja",
+      "created": "Supervisión configurada",
       "followup": "Se creó el activador de Gmail. Verifica que esté activo y continúa.",
+      "inbox": "Bandeja de entrada",
+      "inboxAddress": "la dirección de esta bandeja",
+      "runOnMatch": "Ejecutar «{{workflow}}» si el correo coincide",
       "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
     },
     "holidayTemplates": {
@@ -1995,6 +2000,7 @@
       },
       "cardPrompt": "Ayúdame a personalizar este diseño navideño. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
       "cards": "Crear una tarjeta",
+      "christmas": "Navidad",
       "fill": "Usar ejemplo",
       "fireworks": {
         "description": "Lanza fuegos artificiales con fotos y deseos.",
@@ -2002,6 +2008,27 @@
         "title": "Fuegos de deseos"
       },
       "hint": "¿Qué quieres cambiar?",
+      "holidayTitle": "Taller de fiestas",
+      "newYear": "Año Nuevo",
+      "newYearCardPrompt": "Ayúdame a personalizar este diseño de Año Nuevo. Antes de empezar, pregúntame qué quiero cambiar. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "Gira y saca tu cápsula de 2027",
+          "sample": "Personaliza esta máquina de la fortuna para la fiesta del equipo con bromas internas y tarjeta dorada 2027.",
+          "title": "Golden Fortune 2027"
+        },
+        "maison": {
+          "description": "Limpia el cristal y mira París",
+          "sample": "Convierte este escaparate parisino de cristal en una tienda de regalos de Año Nuevo para mi estudio.",
+          "title": "Maison Verre 2027"
+        },
+        "pinball": {
+          "description": "Acierta 2-0-2-7 y activa multibola",
+          "sample": "Crea un pinball de Año Nuevo para mis amigos con nuestros nombres en los bumpers y boleto de puntuación.",
+          "title": "Midnight Pinball 2027"
+        }
+      },
+      "newYearTitle": "Taller de Año Nuevo",
       "open": "Abrir sitio web",
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",
@@ -2251,6 +2278,7 @@
         "resultStopped": "{{succeeded}} completados · {{remaining}} sin enviar",
         "resultStoppedAwaiting": "{{succeeded}} completados · {{failed}} fallidos · {{awaitingConfirmation}} Esperando confirmación de envío · {{remaining}} sin enviar",
         "resultStoppedFailed": "{{succeeded}} completados · {{failed}} fallidos · {{remaining}} sin enviar",
+        "resultWithSkipped": "{{summary}} · {{skipped}} omitidos",
         "search": "Buscar por asunto o remitente",
         "selectAll": "Seleccionar todo",
         "selected": "{{quantity}} seleccionados",
@@ -2275,6 +2303,7 @@
       "reconnectProvider": "Reconectar {{provider}}",
       "reconnectToAccess": "Reconectar {{provider}} para acceder al correo electrónico: {{subject}}",
       "refreshStatus": "Actualizar estado",
+      "reviewUnavailable": "Esta revisión no está disponible en este espacio de trabajo.",
       "sendingDescription": "No se pudo confirmar el envío. Comprueba Outlook antes de intentarlo de nuevo.",
       "sentToast": "Correo electrónico enviado",
       "status": {
@@ -2285,6 +2314,7 @@
         "sending": "Enviando",
         "sent": "Enviado"
       },
+      "switchFailed": "No se pudo cambiar de espacio de trabajo. Inténtalo de nuevo.",
       "toRecipients": "Para: {{recipients}}",
       "unavailable": "Este correo electrónico ya no está disponible."
     },
@@ -5328,7 +5358,6 @@
     "deleteTitle": "¿Eliminar el proyecto?",
     "deletingThreads": "Eliminando…",
     "description": "Agrupa los chats relacionados.",
-    "empty": "Aún no hay chats",
     "expand": "Expandir",
     "fromChat": "Crear un proyecto a partir de este chat",
     "hidePath": "Ocultar ruta",
@@ -6982,9 +7011,6 @@
       "workflow": "Flujo de trabajo",
       "workflows": "Flujos de trabajo"
     },
-    "createDialog": {
-      "createWorkflow": "Crear flujo de trabajo"
-    },
     "detail": {
       "access": {
         "editorHelp": "Los miembros pueden editar contenido y archivos",
@@ -7113,7 +7139,6 @@
     "workspace": {
       "copyDescription": "Crea tu propio flujo privado en este espacio de trabajo. Solo se copian tus automatizaciones.",
       "copyExists": "Ya tienes un flujo privado con este nombre. Ábrelo para seguir trabajando.",
-      "createDescription": "Crea un flujo con tu Okou personal en este espacio de trabajo.",
       "descriptionHelp": "Indica a Okou cuándo usar este flujo.",
       "makePrivateCopy": "Crear copia privada",
       "openPrivateCopy": "Abrir copia privada",

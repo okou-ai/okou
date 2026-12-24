@@ -585,6 +585,7 @@
       "desktop": "데스크톱",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "독립 실행형 노드",
       "vnc": "VNC"
     },
     "current": {
@@ -598,7 +599,6 @@
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
-    "deletedMarker": "삭제됨",
     "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",
@@ -657,7 +657,7 @@
       "allEvents": "모든 이벤트",
       "allResources": "모든 리소스",
       "clearRunFilter": "실행 필터 지우기",
-      "deletedResourceOption": "{{name}} (삭제됨)",
+      "deletedResourceOption": "삭제됨 · {{name}}",
       "eventLabel": "이벤트",
       "resourceLabel": "커넥터 또는 기기",
       "runChip": "실행 {{id}}",
@@ -1793,6 +1793,8 @@
         "createDraft": "이메일 초안 작성",
         "createFilter": "필터 만들기",
         "createLabel": "라벨 만들기",
+        "forwardAllowed": "전달 허용됨",
+        "forwardEmail": "이메일 전달",
         "name": "Gmail",
         "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
         "readConversation": "이메일 대화 읽기",
@@ -1954,10 +1956,13 @@
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
     "gmailTrigger": {
-      "authorize": "연결 후 만들기",
-      "create": "트리거 만들기",
-      "created": "Gmail 트리거를 만들었습니다",
+      "authorize": "연결 및 모니터링",
+      "create": "이 받은편지함 모니터링",
+      "created": "받은편지함 모니터링 설정 완료",
       "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "inbox": "받은편지함",
+      "inboxAddress": "이 받은편지함 주소",
+      "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",
       "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
     },
     "holidayTemplates": {
@@ -1973,6 +1978,7 @@
       },
       "cardPrompt": "이 크리스마스 디자인을 맞춤 제작해 주세요. 만들기 전에 무엇을 바꿀지 먼저 물어봐 주세요. {{url}}",
       "cards": "카드 만들기",
+      "christmas": "크리스마스",
       "fill": "예시 입력",
       "fireworks": {
         "description": "사진과 소원을 담은 불꽃을 쏘아 올려 보세요.",
@@ -1980,6 +1986,27 @@
         "title": "소원 불꽃놀이"
       },
       "hint": "어떤 부분을 바꾸고 싶으세요?",
+      "holidayTitle": "연말연시 공방",
+      "newYear": "새해",
+      "newYearCardPrompt": "이 새해 디자인을 맞춤 제작해 주세요. 만들기 전에 무엇을 바꿀지 먼저 물어봐 주세요. {{url}}",
+      "newYearSites": {
+        "fortune": {
+          "description": "황금 캡슐로 2027년 운세 뽑기",
+          "sample": "우리 팀 연말 파티용으로 팀 농담과 2027 골드 카드가 나오는 운세 머신으로 바꿔줘.",
+          "title": "골든 포춘 2027"
+        },
+        "maison": {
+          "description": "유리를 닦아 파리 불꽃놀이 보기",
+          "sample": "이 파리 크리스털 쇼윈도를 우리 스튜디오 새해 기프트 숍과 왁스 씰 카드로 바꿔줘.",
+          "title": "메종 베르 2027"
+        },
+        "pinball": {
+          "description": "2-0-2-7 맞추고 자정 멀티볼 도전",
+          "sample": "친구들 이름을 범퍼에 넣고 최고 점수 티켓을 저장하는 새해 핀볼 게임으로 만들어줘.",
+          "title": "미드나잇 핀볼 2027"
+        }
+      },
+      "newYearTitle": "새해 공방",
       "open": "웹사이트 열기",
       "reference": "{{title}}({{url}})을 참고해 웹사이트를 만들어 주세요.",
       "request": "요청 사항",
@@ -2207,6 +2234,7 @@
         "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
         "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
         "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
+        "resultWithSkipped": "{{summary}} · {{skipped}}개 건너뜀",
         "search": "제목 또는 보낸 사람 검색",
         "selectAll": "모두 선택",
         "selected": "{{quantity}}개 선택됨",
@@ -2231,6 +2259,7 @@
       "reconnectProvider": "{{provider}} 다시 연결",
       "reconnectToAccess": "이메일 접근을 위해 {{provider}} 다시 연결: {{subject}}",
       "refreshStatus": "상태 새로 고침",
+      "reviewUnavailable": "이 워크스페이스에서는 이메일을 검토할 수 없습니다.",
       "sendingDescription": "전송 여부를 확인하지 못했습니다. 다시 시도하기 전에 Outlook을 확인하세요.",
       "sentToast": "이메일이 전송되었습니다",
       "status": {
@@ -2241,6 +2270,7 @@
         "sending": "보내는 중",
         "sent": "전송됨"
       },
+      "switchFailed": "워크스페이스를 전환하지 못했습니다. 다시 시도해 주세요.",
       "toRecipients": "받는 사람: {{recipients}}",
       "unavailable": "이 이메일은 더 이상 사용할 수 없습니다."
     },
@@ -5249,7 +5279,6 @@
     "deleteTitle": "프로젝트를 삭제할까요?",
     "deletingThreads": "삭제 중…",
     "description": "관련 채팅을 한곳에 모으세요.",
-    "empty": "아직 채팅이 없습니다",
     "expand": "펼치기",
     "fromChat": "이 채팅으로 프로젝트 만들기",
     "hidePath": "경로 숨기기",
@@ -6890,9 +6919,6 @@
       "workflow": "워크플로",
       "workflows": "워크플로"
     },
-    "createDialog": {
-      "createWorkflow": "워크플로 생성"
-    },
     "detail": {
       "access": {
         "editorHelp": "멤버가 내용과 파일을 수정할 수 있음",
@@ -7021,7 +7047,6 @@
     "workspace": {
       "copyDescription": "이 워크스페이스에 나만의 비공개 워크플로를 만듭니다. 본인의 자동화만 복사됩니다.",
       "copyExists": "같은 이름의 비공개 워크플로가 이미 있습니다. 열어서 작업을 계속하세요.",
-      "createDescription": "이 워크스페이스에서 개인 Okou와 워크플로를 만드세요.",
       "descriptionHelp": "이 워크플로를 언제 사용할지 Okou에게 알려주세요.",
       "makePrivateCopy": "비공개 사본 만들기",
       "openPrivateCopy": "비공개 사본 열기",

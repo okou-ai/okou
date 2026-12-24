@@ -4,7 +4,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node --test no-abort-signal-in-object-params.node.js"
+    "test": "node --test no-abort-signal-in-object-params.node.js no-fetch-redirect-error.node.js"
   },
   "exports": {
     "./base": "./base.js",

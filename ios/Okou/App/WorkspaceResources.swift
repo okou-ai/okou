@@ -286,7 +286,7 @@ final class RemoteDeviceResources {
 
   /// The row can be retained during a refresh. Resolve both identities and
   /// the requested capability against the current directory before using it.
-  func readyComputer(id: UUID, connectionID: UUID, mode: ChatComputer.Mode) async throws
+  func readyComputer(id: UUID, connectionID: UUID, mode: ChatComputer.Mode?) async throws
     -> ChatComputer
   {
     guard !closed else { throw CancellationError() }
@@ -295,16 +295,26 @@ final class RemoteDeviceResources {
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source,
       let entry = list.entry(id), entry.computer.connection?.id == connectionID,
-      entry.computer.supports(mode)
+      mode.map(entry.computer.supports) ?? entry.computer.supportsResources
     else { throw CancellationError() }
     let check = try graph.get(entry.value)
     entry.prioritize()
     let result = try await check.value
     try Task.checkCancellation()
     guard !closed, try graph.get(computers) == source, try graph.get(entry.value) == check,
-      result.session(mode)?.connectionID == connectionID
+      result.reachable, result.connection?.id == connectionID,
+      mode.map(result.supports) ?? result.supportsResources
     else { throw CancellationError() }
     return result
+  }
+
+  func resourceOffer(id: UUID, connectionID: UUID) async throws -> ComputerOffer {
+    let computer = try await readyComputer(id: id, connectionID: connectionID, mode: nil)
+    try Task.checkCancellation()
+    let data = try await service.openResources(computer)
+    try Task.checkCancellation()
+    guard !closed else { throw CancellationError() }
+    return try ComputerOffer.parse(data, host: connectionID)
   }
 
   enum Authorization: Sendable {

@@ -43,7 +43,7 @@ highlights the target run, and returns to that workspace's list on Back.
   workspace; an explicit workspace switch takes precedence over an automatic
   notification switch.
 - **Failure feedback:** If automatic workspace switching fails, show one
-  [error Snackbar](../shared/state-and-feedback.md#snackbar-and-undo) in the
+  [error Snackbar](../../../mobile/design/shared/state-and-feedback.md#floating-feedback-and-undo) in the
   active pane. Give an open conversation or draft precedence over the adjacent
   list. Keep the composer clear and leave the other pane's feedback alone.
   When a full-screen attachment viewer covers Mail review or a reply fork,

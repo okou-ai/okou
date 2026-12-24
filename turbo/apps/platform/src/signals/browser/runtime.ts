@@ -1011,6 +1011,7 @@ function createConnectionAttempt(
   graph: RuntimeGraph,
   observe$: ConnectionObservation,
 ): ConnectionObservation {
+  const resetDeadline$ = resetSignal();
   return command(
     async (
       { get, set },
@@ -1020,16 +1021,18 @@ function createConnectionAttempt(
     ) => {
       const recovery = get(context.recovery$);
       const generation = get(context.generation$);
+      const deadlineSignal = set(resetDeadline$, signal);
       const expired = createDeferredPromise<{
         readonly kind: "expired";
         readonly error: CdpFault;
-      }>({ rejection: "owner" }, signal);
+      }>({ rejection: "owner" }, deadlineSignal);
       const deadline = monotonicNow() + 60_000;
       using _deadline = {
         [Symbol.dispose]() {
           if (!expired.settled()) {
             expired.reject(cancelled());
           }
+          set(resetDeadline$);
         },
       };
       setLoop(
@@ -1050,7 +1053,7 @@ function createConnectionAttempt(
           return false;
         },
         1000,
-        signal,
+        deadlineSignal,
         { testIntervalMs: 10 },
       );
       const outcome = await Promise.race([

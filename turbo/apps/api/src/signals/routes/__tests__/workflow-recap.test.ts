@@ -442,3 +442,66 @@ test("workflow-recap-006 posts the recap only in the delegated chat that saves t
   ]);
   await expect(listCards(actor, parent.threadId)).resolves.toStrictEqual([]);
 });
+
+test("workflow-recap-007 creates one chat card from the saved definition when the agent omits the recap", async () => {
+  const { actor } = await fixture.entitledChatActor();
+  const run = await fixture.sendChatRun(actor, {
+    prompt: "Save the review flow",
+  });
+  const execution = await fixture.api.executionInput(run.runId);
+  const agent = {
+    authorization: "Bearer " + okouTokenFromExecution(execution),
+  };
+  const body = {
+    name: "review-requests",
+    instruction: "Review incoming requests",
+    files: [{ path: "approval.md", content: "Ask for approval" }],
+  };
+  const inputs: unknown[] = [];
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const { messages } = openRouterTextRequest(await request.json());
+      inputs.push(JSON.parse(messages[1]!.content));
+      return openRouterTextResponse(JSON.stringify(revised));
+    }),
+  );
+  const created = await accept(
+    collection.create({ headers: agent, body }),
+    [201],
+  );
+  const params = { workflowId: created.body.id };
+  const saved = await accept(details.get({ headers: agent, params }), [200]);
+  expect(saved.body.recap).toStrictEqual(revised);
+  await accept(collection.create({ headers: agent, body }), [409]);
+  await expect(listCards(actor, run.threadId)).resolves.toMatchObject([
+    { runId: run.runId, workflowId: params.workflowId, recap: revised },
+  ]);
+  expect(inputs).toMatchObject([body]);
+});
+
+test("workflow-recap-008 saves a chat workflow without a card when generation returns invalid data", async () => {
+  const { actor } = await fixture.entitledChatActor();
+  const run = await fixture.sendChatRun(actor, {
+    prompt: "Save the review flow",
+  });
+  const execution = await fixture.api.executionInput(run.runId);
+  const agent = {
+    authorization: "Bearer " + okouTokenFromExecution(execution),
+  };
+  server.use(
+    http.post(OPENROUTER_URL, () => {
+      return openRouterTextResponse("Invalid response");
+    }),
+  );
+  const body = { name: "review", instruction: "Review incoming requests" };
+  const created = await accept(
+    collection.create({ headers: agent, body }),
+    [201],
+  );
+  const saved = await accept(
+    details.get({ headers: agent, params: { workflowId: created.body.id } }),
+    [200],
+  );
+  expect(saved.body).toMatchObject({ ...body, recap: null });
+  await expect(listCards(actor, run.threadId)).resolves.toStrictEqual([]);
+});

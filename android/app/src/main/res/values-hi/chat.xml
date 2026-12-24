@@ -13,11 +13,11 @@
     <string name="chat_mark_all_read">सभी को पढ़ा हुआ चिह्नित करें</string>
     <string name="chat_mark_all_read_failed">चैट को पढ़ा हुआ चिह्नित नहीं किया जा सका।</string>
     <string name="chat_filter">फ़िल्टर</string>
+    <string name="chat_return">चैट पर वापस जाएँ</string>
     <string name="chat_unread">अपठित</string>
     <string name="chat_has_draft">ड्राफ़्ट मौजूद है</string>
     <string name="chat_archived">संग्रहीत</string>
     <string name="chat_muted">म्यूट</string>
-    <string name="chat_project_empty">अभी कोई चैट नहीं है</string>
     <string name="chat_empty">आपकी चैट यहाँ दिखेंगी।</string>
     <string name="chat_empty_unread">कोई अपठित चैट नहीं है</string>
     <string name="chat_empty_archived">कोई संग्रहित चैट नहीं है</string>

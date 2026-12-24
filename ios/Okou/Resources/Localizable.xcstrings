@@ -4845,17 +4845,6 @@
         }
       }
     },
-    "No chats yet": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": { "state": "translated", "value": "No chats yet" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "暂无聊天" }
-        }
-      }
-    },
     "No messages yet": {
       "localizations": {
         "de": {

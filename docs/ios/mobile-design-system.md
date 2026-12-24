@@ -76,7 +76,10 @@ and feature screens:
 
 ## Foundations
 
-Tokens every component is built from, in `DesignSystem/Foundations/`.
+Tokens every component is built from, in `DesignSystem/Foundations/`. Normative
+cross-platform visual, accessibility, and motion rules live in
+[Foundations](../../mobile/design/shared/foundations.md) and
+[Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
@@ -165,27 +168,9 @@ default content size and grow with the reader's text size.
 | Footnote    | 13          | Supporting text and metadata                                                           | Status lines, `OkouBanner`, timestamps, sources          |
 | Caption     | 12 / 11     | The smallest labels, a word or two; Caption 2 (11) is the floor                        | Badges, counts, tile and chip captions; never a sentence |
 
-- **Build a surface on one set of neighbours.** A reading surface (a chat, a
-  sheet, a card that is the page's subject) builds on Body: Title 3 heading,
-  Body text, Subheadline for secondary lines (Footnote only for metadata). A
-  dense surface (rows, banners, compact cards) builds one step down: Headline,
-  Subheadline, Footnote. One surface uses at most three sizes.
-- **Don't mix the sets.** A Title 3 heading over paragraphs of Subheadline skips
-  Body and reads as a heading over fine print; a Headline over Body is too weak
-  to lead. Pick the set by what the surface is for, then take its neighbours. A
-  one-line subtitle naming or tagging a heading (a connector's tagline, an empty
-  state's sentence) is a secondary line and may sit in Subheadline under any
-  heading.
-- **Within a size, weight and colour make the hierarchy.** Semibold for
-  headings, medium for a control's or row's label, regular for text;
-  `foreground` for the primary line, `muted-foreground` for the secondary one.
-  Don't add a size to separate two lines that weight or colour can separate.
-- **Keep text readable.** Sentences stay at Footnote 13 or larger; Caption is
-  for a word or two, or one short uppercase label line, and a label in Caption does not count toward a surface's three sizes. Chinese, Japanese and Korean read denser at the same size:
-  prefer Subheadline 15 or larger for their reading text, and keep Footnote 13
-  as their smallest sentence.
-- **Never shrink text to fit.** Let it wrap, truncate with a way to see the
-  rest, or scroll. A control's label keeps its style at every size.
+For surface neighbor-set composition, size limits, weight/color hierarchy, CJK
+readability, and truncation rules, see
+[Foundations — Typography](../../mobile/design/shared/foundations.md#typography).
 
 ### Iconography
 
@@ -467,6 +452,10 @@ Reusable views, grouped by what they do. Each group is a folder in
 
 ### Status and feedback
 
+Normative cross-platform caching, retry, reconciliation, loading, feedback, and
+English error-copy rules live in
+[State and feedback](../../mobile/design/shared/state-and-feedback.md).
+
 Problems are quiet, degraded service is described as status, a confirmation is a
 single floating line, and colour is a small accent for status only.
 
@@ -546,14 +535,17 @@ single floating line, and colour is a small accent for status only.
 
 ### Content
 
-Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, quotes, rules, and tables through public style hooks. Fenced code is `OkouCodeBlockStyle` (web `.wmde-markdown pre`): a `state-hover` fill with a hairline and an 8 pt corner, a 32 pt header with only the language (caption medium, muted) and a copy glyph that turns into a check, 85 % Geist Mono at the web's 1.45 line height with 12 pt padding, scrolling sideways. Table header and zebra rows use the neutral `state-selected` / `state-hover` layers. Inline code follows the web chip (85 % Geist Mono, `gray-200`, 0.2 em × 0.4 em padding, 4 pt corner). Textual's inline style sets only font and colours, so `withInlineCodeChips()` turns a short span (at most 40 characters, not inside a link) into an `OkouInlineCodeChip` attachment: its placeholder reserves only the body line's ascent and the chip hangs into the descent, because SwiftUI adds a lowered placeholder's offset to the line height. Longer spans stay styled text so they can wrap, VoiceOver gets plain text (an attachment would read as an image), and a selection copies the code. Code syntax highlighting retains the renderer-owned language token palette; it is content coloring rather than a UI action/status palette.
+Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, quotes, rules, and tables through public style hooks. Fenced code is `OkouCodeBlockStyle` (web `.wmde-markdown pre`): a `state-hover` fill with a hairline and an 8 pt corner, a 32 pt header with only the language (caption medium, muted) and a copy glyph that turns into a check, 85 % Geist Mono at the web's 1.45 line height with 12 pt padding, scrolling sideways. Table header and zebra rows use the neutral `state-selected` / `state-hover` layers. Lifted tables fit within the available transcript width whenever column minimums (readable floor, widest unbreakable non-CJK word, and inline code chips) fit, scrolling sideways only when those minimums exceed the container width. Inline code follows the web chip (85 % Geist Mono, `gray-200`, 0.2 em × 0.4 em padding, 4 pt corner). Textual's inline style sets only font and colours, so `withInlineCodeChips()` turns a short span (at most 40 characters, not inside a link) into an `OkouInlineCodeChip` attachment: its placeholder reserves only the body line's ascent and the chip hangs into the descent, because SwiftUI adds a lowered placeholder's offset to the line height. Longer spans stay styled text so they can wrap, VoiceOver gets plain text (an attachment would read as an image), and a selection copies the code. Code syntax highlighting retains the renderer-owned language token palette; it is content coloring rather than a UI action/status palette.
 
 - **Cards in the transcript** use `ChatCardSurface` (`OkouSurfaceStyle`, chat radius) and
   open with `ChatCardHeader`, as the web's `AssistantErrorCard`: a 16 pt glyph in
   `muted-foreground` on the title's first line (no tile behind it), the title in callout medium,
   every detail line in subheadline `muted-foreground`. Callers never restyle the details, so a
   card uses at most three sizes. A paused run uses the same surface and single-line header
-  (`circle-pause`, "Run paused — resume anytime.").
+  (`circle-pause`, "Run paused — resume anytime."). Assistant reply prose, actions, and finish
+  dividers sit 6 pt inside the 20 pt transcript margin; framed surfaces (tables, top-level fenced
+  code blocks, diagrams, HTML previews, media galleries, and inline or deliverable cards) align
+  symmetrically to the 20 pt margin on both edges.
 - **Cards with a separate detail sheet** use `ChatCardSummary` for a fixed line
   budget across request states. The card keeps its title, secondary label, and
   status in two lines at standard sizes and reserves a separate status line at

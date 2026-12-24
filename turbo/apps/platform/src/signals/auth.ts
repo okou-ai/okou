@@ -588,6 +588,61 @@ export const prepareCreatedOrgOnboarding$ = command(
   },
 );
 
+// A switch initiated from a review can retry the current document. This is
+// a one-time match, never a return URL supplied to the router or Clerk.
+const workspaceRetry$ = state<{
+  orgId: string;
+  userId: string;
+  sessionId: string;
+  href: string;
+} | null>(null);
+
+export const switchWorkspaceAndRetry$ = command(
+  async ({ get, set }, orgId: string, signal: AbortSignal) => {
+    const clerk = await get(clerk$);
+    signal.throwIfAborted();
+    if (!clerk.session || !clerk.user) {
+      return;
+    }
+    const retry = {
+      orgId,
+      userId: clerk.user.id,
+      sessionId: clerk.session.id,
+      href: location.href,
+    };
+    set(workspaceRetry$, retry);
+    const clear = () => {
+      if (get(workspaceRetry$) === retry) {
+        set(workspaceRetry$, null);
+      }
+    };
+    signal.addEventListener("abort", clear, { once: true });
+    const [activation] = await Promise.allSettled([
+      clerk.setActive({ organization: orgId }),
+    ]);
+    signal.throwIfAborted();
+    if (activation.status === "rejected") {
+      clear();
+      signal.removeEventListener("abort", clear);
+      throw activation.reason;
+    }
+  },
+);
+
+const consumeWorkspaceRetry$ = command(({ get, set }, clerk: BrowserClerk) => {
+  const retry = get(workspaceRetry$);
+  if (!retry) {
+    return false;
+  }
+  set(workspaceRetry$, null);
+  return (
+    retry.orgId === clerk.organization?.id &&
+    retry.userId === clerk.user?.id &&
+    retry.sessionId === clerk.session?.id &&
+    retry.href === location.href
+  );
+});
+
 /**
  * Rebootstrap the page when the active workspace member changes.
  */
@@ -626,8 +681,9 @@ export const watchOrgSwitch$ = command(
       prevOrgId = newOrgId;
       prevUserId = userId;
       setPostHogOrganization(newOrgId);
-      if (!workspaceChanged && !needsOnboarding) {
-        // Keep the current URL on sign-in and same-workspace account changes.
+      const retry = set(consumeWorkspaceRetry$, clerk);
+      if ((!workspaceChanged || retry) && !needsOnboarding) {
+        // Keep the URL on sign-in, same-workspace changes and explicit retries.
         // Reload so the replacement member starts with a clean in-memory state
         // and database connection.
         if (hadMember) {

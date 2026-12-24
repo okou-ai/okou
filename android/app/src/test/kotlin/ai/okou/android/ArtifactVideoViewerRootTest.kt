@@ -9,6 +9,7 @@ import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.core.ui.R as UiR
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -40,6 +41,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w400dp-h1200dp")
 internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
@@ -419,6 +421,29 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
         openCatalogVideo(fixture)
         return Triple(players, fixture, clickPlay(players))
+    }
+
+    @Test
+    fun previewOnlyVideoKeepsCanvasClearAndReportsPreviewOnlyInDetails() {
+        playCatalogVideoRef { server, id ->
+            val videoUrl = server.signedVideoUrl(1)
+            jsonResponse(
+                """{"artifactId":"$id","url":"$videoUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$videoUrl","filename":"walkthrough.mp4","contentType":"video/mp4","downloadAllowed":false,"target":{"kind":"file","id":"$id"}}""",
+            )
+        }
+        text("Preview only").assertDoesNotExist()
+        desc("Share file").assertDoesNotExist()
+        desc("More actions").performClick()
+        awaitText("Details")
+        assertMissing("Open with", "Save file")
+        text("Details").performClick()
+        awaitText("Access")
+        awaitText("Preview only")
+        compose.runOnIdle {
+            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
+            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+        }
+        waitGone(hasText("Preview only"))
     }
 
     @Test

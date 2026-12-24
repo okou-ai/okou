@@ -449,16 +449,25 @@ public enum RemoteActivityReader {
     maxEntries: Int = 100,
     maxOutputBytes: Int = 64 * 1024
   ) -> [CommandLogEntry] {
-    guard let data = try? Data(contentsOf: url),
+    guard !Task.isCancelled, let data = try? Data(contentsOf: url),
       let text = String(data: data, encoding: .utf8),
       !text.isEmpty
     else { return [] }
+
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let plain = ISO8601DateFormatter()
+    plain.formatOptions = [.withInternetDateTime]
+    func parseISO8601(_ value: String) -> Date? {
+      fractional.date(from: value) ?? plain.date(from: value)
+    }
 
     let decoder = JSONDecoder()
     var byId: [String: MergedRecord] = [:]
     var order: [String] = []
 
     for rawLine in text.split(whereSeparator: \.isNewline) {
+      if Task.isCancelled { return [] }
       let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !line.isEmpty, let lineData = line.data(using: .utf8),
         let record = try? decoder.decode(Record.self, from: lineData),
@@ -540,8 +549,9 @@ public enum RemoteActivityReader {
       }
     }
 
-    let entries = order.compactMap { byId[$0] }.compactMap { record in
-      buildEntry(from: record, homePath: homePath, maxOutputBytes: maxOutputBytes)
+    let entries = order.compactMap { id -> CommandLogEntry? in
+      guard !Task.isCancelled, let record = byId[id] else { return nil }
+      return buildEntry(from: record, homePath: homePath, maxOutputBytes: maxOutputBytes)
     }
     return Array(entries.sorted { $0.startedAt > $1.startedAt }.prefix(maxEntries))
   }
@@ -718,15 +728,6 @@ public enum RemoteActivityReader {
     guard let data = try? handle.read(upToCount: maxBytes), !data.isEmpty else { return "" }
     return TerminalOutputFormatter.clean(String(decoding: data, as: UTF8.self))
   }
-
-  private static func parseISO8601(_ value: String) -> Date? {
-    let fractional = ISO8601DateFormatter()
-    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    if let date = fractional.date(from: value) { return date }
-    let plain = ISO8601DateFormatter()
-    plain.formatOptions = [.withInternetDateTime]
-    return plain.date(from: value)
-  }
 }
 
 /// Follow the log inode, reopening the path when the writer rotates it.
@@ -736,6 +737,7 @@ public final class RemoteActivityWatcher {
   private let onChange: ([CommandLogEntry]) -> Void
   private var source: DispatchSourceFileSystemObject?
   private var refreshTask: Task<Void, Never>?
+  private var refreshPending = false
 
   public init(
     url: URL = RemoteActivityReader.defaultLogURL,
@@ -747,14 +749,25 @@ public final class RemoteActivityWatcher {
 
   public func refresh() {
     if source == nil { watch() }
-    refreshTask?.cancel()
-    refreshTask = Task { [weak self, url] in
-      let entries = await Task.detached(priority: .utility) {
-        RemoteActivityReader.load(from: url)
-      }.value
-      guard !Task.isCancelled else { return }
-      self?.onChange(entries)
+    guard refreshTask == nil else {
+      refreshPending = true
+      return
     }
+    refreshTask = Task(priority: .utility) { [weak self, url] in
+      if !Task.isCancelled {
+        // A read includes all changes up to its start. Only later events need another pass.
+        self?.refreshPending = false
+        let entries = await Self.read(from: url)
+        if let self, !Task.isCancelled, !self.refreshPending { self.onChange(entries) }
+      }
+      guard let self else { return }
+      self.refreshTask = nil
+      if self.refreshPending { self.refresh() }
+    }
+  }
+
+  @concurrent private static func read(from url: URL) async -> [CommandLogEntry] {
+    RemoteActivityReader.load(from: url)
   }
 
   private func watch() {
@@ -804,6 +817,7 @@ public final class RemoteActivityWatcher {
   }
 
   public func stop() {
+    refreshPending = false
     refreshTask?.cancel()
     source?.cancel()
     source = nil

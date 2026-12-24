@@ -7,7 +7,6 @@ import android.content.Intent
 import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -194,14 +193,6 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         assertDebugIntent(stoppedRunId)
         openRunLogs(debugButtons[1])
         assertDebugIntent(failedRunId)
-    }
-
-    private fun clickBeforeNextFrame(vararg actions: SemanticsNodeInteraction) {
-        val clicks = actions.map {
-            checkNotNull(it.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-        }
-        // Dispatch all taps before a modal window or a recomposition can intercept the next one.
-        compose.runOnIdle { clicks.forEach { click -> assertTrue(click()) } }
     }
 
     @Test

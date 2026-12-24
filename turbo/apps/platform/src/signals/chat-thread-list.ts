@@ -88,7 +88,6 @@ function createChatThreadListView({
   allThreadIds$,
   projectThreads$,
   allProjectThreads$: allProjectThreadsSource$,
-  projectIdsWithHiddenArchivedThreads$,
   hideEmptyProjects,
   includeArchivedProjects = false,
   hasHiddenArchivedThreads$,
@@ -97,7 +96,6 @@ function createChatThreadListView({
   allThreadIds$: Computed<Promise<readonly string[]>>;
   projectThreads$: Computed<Promise<readonly EventDrivenChatThread[]>>;
   allProjectThreads$: Computed<Promise<readonly EventDrivenChatThread[]>>;
-  projectIdsWithHiddenArchivedThreads$: Computed<Promise<ReadonlySet<string>>>;
   hideEmptyProjects: boolean;
   includeArchivedProjects?: boolean;
   hasHiddenArchivedThreads$: Computed<Promise<boolean>>;
@@ -107,16 +105,9 @@ function createChatThreadListView({
   });
   const rows$ = computed(async (get): Promise<readonly ChatThreadListRow[]> => {
     const expandedProjectIds = get(expandedProjectIds$);
-    const [
-      projects,
-      projectThreads,
-      projectIdsWithHiddenArchivedThreads,
-      threadIds,
-      features,
-    ] = await Promise.all([
+    const [projects, projectThreads, threadIds, features] = await Promise.all([
       get(includeArchivedProjects ? projects$ : unarchivedProjects$),
       get(projectThreads$),
-      get(projectIdsWithHiddenArchivedThreads$),
       get(threadIds$),
       get(featureSwitches$),
     ]);
@@ -125,7 +116,6 @@ function createChatThreadListView({
       projects,
       expandedProjectIds,
       projectThreads,
-      projectIdsWithHiddenArchivedThreads,
       threadIds,
       hideEmptyProjects,
     });
@@ -204,19 +194,6 @@ function createChatThreadListSignals(
       return (await get(allProjectThreads$)).filter(listed);
     }),
     allProjectThreads$,
-    projectIdsWithHiddenArchivedThreads$: computed(
-      async (get): Promise<ReadonlySet<string>> => {
-        const projectIds = new Set<string>();
-        if (unarchived) {
-          for (const thread of await get(allProjectThreads$)) {
-            if (thread.archived && thread.projectId !== null) {
-              projectIds.add(thread.projectId);
-            }
-          }
-        }
-        return projectIds;
-      },
-    ),
     hideEmptyProjects: filter === "muted",
     includeArchivedProjects: !unarchived,
     hasHiddenArchivedThreads$: computed(async (get): Promise<boolean> => {
@@ -237,9 +214,6 @@ function createChatThreadListSignals(
 // instead of explaining what it leaves out.
 const notInbox$ = computed(() => {
   return Promise.resolve(false);
-});
-const noProjectIds$ = computed((): Promise<ReadonlySet<string>> => {
-  return Promise.resolve(new Set());
 });
 
 // Indicators only affect the unread list.
@@ -292,7 +266,6 @@ export const unreadChatThreadListSignals$ = computed(
       }),
       projectThreads$,
       allProjectThreads$: projectThreads$,
-      projectIdsWithHiddenArchivedThreads$: noProjectIds$,
       hideEmptyProjects: true,
       hasHiddenArchivedThreads$: notInbox$,
     });

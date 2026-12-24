@@ -42,8 +42,8 @@
     "com.materialkolor:material-color-utilities-android:4.1.1": "materialkolor.txt",
     "com.materialkolor:material-kolor-android:4.1.1": "materialkolor.txt",
     "io.github.erweixin:ratex-android:0.1.16": "ratex-android.txt",
-    "io.sentry:sentry-android-core:8.67.0": "sentry.txt",
-    "io.sentry:sentry:8.67.0": "sentry.txt",
+    "io.sentry:sentry-android-core:8.69.1": "sentry.txt",
+    "io.sentry:sentry:8.69.1": "sentry.txt",
     "org.slf4j:slf4j-api:1.7.21": "slf4j.txt"
   },
   "googleSdk": [

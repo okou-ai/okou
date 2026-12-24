@@ -142,9 +142,6 @@ const requestAuditPage$ = command(
           i18n.t(($) => {
             return $.auditHistory.fallbacks.connector;
           }),
-          i18n.t(($) => {
-            return $.auditHistory.fallbacks.remoteDevice;
-          }),
         ),
       );
     }

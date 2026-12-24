@@ -72,12 +72,18 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
     description: "Keep the side panel open when switching chats or pages.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.SmoothMailDraftExpansion]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Wait for each email draft to load before expanding its row in a batch.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -103,8 +109,14 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.HolidayTemplates]: {
     maintainer: "bingjie@okou.ai",
-    description: "Open the holiday template collection from the Create card.",
+    description: "Open Christmas templates from the Create card.",
     enabled: true,
+  },
+  [FeatureSwitchKey.NewYear]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Open New Year templates from the Create card.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ComposerWebsiteCategories]: {
     maintainer: "bingjie@okou.ai",
@@ -206,11 +218,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Show third-party logos on replies and model names beside the timer during and after each run.",
-    enabled: false,
-    enabledOrgIdHashes: [
-      ...STAFF_ORG_ID_HASHES,
-      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
-    ],
+    enabled: true,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
@@ -336,7 +344,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "yuma@okou.ai",
     description: "Reserved for upcoming Google OAuth changes.",
     enabled: false,
-    enabledUserHashes: ["c91680c4"],
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ZoomConnector]: {
     maintainer: "yuma@okou.ai",

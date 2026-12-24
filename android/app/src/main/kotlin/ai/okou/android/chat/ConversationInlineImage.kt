@@ -319,9 +319,12 @@ internal fun ConversationInlineImage(
         ) {
             if (bitmap != null) {
                 val ratio = bitmap.width.toFloat() / bitmap.height
-                val topCrop = gallery && !isVideo && ratio < 9f / 16
+                val topCrop = gallery && !isVideo && ratio < MinimumGalleryRatio.toFloat()
                 val image =
-                    if (gallery) Modifier.aspectRatio(ratio.coerceAtLeast(9f / 16)).clip(shape)
+                    if (gallery)
+                        Modifier.aspectRatio(ratio.coerceAtLeast(MinimumGalleryRatio.toFloat()))
+                            .align(if (isVideo) Alignment.Center else Alignment.CenterStart)
+                            .clip(shape)
                     else Modifier.fillMaxSize()
                 Image(
                     remember(bitmap) { bitmap.asImageBitmap() },

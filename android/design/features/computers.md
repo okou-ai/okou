@@ -9,7 +9,7 @@ Host the Computers directory inside the `Computers` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching device
 display names and connection names), [segmented directory
 rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
-catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Refresh an open directory once on foreground return, and invalidate immediately
 after realtime remote-device updates, owned host-presence changes, resync, or
 conversation approval card changes.
@@ -165,7 +165,7 @@ and general computer access controls off the phone entry.
 ## Computer detail
 
 Selecting a computer opens its detail screen (full screen on phone with
-[250ms horizontal slide-over](../shared/motion.md#page-transitions-and-predictive-back);
+[250ms horizontal slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back);
 right pane on wide two-pane layouts with `Select a computer` placeholder when
 none is selected). Computers shared with the current member (`Shared with me`)
 strictly hide Rename, Delete, Sharing changes, Software updates, and owner host probes.

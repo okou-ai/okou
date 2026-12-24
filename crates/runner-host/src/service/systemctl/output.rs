@@ -688,5 +688,24 @@ fn systemctl_show_status_error(
     }
 }
 
+const TRANSIENT_SYSTEMD_DISCONNECT_MESSAGES: [&str; 3] = [
+    "Message recipient disconnected from message bus without replying",
+    "Connection reset by peer",
+    "Transport endpoint is not connected",
+];
+
+/// Classify a failed `systemctl` invocation caused by systemd temporarily
+/// dropping its D-Bus or private socket connection (for example during
+/// `systemd[1]: Reexecuting`).
+pub(super) fn is_transient_systemd_disconnect(output: &Output) -> bool {
+    if output.status.success() || output.status.code().is_none() {
+        return false;
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    TRANSIENT_SYSTEMD_DISCONNECT_MESSAGES
+        .iter()
+        .any(|message| stderr.contains(message))
+}
+
 #[cfg(test)]
 mod tests;

@@ -23,6 +23,12 @@ permissions:
 
 env:
   npm_config_audit: "false"
+  # Linux verifies both the native worker and prior queue checks against these pins.
+  IOS_EXPECTED_XCODE: |-
+    Xcode 27.1
+    Build version 27A9275
+  IOS_EXPECTED_SDK_BUILD: 24A94232
+  IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
   # These directories plus root files cover all current native inputs.
   # Leave history-based merge-group evidence lookups on the full checkout.
   IOS_PR_PATHS: |
@@ -91,10 +97,9 @@ jobs:
       needed: ${{ steps.changes.outputs.needed }}
       scripts-needed: ${{ steps.changes.outputs.scripts-needed }}
       release: ${{ steps.changes.outputs.release }}
-      release-only: ${{ steps.release-only.outputs.release_only }}
-      # Pure releases can reuse App tests. Start Swift tests immediately and
-      # let the simulator runner build locally only on a proof miss.
-      parallel-tests: ${{ github.event_name == 'pull_request' || (github.event_name == 'merge_group' && steps.release-only.outputs.release_only != 'true') }}
+      reused-tests: ${{ steps.evidence.outputs.reused }}
+      bypass-ios-test: ${{ github.event_name == 'merge_group' && steps.changes.outputs.needed == 'true' && steps.changes.outputs.release == 'false' && (vars.CI_BYPASS_IOS_TEST == 'true' || vars.CI_BYPASS_IOS_TEST == '1') }}
+      parallel-tests: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !(github.event_name == 'merge_group' && steps.changes.outputs.needed == 'true' && steps.changes.outputs.release == 'false' && (vars.CI_BYPASS_IOS_TEST == 'true' || vars.CI_BYPASS_IOS_TEST == '1')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,14 +122,26 @@ jobs:
         run: |
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           bash ios/scripts/ci-changed.sh >> "$GITHUB_OUTPUT"
-      - name: Classify the whole merge group
-        id: release-only
-        if: steps.changes.outputs.release == 'true'
+      - name: Find verified checks for a metadata-only iOS release
+        id: evidence
+        if: >-
+          steps.changes.outputs.release == 'true' && steps.changes.outputs.scripts-needed == 'false' &&
+          github.event.merge_group.base_ref == 'refs/heads/main'
         env:
           MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          release_only=$(python3 ios/scripts/archive-promotion.py release-only --base "$MERGE_GROUP_BASE_SHA")
-          echo "release_only=$release_only" >> "$GITHUB_OUTPUT"
+          # Fetch both versions of changed metadata in one Git request, then
+          # load the native tree. A failed or slow lookup runs all hosted checks.
+          if timeout 10s git diff --no-ext-diff --no-textconv --no-renames --numstat "$MERGE_GROUP_BASE_SHA" HEAD > /dev/null &&
+             timeout 15s git sparse-checkout add /ios/ /.github/ /release-please-config.json &&
+             reused=$(timeout 30s python3 ios/scripts/archive-promotion.py resolve-tests --base "$MERGE_GROUP_BASE_SHA") &&
+             [[ -n "$reused" ]]; then
+            echo "reused=$reused" >> "$GITHUB_OUTPUT"
+            jq -r '"Reusing lint, package and App tests from run \(.runId) at \(.commitSha)"' <<< "$reused"
+          else
+            echo "Running all hosted iOS checks."
+          fi
 
   script-checks:
     needs: detect
@@ -160,13 +177,17 @@ jobs:
 
   swiftlint:
     needs: [detect, select-native]
-    # The full worker includes lint. Hosted and simulator-only builds use Linux.
+    # The full worker and verified release receipts both cover lint.
     if: >-
-      !cancelled() && needs.detect.outputs.needed == 'true' &&
+      !cancelled() && needs.detect.outputs.reused-tests == '' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
+      needs.detect.outputs.needed == 'true' &&
       (needs.select-native.result == 'skipped' ||
        (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      producer-attempt: ${{ github.run_attempt }}
     container:
       # The same toolchain runs the built binary; source and rules are receipt-bound.
       image: swift:6.4.2-noble@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
@@ -208,7 +229,8 @@ jobs:
   test-packages:
     needs: [detect, select-native]
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.detect.outputs.reused-tests == '' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
       (needs.select-native.result == 'skipped' ||
        (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted')) &&
       needs.detect.outputs.needed == 'true' && github.event_name != 'push'
@@ -221,7 +243,6 @@ jobs:
     env:
       IOS_PARALLEL_APP_TESTS: ${{ needs.detect.outputs.parallel-tests == 'true' && needs.detect.outputs.attempt == github.run_attempt && 'true' || 'false' }}
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
     steps:
       # Issue only short-lived GETs before executing any code from the checkout.
       - &authorize-ios-cache
@@ -316,19 +337,12 @@ jobs:
           fi
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$PRODUCER_TOOLCHAIN" --output "$RUNNER_TEMP/package-inputs.json"
           jq -cer '"inputs=" + tojson' "$RUNNER_TEMP/package-inputs.json" >> "$GITHUB_OUTPUT"
-      - name: Transfer package test inputs
-        if: needs.detect.outputs.release == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-package-tests-${{ github.sha }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/package-inputs.json
-          if-no-files-found: error
-          retention-days: 7
 
   prepare-package-sources:
     needs: [detect, select-native]
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.detect.outputs.reused-tests == '' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
       (needs.select-native.result == 'skipped' ||
        (needs.select-native.result == 'success' && needs.select-native.outputs.route == 'hosted')) &&
       needs.detect.outputs.needed == 'true' && github.event_name != 'push'
@@ -361,6 +375,7 @@ jobs:
     needs: detect
     if: >-
       !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.needed == 'true' &&
+      needs.detect.outputs.bypass-ios-test != 'true' &&
       vars.IOS_MINI_NATIVE == 'true' &&
       github.repository == 'okou-ai/okou' && github.event_name == 'merge_group' &&
       github.event.merge_group.base_ref == 'refs/heads/main' &&
@@ -445,7 +460,8 @@ jobs:
     needs: [detect, prepare-package-sources, select-simulator]
     # An ambiguous result after a grant must fail the gate, never retry tests.
     if: >-
-      !cancelled() && needs.prepare-package-sources.result == 'success' &&
+      !cancelled() && needs.detect.outputs.bypass-ios-test != 'true' &&
+      needs.prepare-package-sources.result == 'success' &&
       (needs.select-simulator.result == 'skipped' ||
        (needs.select-simulator.result == 'success' && needs.select-simulator.outputs.route == 'hosted'))
     runs-on: xcode-27
@@ -457,7 +473,6 @@ jobs:
     env:
       IOS_PARALLEL_APP_TESTS: ${{ needs.detect.outputs.parallel-tests == 'true' && needs.detect.outputs.attempt == github.run_attempt && 'true' || 'false' }}
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
       IOS_BUILD_CACHE_ENABLED: "true"
       IOS_XCODE_STARTUP_SAMPLING: ${{ github.event_name == 'workflow_dispatch' && inputs.sample_xcode_startup && 'true' || 'false' }}
     steps:
@@ -476,39 +491,20 @@ jobs:
           mkdir "$IOS_ARCHIVE_DIR"
           python3 ios/scripts/archive-promotion.py toolchain "$IOS_ARCHIVE_DIR/toolchain.json"
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/inputs.json"
-      - name: Install AWS CLI
-        if: needs.detect.outputs.release-only == 'true'
-        run: |
-          if ! command -v aws >/dev/null; then
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install awscli
-          fi
-          aws --version
-      - name: Resolve exact-input test evidence
-        id: evidence
-        if: needs.detect.outputs.release == 'true'
-        env:
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-          GH_TOKEN: ${{ github.token }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
-          R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
-        run: python3 ios/scripts/archive-promotion.py resolve-tests "$IOS_ARCHIVE_DIR" --wait-seconds 90
       - name: Restore native build caches
         id: build-cache
-        if: env.IOS_PARALLEL_APP_TESTS != 'true' && (needs.detect.outputs.release != 'true' || steps.evidence.outputs.run_tests == 'true')
+        if: env.IOS_PARALLEL_APP_TESTS != 'true'
         uses: ./.github/actions/setup-ios-build-cache
         with:
           toolchain-file: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
       - name: Receive locked source repositories
-        if: env.IOS_PARALLEL_APP_TESTS != 'true' && (needs.detect.outputs.release != 'true' || steps.evidence.outputs.run_tests == 'true')
+        if: env.IOS_PARALLEL_APP_TESTS != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-package-sources-${{ github.sha }}
           path: ${{ env.IOS_PACKAGE_SOURCES_DIR }}
       - name: Configure locked package sources
-        if: env.IOS_PARALLEL_APP_TESTS != 'true' && (needs.detect.outputs.release != 'true' || steps.evidence.outputs.run_tests == 'true')
+        if: env.IOS_PARALLEL_APP_TESTS != 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/okou-ios-ci"
           python3 ios/scripts/prepare-package-sources.py ios/Okou.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved "$RUNNER_TEMP/okou-ios-ci" "$IOS_PACKAGE_SOURCES_DIR"
@@ -518,7 +514,6 @@ jobs:
       - name: Check Swift formatting and property lists
         run: bash ios/scripts/check-simulator-sources.sh
       - name: Build app and run isolated simulator tests
-        if: needs.detect.outputs.release != 'true' || steps.evidence.outputs.run_tests == 'true'
         env:
           IOS_PRODUCT_TOOLCHAIN: ${{ env.IOS_ARCHIVE_DIR }}/toolchain.json
           GH_TOKEN: ${{ env.IOS_PARALLEL_APP_TESTS == 'true' && github.token || '' }}
@@ -541,24 +536,12 @@ jobs:
           path: ${{ runner.temp }}/okou-ios-ci/startup-samples
           if-no-files-found: ignore
           retention-days: 7
-      - name: Record simulator inputs and test decision
+      - name: Record simulator inputs
         id: test-inputs
         if: github.event_name == 'merge_group'
         run: |
           python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/test-inputs.json"
           jq -cer '"inputs=" + tojson' "$IOS_ARCHIVE_DIR/test-inputs.json" >> "$GITHUB_OUTPUT"
-          echo "${{ steps.evidence.outputs.run_tests }}" > "$IOS_ARCHIVE_DIR/ran-tests.txt"
-      - name: Transfer simulator inputs and evidence
-        if: needs.detect.outputs.release == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-tests-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            ${{ env.IOS_ARCHIVE_DIR }}/test-inputs.json
-            ${{ env.IOS_ARCHIVE_DIR }}/test-evidence.json
-            ${{ env.IOS_ARCHIVE_DIR }}/ran-tests.txt
-          if-no-files-found: error
-          retention-days: 7
       - name: Upload failed test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -622,11 +605,6 @@ jobs:
         id: test-inputs
         env:
           CHILD_ID: ${{ needs.select-native.outputs.child }}
-          IOS_EXPECTED_XCODE: |-
-            Xcode 27.1
-            Build version 27A9275
-          IOS_EXPECTED_SDK_BUILD: 24A94232
-          IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
         run: |
           python3 ios/scripts/archive-promotion.py verify-mini "$RUNNER_TEMP/mini"
           jq -cer '"inputs=" + tojson' "$RUNNER_TEMP/mini/test-inputs.json" >> "$GITHUB_OUTPUT"
@@ -638,7 +616,6 @@ jobs:
     timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
       OKOU_STAGING_CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY_PREVIEW }}
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -695,61 +672,6 @@ jobs:
             echo '- Uses staging services and Clerk TEST; no TestFlight publication.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  publish-tests:
-    needs:
-      [
-        detect,
-        script-checks,
-        swiftlint,
-        test-packages,
-        build-test,
-        build-test-mini,
-        build-native-mini,
-      ]
-    # Releases always run on hosted producers. Reject missing or competing results.
-    if: >-
-      !cancelled() && github.event_name == 'merge_group' &&
-      needs.detect.result == 'success' && needs.detect.outputs.release == 'true' &&
-      ((needs.detect.outputs.scripts-needed == 'true' && needs.script-checks.result == 'success') ||
-       (needs.detect.outputs.scripts-needed == 'false' && needs.script-checks.result == 'skipped')) &&
-      needs.build-native-mini.result == 'skipped' && needs.build-test-mini.result == 'skipped' &&
-      needs.swiftlint.result == 'success' && needs.test-packages.result == 'success' &&
-      needs.build-test.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-      GH_TOKEN: ${{ github.token }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
-      R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Keep queue ancestry; older evidence commits are fetched by exact SHA.
-          fetch-depth: 32
-      # Re-running only failed jobs gives this job a newer run_attempt than the
-      # producers that already passed; each upload is named by its producer's attempt.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ios-tests-${{ github.sha }}-${{ needs.build-test.outputs.producer-attempt }}
-          path: ${{ runner.temp }}/okou-ios-promotion
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ios-package-tests-${{ github.sha }}-${{ needs.test-packages.outputs.producer-attempt }}
-          path: ${{ runner.temp }}/okou-ios-promotion
-      - name: Publish verified release test evidence
-        env:
-          IOS_SIMULATOR_ATTEMPT: ${{ needs.build-test.outputs.producer-attempt }}
-          IOS_PACKAGE_ATTEMPT: ${{ needs.test-packages.outputs.producer-attempt }}
-        run: |
-          aws --version
-          IOS_RAN_TESTS="$(<"$RUNNER_TEMP/okou-ios-promotion/ran-tests.txt")"
-          export IOS_RAN_TESTS
-          python3 ios/scripts/archive-promotion.py publish-tests "$RUNNER_TEMP/okou-ios-promotion"
-
   ci-gate-ios:
     needs:
       [
@@ -761,7 +683,6 @@ jobs:
         build-test-mini,
         build-native-mini,
         build-preview,
-        publish-tests,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -788,7 +709,8 @@ jobs:
           MINI_RESULT: ${{ needs.build-test-mini.result }}
           NATIVE_MINI_RESULT: ${{ needs.build-native-mini.result }}
           PREVIEW_RESULT: ${{ needs.build-preview.result }}
-          TEST_EVIDENCE_RESULT: ${{ needs.publish-tests.result }}
+          IOS_REUSED_TESTS: ${{ needs.detect.outputs.reused-tests }}
+          IOS_BYPASS_TEST: ${{ needs.detect.outputs.bypass-ios-test }}
         run: bash ios/scripts/ci-gate.sh
 
       # A partial rerun can mix producer attempts. It still validates the PR
@@ -797,7 +719,8 @@ jobs:
         id: receipt
         if: >-
           github.event_name == 'merge_group' && github.run_attempt == 1 &&
-          needs.detect.outputs.needed == 'true' && needs.detect.outputs.release == 'false'
+          needs.detect.outputs.needed == 'true' && needs.detect.outputs.release == 'false' &&
+          needs.detect.outputs.bypass-ios-test != 'true'
         env:
           IOS_SIMULATOR_INPUTS: ${{ needs.build-native-mini.outputs.test-inputs || needs.build-test-mini.outputs.test-inputs || needs.build-test.outputs.test-inputs }}
           IOS_PACKAGE_INPUTS: ${{ needs.build-native-mini.outputs.test-inputs || needs.test-packages.outputs.test-inputs }}
@@ -807,6 +730,27 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ runner.temp }}/ios-queue-tests-*.json
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Record release check selection
+        id: release
+        if: needs.detect.outputs.release == 'true'
+        env:
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          IOS_REUSED_TESTS: ${{ needs.detect.outputs.reused-tests }}
+          IOS_SIMULATOR_INPUTS: ${{ needs.build-test.outputs.test-inputs }}
+          IOS_PACKAGE_INPUTS: ${{ needs.test-packages.outputs.test-inputs }}
+          IOS_SIMULATOR_ATTEMPT: ${{ needs.build-test.outputs.producer-attempt }}
+          IOS_PACKAGE_ATTEMPT: ${{ needs.test-packages.outputs.producer-attempt }}
+          IOS_LINT_ATTEMPT: ${{ needs.swiftlint.outputs.producer-attempt }}
+        run: python3 ios/scripts/archive-promotion.py release-receipt "$RUNNER_TEMP"
+      - name: Save release check selection
+        if: steps.release.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/ios-release-checks-${{ github.run_attempt }}.json
           archive: false
           if-no-files-found: error
           retention-days: 7

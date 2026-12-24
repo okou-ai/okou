@@ -5,17 +5,19 @@ in [Artifacts](artifacts.md). Document, code, diff, archive, and database
 viewers live in [Document viewers](document-viewers.md).
 
 All media viewers reuse the application-owned
-[disposable media cache](../shared/state-and-feedback.md#data-patterns)
+[disposable media cache](../../../mobile/design/shared/state-and-feedback.md#data-patterns)
 (ignoring rotating URL signatures while honoring canonical file versions and
 access revocation) and the
-[full-screen media skeleton](../shared/state-and-feedback.md#full-screen-media-skeletons).
+[full-screen media skeleton](../../../mobile/design/shared/state-and-feedback.md#full-screen-media-skeletons).
 
 ## Image viewer
 
 - **Stage:** `0dp` fit padding below the `64dp` toolbar (`Surface` background,
   `0dp` image corners/elevation, clipped zoom). Uses the [preview
-  transition](../shared/motion.md) every preview has; wide expand/collapse
-  reflows in place.
+  transition](../../../mobile/design/shared/motion.md) every preview has; wide expand/collapse
+  reflows in place. Never overlay `Preview only` on the image stage; report
+  restricted access inside `Image details` so the full fitted image stays
+  unobstructed.
 - **States:** Show accessible thumbnail immediately while upgrading to the
   original (preserving zoom/viewpoint); without a thumbnail, show the `250ms`
   shimmering skeleton (`Loading image…` with animations off). Terminal failure
@@ -50,7 +52,8 @@ access revocation) and the
   - _Basic information:_ Original pixel dimensions in viewing orientation,
     pixel count, file format, file size (exact byte count alongside rounded
     size; extracted size for archive entries), image type, known color space,
-    and `Play count` when known (including first play, or `Infinite`). A
+    `Play count` when known (including first play, or `Infinite`), and `Access`
+    (`Preview only`) when download/export is restricted. A
     single-frame GIF is static; reduced motion does not change image type. For
     SVG, show `No fixed resolution` even when a raster cover is rendered.
   - _Capture information:_ Recorded capture time and offset, camera, lens,
@@ -64,7 +67,8 @@ access revocation) and the
     current original; keep known fields if metadata is unreadable. If only a
     thumbnail is available or the original is not an identifiable image,
     explain that original image details are unavailable without substituting
-    preview dimensions.
+    preview dimensions while still showing `Access: Preview only` when
+    restricted.
 
 ## Video and audio playback
 
@@ -74,7 +78,8 @@ access revocation) and the
   unobscured, a known poster visible from opening until the first frame under
   the shared play mark, `16:9` `250ms` shimmering skeleton `Loading video…` on
   cold reads; `Video unavailable` / `Source unavailable` /
-  `Couldn’t load preview` on errors).
+  `Couldn’t load preview` on errors). Keep restricted `Preview only` status in
+  `Details` rather than overlaying the video frame.
 - **Shared playback bar (video & audio):** Play/Pause (`play` / `pause`,
   replaying from start after completion), scrubbing progress slider (without
   triggering pager swipes), tabular elapsed/total time, playback speed
@@ -111,7 +116,8 @@ access revocation) and the
 
 Render PDFs natively inside the full-screen viewer with vertical multi-page
 scroll, pinch/double-tap zoom, pan, text selection, fast-scroll page scrubber,
-and password unlocking (disabling form filling and image selection).
+and password unlocking (disabling form filling and image selection). Keep
+restricted `Preview only` status in `Details` rather than overlaying PDF pages.
 
 - **States:** Cold remote reads use a `3:4` `250ms` shimmering skeleton
   (`Loading PDF…`); terminal errors show centered `Couldn’t load PDF`,
@@ -147,12 +153,16 @@ the failure can reload the same URL.
 ## Verification
 
 - Verify Image viewer zoom/pan/TalkBack custom actions, animated playback vs.
-  reduced-motion frame 0, and `Image details` across full/partial metadata,
-  preview-only, SVG, and unavailable originals.
+  reduced-motion frame 0, full-stage unobstructed display for preview-only
+  images (with no on-canvas `Preview only` overlay), and `Image details` across
+  full/partial metadata, `Access: Preview only`, SVG, and unavailable originals.
 - Verify video paused-on-entry vs. immediate inline Play, speed menu
-  (`0.5x–2x`), player-level mute (including `No audio track`), and single-row /
-  two-row / `320dp` `200%` control-bar reflow.
-- Verify PDF password unlocking, link confirmation, and pager locking; verify
-  hosted presentation isolation and shimmering vs. reduced-motion media skeletons.
+  (`0.5x–2x`), player-level mute (including `No audio track`), single-row /
+  two-row / `320dp` `200%` control-bar reflow, and restricted `Preview only`
+  status kept inside `Details` without overlaying the video canvas.
+- Verify PDF password unlocking, link confirmation, pager locking, and
+  restricted `Preview only` status kept inside `Details` without overlaying PDF
+  pages; verify hosted presentation isolation and shimmering vs. reduced-motion
+  media skeletons.
 - Verify a certificate error alone ends presentation loading and a later
   authorized preview remains usable if the previous load reports more errors.

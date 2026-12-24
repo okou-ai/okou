@@ -214,11 +214,12 @@ internal class AblyRealtimeConnection(
     private var pending = ChatChanges()
     private var connection = RealtimePhase.Connecting
     private val memberChannel = "user-org:$userId:$workspaceId:member"
+    private val userOrgChannel = "user-org:$userId:$workspaceId"
     private val attachments =
         linkedMapOf(
             memberChannel to RealtimePhase.Connecting,
             "org:$workspaceId" to RealtimePhase.Connecting,
-            "user-org:$userId:$workspaceId" to RealtimePhase.Connecting,
+            userOrgChannel to RealtimePhase.Connecting,
         )
     private val tokens =
         RealtimeTokenBridge(context, token) { error ->
@@ -268,6 +269,9 @@ internal class AblyRealtimeConnection(
                 channel.subscribe { message ->
                     val changes =
                         when (message.name) {
+                            "workspaceSkillsChanged" ->
+                                if (name == userOrgChannel) ChatChanges(workspaceSkills = true)
+                                else null
                             "skillImportChanged" ->
                                 if (name == memberChannel) ChatChanges(skillImport = true) else null
                             "personalInstructionsChanged" ->

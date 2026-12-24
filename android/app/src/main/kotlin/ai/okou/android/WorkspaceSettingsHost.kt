@@ -6,16 +6,17 @@ import ai.okou.android.chat.ChatManagementPanel
 import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContent
-import ai.okou.android.chat.ConversationForkHost
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.chat.LocalReplyMarkdownCache
 import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.ProjectRename
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
+import ai.okou.android.chat.rememberReplyMarkdownCache
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -278,7 +279,7 @@ internal fun WorkspaceTwoPaneHost(
                     Box(modifier) {
                         fullCodeReader(
                             history,
-                            session.runPresentation(models.composer)?.presentation,
+                            session.runPresentation(models.composerInput)?.presentation,
                             retainedCodeVisit,
                             true,
                         )
@@ -364,9 +365,11 @@ internal fun WorkspaceScaffoldHost(
                 MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
             }
         } else null
+    val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
+        LocalReplyMarkdownCache provides replyMarkdownCache,
         LocalWorkflowRecapCatalog provides models.connectors?.uiState,
     ) {
         Scaffold(
@@ -425,7 +428,7 @@ internal fun WorkspaceOverlayHost(
         ConversationCardOverlayHost(cards, actions::reportBrowserUnavailable)
     }
     if (composer != null) {
-        ConversationForkHost(
+        WorkspaceReplyForkHost(
             composer,
             session.actionableThread?.takeIf {
                 session.forkReady && session.activeShare == null && it.id == visibleConversationId
@@ -435,6 +438,7 @@ internal fun WorkspaceOverlayHost(
             state.attachmentPicker,
             models.chatArtifacts?.inlineImages,
             session.conversationSnackbar,
+            isSourceVisible = { id, fork -> state.isInputVisible(WorkspaceTarget.Chat(id), fork) },
         ) { created ->
             val latest = models.listState.value
             val confirmed = latest.threads.firstOrNull { it.id == created && it.hidden != true }

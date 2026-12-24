@@ -34,7 +34,7 @@ function useBatchReview(signals: RemoteBatchSignals) {
   }
   const status = useLoadable(signals.status$);
   const value = useGet(signals.duration$);
-  const choose = useSet(signals.duration$);
+  const choose = useSet(signals.selectDuration$);
   const continued = useGet(signals.continued$);
   const receipt = useCardReceiptLabel(useGet(signals.receipt.status$));
   const saved = useGet(signals.saved$);

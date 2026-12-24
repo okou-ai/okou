@@ -70,6 +70,48 @@ describe("GET /api/connectors/search", () => {
     );
   });
 
+  it("prefers visible Gmail MCP before limiting results for the opted-in member only", async () => {
+    const member = newMember();
+    const other = { ...newMember(), orgId: member.orgId };
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      [FeatureSwitchKey.GmailMcpConnector]: true,
+    });
+    await updateFeatureSwitchesForUser(context, other, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: false,
+      [FeatureSwitchKey.GmailMcpConnector]: true,
+    });
+    expect((await search(other, "gmail"))[0]?.slug).toBe("gmail");
+    const matches = await search(member, "Gmail");
+    expect(matches).toMatchObject([
+      { slug: "google-gmail-mcp", score: 100 },
+      { slug: "gmail", authMethods: ["oauth"] },
+    ]);
+    const client = setupApp({ context, routes: builtinConnectorsRoutes })(
+      builtinConnectorsSearchContract,
+    );
+    const first = await accept(
+      client.search({
+        headers: { authorization: "Bearer clerk-session" },
+        query: { keyword: "gmail", limit: 1, includeCustom: "true" },
+      }),
+      [200],
+    );
+    expect(first.body).toMatchObject({
+      gmailMcpOnly: true,
+      total: matches.length,
+      connectors: [matches[0]],
+    });
+
+    await updateFeatureSwitchesForUser(context, member, {
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+      [FeatureSwitchKey.GmailMcpConnector]: false,
+    });
+    await expect(search(member, "gmail")).resolves.toMatchObject([
+      { slug: "gmail", authMethods: ["oauth"] },
+    ]);
+  });
+
   it.each(["GH_TOKEN", "GH_API_KEY"])(
     "does not find GitHub by the private identifier %s",
     async (keyword) => {

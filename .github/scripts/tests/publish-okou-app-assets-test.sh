@@ -116,7 +116,9 @@ publish_assets() {
 }
 output="$(publish_assets 2>&1)"
 
-grep -Fq 'Skipping unhashed source map: runtime.js.map' <<< "$output" ||
+grep -Fq 'Skipping source map: app-AbCd1234.js.map' <<< "$output" ||
+  fail "hashed source map was not reported as skipped"
+grep -Fq 'Skipping source map: runtime.js.map' <<< "$output" ||
   fail "unhashed source map was not reported as skipped"
 grep -Fq 'App asset already exists: okou-app/assets/existing-UvWx1234.js' <<< "$output" ||
   fail "existing object was not reported"
@@ -126,35 +128,34 @@ grep -Fq 'App asset publication complete' <<< "$output" ||
   fail "publication did not complete"
 
 # Every eligible current-build file makes exactly one conditional request;
-# retained history cannot increase request volume.
-[[ "$(wc -l < "$aws_log")" -eq 9 ]] ||
+# source maps are skipped and retained history cannot increase request volume.
+[[ "$(wc -l < "$aws_log")" -eq 8 ]] ||
   fail "request count did not match the eligible current-build assets"
-[[ "$(sort -u "$aws_log" | wc -l)" -eq 9 ]] ||
+[[ "$(sort -u "$aws_log" | wc -l)" -eq 8 ]] ||
   fail "an asset was requested more than once"
 
 assert_put 'okou-app/assets/app-AbCd1234.js' 'application/javascript'
 assert_put 'okou-app/assets/style-EfGh5678.css' 'text/css; charset=utf-8'
 assert_put 'okou-app/assets/data-IjKl9012.json' 'application/json'
 assert_put 'okou-app/assets/font-MnOp3456.woff2' 'font/woff2'
-assert_put 'okou-app/assets/app-AbCd1234.js.map' 'application/json'
 assert_put 'okou-app/assets/nested/logo-Qrst7890.svg' 'image/svg+xml'
 assert_put 'okou-app/assets/nested/space name-Zyxw9876.js' 'application/javascript'
 assert_put 'okou-app/assets/existing-UvWx1234.js' 'application/javascript'
 assert_put 'okou-app/assets/race-Yzab5678.js' 'application/javascript'
 
-if grep -Fq 'runtime.js.map' "$aws_log"; then
-  fail "unhashed source map reached R2"
+if grep -Fq '.map' "$aws_log"; then
+  fail "source map reached R2"
 fi
+[[ ! -f "${object_store}/okou-app/assets/app-AbCd1234.js.map" ]] ||
+  fail "hashed source map was published to R2"
+[[ ! -f "${object_store}/okou-app/assets/runtime.js.map" ]] ||
+  fail "unhashed source map was published to R2"
 grep -Fqx 'retained existing bytes' \
   "${object_store}/okou-app/assets/existing-UvWx1234.js" ||
   fail "existing object was modified"
 grep -Fqx 'concurrent writer bytes' \
   "${object_store}/okou-app/assets/race-Yzab5678.js" ||
   fail "conditional upload replaced the concurrent writer"
-cmp -s \
-  "${assets_directory}/app-AbCd1234.js.map" \
-  "${object_store}/okou-app/assets/app-AbCd1234.js.map" ||
-  fail "hashed source map was not published"
 
 printf 'partial publication\n' > "${assets_directory}/partial-Cdef3456.js"
 printf 'recover publication\n' > "${assets_directory}/recover-Ghij7890.js"
@@ -178,14 +179,14 @@ cmp -s "${assets_directory}/partial-Cdef3456.js" \
 [[ ! -f "${object_store}/okou-app/assets/recover-Ghij7890.js" ]] ||
   fail "failed asset unexpectedly exists"
 
-# An artifact may already be ready when static publication fails. A later
-# invocation must repair missing assets, then remain safe to repeat.
+# A partial static publication fails before ready.json is written. A later
+# retry must repair missing assets, then remain safe to repeat.
 for publication in repair repeat; do
   : > "$aws_log"
   output="$(publish_assets 2>&1)"
-  grep -Fq 'App asset publication complete: 11 assets' <<< "$output" ||
+  grep -Fq 'App asset publication complete: 10 assets' <<< "$output" ||
     fail "$publication did not finish"
-  [[ "$(wc -l < "$aws_log")" -eq 11 ]] ||
+  [[ "$(wc -l < "$aws_log")" -eq 10 ]] ||
     fail "$publication request volume exceeded the current asset set"
   for name in partial-Cdef3456 recover-Ghij7890; do
     cmp -s "${assets_directory}/${name}.js" \
@@ -199,5 +200,23 @@ for publication in repair repeat; do
     "${object_store}/okou-app/assets/race-Yzab5678.js" ||
     fail "$publication modified the concurrent writer's object"
 done
+
+maps_only_directory="${test_root}/maps-only"
+mkdir -p "$maps_only_directory"
+printf '{}\n' > "${maps_only_directory}/only-AbCd1234.js.map"
+: > "$aws_log"
+if output="$(PATH="${fake_bin}:$PATH" \
+  MOCK_AWS_LOG="$aws_log" \
+  MOCK_OBJECT_STORE="$object_store" \
+  bash "$script" \
+    https://test.r2.example \
+    test-bucket \
+    "$maps_only_directory" 2>&1)"; then
+  fail "map-only assets directory unexpectedly succeeded"
+fi
+grep -Fq 'app assets directory contains no publishable assets' <<< "$output" ||
+  fail "map-only assets directory failure diagnostic was lost"
+[[ ! -s "$aws_log" ]] ||
+  fail "map-only assets directory issued unexpected R2 requests"
 
 echo "publish okou app assets tests passed"

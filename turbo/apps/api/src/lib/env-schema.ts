@@ -107,6 +107,7 @@ function serviceEnvSchema() {
     GOOGLE_WORKSPACE_EVENTS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL:
       email().optional(),
     CRON_SECRET: string().min(1),
+    INSTATUS_WEBHOOK_SECRET: string().min(1).optional(),
     BILLING_FEEDBACK_WEBHOOK_SECRET: string().min(32).optional(),
     // Emergency kill switch for retired Workflow attachment package deletion.
     WORKFLOW_ATTACHMENT_CLEANUP_ENABLED: zEnum(["true", "false"]).default(

@@ -16,8 +16,8 @@ connectors such as Feishu are excluded from catalog, search, and detail):
   `Discover connectors` (resetting scope to `All`).
 - **Marks & monograms:** Render the connector's validated PNG icon, or a
   deterministic monogram circle using the registered
-  [monogram typography](../shared/foundations.md#registered-typography-exceptions)
-  and [categorical color palette](../shared/foundations.md#color-exceptions).
+  [monogram typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [categorical color palette](../../../mobile/design/shared/foundations.md#color-exceptions).
 - **Detail header:** In the shared [hero
   card](connectors.md#service-detail-and-accounts), show the protocol · target
   summary and the workspace access label (`Only me`, `Workspace · Can view`, or
@@ -69,7 +69,7 @@ navigation; saving locks exit.
     authorization parameters configured on the web).
 - **Validation, save & concurrency:** Edited required or over-limit fields show
   inline supporting errors on blur (matching [Editing and
-  saving](../shared/state-and-feedback.md#editing-and-saving)). Bordered status
+  saving](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving)). Bordered status
   notices span the full available width. Injection rows, the open `OAuth
   options` group and the Basic Auth helper are field groups: Material 3 `Card`
   with `CardFill`, `16dp` corners, `12dp` padding and `12dp` between fields. The

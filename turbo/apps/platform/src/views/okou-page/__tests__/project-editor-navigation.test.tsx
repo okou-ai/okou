@@ -362,15 +362,17 @@ test("project-chat-list-001 expanding active and empty projects keeps inbox-empt
     expect(titles(launch)).toContain("Coastal launch");
   });
   inbox();
-  click(await handle("Research"));
+  const researchHandle = await handle("Research");
+  click(researchHandle);
   await waitFor(() => {
-    expect(
-      within(children(research)).getByText("No chats here yet"),
-    ).toBeInTheDocument();
+    expect(researchHandle).toHaveAttribute("aria-expanded", "true");
   });
+  expect(
+    document.querySelector('[data-project-children-id="' + research.id + '"]'),
+  ).toBeNull();
   inbox();
 });
-test("project-chat-list-007 an empty project's archive reveals its own chat and preserves the current conversation", async () => {
+test("project-chat-list-007 expanding a project with only archived chats renders no placeholder rows and the global filter reveals its chat while preserving the current conversation", async () => {
   const launch = chatListProject("Launch", "a0"),
     research = chatListProject("Research", "a1"),
     active = chatListThread(14, "Outside notes"),
@@ -381,19 +383,25 @@ test("project-chat-list-007 an empty project's archive reveals its own chat and 
   await open([launch, research], [active, old], {
     path: "/chats/" + active.id,
   });
-  click(await handle("Research"));
+  const researchHandle = await handle("Research");
+  click(researchHandle);
   await waitFor(() => {
-    expect(
-      within(children(research)).getByText("No chats here yet"),
-    ).toBeInTheDocument();
+    expect(researchHandle).toHaveAttribute("aria-expanded", "true");
   });
-  click(await handle("Launch"));
+  const launchHandle = await handle("Launch");
+  click(launchHandle);
   await waitFor(() => {
-    expect(
-      within(children(launch)).getByText("No chats here yet"),
-    ).toBeInTheDocument();
+    expect(launchHandle).toHaveAttribute("aria-expanded", "true");
   });
-  click(await findFastControl("button", "Show all chats", children(launch)));
+  expect(
+    document.querySelector('[data-project-children-id="' + research.id + '"]'),
+  ).toBeNull();
+  expect(
+    document.querySelector('[data-project-children-id="' + launch.id + '"]'),
+  ).toBeNull();
+  expect(screen.queryByText("Show all chats")).toBeNull();
+  click(await findFastControl("button", "Open chat list menu"));
+  click(within(await screen.findByRole("menu")).getByText("All"));
   await waitFor(() => {
     expect(titles(launch)).toContain("Archived launch");
   });

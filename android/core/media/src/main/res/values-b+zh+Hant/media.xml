@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">縮回預覽</string>
     <string name="artifact_preview_expand">展開預覽</string>
     <string name="artifact_preview_loading">正在載入預覽</string>
+    <string name="artifact_details_access">存取權限</string>
     <string name="artifact_preview_only">僅供預覽</string>
     <string name="artifact_preview_source_unavailable">來源無法使用</string>
     <string name="artifact_preview_unavailable">暫時無法載入預覽</string>

@@ -41,7 +41,6 @@ class NativeChatListTest {
             launchMainAndTrackReadyJobs()
             val projectName = "Research"
             text(projectName).click()
-            text(R.string.chat_project_empty)
             // As on iOS, the inbox below the projects waits for its own first chat.
             text(R.string.chat_empty)
             takeScreenshot().writeToTestStorage("android-list-empty-project")
@@ -65,7 +64,7 @@ class NativeChatListTest {
                     takeScreenshot().writeToTestStorage("android-list-empty-archived")
                 }
                 text(R.string.chat_show_all).click()
-                text(R.string.chat_project_empty)
+                text(projectName)
             }
         }
 

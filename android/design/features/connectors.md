@@ -9,7 +9,7 @@ Host the connector catalog inside the `Connectors` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching service name,
 slug, custom connector targets, or saved account identifiers), catalog cards
 (see [Catalog cards](#catalog-cards)), and [ten-minute catalog memory
-cache](../shared/state-and-feedback.md#catalog-memory-cache). Include
+cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache). Include
 user-managed custom HTTP and MCP connectors alongside built-in services while
 excluding integration-managed custom connectors (such as Feishu) from the
 catalog, search, and detail views. Refresh an open catalog once on foreground
@@ -78,7 +78,7 @@ Display service purpose, linked accounts, and the hero card's actions: `Connect`
 (filled amber) for the first account or `Add account` (tonal) thereafter, and
 tonal `Permissions` when a built-in service has firewall rules (omitted for
 custom connectors). Direct opens from a workflow use [250ms horizontal
-slide-over](../shared/motion.md#page-transitions-and-predictive-back).
+slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back).
 Keep [notification switch failures](notifications.md#tap-routing-and-tray-sync)
 in the open detail or Permissions pane, including while content is loading
 or unavailable. Returning to the workflow dismisses that pane's Snackbar.
@@ -127,7 +127,7 @@ choices only, leaving menu items unchecked for active/expired timed grants).
 ## Firewall permissions
 
 Child page with `Permissions` `TopAppBar`, `720dp` cap,
-[250ms slide-over](../shared/motion.md#page-transitions-and-predictive-back),
+[250ms slide-over](../../../mobile/design/shared/motion.md#page-transitions-and-predictive-back),
 and predictive Back when clean/read-only (discard confirmation when dirty;
 saving locks exit). Any saved account enables editing (even if needing repair
 or denied); without a saved account, read catalog defaults read-only with an
@@ -208,7 +208,7 @@ or custom, across all authorization methods) confirms a newly connected account
 without a saved display name, replace the open
 [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
 content in place as a
-[same-level substep](../shared/motion.md#adaptive-panel-transitions) instead of
+[same-level substep](../../../mobile/design/shared/motion.md#adaptive-panel-transitions) instead of
 closing and reopening a modal:
 
 - **Header and copy:** `Name your <connector> account` (`titleLarge`), optional
@@ -231,7 +231,7 @@ closing and reopening a modal:
   authorization cards, mail draft recovery, and deduplicated authorizations
   resolving to an already-named account.
 - **Saving & concurrent readbacks:** Follow [Editing and
-  saving](../shared/state-and-feedback.md#editing-and-saving): lock dismissal
+  saving](../../../mobile/design/shared/state-and-feedback.md#editing-and-saving): lock dismissal
   while `Saving…`, keep IME open, show inline save errors (`Couldn’t save. Your
 changes are kept.`) without discarding edits, close silently if untouched when
   a confirmed remote name arrives, keep dirty edits with an updated baseline,

@@ -248,9 +248,10 @@ private struct ChatComposerContent: View {
       await modelSelection?.open()
     }
     .onChange(
-      of: workflowSource?.id, initial: true
+      of: [workflowSource?.id.uuidString, mentionSource?.skillProjectID], initial: true
     ) { _, _ in
-      draftState.editor.workflows.configure(source: workflowSource)
+      draftState.editor.workflows.configure(
+        source: workflowSource, projectID: mentionSource?.skillProjectID)
     }
     .onChange(of: ObjectIdentifier(draftState), initial: true) { _, _ in
       mountedVoice?.suspend()

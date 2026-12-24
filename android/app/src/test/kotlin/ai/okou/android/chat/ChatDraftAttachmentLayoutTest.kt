@@ -164,8 +164,13 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         ChatComposerField(model, it)
                     }
                 }
-            awaitDescription("To text").performClick()
+            // A second tap can reach the toolbar before the transcription tray replaces it.
+            clickBeforeNextFrame(awaitDescription("To text"), desc("Send"))
             text("Preparing text…").assertIsDisplayed()
+            compose.runOnIdle {
+                assertFalse(model.uiState.value.firstInputPending)
+                assertEquals(listOf(clip), model.uiState.value.attachments(target))
+            }
             val editor = tag("message_input")
             fun height() = editor.fetchSemanticsNode().boundsInRoot.height
             val before = height()
@@ -183,6 +188,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                     .assertDoesNotExist()
                 advance(300)
                 desc("Remove voice draft").assertDoesNotExist()
+                desc("Send").assertIsEnabled()
                 val expanded = height()
                 assertTrue(
                     "Editor height $before -> $growing -> $expanded",

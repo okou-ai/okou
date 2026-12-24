@@ -1,3 +1,4 @@
+import type { MailDraft } from "@okouai/api-contracts/contracts/mail";
 import { updatePanelParams$ } from "../route.ts";
 import { registerActiveChatEventSignals$ } from "./chat-event-signal-registry.ts";
 import { createThreadMailSignals } from "./thread-mail.ts";
@@ -224,10 +225,10 @@ export const deleteMailDraft$ = command(
   async (
     { get, set },
     draft: MailDraftSignals,
-    reviewedMessageId: string | undefined,
+    visibleDraft: MailDraft,
     signal: AbortSignal,
   ) => {
-    if (!(await set(draft.delete$, reviewedMessageId, signal))) {
+    if (!(await set(draft.delete$, visibleDraft, signal))) {
       return;
     }
     signal.throwIfAborted();
