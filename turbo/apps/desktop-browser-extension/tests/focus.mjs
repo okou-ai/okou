@@ -275,6 +275,57 @@ function connectHost(base) {
     if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
       throw Error("User draft changed");
   }
+  async function organizeTabs() {
+    const work = await chrome.windows.create({
+      url: [base + "/first", base + "/second"],
+      focused: true,
+    });
+    const ids = work.tabs.map((tab) => tab.id);
+    for (const id of ids) {
+      while ((await chrome.tabs.get(id)).status !== "complete")
+        await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    const { items } = await action("tabs.query", { query: base });
+    if (
+      items.length !== 2 ||
+      (await chrome.windows.getLastFocused()).id !== work.id
+    )
+      throw Error("Expected both work tabs in the focused window");
+    const args = { tabs: items.map((tab) => tab.id), title: "Research" };
+    const { preview } = await action("changes.preview", {
+      op: "tabs.group",
+      args,
+    });
+    const other = await chrome.windows.create({
+      url: "about:blank",
+      focused: true,
+    });
+    if ((await chrome.windows.getLastFocused()).id !== other.id)
+      throw Error("Expected focus to switch after the preview");
+    await action("changes.apply", { preview });
+    const grouped = await Promise.all(ids.map((id) => chrome.tabs.get(id)));
+    if (
+      grouped[0].groupId < 0 ||
+      grouped.some(
+        (tab) => tab.windowId !== work.id || tab.groupId !== grouped[0].groupId,
+      )
+    )
+      throw Error("Grouping moved tabs out of their work window");
+
+    await chrome.tabs.ungroup(ids);
+    await chrome.tabs.update(ids[0], { pinned: true });
+    const listed = await action("tabs.query", { query: base });
+    if (listed.items.filter((tab) => tab.pinned).length !== 1)
+      throw Error("Expected one pinned work tab in the listing");
+    await rejected(() => action("tabs.group", args), "pinned");
+    const [first, second] = await Promise.all(
+      ids.map((id) => chrome.tabs.get(id)),
+    );
+    if (!first.pinned || first.groupId !== -1 || second.groupId !== -1)
+      throw Error("Grouping changed a batch containing a pinned tab");
+    await chrome.windows.remove(work.id);
+    await chrome.windows.remove(other.id);
+  }
   async function exercise(hello) {
     const { before } = await chrome.storage.local.get("before");
     if (before) {
@@ -288,6 +339,7 @@ function connectHost(base) {
         throw Error("Reload interrupted the editor");
       return fetch(base + "/pass", { method: "POST" });
     }
+    await organizeTabs();
     const editor = await chrome.tabs.create({
       active: true,
       url: base + "/writer",
@@ -459,7 +511,7 @@ function connectHost(base) {
 }
 
 test(
-  "verify form submissions, protect user edits in repeated searches and keep focus across 100 background links",
+  "keep groups in their window, verify form submissions, protect user edits and keep focus across 100 background links",
   { timeout: 90000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "okou-focus-"));

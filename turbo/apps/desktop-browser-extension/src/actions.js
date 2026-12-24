@@ -8,7 +8,7 @@ import {
   safeName,
   text,
 } from "./common.js";
-import { catalog, edits, describeChange, performCatalog } from "./catalog.js";
+import { catalog, edits, prepareChange, performCatalog } from "./catalog.js";
 import { pages, performPage } from "./pages.js";
 import { files, performFile, validateUpload, savedDownload } from "./files.js";
 
@@ -45,12 +45,13 @@ async function perform(job) {
   const { ctx, op, args: a, upload } = job;
   const scope = ctx.scope;
   if (Object.hasOwn(edits, op)) {
-    const detail = await describeChange(ctx, op, a);
+    const { detail, apply } = await prepareChange(ctx, op, a);
     check(
       job.preview === undefined || job.preview === detail,
       "Preview expired. Inspect the targets again.",
     );
     ctx.check();
+    return apply();
   }
   switch (op) {
     case "capabilities.get": {
@@ -75,6 +76,7 @@ async function perform(job) {
           "People can use a held tab alongside Okou. Leave fields they are editing alone and continue on other targets.",
           "Actions use Desktop Computer Control. Chrome site access is still required. Open extension settings to allow a site.",
           "Use tab IDs from tabs.search. Use ref for tabs.create and bookmarks.create. Use tabs arrays for tab edits.",
+          "Organize tabs one window at a time. Use windows.getAll and tabs.query with each window. Skip pinned tabs and report them. Only unpin with tabs.update or transfer between windows with tabs.move when explicitly requested.",
           "Use selector (tag, .class or #id), role, text and zero-based index for elements. For subframes use frame from page.frames.",
           "Use element.openBackground on a held tab to open a plain HTTP(S) link without firing click handlers. Plain new-tab links also open in the background on click. After agent-browser click, task.status opened lists the last verified result per held source. Use browser use --tab on its tab ID. Inspect uncertain outcomes without replaying.",
           "Use --out for screenshots, content.export (text or pdf), downloads.deliver and assets.bundle (JSON). Pick a field with uploads.choose, then attach with --file.",
@@ -84,7 +86,7 @@ async function perform(job) {
     }
     case "changes.preview": {
       validate(a.op, a.args);
-      const detail = await describeChange(ctx, a.op, a.args);
+      const { detail } = await prepareChange(ctx, a.op, a.args);
       return {
         op: a.op,
         detail,
