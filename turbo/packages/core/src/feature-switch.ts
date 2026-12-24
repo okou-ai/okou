@@ -16,6 +16,7 @@
 
 import { FeatureSwitchKey } from "./feature-switch-key";
 import {
+  EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
   STAFF_ORG_ID_FINGERPRINTS,
   STAFF_ORG_ID_HASHES,
   fnv1a,
@@ -43,6 +44,11 @@ export interface FeatureSwitchContext {
   readonly orgId?: string;
   readonly overrides?: Partial<Record<FeatureSwitchKey, boolean>>;
 }
+
+const STAFF_AND_EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES = [
+  ...STAFF_ORG_ID_HASHES,
+  ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
+] as const;
 
 /**
  * Registry of all feature switches
@@ -111,7 +117,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show Git status under local projects and a shortcut to review changes in the chat header.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: STAFF_AND_EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatMediaGallery]: {
     maintainer: "yuma@okou.ai",
@@ -191,7 +197,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: STAFF_AND_EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
@@ -361,7 +367,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: STAFF_AND_EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
   },
 };
 
