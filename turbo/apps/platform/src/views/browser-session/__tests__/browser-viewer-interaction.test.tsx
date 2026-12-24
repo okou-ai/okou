@@ -1060,6 +1060,38 @@ test("A fresh close can start on resume before the obsolete window check replies
     expect(remote.targets).toStrictEqual([primary]);
   });
 });
+test("A detached page accepts input again while its close check is pending", async () => {
+  const remote = await localPair();
+  const sessionId = remote.pageSession("main");
+  const proof = remote.holdNextMembership("main");
+  click(screen.getByLabelText("Close Example"));
+  await proof.received;
+  await act(() => {
+    remote.event("Target.detachedFromTarget", { sessionId });
+  });
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "during check");
+  await proof.release();
+  await expectStreamingAt(other);
+  expect(remote.targets).toStrictEqual([{ ...sibling, windowId: 0 }]);
+  await sendTo(remote, "notes", "after close");
+});
+test("A detached page accepts input again after Chrome refuses its close", async () => {
+  const remote = await localPair();
+  const sessionId = remote.pageSession("main");
+  remote.failNext("Target.closeTarget", "Close refused");
+  const close = remote.holdNext("Target.closeTarget", "main");
+  click(screen.getByLabelText("Close Example"));
+  await close.received;
+  await act(() => {
+    remote.event("Target.detachedFromTarget", { sessionId });
+  });
+  expect(input()).toBeDisabled();
+  await close.release();
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "after refusal");
+});
 test("A failed window recheck after another tab opens leaves Other open and reports the error", async () => {
   const { errors, remote, proof } = await holdOtherCloseCheck();
   await act(() => {

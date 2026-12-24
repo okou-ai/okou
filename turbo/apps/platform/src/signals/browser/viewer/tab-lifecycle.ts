@@ -673,15 +673,15 @@ export function createTabLifecycle(
     set(cancelChecks$);
     set(cancelCreation$);
   });
-  const isClosing$ = command(({ get }, targetId: string) => {
-    return get(closingTargets$).has(targetId);
+  const isCloseSent$ = command(({ get }, targetId: string) => {
+    return get(closingTargets$).get(targetId)?.phase === "sent";
   });
   return {
     ...createTabCreationGraph(actions),
     closeTab$,
     cancelCreation$,
     revokeTabAdmission$,
-    isClosing$,
+    isCloseSent$,
     selectableTabIds$: tabs.selectableTabIds$,
     firstSelectableTabId$: tabs.firstSelectableTabId$,
     selectionAfterLoss$: tabs.selectionAfterLoss$,

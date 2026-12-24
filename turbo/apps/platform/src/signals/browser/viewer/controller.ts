@@ -2281,8 +2281,8 @@ function createSelectionRevalidation(
   context: ControllerContext<
     | "available$"
     | "clientState$"
-    | "isClosing$"
     | "directory$"
+    | "isCloseSent$"
     | "model"
     | "selectedOwner$"
   >,
@@ -2293,17 +2293,19 @@ function createSelectionRevalidation(
     selectedOwner$,
     available$,
     directory$,
-    isClosing$,
+    isCloseSent$,
     clientState$,
   } = context;
   const revalidateSelection$ = command(
     ({ get, set }, owner: SelectionOwner) => {
-      if (get(selectedOwner$) !== owner || set(isClosing$, owner.targetId)) {
+      if (get(selectedOwner$) !== owner) {
         return;
       }
+      // A close can fail after Chrome detaches the session. Retire it now,
+      // but let a dispatched close reconcile selection when it settles.
       set(get(links$).retireCurrent$, "target-replaced", false, true);
       const discovery = get(get(links$).discovery$);
-      if (discovery) {
+      if (discovery && !set(isCloseSent$, owner.targetId)) {
         detachBrowser(
           set(discovery.refresh$, get(clientState$)!.signal),
           Reason.DomCallback,
@@ -2486,11 +2488,11 @@ function createSelectionGraph(
     | "available$"
     | "chosenOnce$"
     | "clientState$"
-    | "isClosing$"
     | "crashedSelection$"
     | "directory$"
     | "disposedState$"
     | "extensionRevision$"
+    | "isCloseSent$"
     | "model"
     | "presentedTarget$"
     | "readinessFailure$"
@@ -2828,10 +2830,10 @@ function createScreencastEvent(
 }
 
 function createDetachedEvent(
-  context: ControllerContext<"isClosing$" | "selection">,
+  context: ControllerContext<"selection">,
   links$: ControllerDependencies<"revalidateSelection$">,
 ) {
-  const { isClosing$, selection } = context;
+  const { selection } = context;
   return command(
     (
       { get, set },
@@ -2840,7 +2842,7 @@ function createDetachedEvent(
       selected: SelectedSession | null,
     ) => {
       const owner = get(selection.owner$);
-      if (!owner || set(isClosing$, owner.targetId)) {
+      if (!owner) {
         return;
       }
       const matches = get(selection.sessions$).some((session) => {
@@ -2917,7 +2919,6 @@ function createRetiredSessionEvents(
 function createProtocolEventDispatch(
   context: ControllerContext<
     | "clientState$"
-    | "isClosing$"
     | "connected$"
     | "crashedSelection$"
     | "disposedState$"
@@ -3292,7 +3293,6 @@ function createEventsGraph(
     | "available$"
     | "clientState$"
     | "closingState$"
-    | "isClosing$"
     | "connected$"
     | "connectedState$"
     | "connection"
