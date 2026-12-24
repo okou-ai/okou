@@ -8,7 +8,7 @@ Gradle or test subprocesses.
 """
 
 import argparse
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 import contextlib
 from datetime import datetime, timezone
 import hashlib
@@ -876,19 +876,20 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             if lock is None:
                 lock = threading.Lock()
             self._maven_inflight[relpath] = (lock, count + 1)
-        contended = not lock.acquire(blocking=False)
-        if contended:
+            acquired = lock.acquire(blocking=False)
+            contended = (not acquired) or (count > 0)
+        if not acquired:
             lock.acquire()
         try:
             yield contended
         finally:
-            lock.release()
             with self._maven_locks_guard:
                 cur_lock, cur_count = self._maven_inflight[relpath]
                 if cur_count <= 1:
                     del self._maven_inflight[relpath]
                 else:
                     self._maven_inflight[relpath] = (cur_lock, cur_count - 1)
+                lock.release()
 
     def bump(self, key: str, delta: int = 1) -> None:
         with self.stats_lock:
@@ -959,33 +960,45 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def _stream_file_response(
-        self, file_obj: BinaryIO, size: int, *, content_type: str, head_only: bool
-    ) -> bool:
+        self,
+        file_obj: BinaryIO,
+        size: int,
+        *,
+        content_type: str,
+        head_only: bool,
+        on_ready: Callable[[], None] | None = None,
+    ) -> None:
         self.send_response(200)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(size))
+        if head_only or size == 0:
+            if on_ready is not None:
+                on_ready()
+            self.end_headers()
+            try:
+                self.wfile.flush()
+            except OSError:
+                self.close_connection = True
+            return
         self.end_headers()
-        if head_only:
-            self.wfile.flush()
-            return True
         remaining = size
         while remaining > 0:
             chunk = file_obj.read(min(remaining, STREAM_CHUNK_BYTES))
             if not chunk:
                 self.close_connection = True
-                return False
+                return
+            remaining -= len(chunk)
+            if remaining == 0 and on_ready is not None:
+                on_ready()
             try:
                 self.wfile.write(chunk)
             except OSError:
                 self.close_connection = True
-                return False
-            remaining -= len(chunk)
+                return
         try:
             self.wfile.flush()
         except OSError:
             self.close_connection = True
-            return False
-        return True
 
     def _parse_route(self) -> tuple[str | None, str | None]:
         parsed = urlsplit(self.path)
@@ -1121,6 +1134,9 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             with local_path.open("rb") as source:
                 if hash_alg is not None:
                     digest = hashlib.file_digest(source, hash_alg).hexdigest().encode("ascii")
+                    self.server.bump("maven_local_hits")
+                    if not head_only:
+                        self.server.bump("maven_bytes_read", len(digest))
                     headers_sent = True
                     self._send(
                         200,
@@ -1129,18 +1145,22 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                         head_only=head_only,
                         content_length=len(digest),
                     )
-                    self.server.bump("maven_local_hits")
-                    if not head_only:
-                        self.server.bump("maven_bytes_read", len(digest))
                     return True
                 size = os.fstat(source.fileno()).st_size
-                headers_sent = True
-                if self._stream_file_response(
-                    source, size, content_type=_maven_content_type(relpath), head_only=head_only
-                ):
+
+                def record_local_hit() -> None:
                     self.server.bump("maven_local_hits")
                     if not head_only:
                         self.server.bump("maven_bytes_read", size)
+
+                headers_sent = True
+                self._stream_file_response(
+                    source,
+                    size,
+                    content_type=_maven_content_type(relpath),
+                    head_only=head_only,
+                    on_ready=record_local_hit,
+                )
                 return True
         except OSError:
             if headers_sent:
@@ -1187,37 +1207,50 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                     self.server.record_upstream_error(immediate=status in AUTH_ERROR_STATUSES)
                     return False
                 self.server.record_upstream_success()
-                self.send_response(200)
-                self.send_header("Content-Type", _maven_content_type(relpath))
-                self.send_header("Content-Length", str(declared))
-                self.end_headers()
-                headers_sent = True
-                sent = 0
-                while sent < declared:
+                if declared == 0:
+                    resp.read()
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Type", _maven_content_type(relpath))
+                    self.send_header("Content-Length", str(declared))
+                    headers_sent = True
+                    self.end_headers()
+                    sent = 0
+                    while sent < declared:
+                        try:
+                            chunk = resp.read(min(declared - sent, STREAM_CHUNK_BYTES))
+                        except (http.client.HTTPException, OSError):
+                            self.server.record_upstream_error()
+                            self.close_connection = True
+                            return True
+                        if not chunk:
+                            self.server.record_upstream_error()
+                            self.close_connection = True
+                            return True
+                        sent += len(chunk)
+                        if sent == declared:
+                            self.server.bump("maven_r2_hits")
+                            self.server.bump("maven_bytes_read", sent)
+                        try:
+                            self.wfile.write(chunk)
+                        except OSError:
+                            self.close_connection = True
+                            return True
                     try:
-                        chunk = resp.read(min(declared - sent, STREAM_CHUNK_BYTES))
-                    except (http.client.HTTPException, OSError):
-                        self.server.record_upstream_error()
-                        self.close_connection = True
-                        return True
-                    if not chunk:
-                        self.server.record_upstream_error()
-                        self.close_connection = True
-                        return True
-                    try:
-                        self.wfile.write(chunk)
+                        self.wfile.flush()
                     except OSError:
                         self.close_connection = True
                         return True
-                    sent += len(chunk)
-                try:
-                    self.wfile.flush()
-                except OSError:
-                    self.close_connection = True
                     return True
-                self.server.bump("maven_r2_hits")
-                self.server.bump("maven_bytes_read", sent)
-                return True
+            self.server.bump("maven_r2_hits")
+            headers_sent = True
+            self._send(
+                200,
+                content_type=_maven_content_type(relpath),
+                head_only=False,
+                content_length=0,
+            )
+            return True
         except (http.client.HTTPException, OSError, ValueError):
             if headers_sent:
                 self.close_connection = True
@@ -1284,10 +1317,13 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                 self._store_maven_in_r2(r2_key, temp_file, size, sha256)
             temp_file.seek(0)
             self.server.bump("maven_upstream_hits")
-            if self._stream_file_response(
-                temp_file, size, content_type=_maven_content_type(relpath), head_only=False
-            ):
-                self.server.bump("maven_bytes_read", size)
+            self._stream_file_response(
+                temp_file,
+                size,
+                content_type=_maven_content_type(relpath),
+                head_only=False,
+                on_ready=lambda: self.server.bump("maven_bytes_read", size),
+            )
         finally:
             temp_file.close()
 
@@ -1340,10 +1376,13 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
                 return
             temp_file.seek(0)
             self.server.bump("maven_upstream_hits")
-            if self._stream_file_response(
-                temp_file, fetched_size, content_type=_maven_content_type(relpath), head_only=False
-            ):
-                self.server.bump("maven_bytes_read", fetched_size)
+            self._stream_file_response(
+                temp_file,
+                fetched_size,
+                content_type=_maven_content_type(relpath),
+                head_only=False,
+                on_ready=lambda: self.server.bump("maven_bytes_read", fetched_size),
+            )
         finally:
             if temp_file is not None:
                 temp_file.close()
