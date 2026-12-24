@@ -614,24 +614,39 @@ test("browser-viewer-interaction-166 The remote viewport follows the measured 90
   expect(input()).toBeEnabled();
   expect(field()).toHaveValue(home);
 });
-test("browser-viewer-interaction-017 Closing two established tabs never adopts the abandoned creation", async () => {
-  const remote = await openWindow();
-  const outstanding = await startCreation(remote);
-  const abandoned = created(remote).targetId;
-  await userEvent.click(screen.getByLabelText("Close Example"));
+async function writeToReplacement(
+  remote: Remote,
+  abandoned: string,
+  text: string,
+) {
   await expectStreamingAt("");
-  selected("New tab");
-  expect(
-    remote.targets.some((t) => {
-      return t.targetId === "main";
-    }),
-  ).toBeFalsy();
   const replacement = remote.targets.find((t) => {
     return t.targetId !== abandoned && t.windowId === 0;
   });
   if (!replacement || replacement.url !== "about:blank") {
     throw new Error("Missing prepared blank");
   }
+  const active = queryAllByRoleFast("tab").filter((page) => {
+    return page.getAttribute("aria-selected") === "true";
+  });
+  expect(active).toHaveLength(1);
+  expect(active[0]).toHaveAttribute("aria-label", "New tab");
+  expect(active[0]).toHaveAttribute(
+    "data-browser-tab-id",
+    replacement.targetId,
+  );
+  await sendTo(remote, replacement.targetId, text);
+  return replacement;
+}
+test("browser-viewer-interaction-017 Closing two established tabs never adopts the abandoned creation", async () => {
+  const remote = await openWindow();
+  const outstanding = await startCreation(remote);
+  const abandoned = created(remote).targetId;
+  await userEvent.click(screen.getByLabelText("Close Example"));
+  const replacement = await writeToReplacement(remote, abandoned, "first");
+  expect(remote.targets).not.toContainEqual(
+    expect.objectContaining({ targetId: primary.targetId }),
+  );
   await userEvent.click(
     screen.getByLabelText("Close New tab", {
       selector: `[data-close-target="${replacement.targetId}"]`,
@@ -639,9 +654,8 @@ test("browser-viewer-interaction-017 Closing two established tabs never adopts t
   );
   await waitFor(() => {
     expect(remote.targets).not.toContain(replacement);
-    expect(input()).toBeEnabled();
-    selected("New tab");
   });
+  await writeToReplacement(remote, abandoned, "second");
   await outstanding.release();
   await waitFor(() => {
     return expect(remote.targets).toStrictEqual([
@@ -765,6 +779,21 @@ test.each(["New tab", "Close Example"])(
     expect(errors.reports).toStrictEqual([]);
   },
 );
+test("Example accepts input on resume before the cancelled New tab receipt arrives", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const remote = await openWindow();
+  const receipt = await startCreation(remote);
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  visibility.changeTo("visible");
+  await expectStreamingAt(home);
+  await sendTo(remote, "main", "resumed");
+  await receipt.release();
+  await waitFor(() => {
+    expect(remote.targets).toStrictEqual([primary, sibling]);
+  });
+  selected("Example");
+});
 test("Closing Example elsewhere while its replacement navigates leaves the new tab usable", async () => {
   const errors = context.mocks.sentry();
   const remote = await openWindow(0, [primary]);
@@ -945,6 +974,56 @@ async function holdPreparedTabCheck(remote: Remote, trigger: HTMLElement) {
   await preparation.release();
   return proof;
 }
+async function holdNewTabInfo() {
+  const errors = context.mocks.sentry();
+  const remote = await localPair();
+  initSentry();
+  const proof = await holdPreparedTabCheck(remote, newTabButton());
+  await proof.received;
+  const info = remote.holdNext(
+    "Target.getTargetInfo",
+    created(remote).targetId,
+  );
+  await proof.release();
+  await info.received;
+  return { remote, info, errors };
+}
+test("A late New tab reply cannot switch away from Example after resume", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { remote, info, errors } = await holdNewTabInfo();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  visibility.changeTo("visible");
+  await expectStreamingAt(home);
+  await act(async () => {
+    await info.release();
+  });
+  selected("Example");
+  await sendTo(remote, "main", "still here");
+  expect(created(remote).url).toBe("about:blank");
+  expect(errors.reports).toStrictEqual([]);
+});
+test("A late New tab failure leaves the user's choice of Other intact", async () => {
+  const { remote, info, errors } = await holdNewTabInfo();
+  await pickPage("Other", other);
+  await act(async () => {
+    await info.reject("Target lookup failed");
+  });
+  selected("Other");
+  await sendTo(remote, "notes", "chosen");
+  expect(
+    screen.queryByText(/The browser action could not be completed/),
+  ).toBeNull();
+  expect(errors.reports).toStrictEqual([]);
+});
+test("A current New tab failure reports the error and keeps the prepared blank", async () => {
+  const { remote, info, errors } = await holdNewTabInfo();
+  await info.reject("Target lookup failed");
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(home);
+  expect(created(remote).url).toBe("about:blank");
+  expect(errors.reports).toMatchObject([{ type: "exception" }]);
+});
 test.each(["New tab", "Close Example"])(
   "Pausing %s before its final window check fails keeps Example usable",
   async (action) => {

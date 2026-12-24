@@ -806,13 +806,29 @@ function createTabAdmission() {
   };
 }
 
-function createAdmissionChecks(available$: Computed<boolean>) {
+function createAdmissionChecks(
+  available$: Computed<boolean>,
+  model: ViewerSignals,
+  atoms: Pick<
+    ReturnType<typeof createControllerAtoms>,
+    "creationOwner$" | "resetCreate$"
+  >,
+) {
+  const cancelCreation$ = command(({ get, set }) => {
+    const creation = get(atoms.creationOwner$);
+    if (creation) {
+      set(atoms.resetCreate$);
+      set(atoms.creationOwner$, null);
+      set(model.cancelAddressCreation$, creation);
+    }
+  });
   // Concurrent tab actions share admission. Restoring control cannot revive old work.
   const admissionState$ = state(createTabAdmission());
   const revokeTabAdmission$ = command(({ get, set }) => {
     const admission = get(admissionState$);
     set(admissionState$, createTabAdmission());
     admission.revoke();
+    set(cancelCreation$);
   });
   const assertAvailable$ = command(({ get }, signal: AbortSignal) => {
     signal.throwIfAborted();
@@ -831,6 +847,7 @@ function createAdmissionChecks(available$: Computed<boolean>) {
   return {
     assertAvailable$,
     assertTabCurrent$,
+    cancelCreation$,
     tabAdmission$: computed((get) => {
       return get(admissionState$);
     }),
@@ -920,7 +937,7 @@ function createControllerState(
       signal.throwIfAborted();
     },
   );
-  const checks = createAdmissionChecks(available$);
+  const checks = createAdmissionChecks(available$, model, atoms);
   const directory$ = computed((get) => {
     const client = get(clientState$);
     const native = get(atoms.nativeState$);
@@ -1020,6 +1037,7 @@ type DiscoveryContext = ControllerContext<
   | "readinessFailure$"
   | "selectionChanged$"
   | "selectedOwner$"
+  | "tabOpening"
   | "wake$"
 >;
 
@@ -1207,7 +1225,10 @@ function createDiscoveryGraph(
         })
       ) {
         const preceding = get(closingTargets$).get(selectedTargetId)?.preceding;
-        const next = preceding && successorAfterClose(targets, preceding);
+        // An unfinished opening can still be removed by its own cleanup.
+        const next =
+          preceding &&
+          successorAfterClose(get(context.tabOpening.established$), preceding);
         set(context.selectionChanged$);
         // An explicit close supersedes a pending new tab. Passive loss lets it finish.
         set(get(links$).retireCurrent$, "target-replaced", false, !preceding);
@@ -1225,7 +1246,7 @@ function createDiscoveryGraph(
         set(chosenOnce$, false);
       }
       const selected = get(model.selectedTabId$);
-      const targetId = selected ?? targets[0]?.id;
+      const targetId = selected ?? get(context.tabOpening.established$)[0]?.id;
       if (targetId && get(canAttach$)) {
         detachBrowser(
           set(get(links$).selectTab$, targetId, signal),
@@ -1868,14 +1889,13 @@ function createRetirementReceiptsGraph(
 
 function createRetirementsGraph(
   context: ControllerContext<
+    | "cancelCreation$"
     | "captureStartedState$"
     | "closingState$"
-    | "creationOwner$"
     | "disposedState$"
     | "frameCleared$"
     | "model"
     | "nativeHost"
-    | "resetCreate$"
     | "resetSelection$"
     | "retirements$"
     | "selection"
@@ -1897,13 +1917,12 @@ function createRetirementsGraph(
   const {
     model,
     resetSelection$,
-    resetCreate$,
+    cancelCreation$,
     sink,
     disposedState$,
     selection,
     retirements$,
     captureStartedState$,
-    creationOwner$,
     wake$,
     nativeHost,
   } = context;
@@ -1962,8 +1981,7 @@ function createRetirementsGraph(
       }
       set(resetSelection$);
       if (!preserveCreation) {
-        set(resetCreate$);
-        set(creationOwner$, null);
+        set(cancelCreation$);
       }
       set(selection.clear$);
       set(captureStartedState$, null);
@@ -3940,6 +3958,7 @@ function createTabPublication(
         set(assertCurrent$, publication, signal);
         member = set(discovery.creationMembership$, observation);
       }
+      // Hand off to selection before it retires the previous session.
       set(creationOwner$, null);
       if (member !== true) {
         // Discovery deferred restoring the previous page while creation was pending.
@@ -4075,7 +4094,7 @@ function createTabCreationGraph(
               intent,
               creation,
             },
-            signal,
+            operation,
           );
         })(),
       ]);
@@ -4723,6 +4742,7 @@ type SelectionSettingsContext = ControllerContext<
   | "readinessFailure$"
   | "revokeTabAdmission$"
   | "selectedOwner$"
+  | "tabOpening"
 >;
 type SelectionSettingsLinks = ControllerDependencies<
   | "cancelCapture$"
@@ -4776,7 +4796,7 @@ function createSelectionSettingsGraph(
       if (owner) {
         return set(get(links$).waitSelection$, owner, signal);
       }
-      const first = get(model.snapshot$).inventory.targets[0];
+      const first = get(context.tabOpening.established$)[0];
       if (first && !get(chosenOnce$)) {
         return set(get(links$).select$, first.id, signal);
       }
@@ -4922,12 +4942,10 @@ type AuthoritySettingsContext = ControllerContext<
   | "authority$"
   | "authorityRevoked$"
   | "bootstrapping$"
-  | "creationOwner$"
   | "disposedState$"
   | "model"
   | "nativeHost"
   | "readinessFailure$"
-  | "resetCreate$"
   | "revokeTabAdmission$"
   | "selectedOwner$"
   | "wake$"
@@ -4951,8 +4969,6 @@ function createAuthoritySettingsGraph(
     authority$,
     disposedState$,
     authorityRevoked$,
-    creationOwner$,
-    resetCreate$,
     nativeHost,
     wake$,
   } = context;
@@ -4980,8 +4996,6 @@ function createAuthoritySettingsGraph(
     set(context.revokeTabAdmission$);
     const retained = get(retainableSession$);
     if (retained) {
-      set(resetCreate$);
-      set(creationOwner$, null);
       set(retained.input.revoke$);
       set(retained.readiness.transition$, "admission-changed");
       set(get(links$).cancelCapture$);
