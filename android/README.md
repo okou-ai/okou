@@ -1186,10 +1186,7 @@ rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
    logs both Gradle build cache and Maven Central mirror counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
-KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`),
-verified intermediate build tasks (build-config/font/open-source-license
-generators, resource compilation/merging/processing, DEX/synthetics tasks,
-Compose mapping, and ART profile intermediates), and
+KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
 cacheable artifact transforms. Only `lint`, `release-smoke-apk`, and `release-smoke-aab`
 set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
 their temporary checkouts after validating the source version. This keeps

@@ -515,7 +515,6 @@ assert 'OKOU_MAVEN_CENTRAL_MIRROR_URL' in root_build_gradle
 assert 'robolectric.dependency.repo.url' in root_build_gradle
 assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
-assert '!isCiCacheableIntermediateTask(name)' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
 # All Android validation jobs share cone-mode sparse-checkout covering Gradle, scripts, and lint inputs.

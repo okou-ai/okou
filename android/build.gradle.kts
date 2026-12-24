@@ -81,39 +81,8 @@ subprojects {
     }
 }
 
-// Share compilation, per-module lint analysis, R8 optimization, and verified intermediate build
-// tasks. Each CI job still runs its own tests, reports, checks, commit SHA asset, and packaging.
-fun isCiCacheableIntermediateTask(name: String): Boolean =
-    name == "generateBrandFonts" ||
-        (name.startsWith("generate") &&
-            (name.endsWith("AppBuildConfig") ||
-                name.endsWith("OpenSourceLicenses") ||
-                name.endsWith("RFile") ||
-                name.endsWith("GlobalSynthetics"))) ||
-        (name.startsWith("compile") &&
-            (name.endsWith("LibraryResources") ||
-                name.endsWith("NavigationResources") ||
-                name.endsWith("ArtProfile"))) ||
-        (name.startsWith("parse") && name.endsWith("LocalResources")) ||
-        (name.startsWith("package") && name.endsWith("Resources")) ||
-        (name.startsWith("merge") &&
-            (name.endsWith("Resources") ||
-                name.endsWith("JavaResource") ||
-                name.endsWith("ArtProfile") ||
-                name.endsWith("StartupProfile"))) ||
-        (name.startsWith("process") &&
-            (name.endsWith("Resources") || name.endsWith("NavigationResources"))) ||
-        name.startsWith("extractDeepLinks") ||
-        (name.startsWith("optimize") && name.endsWith("Resources")) ||
-        name.startsWith("convertShrunkResourcesToBinary") ||
-        name.startsWith("dexBuilder") ||
-        name.startsWith("mergeExtDex") ||
-        name.startsWith("mergeLibDex") ||
-        name.startsWith("mergeProjectDex") ||
-        (name.startsWith("desugar") && name.endsWith("FileDependencies")) ||
-        (name.startsWith("produce") && name.endsWith("ComposeMapping")) ||
-        (name.startsWith("expand") && name.endsWith("ArtProfileWildcards"))
-
+// Share pure compilation, per-module lint analysis, and R8 optimization. Each CI job runs its own
+// reports, tests and packaging.
 if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
     allprojects {
         tasks.configureEach {
@@ -122,8 +91,7 @@ if (providers.environmentVariable("OKOU_ANDROID_CI_BUILD_CACHE").isPresent) {
                     this !is JavaCompile &&
                     !name.startsWith("ksp") &&
                     !name.startsWith("lintAnalyze") &&
-                    !(name.startsWith("minify") && name.endsWith("WithR8")) &&
-                    !isCiCacheableIntermediateTask(name)
+                    !(name.startsWith("minify") && name.endsWith("WithR8"))
             ) {
                 outputs.doNotCacheIf("Run verification and packaging on each runner") { true }
             }
