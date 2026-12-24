@@ -465,6 +465,15 @@ RULES = (
         "pause when back-stacked (OkouNavDisplay underlay), off-screen, or stopped, "
         "and use delay() instead of vsync for low-frequency polling",
     ),
+    (
+        re.compile(
+            r"\bandroidx\s*\.\s*compose\s*\.\s*ui\s*\.\s*composed\b"
+            r"|\bcomposed\s*[({]"
+        ),
+        frozenset(),
+        "use Modifier.Node (for stateful, CompositionLocal-reading, layout/draw/focus, or hot-path modifiers) "
+        "or @Composable fun Modifier.* (for simple composition-time chaining) instead of Modifier.composed",
+    ),
 )
 
 

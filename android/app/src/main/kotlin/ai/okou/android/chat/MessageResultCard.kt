@@ -29,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -70,7 +69,7 @@ internal fun MessageArtifactCard(
         if (gallery != null && imageKey != null) imageKey else artifact.turnFocusKey(turnKey)
     val open = { (gallery ?: actions.open)(artifact.link, focusKey) }
     val written = remember(artifact.link) { messageResult(artifact.link) }
-    val focus = Modifier.resultFocus(actions) { it == focusKey }
+    val focus = Modifier.resultFocus(actions, focusKey)
     if (written.isPicture) PictureResult(artifact, written.kind, actions, focus, open)
     else CardResult(artifact, written, actions, focus, open)
 }
@@ -259,25 +258,27 @@ private const val ObjectReplacement = "\uFFFC"
  * Keeps a result out of keyboard focus while its page is behind another, and returns focus to it
  * after the viewer it opened closes.
  */
+@Composable
+internal fun Modifier.resultFocus(actions: ChatArtifactActions, focusKey: String): Modifier =
+    resultFocus(actions, matched = actions.restoreKey == focusKey)
+
+@Composable
 internal fun Modifier.resultFocus(
     actions: ChatArtifactActions,
     matches: (String) -> Boolean,
-): Modifier = composed {
-    val inputMode = LocalInputModeManager.current
+): Modifier = resultFocus(actions, matched = actions.restoreKey?.let(matches) == true)
+
+@Composable
+private fun Modifier.resultFocus(actions: ChatArtifactActions, matched: Boolean): Modifier {
     val interactive = LocalDestinationInteractive.current
+    if (!interactive) return focusProperties { canFocus = false }
+    if (!matched || !rememberDestinationResumed()) return this
+    val inputMode = LocalInputModeManager.current
     val latestInteractive by rememberUpdatedState(interactive)
-    val resumed = rememberDestinationResumed()
     val focus = remember { FocusRequester() }
-    val restoring = interactive && resumed && actions.restoreKey?.let(matches) == true
-    Modifier.focusProperties { if (!interactive) canFocus = false }
-        .then(
-            if (!restoring) Modifier
-            else
-                Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode))
-                        actions.restored()
-                },
-        )
+    return focusRequester(focus).onGloballyPositioned {
+        if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) actions.restored()
+    }
 }
 
 /** The press, focus ring and click of a result that is not a Material card. */
