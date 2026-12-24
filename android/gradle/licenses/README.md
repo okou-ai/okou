@@ -25,7 +25,9 @@ checked-in texts are bound to their exact Maven versions in the policy.
 | `uuid-creator.txt`    | [UUID Creator 6.1.1](https://github.com/f4b6a3/uuid-creator/blob/uuid-creator-6.1.1/src/main/java/com/github/f4b6a3/uuid/UuidCreator.java#L1-L22)              |
 
 The catalog also includes the [Android SDK License](https://developer.android.com/studio/terms)
-dated April 28, 2026, [SPDX CC0 1.0](https://github.com/spdx/license-list-data/blob/v3.28.0/text/CC0-1.0.txt),
+dated April 28, 2026, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0.txt)
+(`Apache-2.0.txt`, used for Maven and Rust JNI dependencies without an archive-local license
+file), [SPDX CC0 1.0](https://github.com/spdx/license-list-data/blob/v3.28.0/text/CC0-1.0.txt),
 and the [d3-sankey license](https://github.com/botiverse/mermaid-native/blob/v0.1.21/compatibility/d3-sankey/LICENSE)
 distributed with the Mermaid Native source. The Mermaid Native AARs omit their
 primary license, so the catalog uses the bundled `Mermaid-Native-LICENSE.txt`

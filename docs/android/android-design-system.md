@@ -195,7 +195,8 @@ Android:
 
 - `sync-design-assets.py` reads `foundations/icons.json`, mapping each module's drawable
   resource names to Lucide names across `core/ui`, `core/media`, `core/markdown`, `app`,
-  and feature modules. It verifies version (`1.49.0`), SHA-512
+  and feature modules, plus the `108dp` adaptive launcher shortcut foreground drawables
+  declared under `shortcuts`. It verifies version (`1.49.0`), SHA-512
   integrity, stroke width (`2`), and intrinsic size (`20dp`) match `ios/Okou/DesignSystem/Foundations/icons.json`,
   emits tinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
   license to `app/src/main/assets/licenses/Lucide-LICENSE.txt`. `--check` fails on drift.
