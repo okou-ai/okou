@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.remotedevices.ChromeProfile
 import kotlinx.serialization.json.JsonObject
 
 // Keep the target alongside HistoryBlock.title (the literal public snapshot). Two identical
@@ -10,7 +9,7 @@ sealed interface HistoryInlineReference {
 
     data class Project(val projectId: String) : HistoryInlineReference
 
-    data class Computer(val deviceId: String, val profiles: List<ChromeProfile>) :
+    data class Computer(val deviceId: String, val profiles: List<ComputerChromeProfile>) :
         HistoryInlineReference
 
     data class Artifact(val artifactId: String) : HistoryInlineReference
@@ -24,14 +23,12 @@ sealed interface HistoryInlineReference {
         HistoryInlineReference
 }
 
-internal fun String.withProfileNames(profiles: List<ChromeProfile>): String =
-    if (profiles.isEmpty()) this
-    else this + profiles.joinToString(prefix = " · ", separator = " · ") { it.name }
-
 internal fun HistoryBlock.referenceLabel(): String =
     title
         .orEmpty()
-        .withProfileNames((inlineReference as? HistoryInlineReference.Computer)?.profiles.orEmpty())
+        .withChromeProfileNames(
+            (inlineReference as? HistoryInlineReference.Computer)?.profiles.orEmpty(),
+        )
 
 internal fun JsonObject.inlineReferenceBlock(): HistoryBlock =
     validatedReference() ?: HistoryBlock(HistoryBlockKind.Unsupported, toString())
@@ -59,7 +56,7 @@ private fun JsonObject.validatedReference(): HistoryBlock? {
             )
         }
         "remote_device" -> {
-            val device = mentionTarget() as? ComposerMentionTarget.Computer ?: return null
+            val device = decodeComputerReference() ?: return null
             block(
                 device.nameSnapshot,
                 HistoryInlineReference.Computer(device.deviceId, device.chromeProfiles),

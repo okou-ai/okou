@@ -17,7 +17,6 @@ import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
-import ai.okou.android.chat.ChromeProfileSource
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationHistoryModel
@@ -29,6 +28,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.composerChromeProfiles
 import ai.okou.android.chat.composerHistory
 import ai.okou.android.chat.composerMentions
 import ai.okou.android.chat.composerRecovery
@@ -1173,9 +1173,20 @@ class SessionModel(
                                     entries.realtime.changes,
                                     authorized = { current(ticket, snapshot) },
                                     sessionFailure = { workspaceFailure(ticket, snapshot, it) },
-                                    chrome =
-                                        owner.chromeProfileDiscovery?.let {
-                                            ChromeProfileSource(featureSwitches, it)
+                                    chromeProfiles =
+                                        owner.remoteDeviceDirectory?.let { computers ->
+                                            owner.chromeProfileDiscovery?.let { discovery ->
+                                                composerChromeProfiles(
+                                                    switches = featureSwitches,
+                                                    computers = computers,
+                                                    discovery = discovery,
+                                                    invalidations = entries.realtime.changes,
+                                                    authorized = { current(ticket, snapshot) },
+                                                    sessionFailure = {
+                                                        workspaceFailure(ticket, snapshot, it)
+                                                    },
+                                                )
+                                            }
                                         },
                                 ),
                             workflowCatalog = entries.workflows?.repository,

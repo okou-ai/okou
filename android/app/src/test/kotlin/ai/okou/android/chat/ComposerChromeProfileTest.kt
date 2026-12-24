@@ -6,7 +6,6 @@ import ai.okou.android.MentionDeviceId
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.httpError
-import ai.okou.android.remotedevices.ChromeProfile
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -19,7 +18,10 @@ import org.junit.Test
 internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
     private val remote = ServerDraftTarget(CHAT_PERSONAL)
     private val profiles =
-        listOf(ChromeProfile(CHAT_EVENT, "Work"), ChromeProfile(CHAT_PERSONAL, "Work"))
+        listOf(
+            ComputerChromeProfile(CHAT_EVENT, "Work"),
+            ComputerChromeProfile(CHAT_PERSONAL, "Work"),
+        )
     private val selection = Json.encodeToJsonElement(profiles)
     private val span =
         """{"type":"text","text":"@Mac","remoteDeviceId":"$MentionDeviceId","chromeProfiles":$selection}"""
@@ -113,5 +115,24 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
                 document("""{"type":"feedback","quote":"Try","note":[$part]}""").editableContent(),
             )
         }
+    }
+
+    @Test
+    fun persistedJournalFormatForProfiledAndPlainComputerMentionsStaysCompatible() {
+        val persisted =
+            """{"format":5,"drafts":{"thread:$CHAT_PERSONAL":{"text":"@Mac @Mac","mentions":[""" +
+                """{"start":0,"end":4,"target":{"type":"remote_device","deviceId":"$MentionDeviceId","nameSnapshot":"Mac","chromeProfiles":$selection}},""" +
+                """{"start":5,"end":9,"target":{"type":"remote_device","deviceId":"$MentionDeviceId","nameSnapshot":"Mac"}}""" +
+                """]}}}"""
+        val decoded = Json.decodeFromString<ComposerJournal>(persisted)
+        val draft = decoded.drafts.getValue("thread:$CHAT_PERSONAL")
+        assertEquals(
+            listOf(computer, computer.copy(chromeProfiles = emptyList())),
+            draft.mentions.map { it.target },
+        )
+        assertEquals(
+            Json.parseToJsonElement(persisted),
+            Json.encodeToJsonElement(decoded),
+        )
     }
 }
