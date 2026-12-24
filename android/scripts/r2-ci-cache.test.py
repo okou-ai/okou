@@ -1554,7 +1554,7 @@ class R2CiCacheTest(unittest.TestCase):
                     os.environ[key] = val
 
         try:
-            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke", "play-bundle"):
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 with_env({"GITHUB_JOB": job})
                 self.assertEqual(MOD.resolve_gradle_seed_family(), job)
 
@@ -1578,7 +1578,7 @@ class R2CiCacheTest(unittest.TestCase):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
                     self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
 
-            for job in ("module-tests", "lint", "release-smoke", "play-bundle"):
+            for job in ("module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 for shard in (None, "", "0"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
                     self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))
@@ -2114,7 +2114,7 @@ class R2CiCacheTest(unittest.TestCase):
         token = "9" * 32
         k1 = "7" * 32
         payload = b"cli-stop-seed-entry"
-        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/release-smoke.zip"
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/release-smoke-apk.zip"
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k1}"] = payload
 
         for job_status, expected_refresh, expect_published in (
@@ -2129,7 +2129,7 @@ class R2CiCacheTest(unittest.TestCase):
                 client = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
                 try:
                     with self.proxy(
-                        token, client=client, seed_family="release-smoke", seed_writer=True
+                        token, client=client, seed_family="release-smoke-apk", seed_writer=True
                     ) as (proxy, port, _):
                         self._wait_seed_loader(proxy)
                         with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:

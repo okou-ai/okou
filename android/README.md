@@ -1111,7 +1111,7 @@ hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>
 
 `start-gradle-proxy` returns immediately while the daemon downloads the job's
 L1 seed archive (`module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
-`release-smoke`, or `play-bundle`; `capture` reads `instrumentation.zip`
+`release-smoke-apk`, or `release-smoke-aab`; `capture` reads `instrumentation.zip`
 read-only) in the background during Git history fetch and SDK setup. After
 validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`
 requests serve matching Gradle keys lock-free via `os.pread` with per-read

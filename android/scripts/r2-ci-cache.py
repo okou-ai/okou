@@ -51,8 +51,8 @@ GRADLE_SEED_WRITER_JOBS = frozenset(
         "instrumentation",
         "module-tests",
         "lint",
-        "release-smoke",
-        "play-bundle",
+        "release-smoke-apk",
+        "release-smoke-aab",
     }
 )
 GRADLE_SEED_SHARDED_JOBS = frozenset(
