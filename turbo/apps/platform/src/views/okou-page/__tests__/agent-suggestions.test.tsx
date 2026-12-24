@@ -30,6 +30,12 @@ import {
   promptEvent,
 } from "./chat-run-test-fixtures.ts";
 import {
+  chatListEvent,
+  installChatListStream,
+  sidebarThreadTitles,
+} from "./chat-list-test-helpers.ts";
+import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
+import {
   chatThreadDraftContract,
   type UserMessageDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -834,16 +840,30 @@ test("agent-suggestions-027 feedback on two independent cards can finish in oppo
   await expect(activeCard(one)).resolves.toBeVisible();
   await expect(undone.promise).resolves.toBe(original);
 });
-test("agent-suggestions-037 sending a custom budget instruction leaves the next suggestion on For you", async () => {
+test("agent-suggestions-037 a chat confirmed before a custom send finishes stays deletable on For you", async () => {
   const launch = proposal("Launch plan", 40),
     second = proposal("Revisit estimates", 10);
   feed([launch, second]);
   const wrote = context.mocks.deferred<UserMessageDocument | undefined>();
+  const finishSend = context.mocks.deferred<void>();
   createChatRunFixtures(context).installRunChat({
+    onThreadCreate: ({ clientThreadId, eventId, title }) => {
+      if (!clientThreadId || !eventId) {
+        throw new Error("Missing client identity on create");
+      }
+      stream.setEvents([
+        chatListEvent(943, 2, "created", clientThreadId, {
+          id: eventId,
+          title,
+        }),
+      ]);
+    },
+    sendGate: finishSend.promise,
     onSendRequest: (body) => {
       return wrote.resolve(body.userMessage);
     },
   });
+  const stream = installChatListStream(context, { caseId: 943, snapshot: [] });
   context.mocks.api(feedContract.consume, ({ respond }) => {
     return respond(200, launch);
   });
@@ -873,10 +893,25 @@ test("agent-suggestions-037 sending a custom budget instruction leaves the next 
     }),
   );
   const doc = await wrote.promise;
+  try {
+    context.mocks.ably.trigger("threadListChanged");
+    await waitFor(() => {
+      expect(sidebarThreadTitles()).toContain(launch.content.title);
+    });
+  } finally {
+    finishSend.resolve();
+  }
   expect(JSON.stringify(doc?.parts)).toContain(direction);
   expect(JSON.stringify(doc?.parts)).toContain("Launch plan");
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
+  openThreadMenu(launch.content.title);
+  await waitFor(() => {
+    expect(menuItemByText("Delete")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 });
 test("a repeated tap on an acknowledged credit reminder does not handle the suggestion beneath it", async () => {
   const next = proposal("Review the shipping estimate");

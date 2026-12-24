@@ -604,6 +604,8 @@ export const registerOptimisticChatThreadEvent$ = command(
     ) {
       set(threadEdits.append$, event);
     }
+    // A custom follow-up can receive its creation event while awaiting send.
+    set(threadEdits.reconcile$);
     set(syncVisibleGitFolders$);
   },
 );
