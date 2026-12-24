@@ -140,12 +140,11 @@ For changed browser UI interactions, apply the
   ownership. Preserve legitimate cancellation; verify the destination of a
   focus handoff and default focus return for ordinary dismissal.
 - Evidence covers the applicable behavior: keyboard activation/navigation,
-  Escape and focus return, IME confirmation, modifier-key links and
-  disabled/loading states. Apply the existing coverage requirements to the
-  affected behavior, reusing adequate tests and adding focused regressions
-  where needed. Record test or preview evidence and material gaps; synthetic
-  IME events do not establish real input-method behavior, and green CI alone
-  does not establish browser interaction correctness.
+  Escape and focus return, modifier-key links and disabled/loading states.
+  Apply the existing coverage requirements to the affected behavior, reusing
+  adequate tests and adding focused regressions where needed. Record test or
+  preview evidence and material gaps; green CI alone does not establish
+  browser interaction correctness.
 
 ### Persisted Data and Compatibility
 

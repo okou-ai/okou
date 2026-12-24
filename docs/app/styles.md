@@ -30,6 +30,7 @@ Building something:
 | Adding motion, or handling reduced motion                 | [Animated layers](#animated-layers)                                                                                                                                             |
 | Styling on an ancestor's hover or focus                   | [Ancestor state without the hover media query](#ancestor-state-without-the-hover-media-query)                                                                                   |
 | Reproducing an exact color or gradient                    | [Literal colors and gradients](#literal-colors-and-gradients)                                                                                                                   |
+| Keeping a color the same in Dark                          | [Colors that stay fixed across themes](#colors-that-stay-fixed-across-themes)                                                                                                   |
 | Spacing a control against the top edge of its surface     | [Top-edge clearance](#top-edge-clearance)                                                                                                                                       |
 | Drawing artwork rather than chrome                        | [Illustration strokes](#illustration-strokes)                                                                                                                                   |
 | Choosing a page layout or covering the viewport           | [Page layouts](#page-layouts)                                                                                                                                                   |
@@ -293,11 +294,14 @@ Auxiliary controls and previews revealed by hover or keyboard focus change
 opacity immediately. Do not add opacity transitions to message actions, sidebar
 controls, card overlays, or similar contextual affordances; temporary
 compositing layers can cause nearby content to flicker in Safari. Preserve their
-layout, focus visibility, touch behavior, and pointer-event rules. When other
-properties still animate, name those properties instead of using
-`transition-all`. This does not remove loading or popup lifecycle animations.
-The shared scrollbars follow Base UI's official fade behavior, documented under
+layout, focus visibility, touch behavior, and pointer-event rules. This does not
+remove loading or popup lifecycle animations. The shared scrollbars follow Base
+UI's official fade behavior, documented under
 [Chat scrollbars](#chat-scrollbars).
+
+Name the properties that animate, such as `transition-colors` or
+`transition-[scale,border-color]`. Lint rejects `transition-all`, because it also
+animates properties that nobody chose: layout, a focus ring, or a theme change.
 
 ## Token and variant governance
 
@@ -744,9 +748,7 @@ official workflow Configure button, for example, retains its existing
 
 Keep keyboard navigation, selection, focus and dismissal with the owning
 control. Use form submission for forms and Tiptap or ProseMirror hooks for
-editor input. Scope shortcuts to their intended context. Enter during IME
-composition or candidate confirmation must never submit, navigate or trigger
-a destructive action. Account for browser differences in composition timing.
+editor input. Scope shortcuts to their intended context.
 
 Preserve modifier-key navigation and native link behavior. Cancel an event
 only where the action is owned. Explain changes to `preventDefault`,
@@ -1285,6 +1287,25 @@ value such as `bg-[rgb(255_255_255_/_0.18)]` or
 `bg-[linear-gradient(to_top,#bdf9ff,#ffffff)]` when a specific value is part of
 the design.
 
+### Colors that stay fixed across themes
+
+`white` and `black` are not fixed colors. They swap in Dark, so `text-white`
+turns near-black on a fill that stays dark, and a `bg-black` scrim lightens the
+image it should dim. Lint rejects both names in class strings. Choose the color
+by its role:
+
+- **Text and icons on a fixed dark or colored fill:** `text-on-filled`, which
+  stays white. A lighter tint on such a fill is `bg-on-filled/15`.
+- **A scrim, a media backdrop, or a gradient over media:** `bg-overlay`, usually
+  with an opacity. It stays Ink.
+- **A surface that must stay white,** such as the margin of a QR code or a
+  document page: the literal `bg-[#ffffff]`.
+- **A product surface that follows the theme:** `bg-card`, `text-foreground` and
+  `border-foreground/10`.
+
+Change a scrim and its label together. A fixed label on a scrim that still swaps
+has no contrast in Dark.
+
 ### Ancestor state without the hover media query
 
 Tailwind wraps `hover:` and `group-hover:` in `@media (hover: hover)`, so a
@@ -1340,10 +1361,8 @@ the App token layer until multiple product surfaces need them, then promote to
 `@okouai/ui`.
 Adding a third weight is a token change, not a call-site decision.
 
-`white` is not white here. `--color-white` is `hsl(var(--white))`, a
-theme-flipped token that resolves to a near-black in Dark, so a drawing that
-wants real white spells the literal `#ffffff`. Check any white in artwork
-against Dark before reaching for `border-white`.
+A drawing that wants real white spells the literal `#ffffff`, because
+[`white` follows the theme](#colors-that-stay-fixed-across-themes).
 
 ## Surface notes
 
@@ -2061,9 +2080,11 @@ The check has four layers:
    class strings against the real App Tailwind entry point, ignoring only the
    allowlisted class dependency tokens.
 4. `no-restricted-syntax` rejects hand-written border widths, pointer cursors,
-   opacity transitions on hover, and native `title` on `<a>` and `<button>`. It
-   reads one string at a time without type information, so review classes that
-   are split across `cn()` arguments.
+   opacity transitions on hover, `transition-all`, `white` and `black` colors,
+   `::-webkit-scrollbar`, selection drawn with a ring, native `title` on `<a>`
+   and `<button>`, links rendered through a shared button, and DOM queries by
+   styling class. It reads one string at a time without type information, so
+   review classes that are split across `cn()` arguments.
 
 The policy needs no Git history and no reference commit: the allowlist is the
 whole expectation, so the same command gives the same answer on a branch, in the

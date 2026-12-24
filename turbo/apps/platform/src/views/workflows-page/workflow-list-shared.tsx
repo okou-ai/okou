@@ -111,7 +111,7 @@ function connectorPillClassName({
   readonly muted?: boolean;
 }) {
   return cn(
-    "inline-flex h-6 items-center gap-1.5 rounded-full border border-border/80 bg-white px-2 text-[11px] font-medium leading-none shadow-[0_0_2px_rgba(0,0,0,0.06)]",
+    "inline-flex h-6 items-center gap-1.5 rounded-full border border-border/80 bg-card px-2 text-[11px] font-medium leading-none shadow-[0_0_2px_rgba(0,0,0,0.06)]",
     interactive || muted ? "min-w-0 max-w-full" : "shrink-0",
     muted ? "text-muted-foreground" : "text-foreground/70",
     interactive &&

@@ -106,6 +106,31 @@ const intlFormatterRestrictions = Object.freeze([
   },
 ]);
 
+const testSyntaxRestrictions = Object.freeze([
+  {
+    selector: "AwaitExpression > CallExpression[callee.name='click']",
+    message:
+      "click() is synchronous, so awaiting it hides what the test waits for. Remove `await` and await the observable result. See docs/app/app-testing.md.",
+  },
+  {
+    selector: "ExpressionStatement > CallExpression[callee.name='setupPage']",
+    message:
+      "Await setupPage(): otherwise the test can end before the page starts and pass without checking it. See docs/app/app-testing.md.",
+  },
+  {
+    selector:
+      "ExpressionStatement > CallExpression[callee.object.name=/^(user|userEvent)$/]",
+    message:
+      "Await every userEvent operation: otherwise the assertion runs before the interaction finishes. See docs/app/app-testing.md.",
+  },
+  {
+    selector:
+      "CallExpression[callee.object.name='vi'][callee.property.name=/^(useFakeTimers|setSystemTime|(advance|run)\\w*Timers?\\w*)$/]",
+    message:
+      "Do not use fake timers in Platform tests. Control the clock with mockNow and await an observable event. See docs/app/app-testing.md.",
+  },
+]);
+
 /** @type {import("eslint").Linter.Config[]} */
 export default [
   ...baseConfig,
@@ -294,6 +319,7 @@ export default [
       "ccstate/no-mockapi-raw-async": "error",
       "no-restricted-syntax": [
         "error",
+        ...testSyntaxRestrictions,
         {
           selector:
             "CallExpression[callee.name=/^(it|test)$/][arguments.2.type='Literal']",

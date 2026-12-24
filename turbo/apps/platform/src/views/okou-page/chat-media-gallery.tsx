@@ -93,7 +93,7 @@ function Thumbnail({
         <ThumbnailImage src={resized(src, thumbnailSize)} strip={strip} />
       ) : null}
       {item.kind === "video" && (
-        <span className="absolute inset-0 grid place-items-center bg-black/40 text-white">
+        <span className="absolute inset-0 grid place-items-center bg-overlay/40 text-on-filled">
           <Play size={16} fill="currentColor" />
         </span>
       )}
@@ -281,7 +281,7 @@ function MediaFrame({
           )}
           <span
             className={cn(
-              "grid size-8 place-items-center rounded-full bg-black/50 text-white transition-colors group-hover/media:bg-black/70",
+              "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
               item.kind === "image" &&
                 "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-focus-visible/media:opacity-100",
             )}
@@ -305,7 +305,7 @@ function MediaFrame({
           onError={() => {
             setDisplay(item.url, { src, status: "failed" });
           }}
-          className="block size-full bg-black object-contain"
+          className="block size-full bg-overlay object-contain"
         />
       )}
       {link}

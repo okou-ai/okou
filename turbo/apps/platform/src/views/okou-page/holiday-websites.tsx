@@ -92,7 +92,7 @@ function WebsiteTile({ site, signals }: WebsiteProps) {
             </span>
             <span
               aria-hidden
-              className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100"
+              className="absolute inset-0 flex items-center justify-center bg-overlay/20 opacity-0 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100"
             >
               <span className="flex items-center gap-1.5 rounded-full bg-background px-3 py-2 text-sm font-medium text-foreground">
                 <Play aria-hidden className="fill-current" />

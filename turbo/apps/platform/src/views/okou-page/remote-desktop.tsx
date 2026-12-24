@@ -563,7 +563,7 @@ export function RemoteDesktop({
         {connected && catalog && !catalog.ready && (
           <div
             role="status"
-            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-on-filled"
           >
             {t(($) => {
               if (catalog.selected) {
