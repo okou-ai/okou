@@ -37,6 +37,7 @@
     "@okouai/mermaid-lite": "workspace:*",
     "@okouai/tunnel-wasm": "workspace:*",
     "@okouai/ui": "workspace:*",
+    "@pierre/diffs": "1.7.3",
     "@posthog/core": "1.50.5",
     "@ricky0123/vad-web": "0.0.31",
     "@sentry/react": "^10.73.0",

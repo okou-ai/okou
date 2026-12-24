@@ -720,6 +720,16 @@ function showProjectRows() {
   );
 }
 
+function findPatch(text: string) {
+  return waitFor(() => {
+    const preview = document
+      .querySelector("diffs-container")
+      ?.shadowRoot?.querySelector("pre");
+    expect(preview).toHaveTextContent(text);
+    return preview;
+  });
+}
+
 async function openGitReview(
   status: { status: number; body: unknown },
   patch = "",
@@ -851,15 +861,13 @@ test("the Git preview shows source and line numbers across separate hunks", asyn
     ].join("\n"),
   );
   click(await findFastControl("button", /notes\.md/));
-  await screen.findByText("++ new");
-  expect(screen.getByText("-- old")).toBeInTheDocument();
-  expect(screen.getByText("19")).toBeInTheDocument();
-  expect(screen.getByText("42")).toBeInTheDocument();
-  expect(screen.getByText("43")).toBeInTheDocument();
-  expect(screen.getByText(/No newline at end of file/)).toBeInTheDocument();
-  expect(
-    screen.queryByText(/diff --git|@@|index abcd123/u),
-  ).not.toBeInTheDocument();
+  const preview = await findPatch("++ new");
+  expect(preview).toHaveTextContent("-- old");
+  expect(preview).toHaveTextContent("19");
+  expect(preview).toHaveTextContent("42");
+  expect(preview).toHaveTextContent("43");
+  expect(preview).toHaveTextContent(/no newline at end of file/i);
+  expect(preview).not.toHaveTextContent(/diff --git|@@|index abcd123/u);
 });
 
 test("an empty untracked file distinguishes an empty patch from empty file contents", async () => {
@@ -1023,17 +1031,15 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     "node-ticket-2",
   ]);
   click(await findFastControl("button", /find\.ts/));
-  await expect(screen.findByRole("deletion")).resolves.toHaveTextContent(
-    "oldLine",
-  );
-  expect(screen.getByRole("insertion")).toHaveTextContent("newLine");
+  const patch = await findPatch("oldLine");
+  expect(patch).toHaveTextContent("newLine");
   const selection = new URLSearchParams(location.search);
   expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
   expect(selection.get("pnl_gitKind")).toBe("unstaged");
   expect(selection.get("pnl_gitView")).toBe("diff");
   click(await findFastControl("radio", "File"));
   expect(new URLSearchParams(location.search).get("pnl_gitView")).toBe("file");
-  expect(screen.queryByText(/oldLine/)).toBeNull();
+  expect(patch).not.toBeInTheDocument();
   fileResponse.resolve();
   const source = await screen.findByRole("code");
   expect(source).toHaveTextContent("const newLine = '<span>safe</span>';");
@@ -1049,9 +1055,9 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   });
   expect(location.search).toBe("?pnl_type=git&pnl_projectId=" + local.id);
   const file = await findFastControl("button", /find\.ts/);
-  expect(screen.queryByText("newLine")).toBeNull();
+  expect(document.querySelector("diffs-container")).toBeNull();
   click(file);
-  await screen.findByText("oldLine");
+  await findPatch("oldLine");
   await expect(
     screen.findByRole("separator", { name: "Resize changed files list" }),
   ).resolves.toHaveAttribute("aria-valuenow", "43");
@@ -1238,7 +1244,7 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
   expect(summary.queryByText("−0")).not.toBeInTheDocument();
   click(await findFastControl("button", "Search changes"));
   click(await findFastControl("button", /index\.ts/));
-  await screen.findByText("firstEdit");
+  const first = await findPatch("firstEdit");
   chatEvents.push({
     ...chatEvents[0]!,
     seqId: 2,
@@ -1263,9 +1269,10 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
   await summary.findByText("+23");
   expect(summary.getByText("−12")).toBeInTheDocument();
   await findFastControl("button", /other\.ts/);
-  expect(screen.getByText("firstEdit")).toBeInTheDocument();
+  expect(first).toBeInTheDocument();
   refreshedPatch.resolve();
-  await screen.findByText("afterSync");
+  await findPatch("afterSync");
+  expect(first).not.toBeInTheDocument();
   expect(requests).not.toContain("/v1/fs/git/file");
 });
 

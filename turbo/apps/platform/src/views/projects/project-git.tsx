@@ -61,7 +61,7 @@ import {
   MIN_SPLIT,
   MAX_SPLIT,
 } from "../../signals/projects/project-git-split.ts";
-import { ProjectGitDiff } from "./project-git-diff.tsx";
+import { PatchPreview } from "../components/patch-preview.tsx";
 import { folderBasename } from "./composer-project.tsx";
 
 function Branch({ status }: { status: GitSummary }) {
@@ -640,7 +640,7 @@ function FilePreview({ raw }: { raw: boolean }) {
           />
         </div>
       ) : result.data.diff ? (
-        <ProjectGitDiff rows={result.data.diff} />
+        <PatchPreview patch={result.data.diff} panel />
       ) : result.data.tree ? (
         <MarkdownEventBody
           tree={result.data.tree}
