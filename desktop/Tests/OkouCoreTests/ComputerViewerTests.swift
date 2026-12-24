@@ -205,6 +205,32 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertTrue(input.controlling)
   }
 
+  func testNewShortcutCancelsPendingEscapeWithoutStoppingControl() async throws {
+    let wire = Wire()
+    let input = viewer(wire)
+    input.present()
+    XCTAssertTrue(input.shortcut(try escape(.keyDown, at: 1), target: .remote))
+    for type in [NSEvent.EventType.keyDown, .keyUp] {
+      let commandW = try XCTUnwrap(
+        NSEvent.keyEvent(
+          with: type, location: .zero, modifierFlags: .command, timestamp: 1.2, windowNumber: 0,
+          context: nil, characters: "w", charactersIgnoringModifiers: "w", isARepeat: false,
+          keyCode: 13))
+      XCTAssertTrue(input.shortcut(commandW, target: .remote))
+    }
+    input.updateModifiers([], releaseOnly: true)
+    XCTAssertFalse(input.shortcut(try escape(.keyUp, at: 2), target: .remote))
+    XCTAssertTrue(input.controlling)
+    await input.flush()
+    let packets = await wire.output
+    XCTAssertEqual(
+      packets,
+      [
+        Data([2, 1, 0, 0, 255, 235]), Data([2, 1, 0, 0, 0, 119]),
+        Data([2, 0, 0, 0, 0, 119]), Data([2, 0, 0, 0, 255, 235]),
+      ])
+  }
+
   func testHoldingEscapeStopsControlBeforeKeyUpWithoutSendingEscape() async throws {
     let wire = Wire()
     let input = viewer(wire)

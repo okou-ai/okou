@@ -7,7 +7,7 @@ import XCTest
 
 final class ScreenInputTests: XCTestCase {
   @MainActor
-  func testViewerShortcutsArriveAsNativeCommandCombinations() async throws {
+  func testViewerShortcutsArriveAsNativeKeyCombinations() async throws {
     @MainActor final class Receiver {
       var events: [CGEvent] = []
       lazy var input = Input(
@@ -34,11 +34,12 @@ final class ScreenInputTests: XCTestCase {
     // Exercise the same CGEvent conversion as the event tap, including the
     // application's close, quit, minimize, window zoom and navigation commands.
     _ = NSApplication.shared
-    for code: CGKeyCode in [13, 12, 46, 48, 49, 29, 18, 24, 27, 3, 8, 69, 90] {
+    @MainActor func check(_ code: CGKeyCode, modifier: Int64, flag: CGEventFlags) async throws {
       receiver.events.removeAll()
       for down in [true, false] {
         let key = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down))
-        key.flags = .maskCommand
+        key.flags = flag
+        if code == 123 { key.flags.formUnion([.maskSecondaryFn, .maskNumericPad]) }
         let event = try XCTUnwrap(NSEvent(cgEvent: key))
         XCTAssertFalse(viewer.shortcut(event, target: .local))
         XCTAssertTrue(viewer.shortcut(event, target: .remote))
@@ -47,11 +48,17 @@ final class ScreenInputTests: XCTestCase {
       await viewer.flush()
       XCTAssertEqual(
         receiver.events.map { $0.getIntegerValueField(.keyboardEventKeycode) },
-        [55, Int64(code), Int64(code), 55])
+        [modifier, Int64(code), Int64(code), modifier])
       XCTAssertEqual(
-        receiver.events.map { $0.flags.contains(.maskCommand) }, [true, true, true, false])
+        receiver.events.map { $0.flags.contains(flag) }, [true, true, true, false])
       XCTAssertEqual(receiver.events.dropFirst().prefix(2).map(\.type), [.keyDown, .keyUp])
     }
+    for code: CGKeyCode in [13, 12, 46, 48, 49, 29, 18, 24, 27, 3, 8, 69, 90] {
+      try await check(code, modifier: 55, flag: .maskCommand)
+    }
+    try await check(3, modifier: 63, flag: .maskSecondaryFn)
+    try await check(53, modifier: 63, flag: .maskSecondaryFn)
+    try await check(123, modifier: 59, flag: .maskControl)
   }
 
   func testControlArrowShortcutsKeepNativeArrowFlagsOnPressAndRelease() {

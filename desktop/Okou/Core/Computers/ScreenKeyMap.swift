@@ -4,6 +4,7 @@
 public enum ScreenKeyMap {
   static let escapeCode: UInt16 = 53
   static let escapeSymbol: UInt32 = 0xff1b
+  public static let fnSymbol = 0x1008_11d0  // XF86XK_Fn
   static let functionKeys: [UInt16] = [
     122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
   ]
@@ -33,6 +34,7 @@ public enum ScreenKeyMap {
     let modifiers: [Int: UInt16] = [
       0xffe1: 56, 0xffe2: 60, 0xffe3: 59, 0xffe4: 62, 0xffe5: 57,
       0xffe7: 55, 0xffe8: 54, 0xffe9: 58, 0xffea: 61, 0xffeb: 55, 0xffec: 54,
+      fnSymbol: 63,
     ]
     for (symbol, code) in modifiers { map[symbol] = code }
     return map

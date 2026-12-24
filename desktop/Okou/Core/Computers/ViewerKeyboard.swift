@@ -14,6 +14,7 @@ extension ComputerInput {
   private static let holdDuration: TimeInterval = 0.6
   private static let modifierMap: [(NSEvent.ModifierFlags, UInt32)] = [
     (.command, 0xffeb), (.shift, 0xffe1), (.option, 0xffe9), (.control, 0xffe3),
+    (.function, UInt32(ScreenKeyMap.fnSymbol)),
   ]
 
   /// Both the system event tap and the local AppKit path route through here.
@@ -26,22 +27,35 @@ extension ComputerInput {
     let code = event.keyCode
     if code == ScreenKeyMap.escapeCode, event.isARepeat { return true }
     if code == ScreenKeyMap.escapeCode,
-      flags.intersection([.command, .control, .option, .shift]).isEmpty
+      flags.intersection([.command, .control, .option, .shift, .function]).isEmpty
     {
+      updateModifiers(flags, releaseOnly: true)
       if keyboard.escape == nil { beginEscape(at: event.timestamp) }
       return true
     }
     guard Self.isShortcut(event), let symbol = ScreenKeyMap.symbols[code] else {
       return false
     }
+    // A new shortcut ends the bare Escape gesture, including a pending hold.
+    if keyboard.escape != nil { cancelEscape() }
     press(event, symbol: symbol)
     return true
   }
 
+  private static func keyModifiers(_ event: NSEvent) -> NSEvent.ModifierFlags {
+    // AppKit also sets the Fn bit on navigation keys and F1–F20 by themselves.
+    let flags = event.modifierFlags
+    if (115...126).contains(event.keyCode) || ScreenKeyMap.functionKeys.contains(event.keyCode) {
+      return flags.subtracting(.function)
+    }
+    return flags
+  }
+
   private static func isShortcut(_ event: NSEvent) -> Bool {
-    if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty { return true }
+    let flags = keyModifiers(event)
+    if !flags.intersection([.command, .control, .option, .function]).isEmpty { return true }
     if ScreenKeyMap.functionKeys.contains(event.keyCode) { return true }
-    return event.modifierFlags.contains(.shift)
+    return flags.contains(.shift)
       && (ScreenKeyMap.symbols[event.keyCode] ?? 0) >= 0xff00
   }
 
@@ -73,7 +87,7 @@ extension ComputerInput {
   }
 
   private func press(_ event: NSEvent, symbol: UInt32) {
-    updateModifiers(event.modifierFlags)
+    updateModifiers(Self.keyModifiers(event))
     let held = keyboard.keys[event.keyCode] ?? symbol
     keyboard.keys[event.keyCode] = held
     key(held, down: true)

@@ -79,6 +79,7 @@ final class Input {
       case 0xffe3, 0xffe4: flags.insert(.maskControl)
       case 0xffe9, 0xffea: flags.insert(.maskAlternate)
       case 0xffe7, 0xffe8, 0xffeb, 0xffec: flags.insert(.maskCommand)
+      case ScreenKeyMap.fnSymbol: flags.insert(.maskSecondaryFn)
       default: break
       }
     }
@@ -140,8 +141,10 @@ final class Input {
       held.remove(symbol)
     }
     let event = CGEvent(keyboardEventSource: source, virtualKey: code ?? 0, keyDown: down)
-    if printable, flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty,
-       let scalar = Unicode.Scalar(value) {
+    if printable,
+      flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskSecondaryFn]).isEmpty,
+      let scalar = Unicode.Scalar(value)
+    {
       let text = Array(String(scalar).utf16)
       event?.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
     }
