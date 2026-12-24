@@ -720,7 +720,10 @@ function showProjectRows() {
   );
 }
 
-async function openGitReview(status: { status: number; body: unknown }) {
+async function openGitReview(
+  status: { status: number; body: unknown },
+  patch = "",
+) {
   showProjectRows();
   installDesktopDevice();
   const local = {
@@ -737,7 +740,7 @@ async function openGitReview(status: { status: number; body: unknown }) {
       if (path === "/v1/fs/git/diff") {
         return {
           status: 200,
-          body: { text: query.get("kind") === "staged" ? "Index edit" : "" },
+          body: { text: query.get("kind") === "staged" ? "Index edit" : patch },
         };
       }
       if (path === "/v1/fs/git/file") {
@@ -818,6 +821,45 @@ test("a partially staged path stays reviewable when the other group is collapsed
   await expect(
     findFastControl("button", "Unstaged · src/main.ts · M"),
   ).resolves.toBeInTheDocument();
+});
+
+test("the Git preview shows source and line numbers across separate hunks", async () => {
+  await openGitReview(
+    {
+      status: 200,
+      body: {
+        branch: "main",
+        oid: "abcd1234",
+        files: [{ path: "notes.md", xy: " M" }],
+      },
+    },
+    [
+      "diff --git a/notes.md b/notes.md",
+      "index abcd123..abcd456 100644",
+      "--- a/notes.md",
+      "+++ b/notes.md",
+      "@@ -17,2 +17,3 @@ Section",
+      " first line",
+      "--- old",
+      "+++ new",
+      "+extra",
+      "@@ -42 +43 @@",
+      "-previous",
+      "+current",
+      String.raw`\ No newline at end of file`,
+      "",
+    ].join("\n"),
+  );
+  click(await findFastControl("button", /notes\.md/));
+  await screen.findByText("++ new");
+  expect(screen.getByText("-- old")).toBeInTheDocument();
+  expect(screen.getByText("19")).toBeInTheDocument();
+  expect(screen.getByText("42")).toBeInTheDocument();
+  expect(screen.getByText("43")).toBeInTheDocument();
+  expect(screen.getByText(/No newline at end of file/)).toBeInTheDocument();
+  expect(
+    screen.queryByText(/diff --git|@@|index abcd123/u),
+  ).not.toBeInTheDocument();
 });
 
 test("an empty untracked file distinguishes an empty patch from empty file contents", async () => {
@@ -981,9 +1023,10 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     "node-ticket-2",
   ]);
   click(await findFastControl("button", /find\.ts/));
-  await expect(screen.findByRole("code")).resolves.toHaveTextContent(
-    "@@ -1 +1 @@ -oldLine +newLine",
+  await expect(screen.findByRole("deletion")).resolves.toHaveTextContent(
+    "oldLine",
   );
+  expect(screen.getByRole("insertion")).toHaveTextContent("newLine");
   const selection = new URLSearchParams(location.search);
   expect(selection.get("pnl_gitFile")).toBe("src/find.ts");
   expect(selection.get("pnl_gitKind")).toBe("unstaged");

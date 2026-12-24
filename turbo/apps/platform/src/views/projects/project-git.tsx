@@ -61,6 +61,7 @@ import {
   MIN_SPLIT,
   MAX_SPLIT,
 } from "../../signals/projects/project-git-split.ts";
+import { ProjectGitDiff } from "./project-git-diff.tsx";
 import { folderBasename } from "./composer-project.tsx";
 
 function Branch({ status }: { status: GitSummary }) {
@@ -638,13 +639,15 @@ function FilePreview({ raw }: { raw: boolean }) {
             })}
           />
         </div>
+      ) : result.data.diff ? (
+        <ProjectGitDiff rows={result.data.diff} />
       ) : result.data.tree ? (
         <MarkdownEventBody
           tree={result.data.tree}
           mediaPreview={false}
           className={cn(
             "[&_pre]:rounded-none! [&_pre]:border-0! [&_pre]:bg-transparent! [&_pre]:text-xs!",
-            raw && "[&_code]:whitespace-pre-wrap! [&_code]:wrap-anywhere!",
+            "[&_code]:whitespace-pre-wrap! [&_code]:wrap-anywhere!",
           )}
         />
       ) : (

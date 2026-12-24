@@ -3,6 +3,7 @@ import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
+import { gitDiffRows } from "../../lib/git-diff.ts";
 import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
 import { object, string } from "zod";
 import { resetSignal } from "../utils.ts";
@@ -92,8 +93,9 @@ export const gitDetail$ = computed(async (get) => {
     return null;
   }
   const { text } = textSchema.parse(result);
-  const language = choice.raw
-    ? /\.([a-z0-9_+-]+)$/iu.exec(choice.file)?.[1]
-    : "diff";
+  if (!choice.raw) {
+    return { diff: text ? gitDiffRows(text) : null };
+  }
+  const language = /\.([a-z0-9_+-]+)$/iu.exec(choice.file)?.[1];
   return { tree: text ? createCodeBlockTree(text, language) : null };
 });
