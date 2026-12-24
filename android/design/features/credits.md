@@ -22,7 +22,7 @@ confirmed access loss).
 - **Balance cards & breakdown:** Each card opens with `headlineSmall` Medium
   tabular balance and `credits` unit, a proportional `8dp` segmented bar (`3dp`
   gaps, pill outer caps, omitted at zero balance) using the registered
-  [12-color categorical palette](../shared/foundations.md#color-exceptions), and
+  [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions), and
   breakdown rows with `10dp` circular swatches and end-aligned tabular credits
   using [read-only detail cards](../shared/components.md#read-only-detail-cards)
   (showing zero only when confirmed).
@@ -59,8 +59,8 @@ personal ones inside [Credit balance](#credit-balance).
 - Tapping pushes a read-only `Member balances` child page showing one Settings
   group card per workspace member (including zero-balance members): `40dp`
   circular monogram avatar (using the registered
-  [monogram typography](../shared/foundations.md#registered-typography-exceptions)
-  and [categorical color palette](../shared/foundations.md#color-exceptions)),
+  [monogram typography](../../../mobile/design/shared/foundations.md#registered-typography-exceptions)
+  and [categorical color palette](../../../mobile/design/shared/foundations.md#color-exceptions)),
   member name and email (omitting duplicate email), `headlineSmall` Medium
   tabular balance, proportional segmented bar with `Purchased · Bonus` summary
   (or `No active usage pack credits` at zero), and—when the member has active

@@ -99,7 +99,7 @@ workspace):
   light and dark) overlaid with the first letter, digit, or written character
   (skipping leading emoji/symbols; texture alone for generated/unusable names).
 - Size the monogram per [typography
-  exceptions](../shared/foundations.md#registered-typography-exceptions) (`44%`
+  exceptions](../../../mobile/design/shared/foundations.md#registered-typography-exceptions) (`44%`
   diameter for wide glyphs, `50%` otherwise, SemiBold `0sp` tracking).
 - The Inbox header switcher clips the `28dp` logo to a circle, concentric in a
   `48dp` flat

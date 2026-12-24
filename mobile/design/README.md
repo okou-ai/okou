@@ -30,9 +30,9 @@ conventions, see:
 
 ## Specification index
 
-Chapters marked **Pending iOS alignment** currently live in `android/design/`
-and remain authoritative for Android while migrating into `mobile/design/` with
-iOS alignment. Each chapter exists in one tree only.
+Chapters marked **Pending unification** currently live in `android/design/`
+and remain authoritative for Android until unified across iOS and Android in
+`mobile/design/`. Each chapter exists in one tree only.
 
 ### 1. Design principles
 
@@ -42,43 +42,43 @@ iOS alignment. Each chapter exists in one tree only.
 
 ### 2. Shared design specifications
 
-| Chapter                                                                       | Status                | Scope                                                                                      |
-| ----------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
-| [Foundations](../../android/design/shared/foundations.md)                     | Pending iOS alignment | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
-| [Layout and navigation](../../android/design/shared/layout-and-navigation.md) | Pending iOS alignment | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
-| [Components](../../android/design/shared/components.md)                       | Pending iOS alignment | Platform component selections and Okou overrides for lists, search, forms, and panels      |
-| [Motion](../../android/design/shared/motion.md)                               | Pending iOS alignment | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
-| [State and feedback](../../android/design/shared/state-and-feedback.md)       | Pending iOS alignment | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
+| Chapter                                                                       | Status              | Scope                                                                                      |
+| ----------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------ |
+| [Foundations](shared/foundations.md)                                          | Unified             | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
+| [Layout and navigation](../../android/design/shared/layout-and-navigation.md) | Pending unification | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
+| [Components](../../android/design/shared/components.md)                       | Pending unification | Platform component selections and Okou overrides for lists, search, forms, and panels      |
+| [Motion](shared/motion.md)                                                    | Unified             | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
+| [State and feedback](../../android/design/shared/state-and-feedback.md)       | Pending unification | Data patterns, caches, retries, loading/empty/error states, saving, feedback, and copy     |
 
 ### 3. Feature specifications
 
-| Chapter                                                                       | Status                | Scope                                                                                     |
-| ----------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------- |
-| [Workspace](../../android/design/features/workspace.md)                       | Pending iOS alignment | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
-| [Inbox](../../android/design/features/inbox.md)                               | Pending iOS alignment | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
-| [Workspace search](../../android/design/features/workspace-search.md)         | Pending iOS alignment | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
-| [For You](../../android/design/features/for-you.md)                           | Pending iOS alignment | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
-| [Conversation](../../android/design/features/conversation.md)                 | Pending iOS alignment | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
-| [Conversation content](../../android/design/features/conversation-content.md) | Pending iOS alignment | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview       |
-| [Conversation cards](../../android/design/features/conversation-cards.md)     | Pending iOS alignment | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP, Options |
-| [Mail review](../../android/design/features/mail-review.md)                   | Pending iOS alignment | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions         |
-| [Composer](../../android/design/features/composer.md)                         | Pending iOS alignment | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue       |
-| [Workflows](../../android/design/features/workflows.md)                       | Pending iOS alignment | Workflow catalog, detail, editor, automations, and schedule editor                        |
-| [Connectors](../../android/design/features/connectors.md)                     | Pending iOS alignment | Connector catalog, service detail, accounts, access policy, firewall, authorization       |
-| [Custom connectors](../../android/design/features/custom-connectors.md)       | Pending iOS alignment | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
-| [Computers](../../android/design/features/computers.md)                       | Pending iOS alignment | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
-| [Remote sessions](../../android/design/features/remote-sessions.md)           | Pending iOS alignment | Full-window remote desktop, desktop tools, remote terminal, and session recovery          |
-| [Artifacts](../../android/design/features/artifacts.md)                       | Pending iOS alignment | Artifact catalog, preview framing, continuous browsing, unified Find, and quoting         |
-| [Document viewers](../../android/design/features/document-viewers.md)         | Pending iOS alignment | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
-| [Media viewers](../../android/design/features/media-viewers.md)               | Pending iOS alignment | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
-| [Sharing](../../android/design/features/sharing.md)                           | Pending iOS alignment | Shared link-visibility contract, conversation snapshots, artifact export & access         |
-| [Settings](../../android/design/features/settings.md)                         | Pending iOS alignment | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
-| [Models](../../android/design/features/models.md)                             | Pending iOS alignment | Model picker, subscriptions & limits, and subscription token usage                        |
-| [Credits](../../android/design/features/credits.md)                           | Pending iOS alignment | Read-only credit balance, member balances, and credit usage                               |
-| [Notifications](../../android/design/features/notifications.md)               | Pending iOS alignment | Notification setting, permission timing, tray appearance, tap routing, and sync           |
-| [Developer options](../../android/design/features/developer-options.md)       | Pending iOS alignment | Build commit, feature switches, run debug logs, push diagnostics and recent push records  |
-| [Home screen](../../android/design/features/home-screen.md)                   | Pending iOS alignment | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets         |
-| [App updates](../../android/design/features/app-updates.md)                   | Pending iOS alignment | Check timing, Settings indicator and entry, downloads, and required updates               |
+| Chapter                                                                       | Status              | Scope                                                                                     |
+| ----------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------- |
+| [Workspace](../../android/design/features/workspace.md)                       | Pending unification | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
+| [Inbox](../../android/design/features/inbox.md)                               | Pending unification | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
+| [Workspace search](../../android/design/features/workspace-search.md)         | Pending unification | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
+| [For You](../../android/design/features/for-you.md)                           | Pending unification | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
+| [Conversation](../../android/design/features/conversation.md)                 | Pending unification | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
+| [Conversation content](../../android/design/features/conversation-content.md) | Pending unification | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview       |
+| [Conversation cards](../../android/design/features/conversation-cards.md)     | Pending unification | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP, Options |
+| [Mail review](../../android/design/features/mail-review.md)                   | Pending unification | Single-draft and batch mail review, bounce breakdown, selection, and bulk actions         |
+| [Composer](../../android/design/features/composer.md)                         | Pending unification | Input layout, short windows, voice input, quotes, drafts, attachments, send & queue       |
+| [Workflows](../../android/design/features/workflows.md)                       | Pending unification | Workflow catalog, detail, editor, automations, and schedule editor                        |
+| [Connectors](../../android/design/features/connectors.md)                     | Pending unification | Connector catalog, service detail, accounts, access policy, firewall, authorization       |
+| [Custom connectors](../../android/design/features/custom-connectors.md)       | Pending unification | Custom HTTP and MCP connector creation, editing, sharing, deletion, and presentation      |
+| [Computers](../../android/design/features/computers.md)                       | Pending unification | Okou Cloud Computers concurrency, device catalog, setup, presence, access, and sharing    |
+| [Remote sessions](../../android/design/features/remote-sessions.md)           | Pending unification | Full-window remote desktop, desktop tools, remote terminal, and session recovery          |
+| [Artifacts](../../android/design/features/artifacts.md)                       | Pending unification | Artifact catalog, preview framing, continuous browsing, unified Find, and quoting         |
+| [Document viewers](../../android/design/features/document-viewers.md)         | Pending unification | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
+| [Media viewers](../../android/design/features/media-viewers.md)               | Pending unification | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
+| [Sharing](../../android/design/features/sharing.md)                           | Pending unification | Shared link-visibility contract, conversation snapshots, artifact export & access         |
+| [Settings](../../android/design/features/settings.md)                         | Pending unification | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
+| [Models](../../android/design/features/models.md)                             | Pending unification | Model picker, subscriptions & limits, and subscription token usage                        |
+| [Credits](../../android/design/features/credits.md)                           | Pending unification | Read-only credit balance, member balances, and credit usage                               |
+| [Notifications](../../android/design/features/notifications.md)               | Pending unification | Notification setting, permission timing, tray appearance, tap routing, and sync           |
+| [Developer options](../../android/design/features/developer-options.md)       | Pending unification | Build commit, feature switches, run debug logs, push diagnostics and recent push records  |
+| [Home screen](../../android/design/features/home-screen.md)                   | Pending unification | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets         |
+| [App updates](../../android/design/features/app-updates.md)                   | Pending unification | Check timing, Settings indicator and entry, downloads, and required updates               |
 
 ## What belongs in `mobile/design/`
 
@@ -113,7 +113,7 @@ against the spec. Design and implementation may share one PR.
   - Put reusable geometry, typography, color exceptions, motion, retries,
     feedback, and copy patterns once in `shared/`. Register every deliberate
     color, typography, or touch-target override in
-    [Foundations](../../android/design/shared/foundations.md).
+    [Foundations](shared/foundations.md).
   - Put surface-specific flows, state transitions, copy, feature-specific
     icons, and feature-scoped exceptions in `features/`, linking to `shared/`
     instead of repeating shared spacing, touch targets, Dynamic Type / 200%

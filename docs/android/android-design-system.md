@@ -102,7 +102,8 @@ mechanics under [Platform-native boundaries and SDK constraints](#platform-nativ
 ## Foundations
 
 Executable tokens live in `designsystem/foundations/`. Normative product rules and
-registered visual overrides live in [Foundations](../../android/design/shared/foundations.md).
+registered visual overrides live in [Foundations](../../mobile/design/shared/foundations.md)
+and [Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
@@ -185,7 +186,7 @@ letter spacing (`OkouType.kt`):
 
 Display, `headlineLarge` (`32/40sp`), and `headlineSmall` (`24/32sp`) keep Material sizes
 at SemiBold weight. For normative typography rules and exceptions, see
-[Foundations — Typography](../../android/design/shared/foundations.md#typography).
+[Foundations — Typography](../../mobile/design/shared/foundations.md#typography).
 
 ### Iconography
 
@@ -470,7 +471,7 @@ adb shell am start -n ai.okou.android.debug/ai.okou.android.MainActivity --ez ok
    with Web and iOS).
 5. Update the normative specification chapter and its `## Verification` list in
    [the mobile design specification](../../mobile/design/README.md) (and register any visual override in
-   [Foundations](../../android/design/shared/foundations.md)) in the same PR.
+   [Foundations](../../mobile/design/shared/foundations.md)) in the same PR.
 6. Verify light/dark, 200 % font scale, RTL, reduced motion, and TalkBack per
    [Android testing](android-testing.md).
 
