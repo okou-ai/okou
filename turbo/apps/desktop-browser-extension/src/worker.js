@@ -502,6 +502,7 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
       origin: webOrigin(actual.url) ?? "about:blank",
       background: !actual.active,
       pageDriver: 1,
+      safeFormEnter: true,
     };
   } catch (e) {
     await release(id);
@@ -561,9 +562,11 @@ async function receive(source, m) {
     // Debugger errors can include private URLs or page content.
     if (
       m.kind === "cdp" &&
+      error instanceof ActionError &&
       (m.method === "Input.insertText" ||
-        m.method === "Input.dispatchMouseEvent") &&
-      error instanceof ActionError
+        m.method === "Input.dispatchMouseEvent" ||
+        (m.method === "Input.dispatchKeyEvent" &&
+          error.message === "FORM_ENTER_UNSUPPORTED"))
     )
       body = { error: error.message };
     else

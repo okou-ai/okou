@@ -636,6 +636,8 @@ export function controller(tabId, current, show, openBackground, capture) {
           "driver.key",
           { key, isolated: isolated(objectId) },
         ]);
+        if (outcome.result.value?.skipped === "form-enter")
+          throw new ActionError("FORM_ENTER_UNSUPPORTED");
         if (outcome.result.value?.dispatched) return {};
         break;
       }

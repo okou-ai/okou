@@ -241,7 +241,7 @@ test(
     server.on("connection", (socket) => {
       // The real bridge accepts only one client. A reconnect would hide a lost binding.
       server.close();
-      connectChromeDriver(socket, bound.origin, (message) => {
+      connectChromeDriver(socket, bound, (message) => {
         if (message.method === "DOM.resolveNode") resolutions++;
         return request("cdp", message);
       });
@@ -320,6 +320,43 @@ test(
     await assert.rejects(cli("click", stale));
     assert.equal(await page.title(), "Checkout");
     assert.equal(await page.locator("output").textContent(), "");
+    await t.test(
+      "refuse form Enter on an existing tab before page handlers can submit",
+      async () => {
+        await page.route("https://shop.test/compose", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<title>Draft</title>
+              <label>Title<input form="post"></label>
+              <form id="post">
+                <input type="image" alt="Preview" width="80" height="24">
+                <button>Publish</button>
+              </form>
+              <label>Find<input></label>
+              <script>
+                document.onkeydown = e => { if (e.key === "Enter") document.title += " key"; };
+                document.onsubmit = e => {
+                  e.preventDefault();
+                  document.title += " " + (e.submitter?.alt || "published");
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/compose");
+        snapshot = await cli("snapshot", "-i");
+        await cli("fill", ref("Title"), "Report");
+        await assert.rejects(
+          cli("press", "Enter"),
+          /Enter was not sent to this form/,
+        );
+        assert.equal(await page.title(), "Draft");
+        await cli("click", ref("Preview"));
+        assert.equal(await page.title(), "Draft Preview");
+        await cli("fill", ref("Find"), "keyword");
+        await cli("press", "Enter");
+        assert.equal(await page.title(), "Draft Preview key");
+      },
+    );
     await t.test(
       "read ordinary controls but keep secrets and user edits private",
       async () => {
