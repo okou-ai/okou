@@ -478,7 +478,9 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     applyObservedHeights()
     publishMetrics()
     DispatchQueue.main.async { [weak self] in
-      guard let self, !stopped, source.sendTransition?.isActive != true else { return }
+      guard let self, !stopped else { return }
+      scrollActivity.setScrolling(isScrolling)
+      guard source.sendTransition?.isActive != true else { return }
       source.phaseChanged(.idle)
       content.prefetchNearbyContent()
     }

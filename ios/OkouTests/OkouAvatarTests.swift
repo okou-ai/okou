@@ -107,6 +107,12 @@ final class OkouAvatarTests: XCTestCase {
     XCTAssertTrue(laughVisible.contains("big-laugh-teeth"))
     XCTAssertFalse(laughVisible.contains("big-laugh-tongue"))
 
+    // Blended-mouth moods still generate their deformed smile path (and brows where applicable).
+    for mood in [OkouAvatarMood.nod, .shake, .shy, .pout] {
+      let frame = OkouAvatarRig.frame(mood, at: mood.hero)
+      XCTAssertNotNil(frame.paths["smile"], "\(mood.rawValue) missing smile path")
+    }
+
     // Party prep (t = 0.3) produces negative p.hop; character-motion must still translate downward.
     let partyPrep = OkouAvatarRig.frame(.party, at: 0.3)
     XCTAssertFalse(partyPrep.torsoClipped)
@@ -185,10 +191,20 @@ final class OkouAvatarTests: XCTestCase {
 
     XCTAssertFalse(controller.scrollActivity.isScrolling)
 
-    // Drag without deceleration pauses on begin and resumes immediately on end.
+    // Drag without deceleration pauses on begin and resumes on end.
     controller.scrollViewWillBeginDragging(scrollView)
     XCTAssertTrue(controller.scrollActivity.isScrolling)
     controller.scrollViewDidEndDragging(scrollView, willDecelerate: false)
+    XCTAssertFalse(controller.scrollActivity.isScrolling)
+
+    // Simulating UIKit still reporting scroll flags synchronously during the delegate callback:
+    // the deferred post-delegate turn reconciles scrollActivity back to false.
+    controller.scrollViewDidEndDecelerating(scrollView)
+    controller.scrollActivity.setScrolling(true)
+    XCTAssertTrue(controller.scrollActivity.isScrolling)
+    let settled = expectation(description: "Post-delegate scroll settle runs")
+    DispatchQueue.main.async { settled.fulfill() }
+    wait(for: [settled], timeout: 1)
     XCTAssertFalse(controller.scrollActivity.isScrolling)
 
     // Drag with deceleration remains paused until deceleration ends.
