@@ -330,6 +330,8 @@ Choose `HTML` or `PPTX` under `Output format`
 and, where available, a `Color theme`. Start with HTML and the template’s
 own theme. Tap `Insert template` to apply. Other templates insert on tap.
 Back, dismissal or an unavailable selection leaves the message intact.
+When opened from an empty, unfocused capsule, dismissing the picker keeps
+the capsule folded and the keyboard hidden.
 
 Insert at the caret or replace the selected range in the original editor.
 Keep the title and settings together even when two titles are identical.

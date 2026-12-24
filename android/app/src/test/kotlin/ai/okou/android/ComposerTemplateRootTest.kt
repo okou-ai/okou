@@ -58,6 +58,21 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun dismissFromAnEmptyCapsuleKeepsTheEditorUnfocusedAndFolded() {
+        val fixture = start()
+        waitExists(hasTestTag("message_input") and isEnabled())
+        input().assertIsNotFocused()
+        val card = tag("chat_input_card")
+        val folded = card.displayedBounds()
+        templates()
+        dismissSheet()
+        waitGone(sheet)
+        input().assertIsNotFocused()
+        assertEquals(folded, card.displayedBounds())
+        assertTrue(fixture.inputs.isEmpty())
+    }
+
+    @Test
     fun cancelPreservesTheBodySelectionThenConfiguredDeckReplacesOnlyThatSelection() {
         val fixture = start()
         waitExists(hasTestTag("message_input") and isEnabled())

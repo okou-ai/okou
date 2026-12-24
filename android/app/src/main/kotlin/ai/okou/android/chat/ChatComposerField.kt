@@ -421,6 +421,8 @@ internal fun ChatComposerField(
     val controller = remember(input, model, target) { ComposerTextController(input, model, target) }
     DisposableEffect(controller) { onDispose { controller.synchronize() } }
     val options = rememberComposerOptions(target.key)
+    // The picker snapshots even an unfocused draft. Only a pending focus return keeps it open.
+    val keepEditorOpen = options.value.restoreEditor
     // The menu takes focus, but a just-emptied gap still owns the pending edit.
     val retainedBlockId = options.value.blockId ?: focusedBlockId
     val activeBlock =
@@ -827,7 +829,7 @@ internal fun ChatComposerField(
             inputMode.inputMode == InputMode.Touch &&
             latestActiveInput.text.isEmpty() &&
             !state.hasFeedback &&
-            inputBeforeOptions == null &&
+            !keepEditorOpen &&
             destinationPanel == null &&
             destinationReturn == null &&
             compactWorkflow == null &&
@@ -1190,8 +1192,7 @@ internal fun ChatComposerField(
         canOpen &&
             (hasText ||
                 state.hasFeedback ||
-                tray == null &&
-                    (anyEditorFocused || inputBeforeOptions != null || target.suggestionId != null))
+                tray == null && (anyEditorFocused || keepEditorOpen || target.suggestionId != null))
     val ownExpansion =
         OkouComposerSurfaceDefaults.expansion(
             surfaceOpen,
