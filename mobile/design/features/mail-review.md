@@ -25,10 +25,12 @@ spans, code blocks, and tables without a client batch-capability gate):
   `Review N drafts` (`Review 1 draft`) while all members are drafts, then shows
   delivery progress, wrapping the summary below the title when they no longer
   fit side by side.
-- **Recipient & queue summary:** Summarizes `To` recipients (or `Cc`/`Bcc` when
-  `To` is empty). When batch members are queued, Android shows `Queued to send`
-  when all members are queued (or `N queued` when only some are queued), while
-  iOS always shows `N queued` on batch cards and summaries.
+- **Recipient & queue summary:** Android single/batch summaries and iOS batch
+  rows summarize `To` recipients (falling back to `Cc`/`Bcc` when `To` is
+  empty), while iOS single-draft cards format `To:` plus nonempty `Cc:` joined
+  by ` · ` without `Bcc` fallback. When batch members are queued, Android shows
+  `Queued to send` when all members are queued (or `N queued` when only some
+  are queued), while iOS always shows `N queued` on batch cards and summaries.
 - **Refresh:** Refreshes mounted mail cards, open reviews, and batch capability
   on foreground return and matching realtime updates while preserving known
   content.
