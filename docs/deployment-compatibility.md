@@ -461,9 +461,10 @@ separate call-site review found no caller of that method in build 325.
 The submission check compares the remaining 151 routes only when the version,
 build number, and commit all match. The production check still covers the
 full inventory, including routes used by older or newer clients. Before the
-first public release, the gate accepts removal of the audited legacy device
-list, creation, approval and both move aliases only with the exact 325 pin,
-both App Store floors unset and both TestFlight floors at 0.105.0. Retire
+first public release, the gate accepts removal of the iOS registrations for
+the audited legacy device list, creation, approval, both move aliases and
+`GET /api/user-preferences` only with the exact 325 pin, both App Store
+floors unset and both TestFlight floors at 0.105.0. Retire
 this proof with the audit and its selection logic when replacing this pin.
 A new submission
 starts with its full snapshot.

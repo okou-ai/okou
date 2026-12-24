@@ -189,6 +189,7 @@ function createFrameRateSource(
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.recoveryTarget$
 function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
   const resetAutomatic$ = resetSignal();
   const recoveryTarget$ = state<RecoveryTarget | null>(null);
@@ -220,6 +221,7 @@ function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.recoveryTarget$
 function createRuntimeState(
   connection$: Computed<Promise<BrowserConnection | null>>,
 ) {

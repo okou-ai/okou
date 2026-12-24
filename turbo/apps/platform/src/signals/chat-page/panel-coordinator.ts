@@ -1,5 +1,7 @@
 import {
   updatePanelParams$,
+  replacePanelParams$,
+  panelRouteParams$,
   pathname$,
   panelQuery,
   panelSearchParams$,
@@ -91,7 +93,7 @@ const synchronizeWorkspaceLayout$ = command(
 const restorePanelScroll$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const next = new URLSearchParams(window.location.search);
-    const previous = get(panelSearchParams$);
+    const previous = get(panelRouteParams$);
     if (
       window.location.pathname !== get(pathname$) ||
       panelQuery(next) === panelQuery(previous)
@@ -185,6 +187,11 @@ export const openThreadArtifacts$ = command(({ set }, threadId: string) => {
       threadId: threadId || undefined,
     }),
   );
+});
+
+export const expandWorkspacePanel$ = command(({ get, set }) => {
+  set(prepareNarrowPanelScroll$);
+  set(replacePanelParams$, get(panelSearchParams$));
 });
 
 export const openQueuePanel$ = command(({ set }) => {

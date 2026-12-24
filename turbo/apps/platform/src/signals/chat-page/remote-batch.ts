@@ -120,6 +120,7 @@ function rowStatus(item: RemoteBatchItem) {
   });
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
 export function createRemoteBatchSignals(
   batch: RemoteBatch,
   receipts$?: CardInputReceipts,

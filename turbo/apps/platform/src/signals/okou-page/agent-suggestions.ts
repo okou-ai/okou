@@ -28,6 +28,7 @@ import {
   type AgentSuggestionEntry,
   type SuggestionDirectionSession,
   suggestionDirectionSession$,
+  setSuggestionDirectionSession$,
   linkAgentSuggestionThread$,
   restoreAgentSuggestion$,
   settleAgentSuggestion$,
@@ -112,6 +113,7 @@ const resolveDirectionThreadMeta$ = createThreadMetaLookup();
 const internalDirectionComposer$ = state<Promise<ComposerSignals> | null>(null);
 const resetDirection$ = resetSignal();
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.create.imageSize$
 export const suggestionDirectionComposer$ = computed((get) => {
   return get(internalDirectionComposer$);
 });
@@ -122,14 +124,12 @@ const directionCollapsed$ = state(false);
 
 /** The card whose direction composer is open and unfolded, if any. */
 export const suggestionDirectionExpanded$ = computed((get) => {
-  return (
-    get(get(suggestionDirectionSession$)) !== null && !get(directionCollapsed$)
-  );
+  return get(suggestionDirectionSession$) !== null && !get(directionCollapsed$);
 });
 
 /** Folds an open direction back to its input row without discarding it. */
 const collapseSuggestionDirection$ = command(({ get, set }) => {
-  if (get(get(suggestionDirectionSession$)) !== null) {
+  if (get(suggestionDirectionSession$) !== null) {
     set(directionCollapsed$, true);
   }
 });
@@ -183,10 +183,10 @@ export const suggestionDirectionPanelOnRef$ = onRef<HTMLElement>(
   }),
 );
 
-const closeSuggestionDirection$ = command(({ get, set }) => {
+const closeSuggestionDirection$ = command(({ set }) => {
   set(resetDirection$);
   set(internalDirectionComposer$, null);
-  set(get(suggestionDirectionSession$), null);
+  set(setSuggestionDirectionSession$, null);
   set(directionCollapsed$, false);
 });
 
@@ -207,7 +207,7 @@ const finishSuggestionDirection$ = command(
     pageSignal: AbortSignal,
   ): void => {
     const { threadId, submission } = sent;
-    if (get(get(suggestionDirectionSession$)) === session) {
+    if (get(suggestionDirectionSession$)?.isCurrent(session)) {
       set(closeSuggestionDirection$);
     }
     const document = submission.editorDocument.toMessageDocument();
@@ -239,6 +239,7 @@ const finishSuggestionDirection$ = command(
 
 /** Installs the card's background before the target's composer mounts. */
 const prepareDirectionComposer$ = command(
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.create.imageSize$
   async (
     { set },
     session: SuggestionDirectionSession,
@@ -350,13 +351,15 @@ export const openSuggestionDirection$ = command(
     }
     // A list can arrive while the selected card's target is being resolved.
     const session: SuggestionDirectionSession = { entry, impression };
-    set(get(suggestionDirectionSession$), session);
+    set(setSuggestionDirectionSession$, session);
     // Leaving the page or opening another card's editor ends this session.
     signal.addEventListener(
       "abort",
       () => {
-        if (get(get(suggestionDirectionSession$)) === session) {
-          set(get(suggestionDirectionSession$), null);
+        // The page may have cleared its visit before this child aborts.
+        const current = get(suggestionDirectionSession$);
+        if (!current || current.isCurrent(session)) {
+          set(setSuggestionDirectionSession$, null);
           set(internalDirectionComposer$, null);
         }
       },

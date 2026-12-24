@@ -21,6 +21,7 @@ const draftSchema = object({
 // Session storage retains drafts across navigation and Clerk workspace changes.
 // Keys include both owners; neither the public executor ID nor the last page
 // supplies ownership. A retained version still participates in stale-write checks.
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
 function createPersonalInstructionsDraft(orgId: string, userId: string) {
   const storage = sessionStorageSignals(
     `instructions-draft:${orgId}:${userId}`,
@@ -63,6 +64,7 @@ function createPersonalInstructionsDraft(orgId: string, userId: string) {
   return { draft$, revision$, conflict$, edit$, discard$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
 function createMyOkouSignals(
   orgId: string,
   userId: string,
@@ -168,6 +170,7 @@ function createMyOkouSignals(
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.revision$
 export const myOkouSignals$ = computed(async (get) => {
   const sessionKey = get(authenticatedSessionKey$);
   // Read the live workspace, member and session together when the key changes.

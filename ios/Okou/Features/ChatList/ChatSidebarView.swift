@@ -269,7 +269,7 @@ struct ChatSidebarView: View {
       threadFilter: threadFilter,
       hasUnreadChats: hasUnreadForMarkAll == true, markingAllRead: listStatus.markingAllRead,
       updatingChats: !mutations.updatingThreads.isEmpty, needsUpgrade: actionStatus.needsUpgrade,
-      close: close, newProject: { showEditor(creationEditor) })
+      newProject: { showEditor(creationEditor) })
   }
 
   /// For you is always the list's first row, whatever the chats below it are doing.

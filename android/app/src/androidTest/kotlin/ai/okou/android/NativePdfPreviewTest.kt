@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
@@ -144,8 +143,8 @@ class NativePdfPreviewTest {
                 app.pdfDiskCache.directory.toFile().listFiles()?.firstOrNull { it.length() > 0L },
             )
 
-            desc(ArtifactsR.string.artifact_return_list).click()
-            text(artifacts.checklist.title).click()
+            returnToArtifactList()
+            clickArtifactRow(artifacts.checklist.title)
 
             val secondOpen =
                 awaitPdfView(

@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { hideAppSkeletonOnContentReadyRef$ } from "../../signals/app-skeleton.ts";
 import { useGet, useSet } from "ccstate-react";
+import { panelCollapsed$ } from "../../signals/chat-page/panel-location.ts";
 import { panelSession$ } from "../../signals/chat-page/setup-panel.ts";
 import { ViewLifetime } from "@okouai/ui/components/ui/view-lifetime";
 import { cn } from "@okouai/ui";
@@ -10,10 +11,9 @@ import {
   CHAT_THREAD_PANEL_DEFAULT_SHARE,
   CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
   CHAT_THREAD_PANEL_MIN_WIDTH,
-  workspacePanelDefaultWidth,
   workspacePanelResizing$,
   workspacePanelResizeHandleRef$,
-  workspacePanelWidths$,
+  workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
@@ -61,11 +61,9 @@ function panelLayout(
 }
 
 function RightResizeSeam({
-  widthKey,
   width,
   resizing,
 }: {
-  readonly widthKey: string;
   readonly width: number | null;
   readonly resizing: boolean;
 }) {
@@ -85,7 +83,6 @@ function RightResizeSeam({
       valueNow={width}
       resizing={resizing}
       className="absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden xl:block"
-      widthKey={widthKey}
     />
   );
 }
@@ -161,7 +158,6 @@ function Sidebar({ children }: { readonly children: ReactNode }) {
 export interface WorkspacePanel {
   readonly content: ReactNode;
   readonly open: boolean;
-  readonly widthKey?: string;
   readonly animateEntry?: boolean;
   readonly fullscreen?: boolean;
 }
@@ -184,10 +180,10 @@ export function SplitPane({
 }: FrameProps & { readonly panel: WorkspacePanel }) {
   const session = useGet(panelSession$);
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
-  const { open, widthKey = "default", animateEntry = true, fullscreen } = panel;
-  const width =
-    useGet(workspacePanelWidths$)[widthKey] ??
-    workspacePanelDefaultWidth(widthKey);
+  const collapsed = useGet(panelCollapsed$);
+  const open = panel.open && !collapsed;
+  const { animateEntry = true, fullscreen } = panel;
+  const width = useGet(workspacePanelWidth$);
   const resizing = useGet(workspacePanelResizing$);
   const workspaceResizing = useGet(workspaceResizing$);
   const { style, transition } = panelLayout(
@@ -220,13 +216,16 @@ export function SplitPane({
           data-sidebar-layout-resizing={workspaceResizing ? "true" : undefined}
           className={cn(
             // Stretch every panel across the slot, even when its contents are short.
-            "flex min-h-0 min-w-0 flex-col overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            "min-h-0 min-w-0 flex-col overflow-hidden md:rounded-2xl xl:rounded-l-none",
+            collapsed ? "hidden" : "flex",
             pwaNavigation && !fullscreen && "[--okou-safe-b:0px]",
             transition,
             open
               ? "flex-1 basis-0 xl:w-[var(--chat-thread-sidebar-width)] xl:flex-none xl:basis-[var(--chat-thread-sidebar-width)] xl:border-l xl:border-border"
               : "pointer-events-none w-0 flex-none basis-0",
           )}
+          hidden={collapsed}
+          inert={collapsed}
           aria-hidden={!open}
         >
           {session && (
@@ -236,13 +235,7 @@ export function SplitPane({
             </ViewLifetime>
           )}
         </div>
-        {open && (
-          <RightResizeSeam
-            widthKey={widthKey}
-            width={width}
-            resizing={resizing}
-          />
-        )}
+        {open && <RightResizeSeam width={width} resizing={resizing} />}
       </div>
       {footer}
     </div>

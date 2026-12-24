@@ -128,6 +128,7 @@ export function createAgentStream(
 ) {
   const openRun$ = state<string | null>(null);
   // When the panel owns the stream, opening the popover doesn't change its target.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.frame$
   const target$ = computed((get): AgentTarget | null => {
     const visible = get(visible$);
     if (visible === false) {

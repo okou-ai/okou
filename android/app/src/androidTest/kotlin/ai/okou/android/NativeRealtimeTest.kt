@@ -16,13 +16,18 @@ import ai.okou.android.chat.RunControlPhase
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.core.ui.R as UiR
+import android.graphics.Point
+import android.graphics.Rect
+import android.os.Build
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
-import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
@@ -85,6 +90,7 @@ class NativeRealtimeTest {
             val target = ComposerTarget(threadId = CHAT_PERSONAL)
             var step = "Launch native realtime scenario"
             var stopBounds = "not located"
+            var revealState = "not run"
             onCleanup {
                 runBlocking {
                     withTimeout(NATIVE_WAIT_MS) {
@@ -109,7 +115,7 @@ class NativeRealtimeTest {
                         "pendingControls=${control?.pending?.map { it.id to it.targetId }}",
                     )
                     appendLine(
-                        "historyPhase=${history?.phase}; liveRuns=${history?.transcript?.liveRunIds}",
+                        "historyPhase=${history?.phase}; execution=${history?.transcript?.execution}; liveRuns=${history?.transcript?.liveRunIds}; pendingInputs=${history?.transcript?.pendingInputIds?.size}",
                     )
                     appendLine(
                         "composerPersistence=${draft?.persistence}; sync=${draft?.sync(target)}",
@@ -118,6 +124,7 @@ class NativeRealtimeTest {
                         "sendBusy=${draft?.busy?.contains(target.key)}; pendingSend=${draft?.entry(target)?.pending != null}; receipt=${draft?.entry(target)?.receipt?.disposition}",
                     )
                     appendLine("stopBounds=$stopBounds")
+                    appendLine("revealState=$revealState")
                 }
             }
             onFailure { error ->
@@ -135,41 +142,12 @@ class NativeRealtimeTest {
             // Markdown paragraphs add line terminators after the unchanged visible body.
             fun label(value: String) =
                 app.pkgSelector().text(Pattern.compile(Pattern.quote(value) + "\\n*"))
-            fun text(value: String) = checkNotNull(device.waitObject(label(value)))
+            fun text(value: String) =
+                checkNotNull(device.waitFor { findVisibleText(label(value)) }) {
+                    "Missing native text: $value"
+                }
             fun reveal(value: String) {
-                val target = label(value)
-                val scrollable = app.pkgSelector().scrollable(true)
-                val jumpInset = (56 * app.resources.displayMetrics.density).roundToInt()
-                // Compose exposes virtual descendants through the current window.
-                val visible = Condition<UiObject2, Boolean> { _ -> device.hasObject(target) }
-                var traversed = false
-                check(
-                    device.waitCondition {
-                        if (hasObject(target)) return@waitCondition true
-                        if (traversed) return@waitCondition false
-                        val container = findObject(scrollable) ?: return@waitCondition false
-                        try {
-                            // Start above the jump button. Re-read virtual nodes if the
-                            // transcript changes while a gesture is in progress.
-                            container.setGestureMargins(0, 0, 0, jumpInset)
-                            val found =
-                                container.scrollUntil(Direction.UP, visible) ||
-                                    container.scrollUntil(Direction.DOWN, visible)
-                            traversed = !found
-                            found
-                        } catch (_: StaleObjectException) {
-                            false
-                        }
-                    },
-                ) {
-                    "Native reply was not visible: $value"
-                }
-                if (!device.hasObject(target)) {
-                    // The timeline can stop scrolling as the updated reply is laid out.
-                    if (device.findObject(scrollable)?.scrollUntil(Direction.UP, visible) != true) {
-                        device.findObject(scrollable)?.scrollUntil(Direction.DOWN, visible)
-                    }
-                }
+                revealText(value, label(value)) { revealState = it }
                 text(value)
             }
             fun condition(description: String = "Native realtime condition", check: () -> Boolean) {
@@ -577,4 +555,159 @@ class NativeRealtimeTest {
             }
             assertTrue(checkNotNull(device.findObject(editText())).text.contains("Keep this draft"))
         }
+}
+
+private const val REVEAL_SETTLE_WAIT_MS = 600L
+
+private val NON_EMPTY_TEXT = By.text(Pattern.compile(".+"))
+
+private val JUMP_DESCRIPTIONS =
+    intArrayOf(
+        R.string.conversation_jump_latest,
+        R.string.conversation_view_progress,
+        R.string.conversation_new_reply,
+    )
+
+private data class ScrollViewportSnapshot(
+    val firstText: String?,
+    val firstBounds: Rect,
+    val lastText: String?,
+    val lastBounds: Rect,
+)
+
+private fun NativeCaseScope.revealText(
+    value: String,
+    target: BySelector,
+    updateState: (String) -> Unit,
+) {
+    val scrollable = app.pkgSelector().scrollable(true)
+    var lastState = "target=$value; phase=settle"
+    updateState(lastState)
+    // Allow just-updated Compose state to settle before scrolling away from the end.
+    val settled =
+        device.waitCondition(timeoutMs = REVEAL_SETTLE_WAIT_MS) { findVisibleText(target) != null }
+    if (settled) return
+    var direction = Direction.DOWN
+    var previousSnapshot: ScrollViewportSnapshot? = null
+    check(
+        device.waitCondition {
+            if (findVisibleText(target) != null) return@waitCondition true
+            try {
+                val container = largestScrollable(scrollable) ?: return@waitCondition false
+                val canDown = container.canScrollVertically(Direction.DOWN)
+                val canUp = container.canScrollVertically(Direction.UP)
+                val jumpBounds = visibleJumpBounds()
+                val nextDirection =
+                    when {
+                        direction == Direction.DOWN && canDown -> Direction.DOWN
+                        direction == Direction.DOWN && canUp -> Direction.UP
+                        direction == Direction.UP && canUp -> Direction.UP
+                        direction == Direction.UP && canDown -> Direction.DOWN
+                        else -> null
+                    }
+                lastState =
+                    "target=$value; direction=$nextDirection; canDown=$canDown; canUp=$canUp; bounds=${container.visibleBounds}; jump=$jumpBounds"
+                updateState(lastState)
+                if (nextDirection == null) return@waitCondition false
+                if (nextDirection != direction) {
+                    direction = nextDirection
+                    previousSnapshot = null
+                }
+                val before = container.viewportSnapshot()
+                if (before != null && before == previousSnapshot) {
+                    val alternate =
+                        if (direction == Direction.DOWN) Direction.UP else Direction.DOWN
+                    if (container.canScrollVertically(alternate)) {
+                        direction = alternate
+                    } else {
+                        previousSnapshot = null
+                        return@waitCondition false
+                    }
+                }
+                val active = direction
+                lastState =
+                    "target=$value; direction=$active; canDown=$canDown; canUp=$canUp; bounds=${container.visibleBounds}; jump=$jumpBounds"
+                updateState(lastState)
+                if (!swipeClearOfJump(container, active, jumpBounds)) return@waitCondition false
+                previousSnapshot = before
+                findVisibleText(target) != null
+            } catch (_: StaleObjectException) {
+                false
+            }
+        },
+    ) {
+        "Native reply was not visible: $value ($lastState)"
+    }
+}
+
+private fun NativeCaseScope.refreshAccessibilityCache() {
+    // API 35 can retain stale Compose nodes or bounds after updates or scrolls without events.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        check(instrumentation.uiAutomation.clearCache()) {
+            "Native accessibility cache could not be cleared"
+        }
+    }
+}
+
+private fun NativeCaseScope.findVisibleText(selector: BySelector): UiObject2? {
+    refreshAccessibilityCache()
+    return try {
+        device.findObjects(selector).firstOrNull { !it.visibleBounds.isEmpty }
+    } catch (_: StaleObjectException) {
+        null
+    }
+}
+
+private fun NativeCaseScope.largestScrollable(selector: BySelector): UiObject2? =
+    device.findObjects(selector).maxByOrNull { it.visibleBounds.run { width() * height() } }
+
+private fun UiObject2.canScrollVertically(direction: Direction): Boolean {
+    val action =
+        if (direction == Direction.DOWN) {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
+        } else {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
+        }
+    return accessibilityNodeInfo.actionList.any { it.id == action.id }
+}
+
+private fun NativeCaseScope.visibleJumpBounds(): Rect? {
+    for (id in JUMP_DESCRIPTIONS) {
+        val bounds = device.findObject(app.pkgDesc(id))?.visibleBounds
+        if (bounds != null && !bounds.isEmpty) return bounds
+    }
+    return null
+}
+
+private fun UiObject2.viewportSnapshot(): ScrollViewportSnapshot? {
+    val nodes = findObjects(NON_EMPTY_TEXT)
+    val first = nodes.firstOrNull() ?: return null
+    val last = nodes.last()
+    return ScrollViewportSnapshot(first.text, first.visibleBounds, last.text, last.visibleBounds)
+}
+
+private fun NativeCaseScope.swipeClearOfJump(
+    container: UiObject2,
+    direction: Direction,
+    jumpBounds: Rect?,
+): Boolean {
+    val bounds = container.visibleBounds
+    if (bounds.isEmpty) return false
+    val density = app.resources.displayMetrics.density
+    val jumpInset = (72 * density).roundToInt()
+    val jumpClearance = (8 * density).roundToInt()
+    val jumpTop = jumpBounds?.let { it.top - jumpClearance } ?: bounds.bottom
+    val safeBottom = minOf(bounds.bottom - jumpInset, jumpTop)
+    val safeHeight = safeBottom - bounds.top
+    if (safeHeight < (48 * density).roundToInt()) return false
+    val margin = (safeHeight * 0.1f).roundToInt()
+    val topY = bounds.top + margin
+    val bottomY = safeBottom - margin
+    if (bottomY <= topY) return false
+    val x = bounds.centerX()
+    val (start, end) =
+        if (direction == Direction.DOWN) Point(x, bottomY) to Point(x, topY)
+        else Point(x, topY) to Point(x, bottomY)
+    // Hold the end point briefly so the swipe settles without flinging past the target.
+    return device.swipe(arrayOf(start, end, end), 10)
 }

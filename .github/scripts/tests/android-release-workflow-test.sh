@@ -486,10 +486,13 @@ settings_gradle = (root / 'android/settings.gradle.kts').read_text()
 assert 'import org.gradle.caching.http.HttpBuildCache' in settings_gradle
 assert 'OKOU_GRADLE_REMOTE_CACHE_URL' in settings_gradle
 assert 'OKOU_GRADLE_REMOTE_CACHE_PUSH' in settings_gradle
+assert 'OKOU_MAVEN_CENTRAL_MIRROR_URL' in settings_gradle
 assert 'remote<HttpBuildCache>' in settings_gradle
 
 root_build_gradle = (root / 'android/build.gradle.kts').read_text()
 assert 'OKOU_ANDROID_CI_BUILD_CACHE' in root_build_gradle
+assert 'OKOU_MAVEN_CENTRAL_MIRROR_URL' in root_build_gradle
+assert 'robolectric.dependency.repo.url' in root_build_gradle
 assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert '!(name.startsWith("minify") && name.endsWith("WithR8"))' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
@@ -615,6 +618,7 @@ for non_cache_consumer in (
 ):
     assert 'r2-ci-cache.py' not in str(non_cache_consumer)
     assert 'OKOU_GRADLE_REMOTE_CACHE_URL' not in str(non_cache_consumer)
+    assert 'OKOU_MAVEN_CENTRAL_MIRROR_URL' not in str(non_cache_consumer)
 
 # A PR or capture target can contain its own helper and merge history.
 # Exercise both shared restore steps across shallow PR merges, target checkouts,

@@ -279,6 +279,61 @@ describe("external MCP authentication and transport", () => {
     ).toStrictEqual([405, 405]);
   });
 
+  it("keeps a cursor error separate from two initial lists in one legacy SSE batch", async () => {
+    const identity = await member();
+    const call = (id: string, args: Record<string, number>) => {
+      return {
+        jsonrpc: "2.0",
+        id,
+        method: "tools/call",
+        params: { name: "get_chat_thread_list", arguments: args },
+      };
+    };
+    const response = await accept(
+      client.request({
+        extraHeaders: legacyHeaders(accessToken(identity)),
+        body: [
+          call("first 🌏", {}),
+          call("next", { sinceSeqId: 1 }),
+          call("second", {}),
+        ],
+      }),
+      [200],
+    );
+    expect(response.headers.get("content-type")).toContain("text/event-stream");
+    if (typeof response.body !== "string") {
+      throw new Error("Expected a legacy event stream");
+    }
+    const messages = response.body.split("\n").flatMap((line): unknown[] => {
+      return line.startsWith("data: ") ? [JSON.parse(line.slice(6))] : [];
+    });
+    expect(messages).toHaveLength(3);
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        id: "next",
+        result: expect.objectContaining({ isError: true }),
+      }),
+    );
+    const structuredContent = {
+      snapshot: { chatThreads: [], latestEventId: null, latestSeqId: null },
+      events: [],
+      hasMore: false,
+    };
+    for (const id of ["first 🌏", "second"]) {
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          id,
+          result: expect.objectContaining({
+            structuredContent,
+            content: [
+              { type: "text", text: JSON.stringify(structuredContent) },
+            ],
+          }),
+        }),
+      );
+    }
+  });
+
   it("mcp-server-028 serves the next request after an SSE consumer cancels", async () => {
     const identity = await member();
     const token = accessToken(identity);

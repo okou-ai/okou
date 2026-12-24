@@ -74,6 +74,7 @@ const loadOptions$ = command(
   },
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.options$
 function mailboxForm() {
   const options$ = state<Promise<GmailOptions> | null>(null);
   const selectedId$ = state<string | null>(null);

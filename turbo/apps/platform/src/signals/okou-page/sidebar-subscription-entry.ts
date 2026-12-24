@@ -1,5 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { pageVersion$ } from "../page-signal.ts";
 import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
 import {
   openSettingsDialogAt$,
@@ -10,11 +9,15 @@ import {
   setAccountMenuCodexResetDialog$,
 } from "./settings/personal-model-providers.ts";
 
-const openPage$ = state<number | null>(null);
+const open$ = state(false);
+
+export const closeSidebarSubscriptionUsage$ = command(({ set }) => {
+  set(open$, false);
+});
 
 export const sidebarSubscriptionOpen$ = computed((get) => {
   return (
-    get(openPage$) === get(pageVersion$) &&
+    get(open$) &&
     !get(settingsDialogOpen$) &&
     !get(accountMenuCodexResetDialog$).open
   );
@@ -25,7 +28,7 @@ export const previewSidebarSubscriptionUsage$ = command(
     if (get(settingsDialogOpen$) || get(accountMenuCodexResetDialog$).open) {
       return;
     }
-    set(openPage$, open ? get(pageVersion$) : null);
+    set(open$, open);
     if (open) {
       set(reloadThirdPartySubscriptions$);
     }
@@ -34,14 +37,14 @@ export const previewSidebarSubscriptionUsage$ = command(
 
 export const openSidebarSubscriptionUsageDialog$ = command(
   async ({ set }, signal: AbortSignal) => {
-    set(openPage$, null);
+    set(closeSidebarSubscriptionUsage$);
     await set(openSettingsDialogAt$, "model", signal);
   },
 );
 
 export const openSidebarSubscriptionResetDialog$ = command(
   ({ set }, resetCredits: number | null) => {
-    set(openPage$, null);
+    set(closeSidebarSubscriptionUsage$);
     set(setAccountMenuCodexResetDialog$, { open: true, resetCredits });
   },
 );

@@ -16,6 +16,7 @@
 
 import { FeatureSwitchKey } from "./feature-switch-key";
 import {
+  EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
   STAFF_ORG_ID_FINGERPRINTS,
   STAFF_ORG_ID_HASHES,
   fnv1a,
@@ -67,6 +68,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
   },
+  [FeatureSwitchKey.WorkspacePanelShortcut]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Collapse and restore the workspace panel with Command or Ctrl + Shift + B.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.KeepPanelOnNavigation]: {
     maintainer: "ethan@okou.ai",
     description: "Keep the side panel open when switching chats or pages.",
@@ -116,7 +124,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show Git status under local projects and a shortcut to review changes in the chat header.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: [
+      ...STAFF_ORG_ID_HASHES,
+      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
+    ],
   },
   [FeatureSwitchKey.ChatMediaGallery]: {
     maintainer: "yuma@okou.ai",
@@ -196,7 +207,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: [
+      ...STAFF_ORG_ID_HASHES,
+      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
+    ],
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
@@ -366,7 +380,10 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Rename Credit usage to Usage and show personal subscription token usage charts.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabledOrgIdHashes: [
+      ...STAFF_ORG_ID_HASHES,
+      ...EXTERNAL_BETA_BATCH_1_ORG_ID_HASHES,
+    ],
   },
 };
 

@@ -158,7 +158,7 @@ quotes exist, and `Send`), keeping the shared composer card frame.
 - Adding a quote focuses and scrolls its note into view; removing a quote
   merges adjacent text gaps (preserving inline mention offsets) and returns to
   the single editor when the last quote is removed. Quote-only drafts are
-  sendable; `@` mentions, `/` workflows, attachments, and dictation target the
+  sendable. Mentions, workflows, templates, attachments and dictation target the
   active editor.
 
 ## Draft persistence
@@ -302,16 +302,61 @@ a card with `All photos` and `Choose Files`, and, while the draft holds
 anything, `Clear draft` in a card of its own. The app asks for no photo
 permission, so the strip shows no recent photos; `All photos` opens the system
 picker. Workflows are reached by typing `/`.
-[`Visualization`](#visualization) follows as a value row with the `bar_chart`
-glyph in the icon slot of the rows around it; For You omits it.
+[`Templates`](#templates) and [`Visualization`](#visualization) follow as value
+rows, with the `grid_view` and `bar_chart` glyphs in the icon slot of the rows
+around them. For You omits both.
 
 `Model` appears here only in a window too narrow and too short for the
-composer's own model mark. Its pages and `Visualization` run inside the same
+composer's own model mark. Its pages, `Templates` and `Visualization` stay in the same
 panel using
 [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
 (Back steps one level; drag/scrim dismisses directly and restores draft,
 captured cursor, and keyboard or `+` focus). Route active conversation
 Snackbars over the open panel without shifting content.
+
+### Templates
+
+In New Message, replies and forks, `Templates` opens a searchable
+grouped list. Load built-in and accessible workspace templates on entry. Show the
+template name, kind and source. Include the owner when available for workspace
+items. Offer posters, technical images and product materials only when
+the workspace enables the additional image categories. Ordinary illustration
+styles and other confirmed choices are usable immediately. If the switch
+is off or its read fails, keep the extra categories hidden. Wait to show an
+empty result or give up a saved position while another source or the switch
+can still add templates. Restore a visible match as soon as it arrives.
+Keep the other source usable if one fails. At the top
+of the list, show workspace results as they arrive. After scrolling, keep the
+visible template and its offset through a reload. A new search or scrolling
+by touch, keyboard, or accessibility action takes precedence.
+Keep the query and the first visible row while
+configuring a template. After rotation, Back returns to that row even if
+the catalogs are still loading or new rows arrive above it. Rotation also
+preserves the settings and original editor selection.
+Use `Search templates`,
+`No templates available` and `No matching templates` for search and empty states.
+
+For a built-in presentation, use the same single-choice groups as Visualization.
+Choose `HTML` or `PPTX` under `Output format`
+and, where available, a `Color theme`. Start with HTML and the template’s
+own theme. Tap `Insert template` to apply. Other templates insert on tap.
+Back, dismissal or an unavailable selection leaves the message intact.
+When opened from an empty, unfocused capsule, dismissing the picker keeps
+the capsule folded and the keyboard hidden.
+
+Insert at the caret or replace the selected range in the original editor.
+Close the picker after the editor accepts the insertion. If the original
+position is no longer valid, keep the query and settings open and show
+`Couldn’t insert here. Choose a new position in the draft.` in the sheet
+Snackbar. Never apply the old selection to changed text or bindings. If the
+editor itself disappears, dismiss the picker without editing another block.
+Keep the title and settings together even when two titles are identical.
+In the editor and sent bubble, move the icon, type and full title together
+to a fresh line when they fit there, even for titles with spaces. Let longer
+titles wrap at word boundaries when possible.
+Typing the same name creates ordinary text. Changing a template leaves
+[Visualization](#visualization) and the rest of the draft intact. A template
+alone enables Send. Choosing one never sends, starts generation or grants access.
 
 ### Visualization
 
@@ -589,6 +634,17 @@ failure).
   result, a delayed result after changing Projects, revoked access, and
   a replacement with the same title. Verify the chosen identity on reopen,
   remote refresh, rejection and retry.
+
+- Select, cancel and replace same-name templates in text and quote notes.
+  Check that settings survive reopening and retry, and that a missing choice
+  or a changed note leaves the remaining draft intact. Change a binding without
+  changing its title during configuration and verify the message and settings.
+  Delay the image switch through search and recreation. Check the restored
+  row, ordinary choices, and the empty result when the switch stays off.
+  Recreate the settings page after scrolling, then go Back before the
+  catalog finishes loading. Check the first row again after both reads.
+  Scroll with an accessibility action during a reload and check that late
+  results preserve the new position.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

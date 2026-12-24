@@ -4,7 +4,9 @@ import { createAttachmentResourceUrl$ } from "../attachment-resource-url.ts";
 import { onRef, resetSignal } from "../utils.ts";
 import { canonicalUserMessageFileUrl } from "./user-message-files.ts";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.elapsed$
 export function createVoicePlayer(clips: readonly { fileId: string }[]) {
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.duration$
   const tracks = clips.map(({ fileId }, index) => {
     const url = canonicalUserMessageFileUrl(fileId);
     return {

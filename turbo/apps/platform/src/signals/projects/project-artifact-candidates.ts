@@ -36,6 +36,7 @@ export interface ProjectArtifactCandidateEntry {
   readonly cancel$: Command<void, []>;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const candidateIndex$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);

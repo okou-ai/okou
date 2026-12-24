@@ -122,8 +122,9 @@ header's edge (`12dp` list inset on large phones, `4dp` otherwise, plus the
 row's own padding). Every row uses the shared inbox row layout: a `22dp`
 status column, one single-line `bodyLarge` title (`New chat` when untitled or
 provisional), and one trailing mark in a `20dp` column, `10dp` apart. Every
-leading glyph is centered in its column and grows with the text. Titles are
-weight `400`, rising to Medium (`500`) while unread. Live same-chat title
+leading glyph is centered in its column and grows with the text. Chat and For
+You titles are weight `400`, rising to Medium (`500`) while unread; Project
+titles stay regular (`400`). Live same-chat title
 updates use the [200ms vertical title
 crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
 `SecondaryContainer` / `OnSecondaryContainer`.
@@ -134,7 +135,7 @@ crossfade](../shared/motion.md#in-place-transitions). Current two-pane chats use
 | Project children  | Indented so their status column starts on the Project title’s edge, with no guide line, sharing the same end edge as top-level chats.                                                                                                                                                                                                                |
 | Trailing          | One mark, the first that applies in Web order: **working** (`14dp` spinner, below), **muted** (`bell-off`), **unread** (`8dp` solid `Running` dot), **draft** (`pencil`), **pinned** (`pin`). Glyphs are `20dp` in `QuietMark`; selected or disabled rows tint them with the row's content color. Projects end with a `20dp` `chevron-down` instead. |
 | Muting            | Excludes the chat from `Unread` and bulk read and omits its swipe read toggle. Unmuting acknowledges the latest message at that time.                                                                                                                                                                                                                |
-| Collapsed Project | Badges its folder at the top end, cut out by a surface ring: the `8dp` `Running` dot when a child is unread, else a `10dp` spinner when one is working (unread wins). Announces nonzero unmuted unread/running child counts within the active filter. The name turns Medium while a child is unread.                                                 |
+| Collapsed Project | Badges its folder at the top end in LTR and RTL, with a transparent `2dp` cutout centered on the badge (leaving the opposite corner intact): the `6dp` `Running` glyph dot (distinct from a chat row's trailing `8dp` dot) when a child is unread, else a `10dp` spinner when one is working (unread wins). Announces nonzero unmuted unread/running child counts within the active filter. The Project title stays regular (`400`), unlike unread chat titles. |
 | Expanded Project  | Regular Project title with individual child indicators. Keep focus on the header as children appear or disappear.                                                                                                                                                                                                                                    |
 
 The row's state description names its status (`Active`, `Unread`, or
@@ -388,9 +389,11 @@ all as read`, divider, `New project`), For You first and `Show all chats` last
   in short windows with large text.
 - Verify For You's `hand-heart`, Medium title, and sky dot while unread, and
   that row content starts on the header's edge in LTR and RTL.
-- Verify Project rows: the folder in the status column with the unread dot or
-  working badge while folded (unread wins), and the chevron pointing toward the
-  reading direction while folded and down while open.
+- Verify Project rows: the folder in the status column with a regular title and
+  the top-end unread dot or working badge while folded (unread wins, with its
+  transparent cutout centered on the badge and the opposite corner intact in
+  LTR and RTL), and the chevron pointing toward the reading direction while
+  folded and down while open.
 - Verify the working spinner turns once per second and holds a still `70%` arc
   with reduced motion.
 - Verify LTR/RTL swipes: sky fill for read/unread, brand dark gray for archive,

@@ -102,6 +102,7 @@
         "sendMessage": "傳送訊息",
         "setIcon": "設定圖示（Ctrl+Shift+1-9）",
         "showShortcuts": "顯示快捷鍵",
+        "togglePanel": "展開或收合右側面板",
         "togglePin": "置頂 / 取消置頂聊天",
         "toggleSidebar": "顯示 / 隱藏側邊欄"
       },

@@ -105,6 +105,7 @@ type CaptureConfiguration = ReturnType<typeof createCaptureConfiguration>;
 type CaptureExclusive = ReturnType<typeof createCaptureExclusive>;
 type CaptureCleanup = ReturnType<typeof createCaptureCleanup>;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.started$
 function createCaptureState(owner: ScreencastOwner, settings: CaptureSettings) {
   const started$ = state(false);
   const ownerActive$ = state(false);

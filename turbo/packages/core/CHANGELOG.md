@@ -17,6 +17,36 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1032.0](https://github.com/okou-ai/okou/compare/core-v8.1031.0...core-v8.1032.0) (2026-12-24)
+
+
+### Features
+
+* **app:** toggle the workspace panel with a keyboard shortcut ([#59197](https://github.com/okou-ai/okou/issues/59197)) ([fdf4144](https://github.com/okou-ai/okou/commit/fdf41446eb8258e3d2d92f0dcac3507f8f3e19d4))
+* **core:** roll out reply avatars, project git status and token usage to external beta batch 1 ([#59170](https://github.com/okou-ai/okou/issues/59170)) ([e48d318](https://github.com/okou-ai/okou/commit/e48d318e6eed7a3f6780760c9162ebfe06efb622))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.1
+
+## [8.1031.0](https://github.com/okou-ai/okou/compare/core-v8.1030.2...core-v8.1031.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+* **core:** enable holiday templates for everyone ([#59167](https://github.com/okou-ai/okou/issues/59167)) ([c73184d](https://github.com/okou-ai/okou/commit/c73184db40eaed9ad08804dda4473bc239edf11a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.108.0
+
 ## [8.1030.2](https://github.com/okou-ai/okou/compare/core-v8.1030.1...core-v8.1030.2) (2026-12-24)
 
 

@@ -103,6 +103,7 @@
         "sendMessage": "Invia messaggio",
         "setIcon": "Imposta icona (Ctrl+Maiusc+1-9)",
         "showShortcuts": "Mostra scorciatoie",
+        "togglePanel": "Mostra o nascondi il pannello destro",
         "togglePin": "Fissa / rimuovi dai fissati la chat",
         "toggleSidebar": "Attiva/disattiva la barra laterale"
       },

@@ -133,6 +133,7 @@ function selectedCandidate(
     : null;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.mount$
 function createFocusState(
   nodes$: Computed<ToolbarNodes | null>,
   sources: FocusSources,

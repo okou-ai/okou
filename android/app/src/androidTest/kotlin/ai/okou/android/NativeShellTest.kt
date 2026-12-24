@@ -673,20 +673,29 @@ internal class NativeCaseScope(
         desc(R.string.chat_search_short).click()
         chooseSearchType(R.string.chat_search_artifacts)
         desc(ArtifactsR.string.artifact_type_filter).click()
+        val filesFilter = app.pkgText(ArtifactsR.string.artifact_filter_files)
         text(ArtifactsR.string.artifact_filter_files).click()
+        check(device.waitGone(filesFilter)) { "Artifact filter menu did not close" }
         clickArtifactRow(title)
     }
 
+    fun returnToArtifactList() {
+        val returnButton = app.pkgDesc(ArtifactsR.string.artifact_return_list)
+        desc(ArtifactsR.string.artifact_return_list).click()
+        check(device.waitGone(returnButton)) { "Back did not return to the Artifacts list" }
+    }
+
     fun clickArtifactRow(title: String) {
-        val target = app.pkgText(title)
+        val target =
+            app.pkgSelector().clickable(true).enabled(true).hasDescendant(app.pkgText(title))
         check(
             device.waitCondition {
                 try {
-                    val row = findObject(target) ?: return@waitCondition false
+                    val row = findCurrent(target) ?: return@waitCondition false
                     row.click()
                     true
                 } catch (_: StaleObjectException) {
-                    // Closing the preview can replace the row before the click reads its bounds.
+                    // Re-query the row if a filter update or return scroll replaces its node.
                     false
                 }
             },

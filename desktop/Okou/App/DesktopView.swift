@@ -1213,37 +1213,7 @@ struct DesktopView: View {
         settingsFootnote("With both permissions, you and people with desktop access can view and control this Mac while it’s online.")
       }
       if model.chromeAvailable {
-        Section {
-          Button(model.chromeProfiles.isEmpty ? "Install Chrome Extension" : "Connect Another Profile") {
-            model.openChromeInstallation()
-          }
-          settingsFootnote(
-            "Computer Control covers connected Chrome profiles without a separate approval in Chrome. "
-              + "Your AI agent can interact with signed-in pages, access history and bookmarks, and transfer files."
-          )
-          settingsFootnote(
-            "In your Chrome profile, open chrome://extensions and turn on Developer mode. "
-              + "Click Load unpacked, then drag the ChromeExtension folder selected in Finder "
-              + "into the dialog and confirm."
-          )
-          .textSelection(.enabled)
-          ForEach(model.chromeProfiles) { profile in
-            ChromeProfileRow(profile: profile, model: model)
-          }
-          if model.chromeProfiles.filter({ $0.active > 0 }).count > 1 {
-            Button("Stop all Chrome tasks") {
-              for profile in model.chromeProfiles { model.manageChrome(profile) }
-            }
-          }
-          if let notice = model.chromeNotice { settingsFootnote(notice) }
-          if !model.online {
-            settingsFootnote("Go online to connect Chrome.")
-          }
-        } header: {
-          Text("Chrome")
-        } footer: {
-          settingsFootnote("Open the extension side panel to view recent tasks, continue a chat, or stop a task.")
-        }
+        ChromeSettingsSection(model: model)
       }
       if model.antigravityAvailable {
         Section {
@@ -1360,33 +1330,165 @@ struct DesktopView: View {
   }
 }
 
+private struct ChromeSettingsSection: View {
+  @ObservedObject var model: DesktopModel
+  @State private var panel: ChromeSetupPanel?
+  @State private var showAccess = false
+
+  private static let chromeIcon = NSWorkspace.shared.urlForApplication(
+    withBundleIdentifier: "com.google.Chrome"
+  ).map { NSWorkspace.shared.icon(forFile: $0.path) }
+
+  private var canConnect: Bool { model.runtime.status == "online" }
+  private var hasProfiles: Bool { canConnect && !model.chromeProfiles.isEmpty }
+
+  var body: some View {
+    Section {
+      if hasProfiles {
+        ForEach(model.chromeProfiles) { profile in
+          ChromeProfileRow(profile: profile, model: model)
+        }
+        if model.chromeProfiles.filter({ $0.active > 0 }).count > 1 {
+          Button("Stop all Chrome tasks") {
+            for profile in model.chromeProfiles { model.manageChrome(profile) }
+          }
+        }
+      } else {
+        HStack(spacing: 10) {
+          if let icon = Self.chromeIcon {
+            Image(nsImage: icon).resizable().frame(width: 32, height: 32)
+          } else {
+            Image(systemName: "puzzlepiece.extension").font(.title)
+          }
+          VStack(alignment: .leading, spacing: 2) {
+            Text("Okou extension")
+            if canConnect {
+              accessButton
+            } else {
+              Text(model.online ? model.statusLabel : "Go online to connect Chrome.")
+                .font(.caption).foregroundStyle(.secondary)
+            }
+          }
+          Spacer()
+          if canConnect {
+            Button("Install…", action: openGuide)
+          } else if !model.online {
+            Button("Go online") { model.goOnline() }
+              .disabled(model.busy || model.runtime.status == "disabled")
+          }
+        }
+      }
+      if canConnect, let notice = model.chromeNotice {
+        Text(notice).font(.subheadline).foregroundStyle(.secondary)
+      }
+    } header: {
+      HStack {
+        Text("Chrome")
+        if hasProfiles {
+          accessButton
+          Spacer()
+          Button("Add profile…", action: openGuide).buttonStyle(.link)
+        }
+      }
+    }
+    .onChange(of: model.chromeProfiles) { _, profiles in panel?.update(profiles: profiles) }
+    .onChange(of: canConnect) { _, online in
+      if !online { closeGuide() }
+    }
+    .onDisappear { closeGuide() }
+  }
+
+  private var accessButton: some View {
+    Button {
+      showAccess.toggle()
+    } label: {
+      HStack(spacing: 4) {
+        Text("Uses Computer Control")
+        Image(systemName: "info.circle")
+      }
+    }
+    .font(.caption).foregroundStyle(.secondary).buttonStyle(.plain)
+    .popover(isPresented: $showAccess) {
+      Text(
+        "While Computer Control is on, Okou can use signed-in pages, read history and bookmarks, "
+          + "and transfer files without asking again in Chrome."
+      )
+      .frame(width: 285, alignment: .leading).padding()
+    }
+  }
+
+  private func openGuide() {
+    if let panel, panel.isVisible {
+      panel.present()
+      return
+    }
+    let guide = ChromeSetupPanel(profiles: model.chromeProfiles, revealFolder: model.revealChromeExtension)
+    panel = guide
+    guide.present()
+  }
+
+  private func closeGuide() {
+    panel?.close()
+    panel = nil
+  }
+}
+
 private struct ChromeProfileRow: View {
   let profile: ChromeProfile
   @ObservedObject var model: DesktopModel
   @State private var draft: String?
+  @FocusState private var nameFocused: Bool
 
-  var body: some View {
-    HStack {
-      VStack(alignment: .leading) {
+  private func saveName() {
+    guard let draft else { return }
+    model.manageChrome(profile, name: draft)
+    self.draft = nil
+  }
+
+  private var profileName: some View {
+    HStack(spacing: 6) {
+      if draft != nil {
         TextField("Profile name", text: Binding(
           get: { draft ?? profile.name }, set: { draft = String($0.prefix(40)) }
         ))
-        Text("\(profile.id.prefix(6)) · v\(profile.version) · \(status)")
-          .foregroundStyle(.secondary).font(.caption)
+        .labelsHidden()
+        .textFieldStyle(.roundedBorder)
+        .frame(maxWidth: 220)
+        .focused($nameFocused)
+        .onAppear { nameFocused = true }
+        .onSubmit(saveName)
+        .onExitCommand { draft = nil }
+        Button("Cancel") { draft = nil }
+        Button("Save", action: saveName).buttonStyle(.borderedProminent)
+      } else {
+        Text(profile.name).fontWeight(.medium).lineLimit(1).help(profile.name)
+        Button("Rename \(profile.name)", systemImage: "pencil") { draft = profile.name }
+          .labelStyle(.iconOnly).buttonStyle(.borderless).help("Rename profile")
       }
-      if let draft {
-        Button("Save") {
-          model.manageChrome(profile, name: draft)
-          self.draft = nil
-        }
-      }
-      if profile.active > 0 { Button("Stop") { model.manageChrome(profile) } }
     }
   }
 
-  private var status: String {
-    if !profile.compatible { return "Check Chrome and Desktop updates" }
-    return profile.active == 0 ? "Connected" : "\(profile.active) running"
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      HStack {
+        profileName
+        Spacer()
+        if profile.compatible && profile.active == 0 {
+          Label {
+            Text("Connected")
+          } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+          }
+        } else {
+          Text(profile.compatible ? "\(profile.active) running" : "Check Chrome and Desktop updates")
+            .foregroundStyle(.secondary)
+        }
+        if profile.active > 0 { Button("Stop") { model.manageChrome(profile) } }
+      }
+      .frame(minHeight: 24)
+      Text("\(profile.id.prefix(6)) · v\(profile.version)")
+        .foregroundStyle(.secondary).font(.caption)
+    }
   }
 }
 

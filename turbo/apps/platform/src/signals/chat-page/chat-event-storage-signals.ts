@@ -205,6 +205,7 @@ function createResponseFeedbackHistory(
   return { newResponseRunIds$, captureLocalInputs$, captureInitialHistory$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.persistentChatEvents$
 function createChatEventBuffers(threadId: string) {
   const persistentChatEvents$ = state<PersistedChatEvent[]>([]);
   const feedbackHistory = createResponseFeedbackHistory(persistentChatEvents$);
@@ -297,6 +298,7 @@ function createChatEventBuffers(threadId: string) {
   };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.persistentChatEvents$
 export function createChatEventStorageSignals({
   threadId,
 }: {

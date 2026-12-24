@@ -43,6 +43,10 @@ The target shape is:
    factory when the owning graph connects them during graph construction.
    Keep command nodes, accessors and database handles out of parameters.
 
+Keep writable state inside the owning graph. The shared
+[function result rule](../app/platform-ccstate.md#writable-state-in-function-results)
+also applies to API factories, methods, and callbacks.
+
 ## Node Roles
 
 | Node               | Use for                                                                                                         | Do not use for                                                                        |

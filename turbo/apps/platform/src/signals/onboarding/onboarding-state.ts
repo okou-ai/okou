@@ -8,11 +8,9 @@ import { command, computed, state } from "ccstate";
 import { i18n } from "../../i18n/index.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import {
-  createDraftSignals,
   uploadFileToStorage$,
   type AttachmentFileInfo,
 } from "../okou-page/chat-draft.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { locale$ } from "../locale.ts";
 import { pastedTextFile$ } from "../pasted-text.ts";
 import { defaultOnboardingOutputFormat } from "./onboarding-default-output-format.ts";
@@ -102,13 +100,6 @@ export const onboardingPastedFileUploads$ = computed((get) => {
       }),
     };
   });
-});
-
-// The first request must not replace the member's saved workspace composer.
-export const onboardingRequestDraft$ = computed((get) => {
-  get(pageVersion$);
-  get(authenticatedSessionKey$);
-  return createDraftSignals();
 });
 
 const uploadOnboardingPastedFile$ = command(

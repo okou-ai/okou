@@ -71,6 +71,7 @@ async function withRecordingFailureToast<T>(
   throw result.error;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.ownedRecording$
 function createVoiceDraftData(draftTarget: string) {
   const keyFor = (identity: { userId: string; orgId: string }) => {
     return JSON.stringify([identity.userId, identity.orgId, draftTarget]);
@@ -338,6 +339,7 @@ function createVoiceDraftMutations(
   return { start$, finish$, discard$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingAction$
 function createVoiceActionBindings(
   data: VoiceDraftData,
   mutations: ReturnType<typeof createVoiceDraftMutations>,
@@ -431,6 +433,7 @@ function createVoiceActionBindings(
   return { owner$, pendingAction$, setup$, run$, setRootRef$, toggle$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingAction$
 export function createComposerVoiceInputSignals(
   deliverText$: DeliverVoiceInputCommand,
   deliverClip$: DeliverVoiceInputCommand,

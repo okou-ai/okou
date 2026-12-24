@@ -102,6 +102,7 @@
         "sendMessage": "Send message",
         "setIcon": "Set icon (Ctrl+Shift+1-9)",
         "showShortcuts": "Show shortcuts",
+        "togglePanel": "Toggle right panel",
         "togglePin": "Pin / unpin chat",
         "toggleSidebar": "Toggle sidebar"
       },

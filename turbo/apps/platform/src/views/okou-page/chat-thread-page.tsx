@@ -175,6 +175,7 @@ import type {
 } from "@okouai/api-contracts/contracts/workflows";
 import type { V2ModelsResponse } from "@okouai/api-contracts/contracts/models";
 import {
+  findUserModel,
   userModelDisplayName,
   userModelShortName,
   userModels$,
@@ -376,6 +377,8 @@ import {
 } from "./chat-response-feedback.tsx";
 import { formatSubscriptionUsageReset } from "./subscription-usage-format.ts";
 import { AvatarFromUrl } from "./sidebar-shared.tsx";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { MyOkouAvatarButton } from "./my-okou-avatar-button.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import {
@@ -2466,6 +2469,7 @@ function ActiveRunModelNotice({
   return <RunSectionDividerRow label={label} announce />;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.hiddenEvents[].userMessageRenderDocument.voicePlayer.elapsed$
 function createRunWorkSectionControl(
   section: RunWorkSection | null,
   runId: string | undefined,
@@ -2723,43 +2727,56 @@ function modelChangeLabel(
         });
 }
 
-function ModelWorkDuration({
+const RUN_MODEL_ICONS = Object.freeze({
+  claude: settingsIcon("anthropic"),
+  codex: settingsIcon("openai"),
+  antigravity: settingsIcon("gemini"),
+});
+
+function ModelWorkSectionRow({
   model,
-  duration,
-  working,
+  section,
 }: {
   model: string;
-  duration: string;
-  working: boolean;
+  section: RunWorkSectionControl;
 }) {
-  const { t } = useTranslation();
   const models = useLastResolved(userModels$);
-  return t(
-    ($) => {
-      return working ? $.chat.run.modelWorkingFor : $.chat.run.modelWorkedFor;
-    },
-    { model: userModelShortName(models, model), duration },
+  const entry = findUserModel(models, model);
+  return (
+    <RunWorkSectionRow
+      {...section}
+      modelName={userModelShortName(models, model)}
+      modelIcon={
+        entry && entry.provider !== "built-in" ? (
+          <span role="img" aria-label={entry.name} className="inline-flex">
+            <ConnectorIcon icon={RUN_MODEL_ICONS[entry.provider]} size={16} />
+          </span>
+        ) : undefined
+      }
+    />
   );
 }
 
 function RunWorkSectionRow({
-  model,
+  modelName,
+  modelIcon,
   startTime,
   endTime,
   stepCount,
   expanded,
   onToggle,
 }: RunWorkSectionControl & {
-  model: string | undefined;
+  modelName?: string;
+  modelIcon?: ReactNode;
 }) {
   const collapsible = stepCount > 0;
-  const showModel = model !== undefined;
+  const showModel = modelName !== undefined;
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
   const content = (
     <>
       <span className={CHAT_THREAD_RESPONSE_LEADING_ICON_CLASS}>
-        <Hourglass aria-hidden />
+        {modelIcon ?? <Hourglass aria-hidden />}
       </span>
       <span
         className={cn(
@@ -2781,12 +2798,13 @@ function RunWorkSectionRow({
             );
             const working = endTime === undefined;
             if (showModel) {
-              return (
-                <ModelWorkDuration
-                  model={model}
-                  duration={duration}
-                  working={working}
-                />
+              return t(
+                ($) => {
+                  return working
+                    ? $.chat.run.modelWorkingFor
+                    : $.chat.run.modelWorkedFor;
+                },
+                { model: modelName, duration },
               );
             }
             return t(
@@ -2852,7 +2870,7 @@ function RunWorkSectionRow({
           onClick={onToggle}
           data-chat-run-work-range
           // The hover surface needs an inset on the side its glyph starts on,
-          // otherwise the hourglass sits flush against the left edge while the
+          // otherwise the icon sits flush against the left edge while the
           // chevron keeps `pr-1`. The negative margin spends that inset on the
           // overhang, so the glyph still starts on the response column.
           className={cn(className, "h-auto p-0 pl-1.5 pr-1 -ml-1.5")}
@@ -6694,14 +6712,11 @@ function AssistantMessages({
   });
 }
 
-function useReplyPresentation(group: ChatEventGroup) {
+function useReplyPresentation() {
   const switches = useLastResolved(featureSwitches$);
   return {
     avatarPending: switches === undefined,
     nameLine: switches?.[FeatureSwitchKey.ChatReplyNameLine] === true,
-    model: switches?.[FeatureSwitchKey.ChatReplyModelAvatar]
-      ? group.runModel
-      : undefined,
   };
 }
 
@@ -6762,7 +6777,11 @@ function RunWorkSectionContent({
   section,
   main,
 }: RunWorkSectionProps) {
-  const { model } = useReplyPresentation(group);
+  const model = useLastResolved(featureSwitches$)?.[
+    FeatureSwitchKey.ChatReplyModelAvatar
+  ]
+    ? group.runModel
+    : undefined;
   const showHistory =
     (section.expanded || section.stepCount === 0) &&
     section.hiddenEvents.length > 0;
@@ -6772,7 +6791,11 @@ function RunWorkSectionContent({
         data-chat-run-work-history
         className={CHAT_THREAD_RESPONSE_COMPACT_STACK_CLASS}
       >
-        <RunWorkSectionRow {...section} model={model} />
+        {model !== undefined ? (
+          <ModelWorkSectionRow model={model} section={section} />
+        ) : (
+          <RunWorkSectionRow {...section} />
+        )}
         {showHistory ? (
           <div
             data-chat-run-work-history-list
@@ -6857,7 +6880,7 @@ function AssistantGroupLayout({
 }) {
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, model, avatarPending } = useReplyPresentation(group);
+  const { nameLine, avatarPending } = useReplyPresentation();
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -6912,7 +6935,6 @@ function AssistantGroupLayout({
           />
         ) : (
           <MyOkouAvatarButton
-            model={model}
             size={36}
             animated={animateAvatar}
             className="size-7 @[900px]:size-9"

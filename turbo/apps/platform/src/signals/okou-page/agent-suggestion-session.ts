@@ -18,7 +18,6 @@ import { accept } from "../../lib/accept.ts";
 
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
 import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
@@ -26,6 +25,7 @@ import { createDraftSignals } from "./chat-draft.ts";
 import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
+  setActiveSuggestionImpression$,
   createForYouReadRef,
   forYouPageSummary$,
   forYouFeedVersion$,
@@ -43,8 +43,7 @@ type SuggestionMutation =
 function createSuggestionImpression(item: Suggestion) {
   // The mounted card and its actions share one impression.
   const show$ = command(({ get, set }) => {
-    const activeImpression$ = get(activeSuggestionImpression$);
-    const previous = get(activeImpression$);
+    const previous = get(activeSuggestionImpression$);
     if (previous?.suggestion_id === item.id) {
       return previous;
     }
@@ -55,7 +54,7 @@ function createSuggestionImpression(item: Suggestion) {
     const ids = item.content.options.map((option) => {
       return option.id;
     });
-    set(activeImpression$, impression);
+    set(setActiveSuggestionImpression$, impression);
     captureSuggestionCard({
       eventName: "suggestion_card_shown",
       properties: { ...impression, option_ids: ids, option_count: ids.length },
@@ -65,6 +64,7 @@ function createSuggestionImpression(item: Suggestion) {
   return { show$, readOnRef$: createForYouReadRef(item.id, show$) };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
 function createSuggestionEntry(
   item: Suggestion,
   processedItemIds$: State<readonly string[]>,
@@ -224,12 +224,15 @@ export interface SuggestionDirectionSession {
 export type ForYouEntry =
   AgentSuggestionEntry | ReturnType<typeof createPlatformEventEntry>;
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.refreshed$
 function createFeedPage(
   apiClient: ApiClientFactory,
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   entryFor: (item: ActiveFeedItem) => ForYouEntry,
   target: string | null,
 ) {
   const client = apiClient(feedContract);
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].unavailable$
   async function read(signal?: AbortSignal) {
     const result = await accept(
       client.list({ query: { creditExpiry: "1" }, fetchOptions: { signal } }),
@@ -249,11 +252,9 @@ function createFeedPage(
     return cards.map(entryFor);
   }
   const readImmediately$ = state(Boolean(target));
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>[].unavailable$
   const list$ = computed(async (get) => {
-    if (
-      !get(readImmediately$) &&
-      !(await get(get(forYouPageSummary$)))?.firstItem
-    ) {
+    if (!get(readImmediately$) && !(await get(forYouPageSummary$))?.firstItem) {
       return undefined;
     }
     return read();
@@ -276,6 +277,7 @@ function createFeedPage(
   return { list$, refreshed$, request$, reload$, readImmediately$ };
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.initialPreview$
 function createSuggestionSession() {
   const initialPreview$ = state<ForYouEntry | null | undefined>(undefined);
   const direction$ = state<SuggestionDirectionSession | null>(null);
@@ -286,6 +288,7 @@ function createSuggestionSession() {
   // Like sidebar thread signals, the preview and the page share item signals.
   // Never replace a draft or a signed action with a newer server revision.
   const entries = new Map<string, ForYouEntry>();
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   function entryFor(item: ActiveFeedItem): ForYouEntry {
     const existing = entries.get(item.id);
     if (existing && existing.item.updatedAt === item.updatedAt) {
@@ -309,6 +312,7 @@ function createSuggestionSession() {
     return entry;
   }
 
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.unavailable$
   function previewFor(
     firstItem: ActiveFeedItem | null | undefined,
     target: string | null,
@@ -321,6 +325,7 @@ function createSuggestionSession() {
 
   // Each delivery owns one lazy page query. Reading a card refreshes the
   // summary badge but must not restart a pending list or replace its result.
+  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.refreshed$
   const page$ = computed((get) => {
     get(forYouFeedVersion$);
     const target = get(searchParams$).get("suggestion");
@@ -337,14 +342,34 @@ function createSuggestionSession() {
   };
 }
 
+const visit$ = state<{
+  owner: string | null;
+  session: ReturnType<typeof createSuggestionSession>;
+} | null>(null);
+export const startSuggestionSession$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const session = createSuggestionSession();
+    set(visit$, { owner: get(authenticatedSessionKey$), session });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(visit$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.initialPreview$
 export const suggestionSession$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(pageVersion$);
-  return createSuggestionSession();
+  const visit = get(visit$);
+  return visit?.owner === get(authenticatedSessionKey$) ? visit.session : null;
 });
 export const forYouReflection$ = computed(async (get) => {
-  get(suggestionSession$);
-  if (!(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]) {
+  if (
+    !get(suggestionSession$) ||
+    !(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]
+  ) {
     return null;
   }
   const client = get(apiClient$)(feedContract);
@@ -355,10 +380,28 @@ export const forYouReflection$ = computed(async (get) => {
 });
 
 export const suggestionDirectionSession$ = computed((get) => {
-  return get(suggestionSession$).direction$;
+  const session = get(suggestionSession$);
+  const current = session && get(session.direction$);
+  if (!current) {
+    return null;
+  }
+  return {
+    itemId: current.entry.item.id,
+    isCurrent(candidate: SuggestionDirectionSession) {
+      return current === candidate;
+    },
+  };
 });
+export const setSuggestionDirectionSession$ = command(
+  ({ get, set }, direction: SuggestionDirectionSession | null) => {
+    const session = get(suggestionSession$);
+    if (session) {
+      set(session.direction$, direction);
+    }
+  },
+);
 export const suggestionDirectionItemId$ = computed((get) => {
-  return get(get(suggestionDirectionSession$))?.entry.item.id ?? null;
+  return get(suggestionDirectionSession$)?.itemId ?? null;
 });
 
 export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
@@ -369,7 +412,10 @@ export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
 
 export const reloadSuggestionSession$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    return set(get(get(suggestionSession$).page$).reload$, signal);
+    const session = get(suggestionSession$);
+    return session
+      ? set(get(session.page$).reload$, signal)
+      : Promise.resolve();
   },
 );
 
@@ -423,11 +469,14 @@ export const settleAgentSuggestion$ = command(
       return;
     }
     const session = get(suggestionSession$);
-    const impression$ = get(activeSuggestionImpression$);
-    if (get(impression$)?.suggestion_id === entry.item.id) {
-      set(impression$, null);
+    if (!session) {
+      return;
+    }
+    if (get(activeSuggestionImpression$)?.suggestion_id === entry.item.id) {
+      set(setActiveSuggestionImpression$, null);
     }
     set(entry.hide$);
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
     set(session.restored$, (entries) => {
       return entries.filter((candidate) => {
         return candidate !== entry;
@@ -446,9 +495,13 @@ export const settleAgentSuggestion$ = command(
 export const linkAgentSuggestionThread$ = command(
   ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     const outcome: SuggestionOutcome = { type: "sent", threadId };
     set(
       session.settled$,
+      // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.entry.unavailable$
       get(session.settled$).map((candidate) => {
         return candidate.entry === entry ? { entry, outcome } : candidate;
       }),
@@ -460,6 +513,9 @@ export const linkAgentSuggestionThread$ = command(
 export const restoreAgentSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     if (
       !get(session.settled$).some((candidate) => {
         return candidate.entry === entry;
@@ -472,6 +528,7 @@ export const restoreAgentSuggestion$ = command(
         return id !== entry.item.id;
       });
     });
+    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[].unavailable$
     set(session.restored$, (entries) => {
       return [...entries, entry];
     });
@@ -498,6 +555,9 @@ function settledFeedback(
 export const closeSettledSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     set(
       session.settled$,
       get(session.settled$).filter((candidate) => {
@@ -557,10 +617,8 @@ const undoSuggestionFeedback$ = command(
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
-    const feedback = settledFeedback(
-      get(get(suggestionSession$).settled$),
-      entry,
-    );
+    const session = get(suggestionSession$);
+    const feedback = session && settledFeedback(get(session.settled$), entry);
     if (!feedback) {
       return;
     }
@@ -592,6 +650,9 @@ export const submitSuggestionFeedbackWithUndo$ = command(
     signal: AbortSignal,
   ) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     await set(submitAgentSuggestionFeedback$, entry, kind, signal);
     signal.throwIfAborted();
     if (

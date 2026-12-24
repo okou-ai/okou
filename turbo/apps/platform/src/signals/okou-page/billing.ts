@@ -182,6 +182,7 @@ export interface AutoRechargeDraft {
   readonly amount?: string;
 }
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const internalAutoRechargeDraft$ = computed((get) => {
   get(authenticatedSessionKey$);
   return state<AutoRechargeDraft>({});

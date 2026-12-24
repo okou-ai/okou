@@ -76,13 +76,13 @@ configured preview host. Never bundle the value or pass it in arguments.
 1. Install Desktop in Applications, sign in, grant Screen Recording and
    Accessibility, and go online. The `okouChromeExtension` beta is on by
    default in staff workspaces. In other workspaces, enable it in Lab.
-2. In Desktop, open **Settings → Chrome → Install Chrome Extension**. Finder
-   selects the bundled `ChromeExtension` folder. Leave it in place.
-3. In the Chrome profile you want to connect, open `chrome://extensions`,
-   turn on **Developer mode** and click **Load unpacked**. Drag the selected
-   folder from Finder into the folder chooser and confirm the selection.
-4. Check for **Connected** in Desktop. To add another regular Chrome profile,
-   choose **Connect Another Profile** and repeat the Chrome steps in that profile.
+2. Open **Settings → Chrome → Install…**. In the floating guide, click
+   **Copy address** and paste it into the Chrome profile you want to connect.
+3. Press Return, turn on **Developer mode**, then click **Load unpacked**.
+   With the folder picker open, click **Show in Finder** in the guide.
+4. Drag the selected `ChromeExtension` folder into the picker and click **Open**.
+   Leave the folder in place. The guide shows the new profile when it connects.
+   Use **Add profile…** in Settings to repeat setup in another Chrome profile.
 
 Keep **Developer mode** on. After Desktop updates, the unpacked extension
 checks for a newer version while idle. It waits for tasks to finish or expire

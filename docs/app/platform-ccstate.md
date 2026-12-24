@@ -24,6 +24,38 @@ change. When a state value is itself a function, write
 `set(cleanup$, () => cleanupFn)`. Passing `cleanupFn` directly invokes it as
 an updater.
 
+### Writable state in function results
+
+Keep writable `State<T>` inside its owner. This applies to private helpers,
+methods, callbacks, and signal factories. Return values, computed reads and
+commands that perform domain actions. Preserve the original scope and reset
+conditions when moving writes behind commands.
+
+```ts
+function createCounter() {
+  const count$ = state(0);
+  return {
+    value$: computed((get) => get(count$)),
+    increment$: command(({ set }) => {
+      set(count$, (n) => n + 1);
+    }),
+  };
+}
+```
+
+Run `pnpm lint:state-returns` from the Platform or API package. The dedicated
+`ccstate/no-state-return` pass uses the TypeScript project without the per-file
+ESLint cache. It follows inferred and annotated results through promises,
+fields, collections and further calls. A diagnostic such as
+`return.load()<Promise>.draft$` identifies one path to a writable signal.
+An argument accepting a State does not itself put that State in the result.
+
+The 2026-12-24 Platform inventory is temporary and must reach zero. Each
+`ccstate/no-state-return legacy` comment identifies one return path on the
+next line. Delete the comment when removing that exposure. The checker rejects
+unused markers and CI rejects additions against the merge base. Do not copy
+an existing marker to another function.
+
 ## Requests
 
 - Application API calls use `apiClient$`, an existing typed contract, `accept`,

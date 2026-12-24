@@ -20,7 +20,6 @@ import {
 import { triggerBlobDownload } from "../views/okou-page/attachment-url.ts";
 import { i18n } from "../i18n/index.ts";
 import { apiClient$ } from "./api-client.ts";
-import { pageVersion$ } from "./page-signal.ts";
 import { uploadArtifactToGoogleDrive$ } from "./chat-page/artifact-google-drive-sync.ts";
 import {
   cancelBuiltinConnectorConnection$,
@@ -29,16 +28,13 @@ import {
 } from "./okou-page/settings/connectors.ts";
 
 interface UploadedTable {
+  readonly view: AbortSignal;
   readonly content: string;
   readonly artifactId: string;
 }
 
-// Weak keys follow parsed-table lifetimes; navigation drops the page cache.
-// Save retries and the two Google destinations reuse the same immutable bytes.
-const uploadedTables$ = computed((get) => {
-  get(pageVersion$);
-  return new WeakMap<Element, UploadedTable>();
-});
+// Only reuse an upload from this view and the same parsed table.
+const uploadedTables$ = state<WeakMap<Element, UploadedTable> | null>(null);
 
 const uploadTable$ = command(
   async ({ get }, workbook: Blob, filename: string, signal: AbortSignal) => {
@@ -164,18 +160,14 @@ const saveTableFile$ = command(
   },
 );
 
-const pageTableConnection$ = computed((get) => {
-  get(pageVersion$);
-  return state<TableGoogleConnection | null>(null);
-});
+const connection$ = state<TableGoogleConnection | null>(null);
 
 export const markdownTableConnection$ = computed((get) => {
-  return get(get(pageTableConnection$));
+  return get(connection$);
 });
 
 export const closeMarkdownTableConnection$ = command(
   ({ get, set }, request: TableGoogleConnection, connecting: boolean) => {
-    const connection$ = get(pageTableConnection$);
     if (get(connection$) !== request) {
       return;
     }
@@ -189,7 +181,6 @@ export const closeMarkdownTableConnection$ = command(
 // The dialog's Connect click owns the fresh user gesture needed by Safari.
 export const connectMarkdownTable$ = command(
   async ({ get, set }, request: TableGoogleConnection, signal: AbortSignal) => {
-    const connection$ = get(pageTableConnection$);
     if (get(connection$) !== request) {
       return;
     }
@@ -239,7 +230,6 @@ const offerTableConnection$ = command(
     previous: TableGoogleConnection | null,
     signal: AbortSignal,
   ) => {
-    const connection$ = get(pageTableConnection$);
     const catalog = await accept(
       get(apiClient$)(connectorCatalogContract).get({
         params: { connectorSlug: "google-drive" },
@@ -262,11 +252,21 @@ const offerTableConnection$ = command(
     }
     // Uploads and metadata requests can outlive browser user activation.
     // Ask for a fresh Connect click before opening provider authorization.
-    set(connection$, {
+    const connection = {
       ...request,
       connector: catalog.body.connector,
       method,
-    });
+    };
+    set(connection$, connection);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(connection$) === connection) {
+          set(connection$, null);
+        }
+      },
+      { once: true },
+    );
   },
 );
 
@@ -335,7 +335,6 @@ export const exportMarkdownTable$ = command(
       triggerBlobDownload(workbook, filename, signal);
       return;
     }
-    const cache = get(uploadedTables$);
     if (!threadId) {
       toast.error(
         i18n.t(($) => {
@@ -344,14 +343,19 @@ export const exportMarkdownTable$ = command(
       );
       return;
     }
+    let cache = get(uploadedTables$);
+    if (!cache) {
+      cache = new WeakMap();
+      set(uploadedTables$, cache);
+    }
     const content = JSON.stringify(rows);
     const previous = cache.get(table);
     const artifactId =
-      previous?.content === content
+      previous?.view === signal && previous.content === content
         ? previous.artifactId
         : await set(uploadTable$, workbook, filename, signal);
     signal.throwIfAborted();
-    cache.set(table, { content, artifactId });
+    cache.set(table, { view: signal, content, artifactId });
     await set(
       saveTableToGoogle$,
       { table, artifactId, filename, threadId, mode },

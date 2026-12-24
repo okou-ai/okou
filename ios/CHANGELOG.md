@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.6](https://github.com/okou-ai/okou/compare/ios-v0.129.5...ios-v0.129.6) (2026-12-24)
+
+
+### Performance Improvements
+
+* **ios:** clear unread indicators when the latest reply is displayed ([#59159](https://github.com/okou-ai/okou/issues/59159)) ([771617b](https://github.com/okou-ai/okou/commit/771617b7d11e6fe52dba927da88519bc9227826d)) [#59156](https://github.com/okou-ai/okou/issues/59156)
+
 ## [0.129.5](https://github.com/okou-ai/okou/compare/ios-v0.129.4...ios-v0.129.5) (2026-12-24)
 
 

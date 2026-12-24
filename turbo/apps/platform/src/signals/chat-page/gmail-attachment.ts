@@ -22,6 +22,7 @@ export interface GmailAttachmentDescriptor extends GmailAttachmentRequest {
 
 type Status = "ready" | "busy" | "submitted" | "closed";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
 function createGmailAttachmentRequest(
   { threadId, sourceEventId, originalUrl }: GmailAttachmentDescriptor,
   receipts$: CardInputReceipts,

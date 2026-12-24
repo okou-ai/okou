@@ -29,6 +29,7 @@ const EMPTY_DELETION_THREADS: readonly EventDrivenChatThread[] = Object.freeze(
   [],
 );
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.confirmation$
 const deletionSession$ = computed((get) => {
   const dialog = get(projectDialogSession$);
   return {

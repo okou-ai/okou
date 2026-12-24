@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_templates">Templat</string>
+    <string name="composer_template_search">Cari templat</string>
+    <string name="composer_template_empty">Tidak ada templat yang tersedia</string>
+    <string name="composer_template_no_match">Tidak ada templat yang cocok</string>
+    <string name="composer_template_builtin">Bawaan</string>
+    <string name="composer_template_workspace">Ruang kerja</string>
+    <string name="composer_template_document">Dokumen</string>
+    <string name="composer_template_illustration">Ilustrasi</string>
+    <string name="composer_template_theme">Tema warna</string>
+    <string name="composer_template_insert">Sisipkan templat</string>
+    <string name="composer_template_builtin_failed">Tidak dapat memuat templat bawaan</string>
+    <string name="composer_template_workspace_failed">Tidak dapat memuat templat ruang kerja</string>
+    <string name="composer_template_unavailable">Templat tidak tersedia</string>
+    <string name="composer_template_insert_failed">Tidak dapat menyisipkan di sini. Pilih posisi lain di draf.</string>
+</resources>

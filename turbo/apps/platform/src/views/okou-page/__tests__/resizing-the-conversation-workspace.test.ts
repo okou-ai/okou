@@ -7,16 +7,14 @@ import { fileArtifactDetail } from "./chat-navigation-artifact-test-helpers.ts";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
-import {
-  setupPage,
-  queryAllByRoleFast,
-} from "../../../__tests__/page-helper.ts";
+import { setupPage } from "../../../__tests__/page-helper.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import {
   createTestRuntime,
   testContext,
 } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  findNamedMenuItem,
   mockAttachmentChat,
   ATTACHMENT_THREAD_ID,
 } from "./chat-attachment-test-helpers.ts";
@@ -76,15 +74,12 @@ async function workspace(width: number) {
   });
   await setupPage({ context: runtime, path: "/chats/" + ATTACHMENT_THREAD_ID });
   const user = userEvent.setup({ delay: null });
-  await user.click(await findFastControl("button", "More actions"));
-  const entry = await waitFor(() => {
-    const el = queryAllByRoleFast("menuitemradio").find((candidate) => {
-      return candidate.textContent?.includes("Open browser");
-    });
-    expect(el).toBeDefined();
-    return el!;
-  });
-  await user.click(entry);
+  async function openPanel(action: string) {
+    await user.click(await findFastControl("button", "More actions"));
+    const menu = await screen.findByRole("menu");
+    await user.click(await findNamedMenuItem(action, menu));
+  }
+  await openPanel("Open browser");
   const panel = await screen.findByRole("separator", {
       name: "Resize sidebar",
     }),
@@ -99,6 +94,7 @@ async function workspace(width: number) {
     panel,
     list,
     user,
+    openPanel,
     share: () => {
       return frame.style.getPropertyValue("--chat-thread-sidebar-width");
     },
@@ -174,16 +170,24 @@ test("unified-chat-workspace-001 Keyboard changes the visible workspace divider 
     return expect(share()).toContain("55%");
   });
 });
-test("unified-chat-workspace-002 Dragging the side divider sets a measured width and double-click restores its original share", async () => {
-  const { panel, user, share } = await workspace(1440);
+test("unified-chat-workspace-002 Switching panels preserves the default and dragged widths until double-click resets the divider", async () => {
+  const { panel, user, openPanel, share } = await workspace(1440);
   expect(share()).toContain("55%");
+  await openPanel("Automations");
+  await screen.findByRole("complementary", { name: "Automations" });
+  expect(share()).toContain("55%");
+
   capture(panel);
   pointer(panel, "pointerdown", 648);
   pointer(panel, "pointermove", 900);
   pointer(panel, "pointerup", 900);
   await waitFor(() => {
-    return expect(share()).toContain("540px");
+    expect(share()).toContain("540px");
   });
+
+  await openPanel("Open browser");
+  await screen.findByRole("complementary", { name: "Cloud browser" });
+  expect(share()).toContain("540px");
   await user.dblClick(panel);
   await waitFor(() => {
     return expect(share()).toContain("55%");

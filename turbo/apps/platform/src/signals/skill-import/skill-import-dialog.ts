@@ -8,6 +8,7 @@ import {
   type SkillImportProvider,
 } from "./skill-import.ts";
 
+// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.open$
 const dialog$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
