@@ -2,7 +2,7 @@
 
 This chapter specifies rich content rendering shared across conversation
 replies, [Markdown document previews](document-viewers.md#markdown-documents),
-and (where noted) [Personal Instructions](settings.md#personal-instructions).
+and (where noted) [Personal Instructions](../../../mobile/design/features/settings.md#personal-instructions).
 
 ## Markdown formatting
 
