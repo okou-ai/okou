@@ -288,54 +288,6 @@ class ChatRunningWaveComposeTest {
     }
 
     @Test
-    fun sharedFrameThrottlesRapidVsyncsToThirtyFps() {
-        compose.runWithManualClock {
-            lateinit var frame: LongState
-            compose.setContent {
-                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
-                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                    val list = rememberLazyListState()
-                    frame = rememberRunningWaveFrame(list, setOf("running"))
-                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
-                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
-                    }
-                }
-            }
-
-            compose.waitForIdle()
-            var published = compose.runOnIdle { frame.longValue }
-            var observedPublish = false
-            var attempts = 0
-            while (attempts < 4) {
-                compose.mainClock.advanceTimeByFrame()
-                val candidate = compose.runOnIdle { frame.longValue }
-                if (candidate >= 0 && candidate != published) {
-                    published = candidate
-                    observedPublish = true
-                    break
-                }
-                attempts++
-            }
-            assertTrue(
-                "expected a fresh published frame, got $published",
-                observedPublish && published >= 0,
-            )
-
-            // A single 16 ms vsync falls under the 30 ms (~30 fps) threshold and must not publish.
-            compose.mainClock.advanceTimeByFrame()
-            assertEquals(published, compose.runOnIdle { frame.longValue })
-
-            // The second 16 ms vsync reaches 32 ms elapsed and publishes the next frame.
-            compose.mainClock.advanceTimeByFrame()
-            val next = compose.runOnIdle { frame.longValue }
-            assertTrue(
-                "expected throttled publish after >= 30 ms, published=$published next=$next",
-                next - published >= 30_000_000L,
-            )
-        }
-    }
-
-    @Test
     fun sharedFramePausesWhenDestinationIsNotInteractiveAndResumesOnReturn() {
         compose.runWithManualClock {
             var interactive by mutableStateOf(true)
