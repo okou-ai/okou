@@ -8,9 +8,9 @@ import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.auth.workspaceChats
+import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
 import ai.okou.android.errorResponse
 import ai.okou.android.runChatApiTest
-import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -182,7 +182,8 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                         auth::get,
                         failure,
                         {},
-                        recovery,
+                        recovery.composerRecovery(),
+                        activeHistory.composerHistory(),
                         sendActions = list?.composerSendActions(),
                     )
                     .also {
@@ -983,7 +984,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     f.auth::get,
                     { throw it },
                     {},
-                    f.recovery,
+                    f.recovery.composerRecovery(),
+                    f.history.composerHistory(),
                 )
                 .also { f.owners.put("peer", it) }
         peer.open(target)

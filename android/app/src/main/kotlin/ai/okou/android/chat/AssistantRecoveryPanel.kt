@@ -11,7 +11,6 @@ import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
 import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.modelAccountRemainingLabel
 import ai.okou.android.settings.quotas
@@ -194,7 +193,7 @@ internal fun AssistantRecoveryPanel(
             attempt?.reset?.accountId == resolvedData.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
-            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
+            attempt.outcome != RecoveryResetOutcome.NOCREDIT
     val hasNewerLocalPending =
         entry.pending != null && entry.pending.eventId != attempt?.send?.clientEventId
     val resetWithNewerMessage =
@@ -286,7 +285,7 @@ internal fun AssistantRecoveryPanel(
                     )
                 input.recoveryFailures[target.key] == read.selection ->
                     RecoveryNote(stringResource(R.string.recovery_failed), error = true)
-                attempt?.outcome == SubscriptionResetOutcome.NOCREDIT ->
+                attempt?.outcome == RecoveryResetOutcome.NOCREDIT ->
                     RecoveryNote(stringResource(R.string.recovery_no_credit), error = true)
             }
             if (showInlineActions)
@@ -387,7 +386,7 @@ internal fun recoveryResetEligible(
         attempt?.reset?.accountId == data.account?.id &&
             attempt?.reset != null &&
             attempt.outcome != null &&
-            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
+            attempt.outcome != RecoveryResetOutcome.NOCREDIT
     return !unknownReset && !confirmedReset
 }
 

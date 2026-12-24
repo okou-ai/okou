@@ -40,8 +40,9 @@ internal fun chromeProfileMentions(
     inputs: ComposerMentions?,
     input: ComposerTextEdit?,
 ): List<ComposerInlineMention> {
-    val switches = inputs?.chrome?.switches ?: return emptyList()
-    if (inputs.computers == null) return emptyList()
+    val chrome = inputs?.chrome ?: return emptyList()
+    val switches = chrome.switches
+    if (inputs.loadComputers == null || chrome.computers == null) return emptyList()
     val mentions =
         input?.content?.mentions?.filter { it.target is ComposerMentionTarget.Computer }.orEmpty()
     if (mentions.isEmpty()) return emptyList()
@@ -140,7 +141,7 @@ internal fun chromeProfileResult(
 
     LaunchedWhileInteractive(request) {
         inputs.invalidations.collect {
-            if (it.remoteDevices || it.resync) invalidated = true
+            if (it.refreshDevices) invalidated = true
         }
     }
     if (!matches(state)) return ChromeProfileResult(changed = true)
@@ -156,7 +157,7 @@ internal fun chromeProfileResult(
     var result by remember(request) { mutableStateOf(ChromeProfileResult()) }
     LaunchedWhileInteractive(request) {
         try {
-            val directory = checkNotNull(inputs.computers).listDevices()
+            val directory = checkNotNull(chrome.computers).listDevices()
             currentCoroutineContext().ensureActive()
             device = directory.firstOrNull { it.id == computer.deviceId }
             val host = device?.chromeHost(Clock.System.now())

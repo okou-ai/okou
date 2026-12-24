@@ -251,7 +251,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val skip = checkNotNull(state.attachmentSkip(home))
             assertEquals(listOf(failed.key), skip.attachments.map { it.key })
 
-            settleAfter { composer.send(home, options = null, skip = skip) }
+            settleAfter { composer.send(home, modelPolicy = null, skip = skip) }
             assertEquals("Oversized photo test", service.firstInputs.single().prompt)
         }
 

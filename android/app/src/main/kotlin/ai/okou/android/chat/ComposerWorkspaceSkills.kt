@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
 
 // Hints and descriptions belong to the picker only. Drafts keep the selected target.
 internal data class ComposerSkill(
@@ -27,28 +28,13 @@ internal sealed interface ComposerSkills {
 
 internal data class SkillProject(val id: String, val connectionId: String?, val path: String?)
 
-internal fun ConfirmedProject.skillProject() = SkillProject(id, connectionId, path)
+internal interface ComposerSkillWorkspaces {
+    fun observe(destination: MentionDestination): Flow<SkillProject?>
+
+    fun current(destination: MentionDestination): SkillProject?
+}
 
 internal data class SkillSuggestions(val project: SkillProject, val state: ComposerSkills?)
-
-// A cached Project may lack folder metadata. The skills endpoint determines availability.
-internal fun ChatListUiState.skillWorkspace(
-    target: ComposerTarget,
-    entry: ComposerEntry,
-): ConfirmedProject? {
-    val destination = entry.mentionDestination(target)
-    if (destination.unavailable) return null
-    val threadId = destination.threadId
-    val projectId =
-        if (threadId == null) destination.destination.projectId
-        else {
-            if (threadId in inFlightProjectMoves) return null
-            confirmedThreads.firstOrNull { it.id == threadId }?.projectId
-        }
-    if (projectId == null || projectList.isDeleting(projectId)) return null
-    // Archiving removes a new chat destination, but keeps existing conversations accessible.
-    return projects.firstOrNull { it.id == projectId && (threadId != null || it.archived != true) }
-}
 
 @Composable
 internal fun rememberComposerSkills(
@@ -58,11 +44,16 @@ internal fun rememberComposerSkills(
     slashStart: Int,
 ): SkillSuggestions? {
     val catalog = model.skillCatalog ?: return null
-    val context = model.skillContext ?: return null
+    val workspaces = model.skillWorkspaces ?: return null
     if (!rememberDestinationResumed()) return null
-    val chats by context.collectAsStateWithLifecycle()
-    val target = editor.target
-    val project = chats.skillWorkspace(target, entry)?.skillProject() ?: return null
+    val destination = entry.mentionDestination(editor.target)
+    val project =
+        key(workspaces, destination) {
+            val projectFlow = remember(workspaces, destination) { workspaces.observe(destination) }
+            val initialProject =
+                remember(workspaces, destination) { workspaces.current(destination) }
+            projectFlow.collectAsStateWithLifecycle(initialValue = initialProject).value
+        } ?: return null
     // A visit spans all edits of this token. Only the committed query changes the presentation.
     return key(catalog, editor, slashStart, project) {
         val results = remember { catalog.observe(project) }

@@ -6,7 +6,6 @@ import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
 import ai.okou.android.runStep
-import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settleAfter
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.TimeUnit
@@ -416,7 +415,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             assertEquals(1, f.remote.resets.size)
             assertTrue(f.remote.inputs.isEmpty())
             assertEquals(
-                SubscriptionResetOutcome.RESET,
+                RecoveryResetOutcome.RESET,
                 f.composer.uiState.value.entry(target).recovery!!.outcome,
             )
             assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])

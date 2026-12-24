@@ -83,24 +83,6 @@ internal data class ComposerMentionSource(
     }
 }
 
-internal fun composerMentionSource(
-    projects: List<ConfirmedProject>,
-    chats: List<ConfirmedChat>,
-): ComposerMentionSource =
-    ComposerMentionSource(
-        projects.mapNotNull {
-            ComposerMentionTarget.Project(it.id, it.name)
-                .takeIf(ComposerMentionTarget::isValidMention)
-        },
-        chats.mapNotNull {
-            val title = it.title?.takeIf { title -> title.isNotEmpty() }
-            if (it.hidden == true || title == null) null
-            else
-                ComposerMentionTarget.Chat(it.id, title)
-                    .takeIf(ComposerMentionTarget::isValidMention)
-        },
-    )
-
 internal data class MentionCandidate(
     val target: ComposerMentionTarget.Suggestion,
     val position: Int,

@@ -5,7 +5,6 @@ import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.remotedevices.WorkspaceFileMatch
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,9 +19,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.withContext
+
+data class ComposerWorkspaceFolder(val host: String, val root: String)
+
+data class ComposerWorkspaceFile(val path: String, val kind: String)
 
 fun interface WorkspaceFileSearch {
     suspend fun search(
@@ -30,13 +32,13 @@ fun interface WorkspaceFileSearch {
         root: String,
         query: String,
         checkOwner: suspend () -> Unit,
-    ): List<WorkspaceFileMatch>
+    ): List<ComposerWorkspaceFile>
 }
 
 internal class ComposerWorkspaceFiles(
-    val projectDetail: suspend (String) -> ConfirmedProject,
+    val resolveFolder: suspend (projectId: String) -> ComposerWorkspaceFolder?,
     val search: WorkspaceFileSearch,
-    val changes: Flow<ChatChanges>,
+    val invalidations: Flow<Unit>,
     val authorized: () -> Boolean,
     val onFailure: (Exception) -> Unit,
 ) {
@@ -53,7 +55,7 @@ internal data class WorkspaceMentions(
     val current: () -> Boolean = { false },
 )
 
-private class WorkspaceFolder(val host: String, val root: String)
+private class WorkspaceFolderVisit(val folder: ComposerWorkspaceFolder)
 
 private val pendingSearch = WorkspaceMentions(status = R.string.chat_search_loading)
 private val searching = WorkspaceMentions(status = R.string.composer_paths_searching)
@@ -78,31 +80,25 @@ internal fun workspaceMentions(
 
     // A cached inline snapshot can predate support for the Project's connection and root.
     // Resolve once for this token, independently of subsequent keystrokes.
-    val visit = remember(editor, projectId, start) { mutableStateOf<WorkspaceFolder?>(null) }
+    val visit = remember(editor, projectId, start) { mutableStateOf<WorkspaceFolderVisit?>(null) }
     var discovery by remember(visit) { mutableStateOf(pendingSearch) }
     LaunchedWhileInteractive(visit) {
-        source.changes
-            .filter { it.remoteDevices || it.resync }
-            .onStart { emit(ChatChanges()) }
+        source.invalidations
+            .onStart { emit(Unit) }
             .collectLatest {
                 visit.value = null
                 discovery = pendingSearch
                 try {
-                    val project =
-                        readWithBoundedRetry(source.authorized) { source.projectDetail(projectId) }
+                    val folder =
+                        readWithBoundedRetry(source.authorized) { source.resolveFolder(projectId) }
                     currentCoroutineContext().ensureActive()
-                    val host = project.connectionId
-                    val root = project.path
                     if (
                         source.authorized() &&
-                            project.id == projectId &&
-                            project.archived != true &&
-                            host != null &&
-                            isStrictUuid(host) &&
-                            root != null &&
-                            root.startsWith('/')
+                            folder != null &&
+                            isStrictUuid(folder.host) &&
+                            folder.root.startsWith('/')
                     ) {
-                        visit.value = WorkspaceFolder(host, root)
+                        visit.value = WorkspaceFolderVisit(folder)
                     } else {
                         discovery = WorkspaceMentions()
                     }
@@ -111,17 +107,18 @@ internal fun workspaceMentions(
                 }
             }
     }
-    val folder = visit.value ?: return discovery
+    val currentVisit = visit.value ?: return discovery
+    val folder = currentVisit.folder
     if (query == null) return pendingSearch
     val latestQuery by rememberUpdatedState(query)
-    var rows by remember(folder, query) { mutableStateOf(searching) }
+    var rows by remember(currentVisit, query) { mutableStateOf(searching) }
     fun current(): Boolean =
         source.authorized() &&
-            visit.value === folder &&
+            visit.value === currentVisit &&
             latestQuery == query &&
             editor.model.uiState.value.entry(editor.target).workspaceProject(editor.target) ==
                 projectId
-    LaunchedWhileInteractive(folder, query) {
+    LaunchedWhileInteractive(currentVisit, query) {
         delay(200)
         if (!current()) return@LaunchedWhileInteractive
         try {

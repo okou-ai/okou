@@ -763,7 +763,8 @@ internal fun ChatComposerField(
         haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
-        if (submitInPlace == null) editor.send(target, defaultModel?.state?.value?.options, skip)
+        if (submitInPlace == null)
+            editor.send(target, defaultModel?.state?.value?.options?.asDraftModelPolicy(), skip)
         else submitInPlace(skip)
         return true
     }
