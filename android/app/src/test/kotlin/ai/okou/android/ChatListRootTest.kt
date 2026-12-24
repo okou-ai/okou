@@ -2425,15 +2425,14 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"See "},{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Planning"}]}}""",
             ),
         )
-        startList()
-        openPersonalChat()
+        startPersonalChat()
         val link = awaitInlineLink("Chat Planning")
         val editor = messageInput()
         editor.performTextInput("Keep my draft")
         val paragraph = text("See Chat Planning")
         val before = paragraph.bounds()
         link.focusAndPress(Key.Enter)
-        waitOne(hasText("Project chat") and !inTag("chat_list"))
+        waitExists(hasText("Project chat") and !inTag("chat_list"))
         clickBack()
         waitAnyText("Keep my draft")
         editor.assertTextContains("Keep my draft")

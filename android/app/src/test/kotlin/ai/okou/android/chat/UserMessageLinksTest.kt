@@ -7,7 +7,6 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import ai.okou.android.setOkouContent
@@ -28,7 +27,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class UserMessageLinksTest : ActivityComposeFixture() {
     private val opened = mutableListOf<ConversationLink>()
@@ -66,7 +65,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
                 ConversationMessageRow(message, userActions = actions)
             }
         }
-        val paragraph = text(label, useUnmergedTree = true)
+        val paragraph = unmergedText(label)
         fun tap(offset: (String) -> Int) {
             val layout = paragraph.textLayoutResult()
             val point = layout.getBoundingBox(offset(layout.layoutInput.text.text)).center
@@ -108,7 +107,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
                 ConversationMessageRow(entry, userActions = actions)
             }
         }
-        val paragraph = text("Computer www.example.org · Work", useUnmergedTree = true)
+        val paragraph = unmergedText("Computer www.example.org · Work")
         val spoken = paragraph.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         val link =
             spoken.getLinkAnnotations(0, spoken.length).single().item as LinkAnnotation.Clickable
@@ -147,7 +146,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
                 ConversationMessageRow(entry, userActions = actions)
             }
         }
-        val paragraph = text(sentence, useUnmergedTree = true)
+        val paragraph = unmergedText(sentence)
         val layout = paragraph.textLayoutResult()
         val body = paragraph.fetchSemanticsNode().config[SemanticsProperties.Text].first()
         assertEquals(sentence, body.text)
