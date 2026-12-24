@@ -110,7 +110,13 @@ class CaptureScenario {
                             Surface(modifier = Modifier.fillMaxSize()) {
                                 Column(
                                     Modifier.systemBarsPadding()
-                                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                                        // Keep the full portrait and the caption on this short
+                                        // phone.
+                                        .padding(
+                                            horizontal =
+                                                if (page.value.first == "tall") 48.dp else 20.dp,
+                                            vertical = 12.dp,
+                                        ),
                                 ) {
                                     val (name, source) = page.value
                                     key(name) {
