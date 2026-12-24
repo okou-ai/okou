@@ -75,14 +75,16 @@ is recorded here or in
 
 ## List rows and segmented lists
 
-- **Inbox rows:** Share one mobile row layout across Android and iOS: a
-  `22`-unit status column (holding the chat's title status emoji, or a quiet
-  `message-circle` glyph when any chat in that section carries a status so
-  titles share one leading edge), one `Body` (`17`) title line (medium weight
-  when unread), and one trailing mark centered in a `20`-unit column showing
-  the highest-priority active state (`working` > `muted` > `unread` > `draft` >
-  `pinned`, using `20`-unit `QuietMark` icons and an `8`-unit `Running` unread
-  dot; screen readers announce all active states in that order). See
+- **Inbox rows:** Share one mobile row layout across Android and iOS (`10`-unit
+  horizontal gaps): an optional `22`-unit status column (shown whenever any
+  chat in that section carries a status—holding the chat's title status emoji,
+  or a quiet `message-circle` glyph for chats without one so titles share one
+  leading edge—and omitted when no chat in the section has a status so titles
+  sit flush), one `Body` (`17`) title line (medium weight when unread), and one
+  trailing mark centered in a `20`-unit column showing the highest-priority
+  active state (`working` > `muted` > `unread` > `draft` > `pinned`, using
+  `20`-unit `QuietMark` icons and an `8`-unit `Running` unread dot; screen
+  readers announce all active states in that order). See
   [Inbox](../../../android/design/features/inbox.md#chat-and-project-rows).
 - **Inset grouped rows:** Settings and grouped sheets use inset grouped cards
   on `GroupedBackground`: rows share a `28`-unit leading slot so titles align
@@ -108,7 +110,7 @@ is recorded here or in
     font scale, `bodyLarge` title, `bodyMedium` supporting text) for chat,
     Project, queue, settings, and modal-sheet rows. Inbox Chat, Project, and
     For You rows replace Material 3's `28dp` selected/pressed/focused corner
-    shape with a full-pill shape (`10dp` horizontal gaps).
+    shape with a full-pill shape.
   - **Inset grouped cards:** Flat `GroupedRow` cards (`26dp` corners, no border
     or shadow) `16dp` from the screen edge on `GroupedBackground`; `ListItem`
     rows with content `16dp` inside the card, `12dp` after the `28dp` leading
@@ -228,6 +230,8 @@ Shared floating-control roles:
 - **Search bar & media overlays:** The search capsule, fullscreen/status
   capsules, video Play badge, pager edge loader, attachment remove buttons, and
   hold-to-record targets use the floating control surface.
+
+Platform surface treatments:
 
 - **Android:**
   - Uses one opaque, flat, borderless tonal `FloatingControl` fill (between

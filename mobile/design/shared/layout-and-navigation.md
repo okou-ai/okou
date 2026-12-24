@@ -47,9 +47,9 @@ with input controls and navigation transitions.
 ## App bars
 
 Inbox/Sidebar has no traditional top bar background or divider: its header
-holds the workspace switcher at the start and the list menu plus return-to-chat
-controls at the end, while account/Settings, `New Message`, and search sit in a
-thumb-reach bottom bar
+holds the workspace switcher at the start and one floating capsule at the end
+combining the list menu and the return-to-chat control, while account/Settings,
+`New Message`, and search sit in a thumb-reach bottom bar
 ([Inbox](../../../android/design/features/inbox.md#home-toolbar)). Conversation
 headers float over the transcript with no bar background or divider, and
 grouped Settings/sheet bars sit directly on `GroupedBackground` with no
@@ -60,7 +60,8 @@ clear of them at rest.
   - Uses the small Material 3 `TopAppBar` (`64dp` baseline height excluding
     system insets) with `12dp` standard horizontal page padding (`8dp` below
     `360dp` phone width on Home, `10dp` in the `320dp` two-pane list, and
-    `16dp` in wider single panes).
+    `16dp` in wider single panes). The Inbox header keeps this same baseline
+    height and horizontal padding without a `TopAppBar` container.
   - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
     Full Code; centered `labelLarge` browsing scope on media/preview toolbars
     ([continuous browsing](../../../android/design/features/artifacts.md#continuous-browsing));
