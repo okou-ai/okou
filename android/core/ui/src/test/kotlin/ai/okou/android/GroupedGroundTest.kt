@@ -1,0 +1,107 @@
+package ai.okou.android
+
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouColors
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Controls and content edges on the grouped ground of Settings. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class GroupedGroundTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun pixels(tag: String): PixelMap =
+        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+
+    private fun assertColor(expected: Color, actual: Color) {
+        assertEquals(expected.red, actual.red, 0.01f)
+        assertEquals(expected.green, actual.green, 0.01f)
+        assertEquals(expected.blue, actual.blue, 0.01f)
+    }
+
+    private fun assertChipsStandOut(dark: Boolean) {
+        lateinit var colors: OkouColors
+        compose.setContent {
+            OkouTheme(dark = dark) {
+                colors = LocalOkouColors.current
+                Column(Modifier.background(colors.groupedBackground)) {
+                    for (selected in listOf(false, true)) {
+                        OkouFilterChip(
+                            selected = selected,
+                            onClick = {},
+                            label = { Text("Today") },
+                            modifier = Modifier.testTag("chip_$selected"),
+                            grouped = true,
+                        )
+                    }
+                }
+            }
+        }
+        val fills =
+            listOf(false, true).map { selected ->
+                // Inside the fill, left of the label and clear of the edge.
+                pixels("chip_$selected").let { it[6, it.height / 2] }
+            }
+        assertColor(colors.groupedRow, fills[0])
+        assertColor(colors.groupedSelected, fills[1])
+        for (fill in fills) assertTrue(fill != colors.groupedBackground)
+    }
+
+    @Test fun filterChipsStandOutFromTheLightGround() = assertChipsStandOut(dark = false)
+
+    @Test fun filterChipsStandOutFromTheDarkGround() = assertChipsStandOut(dark = true)
+
+    @Test
+    fun contentFadesIntoTheGroundOnlyOnceItIsScrolledUnderTheBar() {
+        compose.setContent {
+            val scroll = rememberScrollState()
+            Box(
+                Modifier.size(100.dp)
+                    .testTag("page")
+                    .topScrollEdge(Color.White) { scroll.value }
+                    .verticalScroll(scroll),
+            ) {
+                Box(Modifier.fillMaxWidth().height(400.dp).background(Color.Black))
+            }
+        }
+        assertColor(Color.Black, pixels("page")[50, 0])
+
+        compose.onNodeWithTag("page").performSemanticsAction(SemanticsActions.ScrollBy) { scroll ->
+            assertTrue(scroll(0f, 60f))
+        }
+
+        val scrolled = pixels("page")
+        assertTrue(scrolled[50, 0].red > 0.9f)
+        assertTrue(scrolled[50, 8].red in 0.3f..0.7f)
+        assertColor(Color.Black, scrolled[50, 20])
+    }
+}

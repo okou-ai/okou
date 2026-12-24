@@ -4,12 +4,12 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.completeOnExit
+import ai.okou.android.settleAfter
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -114,8 +114,7 @@ class ElicitationActionModelTest {
         assertEquals("", input.state.text.toString())
 
         api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
-        model.onChatChanges(ChatChanges(resync = true))
-        scope.advanceUntilIdle()
+        scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
         assertTrue(card().isUnavailable)
         assertFalse(model.open(form))
         model.submit(form)
@@ -150,14 +149,12 @@ class ElicitationActionModelTest {
         openForm()
         editName()
         api.observe = { _, _ -> throw httpError(503) }
-        model.onChatChanges(ChatChanges(resync = true))
-        scope.advanceUntilIdle()
+        scope.settleAfter { model.onChatChanges(ChatChanges(resync = true)) }
         assertEquals(4, api.observations.size)
         assertEquals(ElicitationReadStatus.LoadFailed, card().readStatus)
         assertEquals("Ada", nameInput().state.text.toString())
         runStep { model.onChatChanges(ChatChanges(resync = true)) }
-        recordReceipt(form)
-        scope.advanceUntilIdle()
+        scope.settleAfter { recordReceipt(form) }
         assertEquals(5, api.observations.size)
         assertEditorClosed()
     }

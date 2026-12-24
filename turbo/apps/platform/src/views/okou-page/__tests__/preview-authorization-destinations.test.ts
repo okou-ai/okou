@@ -26,7 +26,7 @@ test.each([
   ],
   [
     "preview-bypass-cookie-007",
-    "https://pr-22085-www.vm6.ai/connector/success?x-vercel-protection-bypass=stale-fixture",
+    "https://unrelated.example.test/connector/success?x-vercel-protection-bypass=stale-fixture",
     null,
   ],
 ] as const)(

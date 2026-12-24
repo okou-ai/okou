@@ -1188,12 +1188,10 @@
       "starting": "Iniciando…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} está trabalhando",
       "handBack": "Devolver",
       "handBackMessage": "Terminei no navegador. Pode continuar.",
       "memberInControl": "Você está no controle",
-      "takeOver": "Assumir",
-      "takeOverMessage": "Assumi o controle do navegador. Não use até eu devolver."
+      "takeOver": "Assumir"
     },
     "reclaimHint_one": "Mantido com o painel aberto; liberado após {{formattedCount}} minuto ocioso.",
     "reclaimHint_many": "Mantido com o painel aberto; liberado após {{formattedCount}} minutos ociosos.",
@@ -1892,7 +1890,7 @@
         "continue": "Continuar",
         "filesystemFullDescription": "Esta execução não conseguiu salvar mais arquivos. Tente novamente para continuar.",
         "filesystemFullTitle": "Esta execução ficou sem espaço",
-        "fiveHourReset": "O limite de 5 h redefine {{time}}",
+        "fiveHourReset": "O limite de 5 h será redefinido em {{time}}",
         "googleAccountVerificationDescription": "Abra o Antigravity com a mesma conta do Google, conclua a verificação e tente de novo.",
         "googleAccountVerificationTitle": "É preciso verificar sua conta do Google",
         "inputTooLargeDescription": "Encurte sua mensagem e envie de novo.",
@@ -1934,7 +1932,7 @@
         "usageDescription": "Você pode continuar quando o limite de uso for redefinido ou trocar de modelo agora.",
         "usageFallbackTitle": "Limite do provedor de modelos atingido",
         "usageTitle": "Limite do {{framework}} atingido",
-        "weeklyReset": "O limite semanal redefine {{time}}"
+        "weeklyReset": "O limite semanal será redefinido em {{time}}"
       },
       "runCancelled": "Execução pausada — retome."
     },
@@ -1996,6 +1994,7 @@
         "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
         "title": "Cabine de fotos de Natal"
       },
+      "cardPrompt": "Ajude a personalizar este modelo de Natal. Antes de começar, pergunte o que quero mudar. {{url}}",
       "cards": "Criar cartão",
       "fill": "Usar exemplo",
       "fireworks": {
@@ -2416,13 +2415,13 @@
       "done": {
         "allDone": "Tudo pronto — {{time}}",
         "default": "Concluído",
-        "delivered": "Entregue em {{time}}",
+        "delivered": "Entregue — {{time}}",
         "doneAndDusted": "Tudo resolvido — {{time}}",
-        "finished": "Finalizado em {{time}}, ao seu dispor",
+        "finished": "Tudo pronto, à disposição — {{time}}",
         "missionComplete": "Missão cumprida, {{time}}",
-        "signedOff": "Encerrado em {{time}}",
-        "wrap": "Por hoje é só — {{time}}",
-        "wrappedUp": "Concluído em {{time}}"
+        "signedOff": "Trabalho concluído — {{time}}",
+        "wrap": "Pronto, terminamos — {{time}}",
+        "wrappedUp": "Concluído — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2452,18 +2451,19 @@
       "keepGoingAt": "Continuar · {{timestamp}}",
       "modelChangedTo": "Modelo alterado para {{model}}",
       "modelWorkedFor": "{{model}} trabalhou por {{duration}}",
+      "modelWorkingFor": "{{model}} está trabalhando há {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefato",
       "relatedArtifactCount_many": "{{formattedCount}} artefatos",
       "relatedArtifactCount_other": "{{formattedCount}} artefatos",
       "relatedArtifacts": "Artefatos relacionados",
-      "selectedModelAppliesAfterCurrentRun": "O modelo {{model}} selecionado entrará em vigor após esta execução",
+      "selectedModelAppliesAfterCurrentRun": "A próxima execução usará {{model}}",
       "speedChangedTo": "Velocidade alterada para {{speed}}",
       "thinking": {
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrarrápido",
       "viewLogs": "Ver logs da execução",
-      "workedFor": "Trabalhou por {{duration}}",
+      "workedFor": "Duração · {{duration}}",
       "workingFor": "Trabalhando há {{duration}}"
     },
     "sharing": {
@@ -5271,6 +5271,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Sem alterações",
+    "cleanHint": "As alterações nesta pasta aparecerão aqui.",
+    "closePreview": "Fechar prévia",
+    "count": "Arquivos · {{n}}",
+    "diff": "Diff",
+    "empty": "Sem alterações de texto",
+    "emptyFile": "Arquivo vazio",
+    "failed": "Falha na leitura",
+    "failedHint": "Feche e reabra este painel para tentar novamente.",
+    "file": "Arquivo",
+    "folderHint": "Não há uma pasta conectada disponível para este projeto.",
+    "largeHint": "Confira as alterações no computador.",
+    "noCommits": "Nenhum commit ainda",
+    "noPreview": "Prévia indisponível",
+    "notRepository": "Não é um repositório Git",
+    "offline": "Computador indisponível",
+    "offlineHint": "Reconecte o computador ou verifique o acesso à pasta.",
+    "repositoryHint": "Escolha uma pasta em um repositório Git.",
+    "resize": "Ajustar altura da lista de arquivos",
+    "review": "Ver alterações em {{name}}",
+    "staged": "Preparados",
+    "title": "Alterações em {{name}}",
+    "tooLarge": "Muitas alterações",
+    "unstaged": "Não preparados",
+    "unsupported": "Atualize o Okou Node",
+    "untracked": "Não rastreados"
+  },
   "projects": {
     "back": "Voltar",
     "clearLocalFolder": "Limpar pasta",
@@ -5838,8 +5866,8 @@
           "fiveHour": "5h",
           "fiveHourShort": "5h",
           "left": "{{percent}} restante",
-          "modelWeekly": "{{model}} semanal",
-          "stale": "Atenção",
+          "modelWeekly": "Limite semanal de {{model}}",
+          "stale": "É preciso reconectar",
           "week": "Semana",
           "weekShort": "S"
         },
@@ -5879,12 +5907,12 @@
         "ultrafastUsage": "Consome mais da sua cota do Codex."
       },
       "reset": {
-        "confirmDescription": "Use uma redefinição do Codex para redefinir suas janelas de uso atuais. Você tem {{remaining}}.",
+        "confirmDescription": "O uso será zerado nos períodos em andamento. Isso consome uma redefinição do Codex. {{remaining}}.",
         "progress": "Redefinindo...",
         "remaining_one": "{{value}} redefinição restante",
         "remaining_many": "{{value}} redefinições restantes",
         "remaining_other": "{{value}} redefinições restantes",
-        "remainingUnavailable": "Redefinições restantes indisponíveis",
+        "remainingUnavailable": "Não foi possível consultar quantas redefinições restam",
         "remainingUnknown": "Redefinições —",
         "remainingWithExpiry_one": "{{value}} redefinição restante · expira {{expiry}}",
         "remainingWithExpiry_many": "{{value}} redefinições restantes · expiram {{expiry}}",
@@ -5899,15 +5927,15 @@
         "resetUnneeded": "O uso do Codex não precisa ser redefinido agora"
       },
       "usage": {
-        "inDays": "em {{days}}d",
-        "inDaysHours": "em {{days}}d {{hours}}h",
-        "inHours": "em {{hours}}h",
-        "inHoursMinutes": "em {{hours}}h {{minutes}}min",
-        "inLessThanMinute": "em menos de 1min",
-        "inMinutes": "em {{minutes}}min",
-        "resetsAt": "redefine em {{date}}",
-        "resetsRaw": "redefine {{value}}",
-        "resetsRelative": "Redefine {{relative}}",
+        "inDays": "em {{days}} d",
+        "inDaysHours": "em {{days}} d {{hours}} h",
+        "inHours": "em {{hours}} h",
+        "inHoursMinutes": "em {{hours}} h {{minutes}} min",
+        "inLessThanMinute": "em menos de 1 min",
+        "inMinutes": "em {{minutes}} min",
+        "resetsAt": "Redefinição em {{date}}",
+        "resetsRaw": "Redefinição · {{value}}",
+        "resetsRelative": "Redefinição {{relative}}",
         "resetTimePassed": "o horário de redefinição já passou",
         "resetTimePassedTitle": "O horário de redefinição já passou"
       }
@@ -5977,13 +6005,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Desativado",
-          "enabled_one": "Ativado por mais {{count}} execução",
-          "enabled_many": "Ativado por mais {{count}} execuções",
-          "enabled_other": "Ativado por mais {{count}} execuções",
-          "title": "Capturar corpos das requisições de rede"
-        },
         "indexedDb": {
           "countExplanation": "A contagem usa transações somente leitura e não lê o conteúdo dos registros.",
           "description": "Inspecione a contagem de registros no cache local de chat do IndexedDB.",
@@ -6275,7 +6296,7 @@
         "computerDescription": "Vale para todos os computadores, inclusive os compartilhados. Reduzir o limite também encurta os acessos em vigor.",
         "computerLimit": "Duração máxima do acesso a computadores",
         "computerUpgradeDescription": "Limite o tempo de acesso a todos os computadores, inclusive os compartilhados.",
-        "description": "Após 10 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
+        "description": "Após 60 minutos, os membros precisam confirmar a identidade novamente antes de conceder acesso ou abrir um terminal ou uma área de trabalho remota.",
         "limitFailed": "Não foi possível salvar o limite de acesso.",
         "noLimit": "Sem limite",
         "sectionTitle": "Segurança",

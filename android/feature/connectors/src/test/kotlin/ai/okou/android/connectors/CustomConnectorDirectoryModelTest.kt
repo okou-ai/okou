@@ -4,7 +4,7 @@ import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureCustomConnector
 import ai.okou.android.FixtureCustomField
-import ai.okou.android.FixtureCustomHeaderInjection
+import ai.okou.android.FixtureCustomInjection
 import ai.okou.android.FixtureCustomOAuthConfig
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
 import ai.okou.android.api.ApiFailure
@@ -30,11 +30,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private const val CUSTOM_HTTP_ID = "44444444-4444-4444-8444-444444444441"
@@ -144,20 +140,16 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         authMode: String = "manual",
         accessMode: String = "private",
         accessOwner: Boolean = true,
-        headerInjections: List<FixtureCustomHeaderInjection> = emptyList(),
+        headerInjections: List<FixtureCustomInjection> = emptyList(),
     ) =
         FixtureCustomConnector(
             id = CUSTOM_HTTP_ID,
             slug = "_billing",
             displayName = "Billing API",
-            kind = "http",
             prefixTemplates = prefixTemplates,
             authMode = authMode,
             accessMode = accessMode,
             accessOwner = accessOwner,
-            fields =
-                if (authMode == "manual") listOf(FixtureCustomField("api_key", "API Key"))
-                else emptyList(),
             headerInjections = headerInjections,
         )
 
@@ -295,7 +287,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                 accessOwner = false,
                 fields =
                     listOf(
-                        FixtureCustomField("api_key", "API Key", kind = "secret"),
+                        FixtureCustomField("api_key", "API Key"),
                         FixtureCustomField("tenant", "Tenant", kind = "variable"),
                     ),
             ),
@@ -346,7 +338,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             httpConnector(
                 headerInjections =
                     listOf(
-                        FixtureCustomHeaderInjection(
+                        FixtureCustomInjection(
                             name = "Authorization",
                             valueTemplate = "Basic {{secrets.api_key}}",
                         ),
@@ -355,7 +347,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         ) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
 
-            model.openCustomAuthorization(connectionId = null, addingAccount = false)
+            model.openCustomAuthorization(connectionId = null)
             assertNotNull(model.customAuthorization.state.value)
             model.customAuthorization.submitValues(mapOf("api_key" to "YWxpY2U6c2VjcmV0"))
             val authorized = model.awaitAuthorized()
@@ -461,7 +453,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                 }
             }) { readbackGate ->
                 try {
-                    model.openCustomAuthorization(connectionId = null, addingAccount = false)
+                    model.openCustomAuthorization(connectionId = null)
                     model.customAuthorization.submitValues(emptyMap())
                     withTimeout(10.seconds) { readbackStarted.await() }
                     fixture.onAccountListReply = null
@@ -469,14 +461,14 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                     val pendingReceipt =
                         checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
                     // Concurrent account actions stay blocked while custom receipt readback runs.
-                    model.openCustomAuthorization(connectionId = null, addingAccount = false)
+                    model.openCustomAuthorization(connectionId = null)
                     assertEquals(
                         pendingReceipt,
                         model.customAuthorization.state.value?.authorizedConnectionId,
                     )
 
                     model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
-                    model.openCustomAuthorization(connectionId = null, addingAccount = false)
+                    model.openCustomAuthorization(connectionId = null)
                     assertEquals(
                         CUSTOM_MCP_ID,
                         model.customAuthorization.state.value?.connector?.id,
@@ -508,7 +500,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         withCustomModel(httpConnector(authMode = "oauth")) { fixture, model ->
             val (target, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
 
-            model.openCustomAuthorization(connectionId = null, addingAccount = false)
+            model.openCustomAuthorization(connectionId = null)
             model.customAuthorization.startOAuth()
             val browserStep =
                 withTimeout(10.seconds) {

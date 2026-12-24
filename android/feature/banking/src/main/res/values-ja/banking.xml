@@ -4,7 +4,6 @@
     <string name="banking_scope">読み取り専用 · 自動実行はオフ</string>
     <string name="banking_connect">銀行を接続</string>
     <string name="banking_review">口座を選択</string>
-    <string name="banking_manage">管理</string>
     <string name="banking_write_failed">アクセスを更新できませんでした。選択は保持されています。</string>
     <string name="banking_connect_start_failed">銀行接続を開始できませんでした。もう一度お試しください。</string>
     <string name="banking_revoke_failed">銀行アクセスを取り消せませんでした。もう一度お試しください。</string>
@@ -22,7 +21,7 @@
     <string name="banking_no_accounts">利用可能な口座がありません。銀行を接続または修復してください。</string>
     <string name="banking_last_four">末尾 %1$s</string>
     <string name="banking_change">変更</string>
-    <string name="banking_revoke">取り消す</string>
+    <string name="banking_revoke">アクセスを取り消す</string>
     <string name="banking_revoke_title">銀行アクセスを取り消しますか？</string>
     <string name="banking_revoke_body">このワークスペースで選択した口座に Okou がアクセスできなくなります。銀行接続は保持されます。</string>
 </resources>

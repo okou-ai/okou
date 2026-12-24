@@ -1038,7 +1038,6 @@ class TestHandleFirewallRequest:
         assert (
             flow.metadata[metadata_keys.FIREWALL_ERROR] == auth.FIREWALL_AUTH_FETCH_SATURATED_ERROR
         )
-        assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
         assert "Authorization" not in flow.request.headers
         body = json.loads(flow.response.content)
         assert body == {

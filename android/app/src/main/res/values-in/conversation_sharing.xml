@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="conversation_share_snapshot_hint">Membagikan cuplikan pesan terpilih beserta semua opsi, lampiran, dan artefak tertaut. Pesan baru tidak disertakan.</string>
-    <string name="conversation_share_title">Bagikan percakapan</string>
     <string name="conversation_share_all">Pilih semua</string>
     <string name="conversation_share_clear">Hapus semua pilihan</string>
     <string name="conversation_share_preview">Pratinjau</string>
@@ -20,4 +19,6 @@
     <string name="conversation_share_failed">Tidak dapat membuat tautan. Pilihan Anda tetap dipertahankan.</string>
     <string name="conversation_share_unconfirmed">Tidak dapat mengonfirmasi pembuatan tautan. Pilih “Buat tautan” untuk memeriksa permintaan awal.</string>
     <string name="conversation_share_access_changed">Akses berubah. Tinjau siapa yang dapat membuka tautan ini.</string>
+    <string name="conversation_share_action">Bagikan</string>
+    <string name="conversation_share_only_selected">Hanya pesan yang dipilih yang disertakan</string>
 </resources>

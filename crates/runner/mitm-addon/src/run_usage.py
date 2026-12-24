@@ -1,4 +1,4 @@
-"""Bounded, content-free inference observations independent of billing delivery.
+"""Bounded, content-free Run observations independent of billing delivery.
 
 The addon loop owns registry reconciliation and parser updates. The control
 thread copies a small projection and prunes expired runs under the same lock.
@@ -18,6 +18,7 @@ from mitmproxy import http
 import flow_metadata
 import flow_metadata_keys as metadata_keys
 import model_usage_request
+import network_auth
 from usage.json_selective import FIRST_ARRAY_ELEMENT, JsonSelectiveExtractor, Path, ScalarField
 from usage.model_tokens import MODEL_USAGE_CATEGORIES, merge_partitioned_model_usage
 from usage.quantities import MAX_USAGE_QUANTITY, is_usage_quantity
@@ -51,6 +52,7 @@ type Reason = Literal[
 @dataclass(slots=True)
 class _Run:
     run_id: str
+    auth_failures: dict[network_auth.Provider, network_auth.Failure] = field(default_factory=dict)
     connectors: dict[str, None] = field(default_factory=dict)
     responses: dict[tuple[str, str], dict[str, int]] = field(default_factory=dict)
     totals: dict[str, int] = field(default_factory=lambda: dict.fromkeys(MODEL_USAGE_CATEGORIES, 0))
@@ -488,6 +490,31 @@ def observe_terminal_http(flow: http.HTTPFlow, *, interrupted: bool = False) -> 
     """Record the final HTTP usage before finishing its observation."""
     observe(flow, flow.metadata.get(metadata_keys.MODEL_PROVIDER_USAGE))
     finish(flow, interrupted=interrupted)
+
+
+def observe_network_auth(flow: http.HTTPFlow, status: int) -> None:
+    """Observe discovery and local failures even when no inference was admitted."""
+    decision = network_auth.outcome(flow, status)
+    if decision is None:
+        return
+    provider, failure = decision
+    with _lock:
+        run = _runs.get(flow_metadata.run_id(flow.metadata))
+        if run is None:
+            return
+        if failure is None:
+            run.auth_failures.pop(provider, None)
+        else:
+            run.auth_failures[provider] = failure
+
+
+def network_snapshot(run_id: str) -> dict[str, object]:
+    with _lock:
+        _prune(time.monotonic())
+        run = _runs.get(run_id)
+        if run is None or "history_lost" in run.reasons:
+            return {"state": "unavailable", "runId": run_id}
+        return {"state": "available", "runId": run_id, **run.auth_failures}
 
 
 def snapshot(run_id: str) -> dict[str, object]:

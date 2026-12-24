@@ -4,7 +4,6 @@ import android.app.Dialog
 import android.view.Window
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.BackEventCompat
-import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.foundation.ScrollState
@@ -42,7 +41,6 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -61,20 +59,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SettingsSheetMotionTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
+class SettingsSheetMotionTest : CoreUiActivityFixture() {
     private val parentScroll = ScrollState(0)
     private val childScroll = ScrollState(0)
     private var open by mutableStateOf(true)
@@ -143,10 +135,8 @@ class SettingsSheetMotionTest {
                 }
             }
         }
-
         val sheet = compose.onNodeWithTag("shrink-body-sheet")
         val probe = probePoint(sheet, "departing-lower", topOffset = 40.dp)
-
         compose.withManualClock {
             trigger { detail.value = true }
             // Frame 1 launches animateTo, Frame 2 enters Workflow at t=0ms, Frame 3 is ~16ms into
@@ -181,7 +171,6 @@ class SettingsSheetMotionTest {
                 }
             }
         }
-
         val sheet = compose.onNodeWithTag("footer-body-sheet")
         compose.withManualClock {
             trigger { detail.value = true }
@@ -197,7 +186,7 @@ class SettingsSheetMotionTest {
     }
 
     @Test
-    fun pagedHeaderSlidesRootHeadingThroughStartInsetAndClipsStationaryBackTitle() {
+    fun pagedHeaderSlidesRootHeadingPastItsRestingEdgeAndClipsStationaryBackTitle() {
         val page = mutableIntStateOf(0)
         setPagedSheet(
             page = { page.intValue },
@@ -214,13 +203,12 @@ class SettingsSheetMotionTest {
         ) {
             Box(Modifier.fillMaxWidth().height(120.dp))
         }
-
         val sheet = compose.onNodeWithTag("header-clip-sheet")
         val density = compose.density
-        val startInsetX = with(density) { 4.dp.roundToPx()..15.dp.roundToPx() }
+        // Just before the title's 32 dp resting edge, where a slide of up to 20 dp takes it.
+        val startInsetX = with(density) { 18.dp.roundToPx()..31.dp.roundToPx() }
         val backGapX = with(density) { 54.dp.roundToPx()..62.dp.roundToPx() }
         val headerY = with(density) { 6.dp.roundToPx()..42.dp.roundToPx() }
-
         val restingPixels = sheet.captureToImage().toPixelMap()
         val background = restingPixels[startInsetX.first, headerY.first]
         fun assertInk(
@@ -239,27 +227,24 @@ class SettingsSheetMotionTest {
             }
             assertEquals(message, expected, visible)
         }
-
         assertInk(
-            "Resting 16dp start inset should match sheet background",
+            "The space before a resting title should match sheet background",
             startInsetX,
             false,
             restingPixels,
         )
-
         compose.withManualClock {
             trigger { page.intValue = 1 }
             // Frame 1 launches animateTo, Frame 2 is t=0ms, Frame 3 is ~16ms, Frame 4 is ~32ms
-            // (~8dp leftward slide into the 16dp start inset while alpha is still ~0.65).
+            // (~8dp leftward slide past the resting edge while alpha is still ~0.65).
             compose.drawFrames(4)
             compose.onNodeWithText("WWWWWWWWWW").assertExists()
             compose.onNodeWithText("MMMMMMMMMM").assertDoesNotExist()
             assertInk(
-                "Departing root heading should slide into 16dp start inset without inner clipping",
+                "Departing root heading should slide past its resting edge without inner clipping",
                 startInsetX,
                 true,
             )
-
             compose.mainClock.advanceTimeBy(300)
             compose.waitForIdle()
             assertInk(
@@ -267,7 +252,6 @@ class SettingsSheetMotionTest {
                 backGapX,
                 false,
             )
-
             trigger { page.intValue = 2 }
             compose.drawFrames(4)
             compose.onNodeWithText("Accounts").assertExists()
@@ -291,7 +275,6 @@ class SettingsSheetMotionTest {
         setTwoPageSheet(detail = detail, tag = tag) { entryDetail ->
             Box(Modifier.fillMaxWidth().height(if (entryDetail) 80.dp else 260.dp))
         }
-
         val sheet = compose.onNodeWithTag(tag)
         val optionsHeading = compose.onNodeWithText("Options")
         val workflowHeading = compose.onNodeWithText("Workflow")
@@ -299,7 +282,6 @@ class SettingsSheetMotionTest {
         val tallHeight = tallBounds.height
         val restingAnchor = anchorFor(sheet, tallBounds)
         val headingOffset = optionsHeading.getUnclippedBoundsInRoot().top - tallBounds.top
-
         compose.withManualClock {
             fun sample(
                 phase: String,
@@ -328,11 +310,12 @@ class SettingsSheetMotionTest {
                         )
                         bounds.height
                     }
-                compose.mainClock.advanceTimeBy(300)
+                // The height follows the disclosure spring, which has no fixed end; this is well
+                // past it.
+                compose.mainClock.advanceTimeBy(1_000)
                 compose.waitForIdle()
                 return heights to sheet.getUnclippedBoundsInRoot()
             }
-
             // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
             // Frame 2 is the first rendered frame where Workflow enters and size animation starts.
             val (shrinkHeights, shortBounds) =
@@ -346,7 +329,6 @@ class SettingsSheetMotionTest {
                 "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
                 shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
             )
-
             val (growHeights, regrownBounds) =
                 sample("growing", optionsHeading, workflowHeading) { detail.value = false }
             assertTrue(
@@ -461,7 +443,6 @@ class SettingsSheetMotionTest {
                 }
             }
         }
-
         var initialWindow: Window? = null
         fun assertModalState(label: String, dimBehind: Boolean) {
             compose.onNodeWithText(label).assertIsDisplayed()
@@ -477,7 +458,6 @@ class SettingsSheetMotionTest {
                 }
             }
         }
-
         assertModalState("Full-screen modal", dimBehind = false)
         compose.runOnIdle { fullScreen.value = false }
         assertModalState("Centered modal", dimBehind = true)
@@ -493,7 +473,6 @@ class SettingsSheetMotionTest {
         val dialog = currentDialog()
         pressBackTo(0)
         assertChildBackKeptDialog(dialog, expectedBacks = 1)
-
         val panel = compose.onNodeWithTag("panel")
         val bounds = panel.fetchSemanticsNode().boundsInRoot
         val rootBack = dialogBackDispatcher()
@@ -539,7 +518,6 @@ class SettingsSheetMotionTest {
         val dialog = currentDialog()
         val toolbar = compose.onNodeWithTag("compact-panel-top-app-bar")
         val toolbarBounds = toolbar.getUnclippedBoundsInRoot()
-
         pressBackTo(0)
         assertEquals(toolbarBounds, toolbar.getUnclippedBoundsInRoot())
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
@@ -562,19 +540,16 @@ class SettingsSheetMotionTest {
         pressBackTo(1)
         assertEquals(0, backs)
         assertEquals(0, confirmations)
-
         val dialog = currentDialog()
         compose.runOnIdle { dismissible = true }
         compose.dispatchIme(visible = true, dialog = dialog)
         pressBackTo(1)
         assertEquals(1, keyboardHides)
         assertEquals(0, confirmations)
-
         compose.dispatchIme(visible = false, dialog = dialog)
         pressBackTo(1)
         assertEquals(0, backs)
         assertEquals(1, confirmations)
-
         compose.runOnIdle { discardAllowed = true }
         pressBackTo(0)
         compose.runOnIdle { discardAllowed = false }
@@ -592,10 +567,8 @@ class SettingsSheetMotionTest {
         compose.onNodeWithTag("action-0").performScrollTo().assertIsDisplayed()
         val initialScroll = compose.runOnIdle { parentScroll.value }
         assertTrue(initialScroll > 0)
-
         openNextPage()
         assertEquals(initialScroll, compose.runOnIdle { parentScroll.value })
-
         compose.withManualClock {
             pressBack()
             awaitPage(0)
@@ -612,7 +585,8 @@ class SettingsSheetMotionTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w600dp-h170dp")
+    // Short enough that two title lines and two action rows (160 dp) do not fit, so actions scroll.
+    @Config(qualifiers = "en-rUS-w600dp-h160dp")
     fun shortWindowWithScrolledActionsKeepsLivePageMountedAcrossBackTransition() {
         depth = 1
         renderPredictiveBack(longChild = true, pinnedActions = true)
@@ -622,7 +596,6 @@ class SettingsSheetMotionTest {
         footer.assertIsNotDisplayed()
         footer.performScrollTo().assertIsDisplayed()
         assertTrue(compose.runOnIdle { childScroll.value > 0 })
-
         compose.withManualClock {
             pressBack()
             awaitPage(0)

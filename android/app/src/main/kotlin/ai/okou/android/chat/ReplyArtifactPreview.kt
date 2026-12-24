@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
+import ai.okou.android.artifacts.ViewerCountMode
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.messageArtifactIdentity
 import ai.okou.android.artifacts.messageArtifactLink
@@ -100,7 +101,7 @@ internal fun Sequence<Pair<String, MarkdownInsert>>.previewPages(
 }
     .toList()
 
-private fun ConversationLink.replyArtifact(): MessageArtifact? =
+internal fun ConversationLink.replyArtifact(): MessageArtifact? =
     if (this is ConversationLink.Web && !hasParentTraversal) parseMessageArtifact(url.toString())
     else null
 
@@ -147,7 +148,13 @@ internal class ReplyMediaOpen(
     val source: String,
     val focusKey: String,
     val autoPlay: Boolean,
+    val countMode: ViewerCountMode = ViewerCountMode.Visible,
 ) {
+    // A gallery renders a linked card through its inline media ID. The viewer keeps
+    // the original link, including any fragment, for that same control.
+    fun matches(focus: String, page: ArtifactPreviewEntry): Boolean =
+        focus == focusKey && (page.source == source || inlineImageSource(page.source) == source)
+
     fun orderedPages(
         turnKey: String,
         canOpenLink: (ConversationLink) -> Boolean,
@@ -162,7 +169,7 @@ internal class ReplyMediaOpen(
                 continue
             }
             // Keep the first position, but use the tapped destination and return control.
-            if (focus == focusKey && page.source == source) {
+            if (matches(focus, page)) {
                 pages[identity] = focus to page
             } else {
                 pages.putIfAbsent(identity, focus to page)
@@ -213,9 +220,7 @@ internal fun replyArtifactActions(
                     (page.source !in unavailable &&
                         (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
-            val start = pages.indexOfFirst { (focus, page) ->
-                focus == key && page.source == opening.source
-            }
+            val start = pages.indexOfFirst { (focus, page) -> opening.matches(focus, page) }
             request = null
             if (start >= 0) {
                 val names = images.authorizedNames(threadId)
@@ -234,6 +239,7 @@ internal fun replyArtifactActions(
                         start,
                         autoPlayInitial = opening.autoPlay,
                         scopeTitleRes = R.string.artifact_scope_reply_content,
+                        countMode = opening.countMode,
                     ),
                     key,
                 )
@@ -247,6 +253,17 @@ internal fun replyArtifactActions(
         },
         openInlineVideo = { source, key ->
             request = ReplyMediaOpen(messageId, markdown, source, key, autoPlay = true)
+        },
+        openGalleryItem = { source, key, autoPlay ->
+            request =
+                ReplyMediaOpen(
+                    messageId,
+                    markdown,
+                    source,
+                    key,
+                    autoPlay,
+                    ViewerCountMode.AccessibilityOnly,
+                )
         },
     )
 }

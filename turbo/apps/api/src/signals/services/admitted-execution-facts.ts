@@ -37,7 +37,6 @@ export interface AdmittedExecutionFacts {
   readonly connectorEnvironment: Environment;
   readonly integration: string | undefined;
   readonly runContext?: string;
-  readonly captureNetworkBodies: boolean;
   readonly debugRun: boolean;
   readonly integrationHeartbeat: IntegrationHeartbeatConfig | null;
   /** First accepted source and compiled environment, including its Pi configuration. */

@@ -9,6 +9,7 @@ import org.commonmark.node.Text
 internal fun workspaceSearchMessageExcerpt(
     source: String,
     ranges: List<IntRange>,
+    htmlPreviewEnabled: Boolean = false,
 ): SearchMessageExcerpt {
     val document = parseSearchMarkdown(source)
     val recap = readWorkflowRecap(source)
@@ -27,7 +28,12 @@ internal fun workspaceSearchMessageExcerpt(
         fence.insertBefore(fence.searchParagraph(source, fields))
         fence.unlink()
     }
-    return workspaceSearchMarkdownExcerpt(source, ranges, document)
+    return workspaceSearchMarkdownExcerpt(
+        source,
+        ranges,
+        document,
+        htmlPreview = htmlPreviewEnabled,
+    )
 }
 
 private data class SearchField(val key: String, val text: String, val visible: Boolean = true)

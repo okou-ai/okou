@@ -116,10 +116,6 @@ class ChatListApiFixture : Closeable {
     @Volatile internal var isAdditionalHistoryThread: (String) -> Boolean = { false }
     @Volatile
     var searchMessages: (RecordedRequest) -> MockResponse = { jsonResponse("""{"results":[]}""") }
-    @Volatile
-    var searchArtifacts: (RecordedRequest) -> MockResponse = {
-        jsonResponse("""{"artifacts":[],"nextCursor":null}""")
-    }
     @Volatile var searchWorkflows: () -> MockResponse = { jsonResponse("[]") }
 
     @Volatile var historyReply = "**Native history** reply"
@@ -141,19 +137,8 @@ class ChatListApiFixture : Closeable {
     private fun historyEvents(thread: String): List<JsonObject> =
         historyByThread[thread]
             ?: listOf(
-                    historyEventWire(
-                        "input",
-                        17,
-                        thread,
-                        "input.prompt",
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello history"}]}}""",
-                    ),
-                    historyEventWire(
-                        "output",
-                        23,
-                        thread,
-                        payload = """{"content":${JsonPrimitive(historyReply)}}""",
-                    ),
+                    promptEventWire("input", 17, "Hello history", thread = thread),
+                    replyEventWire("output", 23, historyReply, thread = thread),
                     historyEventWire(HISTORY_LAST_EVENT, 37, thread, "run.completed", "null"),
                 )
                 .map { Json.parseToJsonElement(it).jsonObject }
@@ -184,11 +169,6 @@ class ChatListApiFixture : Closeable {
     var historyMarkRead: () -> MockResponse = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
     @Volatile var historyDetail: () -> MockResponse = { jsonResponse("""{"lastReadAt":null}""") }
     @Volatile
-    var runActivity: (RecordedRequest) -> MockResponse = { request ->
-        val body = request.jsonBody()
-        jsonResponse("""{"runId":${body.getValue("runId")},"status":"unavailable","messages":[]}""")
-    }
-    @Volatile
     var followup: (RecordedRequest) -> MockResponse = { request ->
         val body = request.jsonBody()
         jsonResponse(
@@ -197,10 +177,7 @@ class ChatListApiFixture : Closeable {
     }
     @Volatile
     var historySnapshot: () -> MockResponse = {
-        jsonResponse(
-                """{"error":{"code":"CHAT_EVENT_SNAPSHOT_NOT_FOUND","message":"Not archived"}}""",
-            )
-            .setResponseCode(404)
+        errorResponse("CHAT_EVENT_SNAPSHOT_NOT_FOUND", "Not archived", 404)
     }
     @Volatile var historyArchive: () -> MockResponse = { MockResponse().setBody("") }
 
@@ -298,7 +275,12 @@ class ChatListApiFixture : Closeable {
                         return when (segments.getOrNull(3)) {
                             "event-snapshot" -> historySnapshot()
                             "event-rows" -> historyRows(request)
-                            "activity-summary" -> runActivity(request)
+                            "activity-summary" -> {
+                                val body = request.jsonBody()
+                                jsonResponse(
+                                    """{"runId":${body.getValue("runId")},"status":"unavailable","messages":[]}""",
+                                )
+                            }
                             "followup" -> followup(request)
                             "usage" -> jsonResponse("""{"runs":[]}""")
                             "response-feedback" ->
@@ -320,7 +302,8 @@ class ChatListApiFixture : Closeable {
                     return when (request.requestUrl?.encodedPath) {
                         "/api/chat/search" -> searchMessages(request)
                         "/api/workflows" -> searchWorkflows()
-                        "/api/artifacts/catalog" -> searchArtifacts(request)
+                        "/api/artifacts/catalog" ->
+                            jsonResponse("""{"artifacts":[],"nextCursor":null}""")
                         "/api/chat/events/catch-up" -> historyCatchUp(request)
                         "/api/chat-threads/snapshot" -> snapshot()
                         "/api/chat-threads/events" -> events(request)

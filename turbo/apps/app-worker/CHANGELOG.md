@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.19.23](https://github.com/okou-ai/okou/compare/app-worker-v1.19.22...app-worker-v1.19.23) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.1
+    * @okouai/core bumped to 8.1030.1
+
+## [1.19.22](https://github.com/okou-ai/okou/compare/app-worker-v1.19.21...app-worker-v1.19.22) (2026-12-23)
+
+
+### Refactoring
+
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.0
+    * @okouai/core bumped to 8.1030.0
+
+## [1.19.21](https://github.com/okou-ai/okou/compare/app-worker-v1.19.20...app-worker-v1.19.21) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.1
+    * @okouai/core bumped to 8.1029.1
+
+## [1.19.20](https://github.com/okou-ai/okou/compare/app-worker-v1.19.19...app-worker-v1.19.20) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.0
+    * @okouai/core bumped to 8.1029.0
+
 ## [1.19.19](https://github.com/okou-ai/okou/compare/app-worker-v1.19.18...app-worker-v1.19.19) (2026-12-23)
 
 

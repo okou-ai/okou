@@ -43,7 +43,7 @@ export interface HostedSiteDomainOperations {
   readonly create: () => void;
   readonly verify: () => void;
   readonly remove: () => void;
-  readonly save: () => void;
+  readonly save: (domainId: string) => void;
 }
 type DomainSettings = zInfer<typeof hostedDomainSettingsSchema>;
 type Domain = DomainSettings["domains"][number];
@@ -449,7 +449,6 @@ function DomainTimelineActions({
 }: TimelineProps & { readonly background: boolean }) {
   const { t } = useTranslation();
   const busy = domainBusy(operations);
-  const choose = useSet(session.domains.choose$);
   const cancel = useSet(session.domains.back$);
   const close = useSet(session.setOpen$);
   return (
@@ -483,8 +482,7 @@ function DomainTimelineActions({
             pending={operations.verifying || operations.saving}
             onClick={() => {
               if (domain.ready) {
-                choose(domain.id);
-                operations.save();
+                operations.save(domain.id);
               } else {
                 operations.verify();
               }

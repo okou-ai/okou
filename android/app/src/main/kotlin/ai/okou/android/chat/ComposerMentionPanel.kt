@@ -2,10 +2,14 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
-import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settingsRowRipple
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -19,7 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -50,12 +54,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
+/** iOS `OkouSuggestionRow`: a body line with 8 dp above and below, at least a touch target. */
 @Composable
 private fun mentionRowHeight() =
-    with(LocalDensity.current) { maxOf(56.dp, OkouTypography.labelLarge.lineHeight.toDp() + 16.dp) }
+    with(LocalDensity.current) {
+        maxOf(
+            OkouControl.minimumTarget,
+            OkouTypography.bodyLarge.lineHeight.toDp() + OkouSpace.sm * 2,
+        )
+    }
 
 @Composable
 internal fun mentionPanelHeight(anchor: IntRect, appBarHeight: Dp): Int? =
@@ -70,20 +79,33 @@ internal fun currentComposerMentionSource(model: ChatComposerModel): ComposerMen
 
 @Composable
 internal fun ComposerMentionPickerContent(
-    model: ChatComposerModel,
+    editor: ComposerTextController,
+    projectId: String?,
+    token: MentionToken,
     picker: ComposerSuggestionPickerState,
-    select: (ComposerMentionTarget) -> Unit,
+    select: (ComposerMentionTarget, WorkspaceMentions) -> Unit,
 ) {
-    val source = currentComposerMentionSource(model)
+    val source = currentComposerMentionSource(editor.model)
     val query = picker.committedQuery.trim()
+    val paths =
+        workspaceMentions(
+            editor,
+            projectId,
+            token.range.start,
+            query.takeUnless { picker.hasPendingInput },
+        )
     val displayed =
         key(picker, query) {
-            retainSearchResultsWhileComposing(source, picker.hasPendingInput)
-        }
+                retainSearchResultsWhileComposing(source, picker.hasPendingInput)
+            }
+            .copy(workspace = paths)
     val candidates = remember(displayed, query) { displayed.candidates(query) }
     ComposerSuggestionPickerLayout(
         picker,
-        stringResource(R.string.composer_mention_search),
+        stringResource(
+            if (projectId != null) R.string.composer_paths_search
+            else R.string.composer_mention_search,
+        ),
         "composer-mention-search",
         mentionRowHeight(),
     ) {
@@ -93,7 +115,13 @@ internal fun ComposerMentionPickerContent(
             picker.position,
             null,
             focusableRows = true,
-            select = select,
+            select = { item ->
+                if (
+                    item !is ComposerMentionTarget.WorkspaceFile ||
+                        (!picker.hasPendingInput && picker.committedQuery.trim() == query)
+                )
+                    select(item, paths)
+            },
         )
     }
 }
@@ -108,20 +136,12 @@ internal fun ComposerMentionRows(
     interactive: Boolean = true,
     select: (ComposerMentionTarget) -> Unit,
 ) {
-    if (candidates.isEmpty()) {
-        val label =
-            if (source.isEmpty) R.string.composer_mention_empty
-            else R.string.composer_mention_no_match
-        Text(
-            stringResource(label),
-            Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp).semantics {
-                liveRegion = LiveRegionMode.Polite
-            },
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        return
-    }
+    val status =
+        source.workspace.status
+            ?: if (candidates.isEmpty()) {
+                if (source.isEmpty) R.string.composer_mention_empty
+                else R.string.composer_mention_no_match
+            } else null
     LazyColumn(Modifier.fillMaxWidth(), state = position) {
         items(
             candidates,
@@ -129,11 +149,24 @@ internal fun ComposerMentionRows(
                 when (val target = it.target) {
                     is ComposerMentionTarget.Chat -> "chat:${target.threadId}"
                     is ComposerMentionTarget.Project -> "project:${target.projectId}"
+                    is ComposerMentionTarget.WorkspaceFile ->
+                        "path:${target.workspaceId}:${target.entryKind}:${target.path}"
                 }
             },
         ) { item ->
             MentionRow(item, item.target == highlighted, focusableRows, interactive, select)
         }
+        if (status != null)
+            item(key = "status") {
+                Text(
+                    stringResource(status),
+                    Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
     }
 }
 
@@ -146,76 +179,81 @@ private fun MentionRow(
     select: (ComposerMentionTarget) -> Unit,
 ) {
     val target = candidate.target
-    val project = target is ComposerMentionTarget.Project
+    val path = target is ComposerMentionTarget.WorkspaceFile
+    val type = stringResource(target.kind.label)
     val description =
-        stringResource(
-            if (project) R.string.composer_mention_project_item
-            else R.string.composer_mention_chat_item,
-            target.title,
-        )
+        when (target) {
+            is ComposerMentionTarget.Chat ->
+                stringResource(R.string.composer_mention_chat_item, target.title)
+            is ComposerMentionTarget.Project ->
+                stringResource(R.string.composer_mention_project_item, target.title)
+            is ComposerMentionTarget.WorkspaceFile -> "$type, ${target.title}"
+        }
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val tokens = LocalOkouColors.current.tokens
+    // iOS highlights a candidate with a `state-selected` fill at the control radius, inset 6 dp
+    // from the panel's sides. Each row keeps the whole 48 dp touch target.
+    val shape = RoundedCornerShape(OkouRadius.control)
     var focused by remember { mutableStateOf(false) }
     val active =
         LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
             (highlighted || focusable && focused)
     val title =
-        remember(candidate) {
+        remember(candidate, type) {
             buildAnnotatedString {
+                if (path) append("$type · ")
+                val offset = length
                 append(target.title.replace('\r', ' ').replace('\n', ' '))
                 candidate.match?.let {
-                    addStyle(SpanStyle(fontWeight = FontWeight.Bold), it.first, it.last + 1)
+                    addStyle(
+                        SpanStyle(fontWeight = FontWeight.SemiBold),
+                        offset + it.first,
+                        offset + it.last + 1,
+                    )
                 }
             }
         }
-    Surface(
-        shape = shape,
-        color = if (active) colors.secondaryContainer else Color.Transparent,
-        contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = OkouSpace.six)
+            .clip(shape)
+            .background(if (active) tokens.stateSelected else Color.Transparent)
+            .heightIn(min = mentionRowHeight())
+            .focusProperties { if (!focusable || !interactive) canFocus = false }
+            .onFocusChanged { focused = it.isFocused }
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = settingsRowRipple,
+                        role = Role.Button,
+                    ) {
+                        select(target)
+                    }
+                } else Modifier,
+            )
+            .semantics {
+                contentDescription = description
+                selected = active && highlighted
+            }
+            // With the 6 dp inset, the text starts 16 dp from the panel's edge (iOS).
+            .padding(horizontal = OkouSpace.ten, vertical = OkouSpace.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
     ) {
-        Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .then(
-                    if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
-                    else Modifier,
-                )
-                .focusProperties { if (!focusable || !interactive) canFocus = false }
-                .onFocusChanged { focused = it.isFocused }
-                .then(
-                    if (interactive) {
-                        Modifier.clickable(
-                            interactionSource = null,
-                            indication = settingsRowRipple,
-                            role = Role.Button,
-                        ) {
-                            select(target)
-                        }
-                    } else Modifier,
-                )
-                .semantics {
-                    contentDescription = description
-                    selected = active && highlighted
-                }
-                .padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                painterResource(
-                    if (project) UiR.drawable.okou_ic_folder else UiR.drawable.okou_ic_chat_bubble,
-                ),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            )
-            Text(
-                title,
-                Modifier.clearAndSetSemantics {},
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Icon(
+            painterResource(target.kind.icon),
+            contentDescription = null,
+            modifier = Modifier.size(OkouIconSize.standard),
+            tint = colors.onSurfaceVariant,
+        )
+        Text(
+            title,
+            Modifier.clearAndSetSemantics {},
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.onSurface,
+            maxLines = if (path) Int.MAX_VALUE else 2,
+            overflow = if (path) TextOverflow.Clip else TextOverflow.Ellipsis,
+        )
     }
 }

@@ -2,11 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.historyEventWire
+import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
 import ai.okou.android.runStep
 import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.settleAfter
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -19,11 +20,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -141,8 +138,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
             // A transient 503 during in-place refresh preserves the previously displayed data.
             f.remote.readStatus = 503
-            cycleForeground(foreground)
-            advanceUntilIdle()
+            settleAfter { cycleForeground(foreground) }
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
             assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
 
@@ -259,10 +255,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             assertEquals(FailureKind.Settings, f.recovery.uiState.value.data?.classification?.kind)
             assertEquals(0, recoveryReads.get())
 
-            revisitConversation(f.recovery)
-            advanceUntilIdle()
-            cycleForeground(foreground)
-            advanceUntilIdle()
+            settleAfter { revisitConversation(f.recovery) }
+            settleAfter { cycleForeground(foreground) }
             assertEquals(0, recoveryReads.get())
 
             // Static Retryable failure cards also avoid redundant reads on revisit.
@@ -286,8 +280,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val readsAfterInitial = recoveryReads.get()
             assertTrue(readsAfterInitial > 0)
 
-            revisitConversation(f.recovery)
-            advanceUntilIdle()
+            settleAfter { revisitConversation(f.recovery) }
             assertEquals(readsAfterInitial, recoveryReads.get())
         }
     }
@@ -328,8 +321,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                     run = secondRun,
                 ),
             )
-            f.refresh()
-            advanceUntilIdle()
+            settleAfter { f.refresh() }
             assertEquals(initialReads, recoveryReads.get())
             assertEquals(ChatReadPhase.Loading, f.recovery.uiState.value.phase)
             assertNull(f.recovery.uiState.value.data)
@@ -361,8 +353,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 entered.await()
 
                 runStep { foreground.value = false }
-                release.countDown()
-                advanceUntilIdle()
+                settleAfter { release.countDown() }
                 // Cancelled refresh must not publish google-b while backgrounded.
                 assertEquals(
                     "google-a@example.test",
@@ -414,14 +405,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 remote.set(
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure(),
-                    historyEventWire(
-                        "33333333-3333-4333-8333-333333333333",
-                        3,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
-                        run = null,
-                    ),
+                    RecoveryApiFixture.queuedAutomation(),
                 )
             },
         ) { f ->

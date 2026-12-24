@@ -110,8 +110,8 @@ impl FailureDiagnostic {
             })
     }
 
-    /// Whether this failure is eligible for host-owned MITM network-log auth
-    /// classification (`ReconnectRequired` or `FirewallAuthFailed`).
+    /// Whether the Runner can use the proxy's auth decision to classify this
+    /// failure as `ReconnectRequired` or `FirewallAuthFailed`.
     #[must_use]
     pub fn eligible_for_provider_network_auth_classification(&self, failure_error: &str) -> bool {
         if self.failure_class != FailureClass::CliNonzero || self.cli_termination.is_some() {

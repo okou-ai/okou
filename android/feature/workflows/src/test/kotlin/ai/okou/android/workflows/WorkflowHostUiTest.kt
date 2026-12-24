@@ -22,7 +22,6 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.WorkflowTab
-import android.app.TimePickerDialog
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
@@ -36,6 +35,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -46,19 +46,18 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.time.LocalDate
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 internal fun testWorkflowDetail(
     id: String = "wf-1",
@@ -98,7 +97,6 @@ internal fun testWorkflowDetail(
 @Config(sdk = [35], qualifiers = "en-rUS-w440dp-h800dp")
 class WorkflowHostUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
     private val gmailRule =
         WorkflowAutomationVariant3(
             id = "rule-1",
@@ -225,9 +223,7 @@ class WorkflowHostUiTest {
             )
         val firstFailure = WorkflowReadFailure.Failed(1L)
         val state =
-            mutableStateOf(
-                WorkflowState().copy(detail = detail, connectionsFailure = firstFailure),
-            )
+            mutableStateOf(WorkflowState().copy(detail = detail, connectionsFailure = firstFailure))
         val tab = mutableStateOf(WorkflowTab.Automations)
         val announcements = mutableStateOf(PaneReadAnnouncements())
         val switchFailure = mutableStateOf<FeedbackReceipt<String>?>(null)
@@ -268,20 +264,15 @@ class WorkflowHostUiTest {
             }
         }
         val connectionError =
-            compose.onNodeWithText(
-                compose.activity.getString(UiR.string.connector_accounts_failed),
-            )
+            compose.onNodeWithText(compose.activity.getString(UiR.string.connector_accounts_failed))
         connectionError.assertIsDisplayed()
         assertFalse(announcements.value.contains(firstFailure.feedbackOrder))
-
         // Leaving Automations (connectionReadApplies -> false) retires the connection notice.
         compose.runOnIdle { tab.value = WorkflowTab.Instructions }
         compose.runOnIdle { assertTrue(announcements.value.contains(firstFailure.feedbackOrder)) }
-
         // Returning to Automations must not re-announce the retired round.
         compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertDoesNotExist()
-
         // A new read owner attaches to the same workflow during a separate switch error.
         val message = "Couldn’t switch workspaces."
         compose.runOnIdle {
@@ -295,7 +286,6 @@ class WorkflowHostUiTest {
         switchError.assertIsDisplayed()
         compose.mainClock.advanceTimeBy(2_500)
         switchError.assertDoesNotExist()
-
         // The new owner can still report its connection failure on the applicable tab.
         compose.runOnIdle { tab.value = WorkflowTab.Automations }
         connectionError.assertIsDisplayed()
@@ -376,6 +366,31 @@ class WorkflowHostUiTest {
         save.assertIsNotEnabled()
     }
 
+    private fun mountEditor(
+        detail: WorkflowDetail,
+        editing: WorkflowEditSession,
+        model: WorkflowModel,
+        now: () -> Instant = Clock.System::now,
+        state: () -> WorkflowState,
+    ) = compose.setContent {
+        OkouTheme {
+            WorkflowEditor(
+                detail = detail,
+                editing = editing,
+                state = state(),
+                model = model,
+                wide = false,
+                feedback = {},
+                discarding = false,
+                onCancel = {},
+                onViewConnection = null,
+                restoreConnectionFocus = false,
+                onConnectionFocusRestored = {},
+                now = now,
+            )
+        }
+    }
+
     @Test
     fun openFileFollowsTheSharedRoleWithoutReopening() = withModel { model ->
         val file = WorkflowDetailFileContentsItem("notes.txt", "one")
@@ -390,36 +405,14 @@ class WorkflowHostUiTest {
         val editing = WorkflowEditSession.File(WorkflowEdit.File(file))
         val pending = WorkflowState().copy(detail = detail, editing = editing)
         val state = mutableStateOf(pending)
-        compose.setContent {
-            OkouTheme {
-                WorkflowEditor(
-                    detail = detail,
-                    editing = editing,
-                    state = state.value,
-                    model = model,
-                    wide = false,
-                    feedback = {},
-                    discarding = false,
-                    onCancel = {},
-                    onViewConnection = null,
-                    restoreConnectionFocus = false,
-                    onConnectionFocusRestored = {},
-                )
-            }
-        }
+        mountEditor(detail, editing, model) { state.value }
         val save = compose.onNodeWithTag("workflow_save")
         val field = compose.onNodeWithContentDescription("File content")
         compose.onNodeWithText(file.content).assertIsDisplayed()
         field.assertDoesNotExist()
         save.assertDoesNotExist()
 
-        val editor =
-            WorkflowAccess(
-                WorkflowAccessVisibility.ORGANIZATION,
-                WorkflowAccessOrganizationRole.EDITOR,
-                true,
-                false,
-            )
+        val editor = organizationEditorAccess(canManage = false)
         compose.runOnIdle { state.value = pending.copy(sharing = WorkflowSharing.Shared(editor)) }
         field.assertIsEnabled()
         save.assertIsNotEnabled()
@@ -479,24 +472,7 @@ class WorkflowHostUiTest {
             )
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
         val detail = testWorkflowDetail()
-        compose.setContent {
-            OkouTheme {
-                WorkflowEditor(
-                    detail = detail,
-                    editing = editing,
-                    state = WorkflowState(),
-                    model = model,
-                    wide = false,
-                    feedback = {},
-                    discarding = false,
-                    onCancel = {},
-                    onViewConnection = null,
-                    restoreConnectionFocus = false,
-                    onConnectionFocusRestored = {},
-                    now = { now },
-                )
-            }
-        }
+        mountEditor(detail, editing, model, now = { now }) { WorkflowState() }
         val save = compose.onNodeWithTag("workflow_save")
         save.assertIsEnabled()
         now = deadline
@@ -526,38 +502,13 @@ class WorkflowHostUiTest {
                 WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))),
             )
         val writing = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme {
-                WorkflowEditor(
-                    detail = detail,
-                    editing = editing,
-                    state = WorkflowState().copy(writing = writing.value),
-                    model = model,
-                    wide = false,
-                    feedback = {},
-                    discarding = false,
-                    onCancel = {},
-                    onViewConnection = null,
-                    restoreConnectionFocus = false,
-                    onConnectionFocusRestored = {},
-                )
-            }
-        }
-
+        mountEditor(detail, editing, model) { WorkflowState().copy(writing = writing.value) }
         compose.onNodeWithText("09:00").performClick()
-        var dialog: TimePickerDialog? = null
-        compose.runOnIdle {
-            dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
-            assertTrue(checkNotNull(dialog).isShowing)
-        }
-
+        val picker = compose.onNode(isDialog())
+        picker.assertIsDisplayed()
         compose.runOnIdle { writing.value = true }
-        compose.runOnIdle { assertFalse(checkNotNull(dialog).isShowing) }
-
+        picker.assertDoesNotExist()
         compose.runOnIdle { writing.value = false }
-        compose.runOnIdle {
-            assertSame(dialog, ShadowDialog.getLatestDialog())
-            assertFalse(checkNotNull(dialog).isShowing)
-        }
+        picker.assertDoesNotExist()
     }
 }

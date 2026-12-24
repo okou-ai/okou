@@ -1,13 +1,16 @@
 package ai.okou.android.settings
 
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.completeOnExit
+import ai.okou.android.runStep
 import ai.okou.android.state.SettingsDestination as Dest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,6 +22,23 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     private val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
     private val resync = WorkspaceSettingsRealtimeInvalidation(resync = true)
     private val member = WorkspaceMemberProfile("user-1", "alex@example.com", "Alex")
+
+    private fun TestScope.creditModel(
+        api: ChatListApiFixture,
+        service: WorkspaceSession,
+        readAdmin: suspend () -> Boolean = { true },
+    ) =
+        settings(
+            api,
+            admin = true,
+            service = service,
+            readWorkspaceAdmin = readAdmin,
+            realtimeInvalidations = changes,
+        )
+
+    private suspend fun TestScope.invalidate(change: WorkspaceSettingsRealtimeInvalidation) {
+        runStep { changes.emit(change) }
+    }
 
     private inner class CreditService(delegate: WorkspaceSession) : WorkspaceSession by delegate {
         var profile = member
@@ -62,34 +82,25 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             val service = CreditService(api.service)
             var roleReads = 0
             val model =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    readWorkspaceAdmin = {
-                        roleReads++
-                        true
-                    },
-                    realtimeInvalidations = changes,
-                )
+                creditModel(api, service) {
+                    roleReads++
+                    true
+                }
             val balance = model.creditBalance.state
             showAndRun(model, Dest.CreditBalance)
-            changes.emit(usage)
-            runCurrent()
+            invalidate(usage)
             assertEquals(98L, balance.value.usagePack.value?.totalCredits)
             assertEquals(198.0, balance.value.workspaceCredits.value?.credits)
             assertEquals(1, service.directoryReads)
 
-            changes.emit(usage.copy(billing = true, resync = true))
-            runCurrent()
+            invalidate(usage.copy(billing = true, resync = true))
             assertEquals(97L, balance.value.usagePack.value?.totalCredits)
             assertEquals(197.0, balance.value.workspaceCredits.value?.credits)
             assertEquals(2, service.directoryReads)
             assertEquals(3, roleReads)
 
             showAndRun(model, Dest.ModelAccounts)
-            changes.emit(usage)
-            runCurrent()
+            invalidate(usage)
             assertEquals(emptyList<ModelAccountSubscription>(), model.uiState.value.accounts.value)
             assertEquals(1, service.accountReads)
             assertEquals(3, service.packReads)
@@ -101,8 +112,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     fun queuedDirectoryRefreshSurvivesMovingFromBalanceToMemberBalances() =
         withSettingsSession { api ->
             val service = CreditService(api.service)
-            val model =
-                settings(api, admin = true, service = service, realtimeInvalidations = changes)
+            val model = creditModel(api, service)
             val balance = model.creditBalance.state
             showAndRun(model, Dest.CreditBalance)
             assertTrue(balance.value.showMemberCreditBalances)
@@ -110,16 +120,13 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             val workspace = gate()
             service.awaitDirectory = { directory.await() }
             service.awaitBilling = { workspace.await() }
-            changes.emit(billing)
-            runCurrent()
+            invalidate(billing)
             service.profile = member.copy(firstName = "Alexandra")
-            changes.emit(resync)
-            runCurrent()
+            invalidate(resync)
             showAndRun(model, Dest.MemberCreditBalances)
             assertEquals(2, service.directoryReads)
             assertEquals(member, balance.value.orgMembers.value?.first())
-            directory.complete(Unit)
-            runCurrent()
+            runStep { directory.complete(Unit) }
             assertEquals(3, service.directoryReads)
             assertEquals(service.profile, balance.value.orgMembers.value?.first())
             assertTrue(balance.value.showMemberCreditBalances)
@@ -130,41 +137,29 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         withSettingsSession { api ->
             val service = CreditService(api.service)
             var admin = true
-            val model =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    readWorkspaceAdmin = { admin },
-                    realtimeInvalidations = changes,
-                )
+            val model = creditModel(api, service) { admin }
             val balance = model.creditBalance.state
             showAndRun(model, Dest.MemberCreditBalances)
-            changes.emit(usage)
-            runCurrent()
+            invalidate(usage)
             assertEquals(98L, balance.value.memberCredits.value?.single()?.totalCredits)
             assertEquals(1, service.directoryReads)
             assertEquals(0, service.billingReads)
 
             val release = gate()
             service.awaitDirectory = { release.await() }
-            changes.emit(billing)
-            runCurrent()
+            invalidate(billing)
             service.profile = member.copy(firstName = "Alexandra")
             repeat(2) {
-                changes.emit(resync)
-                runCurrent()
+                invalidate(resync)
             }
             assertEquals(2, service.directoryReads)
             assertEquals(member, balance.value.orgMembers.value?.first())
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertEquals(3, service.directoryReads)
             assertEquals(service.profile, balance.value.orgMembers.value?.first())
 
             admin = false
-            changes.emit(billing)
-            runCurrent()
+            invalidate(billing)
             assertFalse(balance.value.showWorkspaceCredits)
             assertNull(balance.value.orgMembers.value)
             assertNull(balance.value.memberCredits.value)
@@ -176,33 +171,22 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         val service = CreditService(api.service)
         var admin = true
         var awaitRole: suspend () -> Unit = {}
-        val model =
-            settings(
-                api,
-                admin = true,
-                service = service,
-                readWorkspaceAdmin = { admin.also { awaitRole() } },
-                realtimeInvalidations = changes,
-            )
+        val model = creditModel(api, service) { admin.also { awaitRole() } }
         val balance = model.creditBalance.state
         showAndRun(model, Dest.CreditBalance)
         val release = gate()
         awaitRole = { release.await() }
-        changes.emit(usage)
-        runCurrent()
+        invalidate(usage)
         assertTrue(balance.value.showMemberCreditBalances)
 
         admin = false
-        changes.emit(resync)
-        runCurrent()
+        invalidate(resync)
         // A retry of billing would consume the queued resync without another role lookup.
         service.awaitBilling = {
             if (service.billingReads == 2) throw httpError(503, retryAfter = 1)
         }
-        release.complete(Unit)
-        runCurrent()
-        advanceTimeBy(1_000L)
-        runCurrent()
+        runStep { release.complete(Unit) }
+        advanceAndRun(1_000L)
         assertFalse(balance.value.showWorkspaceCredits)
         assertNull(balance.value.workspaceCredits.value)
         assertNull(balance.value.orgMembers.value)
@@ -220,14 +204,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             if (service.billingReads == 1) throw httpError(503, retryAfter = 1)
         }
         var admin = true
-        val model =
-            settings(
-                api,
-                admin = true,
-                service = service,
-                readWorkspaceAdmin = { admin },
-                realtimeInvalidations = changes,
-            )
+        val model = creditModel(api, service) { admin }
         val balance = model.creditBalance.state
         showAndRun(model, Dest.CreditBalance)
         assertEquals(1, service.directoryReads)
@@ -235,10 +212,8 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
 
         // The directory cannot run its queued role check before the billing retry.
         admin = false
-        changes.emit(resync)
-        runCurrent()
-        advanceTimeBy(1_000L)
-        runCurrent()
+        invalidate(resync)
+        advanceAndRun(1_000L)
         assertFalse(balance.value.showWorkspaceCredits)
         assertNull(balance.value.workspaceCredits.value)
         assertNull(balance.value.memberCredits.value)
@@ -250,28 +225,18 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     fun resyncDuringDirectoryBackoffRechecksAccessBeforeRetrying() = withSettingsSession { api ->
         val service = CreditService(api.service)
         var admin = true
-        val model =
-            settings(
-                api,
-                admin = true,
-                service = service,
-                readWorkspaceAdmin = { admin },
-                realtimeInvalidations = changes,
-            )
+        val model = creditModel(api, service) { admin }
         val balance = model.creditBalance.state
         showAndRun(model, Dest.MemberCreditBalances)
         service.awaitDirectory = { throw httpError(503, retryAfter = 1) }
-        changes.emit(billing)
-        runCurrent()
+        invalidate(billing)
         assertEquals(2, service.directoryReads)
         assertTrue(balance.value.showMemberCreditBalances)
 
         admin = false
         service.awaitDirectory = {}
-        changes.emit(resync)
-        runCurrent()
-        advanceTimeBy(1_000L)
-        runCurrent()
+        invalidate(resync)
+        advanceAndRun(1_000L)
         assertFalse(balance.value.showWorkspaceCredits)
         assertNull(balance.value.orgMembers.value)
         assertNull(balance.value.memberCredits.value)
@@ -283,33 +248,21 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         withSettingsSession { api ->
             val service = CreditService(api.service)
             var admin = true
-            val model =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    readWorkspaceAdmin = { admin },
-                    realtimeInvalidations = changes,
-                )
+            val model = creditModel(api, service) { admin }
             val balance = model.creditBalance.state
             showAndRun(model, Dest.CreditBalance)
             val release = gate()
             service.awaitDirectory = { withContext(NonCancellable) { release.await() } }
-            try {
-                changes.emit(billing)
-                runCurrent()
+            completeOnExit(release) {
+                invalidate(billing)
                 assertEquals(2, service.directoryReads)
                 assertTrue(balance.value.showMemberCreditBalances)
                 admin = false
-                changes.emit(resync)
-                runCurrent()
+                invalidate(resync)
                 assertFalse(balance.value.showWorkspaceCredits)
                 assertNull(balance.value.orgMembers.value)
-            } finally {
-                release.complete(Unit)
             }
-            changes.emit(usage)
-            runCurrent()
+            invalidate(usage)
             assertEquals(96L, balance.value.usagePack.value?.totalCredits)
             assertNull(balance.value.workspaceCredits.value)
             assertNull(balance.value.memberCredits.value)
@@ -320,7 +273,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
     @Test
     fun usageRefreshesOnlyTheForegroundTabAndResyncRechecksTeamAccess() =
         withSettingsSession { api ->
-            val personalReads = mutableListOf<Pair<ModelUsageRange, String>>()
+            val personalReads = mutableListOf<Triple<ModelUsageRange, String, Int>>()
             var teamReads = 0
             var admin = true
             var profile = member
@@ -334,12 +287,21 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
                         page: Int,
                         pageSize: Int,
                     ): CreditUsageRecordPage {
-                        personalReads += range to timezone
+                        personalReads += Triple(range, timezone, page)
                         return CreditUsageRecordPage(
                             null,
-                            emptyList(),
+                            List(pageSize) {
+                                CreditUsageRecordRow(
+                                    "thread-$page-$it",
+                                    "Thread $page-$it",
+                                    1.0,
+                                    10.0,
+                                    emptyList(),
+                                    "2026-12-13T10:00:00Z",
+                                )
+                            },
                             personalReads.size.toDouble(),
-                            CreditUsagePagination(page, pageSize, 0),
+                            CreditUsagePagination(page, pageSize, 3 * pageSize),
                         )
                     }
 
@@ -357,51 +319,40 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
                         return TeamUsageSnapshot(null, listOf(row))
                     }
                 }
-            val model =
-                settings(
-                    api,
-                    admin = true,
-                    service = service,
-                    readWorkspaceAdmin = { admin },
-                    realtimeInvalidations = changes,
-                )
+            val model = creditModel(api, service) { admin }
             val page = model.creditUsage
             val directory = model.creditBalance.state
             model.visible(Dest.CreditUsage)
             page.show("Asia/Shanghai", isAdmin = true)
-            page.selectRange(ModelUsageRange.Last7Days)
-            runCurrent()
-            changes.emit(usage)
-            runCurrent()
-            assertEquals(2.0, page.state.value.myData.value?.totalCredits)
-            assertEquals(ModelUsageRange.Last7Days to "Asia/Shanghai", personalReads.last())
+            runStep { page.selectRange(ModelUsageRange.Last7Days) }
+            runStep { page.loadMore() }
+            invalidate(usage)
+            assertEquals(4.0, page.state.value.myData.value?.totalCredits)
+            assertEquals(
+                listOf(1, 2, 1, 2).map { Triple(ModelUsageRange.Last7Days, "Asia/Shanghai", it) },
+                personalReads,
+            )
             assertEquals(0, teamReads)
 
-            page.selectTab(CreditUsageTab.Team)
-            runCurrent()
+            runStep { page.selectTab(CreditUsageTab.Team) }
             profile = member.copy(firstName = "Alexandra")
-            changes.emit(usage)
-            runCurrent()
+            invalidate(usage)
             assertEquals(2.0, page.state.value.teamData.value?.members?.single()?.creditsCharged)
-            assertEquals(2, personalReads.size)
+            assertEquals(4, personalReads.size)
             assertEquals(member, directory.value.orgMembers.value?.single())
-            changes.emit(billing)
-            runCurrent()
+            invalidate(billing)
             assertEquals(profile, directory.value.orgMembers.value?.single())
 
             page.setForeground(false)
             model.visible(null)
             changes.emit(usage)
-            changes.emit(resync)
-            runCurrent()
+            invalidate(resync)
             assertEquals(3, teamReads)
 
             model.visible(Dest.CreditUsage)
-            page.setForeground(true)
-            runCurrent()
+            runStep { page.setForeground(true) }
             admin = false
-            changes.emit(resync)
-            runCurrent()
+            invalidate(resync)
             assertEquals(CreditUsageTab.Mine, page.state.value.selectedTab)
             assertNull(page.state.value.teamData.value)
             assertNull(directory.value.orgMembers.value)

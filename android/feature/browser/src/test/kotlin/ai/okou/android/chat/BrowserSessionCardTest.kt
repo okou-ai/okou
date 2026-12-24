@@ -20,17 +20,12 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -84,7 +79,6 @@ import org.robolectric.shadows.ShadowDialog
 @Config(sdk = [35], application = BrowserTestApplication::class)
 class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
     private val defaultSessionUrl = "/browsers/$BROWSER_TEST_THREAD"
     private val samplePng by lazy {
         Base64.decode(
@@ -110,10 +104,7 @@ class BrowserSessionCardTest {
             block(imageServer)
         }
 
-    private fun withBrowserApi(
-        onBrowser: () -> MockResponse,
-        block: (BrowserHttpFixture) -> Unit,
-    ) {
+    private fun withBrowserApi(onBrowser: () -> MockResponse, block: (BrowserHttpFixture) -> Unit) {
         val browserPath = "/api/chat-threads/$BROWSER_TEST_THREAD/browser"
         BrowserHttpFixture { request -> if (request.path == browserPath) onBrowser() else null }
             .use(block)
@@ -152,9 +143,7 @@ class BrowserSessionCardTest {
     }
 
     private fun emitBrowserChange(changes: MutableSharedFlow<ChatChanges>) =
-        assertTrue(
-            changes.tryEmit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD))),
-        )
+        assertTrue(changes.tryEmit(ChatChanges(browserSessionThreads = setOf(BROWSER_TEST_THREAD))))
 
     private fun assertOpenableStatus(status: String, expectedColor: Color) {
         assertStatusColor(status, expectedColor)
@@ -258,19 +247,18 @@ class BrowserSessionCardTest {
                 card().assertIsDisplayed()
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 reenterFromCreated { release.countDown() }
-                compose.waitUntilAtLeastOneExists(hasText("Current browser"), 5_000)
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
-                assertStatusColor("Live", colors.primary)
-                unmergedTag("browser-session-header").assertHeightIsEqualTo(60.dp)
-                val trailingIcon = unmergedTag("resource-card-trailing-icon")
-                trailingIcon.assertWidthIsEqualTo(20.dp).assertHeightIsEqualTo(20.dp)
-                assertTrue(
-                    "Browser trailing icon should render in OnSurfaceVariant",
-                    colors.onSurfaceVariant.toArgb() in
-                        trailingIcon.captureToImage().toPixelMap().buffer,
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Current browser", substring = true),
+                    5_000,
                 )
-                card().assertWidthIsEqualTo(480.dp).assertHeightIsEqualTo(360.dp)
-                compose.onNodeWithText("Old browser").assertDoesNotExist()
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+                assertStatusColor("Live · Open viewer · Current browser", colors.onSurfaceVariant)
+                // Without a screenshot the card is its heading alone, at the media card's width.
+                card().assertWidthIsEqualTo(480.dp).assertHeightIsAtLeast(48.dp)
+                compose
+                    .onAllNodesWithTag("browser-session-screenshot", useUnmergedTree = true)
+                    .assertCountEquals(0)
+                compose.onNodeWithText("Old browser", substring = true).assertDoesNotExist()
             }
         }
     }
@@ -337,7 +325,7 @@ class BrowserSessionCardTest {
                 currentName.set(name)
                 currentShot.set(url)
                 emitBrowserChange(changes)
-                compose.waitUntilAtLeastOneExists(hasText(name), 5_000)
+                compose.waitUntilAtLeastOneExists(hasText(name, substring = true), 5_000)
             }
             withBrowserCard(
                 api,
@@ -345,23 +333,19 @@ class BrowserSessionCardTest {
                 images = images,
                 release = secondResumeRelease,
             ) {
-                compose.waitUntilAtLeastOneExists(hasText("Unsafe shot"), 5_000)
+                compose.waitUntilAtLeastOneExists(hasText("Unsafe shot", substring = true), 5_000)
                 screenshotNodes().assertCountEquals(0)
                 assertEquals(0, recordedImages.size)
-
                 emitShot("First shot", signedFirst)
                 compose.waitUntil(5_000) { screenshotNodes().fetchSemanticsNodes().isNotEmpty() }
-                assertEquals(1, recordedImages.size)
-                assertNull(recordedImages[0].getHeader("Authorization"))
+                assertNull(recordedImages.single().getHeader("Authorization"))
                 assertNull(recordedImages[0].getHeader("Cookie"))
-
                 currentName.set("Rotated shot")
                 currentShot.set(rotatedFirst)
                 reenterFromCreated()
-                compose.waitUntilAtLeastOneExists(hasText("Rotated shot"), 5_000)
+                compose.waitUntilAtLeastOneExists(hasText("Rotated shot", substring = true), 5_000)
                 unmergedTag("browser-session-screenshot").assertIsDisplayed()
                 assertEquals(1, recordedImages.size)
-
                 emitShot("Second shot", signedSecond)
                 awaitLatch(secondAttemptEntered)
                 // Canceling a transient screenshot retry must retain the prior bitmap.
@@ -373,10 +357,8 @@ class BrowserSessionCardTest {
                     recordedImages.size == 3 && screenshotNodes().fetchSemanticsNodes().isNotEmpty()
                 }
                 assertEquals("/shot-2.png?X-Amz-Signature=sig3", recordedImages[2].path)
-
                 emitShot("Cleared shot", null)
                 screenshotNodes().assertCountEquals(0)
-
                 // Closing workspace image/transfer owners during retirement must cancel cleanly.
                 images.close()
                 transfers.close()
@@ -431,11 +413,7 @@ class BrowserSessionCardTest {
                 },
             ) {
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
-                compose
-                    .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
-                    .assertCountEquals(0)
                 assertOpenableStatus("Couldn’t load browser details.", colors.onSurfaceVariant)
-
                 compose.runOnIdle { provideModel.value = true }
                 compose.waitForIdle()
                 compose.waitUntil(5_000) {
@@ -447,56 +425,16 @@ class BrowserSessionCardTest {
                 }
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 assertOpenableStatus("Couldn’t load browser details.", colors.onSurfaceVariant)
-
                 phase.set(1)
                 emitBrowserChange(changes)
                 compose.waitUntilAtLeastOneExists(hasText("Authorization required"), 5_000)
-                assertOpenableStatus("Authorization required", colors.error)
-
+                assertOpenableStatus("Authorization required", colors.onSurfaceVariant)
                 // If the link cannot be resolved/opened, notify the conversation Snackbar host.
                 compose.runOnIdle {
                     sessionUrl.value = "https://untrusted.example/browsers/$BROWSER_TEST_THREAD"
                 }
                 card().performClick()
                 assertEquals(1, unavailableCount.get())
-            }
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun headerHeightStaysStableAtDoubleFontScaleBetweenSkeletonAndLoadedStatus() {
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        withBrowserApi({
-            entered.countDown()
-            assertTrue(release.await(10, TimeUnit.SECONDS))
-            jsonResponse(browserSessionWire(name = "Cloud Browser"))
-        }) { api ->
-            withBrowserCard(api, release = release, fontScale = 2f) {
-                awaitLatch(entered)
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodesWithTag("browser-session-skeleton", useUnmergedTree = true)
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-                unmergedTag("browser-session-skeleton")
-                    .assert(
-                        SemanticsMatcher.expectValue(
-                            SemanticsProperties.ContentDescription,
-                            listOf("Loading browser details…"),
-                        ),
-                    )
-                val skeletonHeight =
-                    unmergedTag("browser-session-header").getUnclippedBoundsInRoot().height
-
-                release.countDown()
-                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
-                val loadedHeight =
-                    unmergedTag("browser-session-header").getUnclippedBoundsInRoot().height
-                assertEquals(skeletonHeight, loadedHeight)
             }
         }
     }
@@ -538,7 +476,6 @@ class BrowserSessionCardTest {
                     val settledFrame = card().captureToImage().toPixelMap().buffer
                     assertTrue(message, firstFrame.contentEquals(settledFrame))
                 }
-
             // Reduced motion snaps even when newly downloaded from the network.
             withBrowserCard(
                 api,
@@ -546,7 +483,7 @@ class BrowserSessionCardTest {
                 release = releaseDownload,
                 platformScale = platformScale,
             ) {
-                compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
                 awaitLatch(
                     downloadEntered,
                     "Expected screenshot download; recorded=${recordedImages.size}",
@@ -557,7 +494,6 @@ class BrowserSessionCardTest {
                     releaseDownload.countDown()
                 }
             }
-
             // Disk cache hit snaps on frame 1 even with normal platform motion scale.
             compose.activityRule.scenario.recreate()
             platformScale.floatValue = 1f
@@ -582,7 +518,6 @@ class BrowserSessionCardTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
     fun timePickerUsesOkouConfirmationDialogWithSecureFlagAndEmitsCanonicalTime() {
         val picked = renderTimeActions(time = "09:30", secure = true)
-
         compose.onNodeWithText("Choose time").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
@@ -595,14 +530,11 @@ class BrowserSessionCardTest {
         }
         compose.onNodeWithText("Select").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Cancel").assertHeightIsAtLeast(48.dp).performClick()
-
         compose.runOnIdle { assertTrue(picked.isEmpty()) }
         compose.onNode(isDialog()).assertDoesNotExist()
-
         compose.onNodeWithText("Choose time").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         compose.onNodeWithText("Select").performClick()
-
         compose.runOnIdle { assertEquals(listOf("09:30"), picked) }
         compose.onNode(isDialog()).assertDoesNotExist()
     }
@@ -611,12 +543,10 @@ class BrowserSessionCardTest {
     @Config(qualifiers = "en-rUS-w320dp-h480dp-mdpi")
     fun narrowWindowTimePickerFallsBackToTimeInputAndConfirms() {
         val picked = renderTimeActions(time = "08:15")
-
         compose.onNodeWithText("Choose time").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithText("Select").performScrollTo().assertIsDisplayed().performClick()
-
         compose.runOnIdle { assertEquals(listOf("08:15"), picked) }
         compose.onNode(isDialog()).assertDoesNotExist()
     }
@@ -624,5 +554,27 @@ class BrowserSessionCardTest {
     private fun assertStatusColor(label: String, expected: Color) {
         compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
         compose.assertStatusColor(label, expected)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun cardHeightStaysStableAtDoubleFontScaleBetweenLoadingAndLoadedStatus() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        withBrowserApi({
+            entered.countDown()
+            assertTrue(release.await(10, TimeUnit.SECONDS))
+            jsonResponse(browserSessionWire(name = "Cloud Browser"))
+        }) { api ->
+            withBrowserCard(api, release = release, fontScale = 2f) {
+                awaitLatch(entered)
+                compose.waitUntilAtLeastOneExists(hasText("Loading browser details…"), 5_000)
+                val loadingHeight = card().getUnclippedBoundsInRoot().height
+                release.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
+                assertEquals(loadingHeight, card().getUnclippedBoundsInRoot().height)
+            }
+        }
     }
 }

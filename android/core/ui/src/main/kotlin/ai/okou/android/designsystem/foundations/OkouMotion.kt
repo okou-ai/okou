@@ -8,9 +8,10 @@ import androidx.compose.ui.unit.dp
 
 /**
  * Okou's one motion vocabulary, named and timed as on iOS `OkouMotion`. A state that fades or tints
- * uses [press], one that moves or resizes a page or a row uses [transition], and one that unfolds
- * uses [disclosure]. Sheets, predictive back and ripples stay Android's own; every animation that
- * moves content also checks reduced motion (`rememberReducedMotion`).
+ * uses [press], one that moves or resizes a row or a panel uses [transition], a whole page uses
+ * [page], and one that unfolds uses [disclosure]. Sheets, predictive back and ripples stay
+ * Android's own; every animation that moves content also checks reduced motion
+ * (`rememberReducedMotion`).
  */
 object OkouMotion {
     /** A press, a hover or a small state change: iOS `press`, 150 ms ease-out. */
@@ -18,13 +19,24 @@ object OkouMotion {
     /** A page, panel or content change: iOS `transition`, 250 ms ease-in-out. */
     const val transitionMillis = 250
     /**
+     * One whole page sliding over another, which iOS leaves to UIKit's navigation push. A page
+     * travels the full width, so it takes longer than a [transition] inside a page, and it eases in
+     * for long enough to be seen leaving the edge.
+     */
+    const val pageMillis = 360
+    val pageEasing = CubicBezierEasing(0.35f, 0f, 0.1f, 1f)
+
+    fun <T> page() = tween<T>(pageMillis, easing = pageEasing)
+
+    /** How far a floating control gives under a finger, as iOS interactive glass does. */
+    const val pressedScale = 0.95f
+
+    /**
      * Android chrome iOS leaves to UIKit: the levels inside a sheet and a changing title. Page
      * content takes [press], [transition] or [disclosure] instead.
      */
     const val chromeMillis = 200
-    /**
-     * Material's standard, decelerating and accelerating curves, for that chrome and page slides.
-     */
+    /** Material's standard, decelerating and accelerating curves, for that chrome. */
     val standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val decelerate = CubicBezierEasing(0f, 0f, 0f, 1f)
     val accelerate = CubicBezierEasing(0.3f, 0f, 1f, 1f)

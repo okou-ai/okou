@@ -1543,7 +1543,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-058 keeps Telegram outbound attribution and sends one final reply after a preference change",
+    "integrations.bdd-058 delivers a Telegram self DM and one final reply after a preference change",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await telegramInbox();
@@ -1562,10 +1562,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         [200],
       );
       expect(sent.body).toMatchObject({ ok: true });
-      expect(inbox.messages.at(-1)?.text).toContain("agent-initiated message");
-      expect(inbox.messages.at(-1)?.text).toContain(
-        `tg://user?id=${inbox.telegramUser}`,
-      );
+      expect(inbox.messages.at(-1)?.text).toBe("agent-initiated message");
       await integrations.updateUserModelPreference(
         inbox.owner.actor,
         "gpt-6-astra",

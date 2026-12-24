@@ -1,3 +1,4 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   useGet,
   useLastLoadable,
@@ -69,7 +70,6 @@ import {
 } from "./composer-actions.ts";
 
 import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../../signals/chat-page/workflow-prompt-action.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   leaveSlash$,
   startCreationFromSlash$,
@@ -512,7 +512,7 @@ function useCreateSlashActions(
 ): readonly SlashAction[] {
   const { t } = useTranslation();
   const startCreation = useSet(startCreationFromSlash$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // The slash query ends at the caret, which can be inside a longer token.
   const { empty, $head } = composer.editor.editor.state.selection;
   const nextText = $head.nodeAfter?.text;
@@ -538,7 +538,7 @@ function useCreateSlashActions(
             })
           : undefined,
       run: () => {
-        detach(startCreation(composer, task, pageSignal), Reason.DomCallback);
+        detach(startCreation(composer, task, viewSignal), Reason.DomCallback);
       },
     };
   }).filter((action) => {

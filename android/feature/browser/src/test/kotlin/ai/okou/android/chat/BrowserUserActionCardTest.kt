@@ -16,6 +16,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -41,12 +42,14 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -96,11 +99,9 @@ import org.robolectric.shadows.ShadowDialog
 class BrowserUserActionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val dark = mutableStateOf(false)
-
     private val validationError = "Enter a value that matches the website requirements."
     private val cardTag = "browser-user-action-card"
     private val sheetTag = "browser-input-sheet"
-    private val inCard = hasAnyAncestor(hasTestTag(cardTag))
     private val inSheet = hasAnyAncestor(hasTestTag(sheetTag))
 
     @Test
@@ -132,11 +133,10 @@ class BrowserUserActionCardTest {
         desc("Show password").performClick()
         desc("Hide password").assertIsDisplayed()
         compose.runOnIdle { visible.value = true }
-        compose.onNode(hasText("Cancel") and inSheet).performClick()
-        waitEnabledText("Enter input")
+        closeSheet()
         openSheet("Site password (required)")
         desc("Show password").assertIsDisplayed()
-        text("Apply input").assertIsDisplayed().assertIsEnabled().performClick()
+        text("Fill & return").assertIsDisplayed().assertIsEnabled().performClick()
         text(validationError).assertIsDisplayed()
         api.assertNoApply()
     }
@@ -159,18 +159,16 @@ class BrowserUserActionCardTest {
         name.performTextInput("A")
         assertAbsent(validationError)
         agreement.performScrollTo().assertIsOff()
-
-        text("Apply input").assertIsEnabled().performClick()
+        text("Fill & return").assertIsEnabled().performClick()
         compose.onNode(hasSetTextAction() and fieldError).assertIsDisplayed()
         api.assertNoApply()
-
         name.performTextInput("da")
         compose.onNode(hasSetTextAction() and fieldError).assertDoesNotExist()
         agreement.performScrollTo()
         text(validationError).performScrollTo().assertIsDisplayed()
         agreement.performClick().assertIsOn()
-        click("Apply input")
-        waitText("Follow-up sent")
+        click("Fill & return")
+        waitCardText("Follow-up sent")
         val applied = api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
         assertTrue(applied.contains(""""value":"Ada""""))
         assertTrue(applied.contains(""""checked":true"""))
@@ -204,16 +202,13 @@ class BrowserUserActionCardTest {
                 openSheet("Notes (required)")
                 val notes = compose.onNode(hasSetTextAction())
                 assertTrue(notes.getUnclippedBoundsInRoot().height >= 112.dp)
-
-                click("Apply input")
+                click("Fill & return")
                 notes.assertIsFocused()
-
                 notes.performTextInput("Ready")
-                click("Apply input")
+                click("Fill & return")
                 val agree = text("Confirm notes (required)")
                 agree.assertIsFocused().performClick()
-
-                click("Apply input")
+                click("Fill & return")
                 text("Priority").assertIsFocused()
             }
         }
@@ -239,10 +234,7 @@ class BrowserUserActionCardTest {
                             InputType.COLOR,
                             label = "Accent",
                         ) {
-                            it.copy(
-                                colorValue = "#000000",
-                                colorMode = ColorMode.OPAQUE_SRGB,
-                            )
+                            it.copy(colorValue = "#000000", colorMode = ColorMode.OPAQUE_SRGB)
                         },
                     )
                 renderCard(api)
@@ -254,7 +246,6 @@ class BrowserUserActionCardTest {
                 compose.onNode(hasText("Unavailable plan") and inMenu).assertIsNotEnabled()
                 compose.onNode(hasText("New plan") and inMenu).performClick()
                 trigger.assertIsFocused().assert(hasText("New plan"))
-
                 val black = desc("Set color to #000000")
                 val white = desc("Set color to #ffffff")
                 black.assertIsOn()
@@ -274,12 +265,7 @@ class BrowserUserActionCardTest {
                         "plans",
                         "Plans",
                         listOf(
-                            selectOption(
-                                0L,
-                                "Legacy plan",
-                                disabled = true,
-                                selected = true,
-                            ),
+                            selectOption(0L, "Legacy plan", disabled = true, selected = true),
                             selectOption(1L, "Standard plan"),
                         ),
                         multiple = true,
@@ -298,11 +284,11 @@ class BrowserUserActionCardTest {
                     .assertIsDisplayed()
                 text("Legacy plan").assertIsNotEnabled()
                 click("Standard plan")
-                text("Apply input").assertIsEnabled().performClick()
+                text("Fill & return").assertIsEnabled().performClick()
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
-                waitMatcher(hasText("Applying input…") and inSheet)
+                waitMatcher(hasText("Filling form…") and inSheet)
                 releaseApply.countDown()
-                waitText("Follow-up sent")
+                waitCardText("Follow-up sent")
                 val applyBody =
                     api.requests
                         .last { it.path.orEmpty().endsWith("/apply") }
@@ -345,7 +331,7 @@ class BrowserUserActionCardTest {
             BrowserUserActionCard(browserInputRequest, model)
         }
         completeOnExit(reply) {
-            waitEnabledText("Continue")
+            openDetails("Continue")
             click("Continue")
             waitLatch(sending)
             api.continuation.setReceipt(
@@ -367,7 +353,7 @@ class BrowserUserActionCardTest {
         api.response = action
         api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
         renderCard(api)
-        waitEnabledText("Continue")
+        openDetails("Continue")
         click("Continue")
         waitText("Couldn’t send the follow-up.")
         assertEnabled("Continue")
@@ -398,31 +384,35 @@ class BrowserUserActionCardTest {
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
-            waitText("Couldn’t check this request.")
-            assertAbsent("Check status", "Enter input")
-
+            openDetails("Couldn’t check this request.")
+            assertAbsent("Check status", "Fill & return")
+            click("Done")
             api.readFailure = null
             emitThreadChange(changes)
-            waitText("Enter input")
-
+            waitCardText("Waiting for your confirmation")
             api.readFailure = MockResponse().setResponseCode(422)
             emitThreadChange(changes)
-            waitText("Couldn’t check this request.")
+            waitCardText("Couldn’t check this request.")
+            openSheet("Cancel request")
+            waitEnabledText("Fill & return")
             assertAbsent("Check status")
-            assertEnabled("Enter input", "Cancel")
-
+            assertEnabled("Fill & return", "Cancel request")
             api.cancel = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }
-            click("Cancel")
-            waitText("Couldn’t update this request. Try again.")
+            click("Cancel request")
+            waitCardText("Couldn’t update this request. Try again.")
+            openSheet("Cancel request")
+            waitEnabledText("Fill & return")
             assertAbsent("Check status")
-            assertEnabled("Enter input", "Cancel")
-
+            assertEnabled("Fill & return", "Cancel request")
+            closeSheet()
             api.readFailure = null
             api.response = api.response.copy(state = ActionState.APPLYING)
             emitThreadChange(changes)
+            waitCardText("Filling form…")
+            openDetails("Check status")
             val checkStatus = hasText("Check status") and isEnabled()
             waitMatcher(checkStatus)
-            assertAbsent("Enter input")
+            assertAbsent("Fill & return")
             api.readFailure = MockResponse().setResponseCode(422)
             compose.onNode(checkStatus).performClick()
             waitText("Couldn’t check this request.")
@@ -436,18 +426,24 @@ class BrowserUserActionCardTest {
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
-            assertStatusColor("Couldn’t check this request.") { it.onSurfaceVariant }
-
+            openDetails("Couldn’t check this request.")
+            assertThemeTextColor("Couldn’t check this request.") { it.onSurfaceVariant }
+            click("Done")
             api.readFailure = null
             api.cancel = { MockResponse().setResponseCode(429) }
             compose.runOnIdle { emitThreadChange(changes) }
-            waitText("Enter input")
-            click("Cancel")
-            assertStatusColor("Couldn’t update this request. Try again.") { it.error }
-
+            waitCardText("Waiting for your confirmation")
+            openSheet("Cancel request")
+            click("Cancel request")
+            waitCardText("Couldn’t update this request. Try again.")
+            // Opening the form again starts it without the failure, which the card keeps until
+            // then.
+            openSheet("Cancel request")
             api.cancel = { MockResponse().setResponseCode(410) }
-            click("Cancel")
-            assertStatusColor("This browser input request expired.") { it.onSurfaceVariant }
+            click("Cancel request")
+            waitCardText("This browser input request expired.")
+            openDetails("This browser input request expired.")
+            assertThemeTextColor("This browser input request expired.") { it.onSurfaceVariant }
             assertAbsent("Check status")
         }
     }
@@ -511,16 +507,14 @@ class BrowserUserActionCardTest {
                 model = activeModel
                 BrowserUserActionCard(browserInputRequest, activeModel)
             }
-            waitText("Input applied")
+            openDetails("Values filled")
             assertEnabled("Continue")
-
-            // Refresh failure on SUCCEEDED (before followup) preserves "Input applied".
+            // Refresh failure on SUCCEEDED (before followup) preserves "Values filled".
             api.readFailure = MockResponse().setResponseCode(422)
             triggerReadFailure(api, changes) { model }
-            text("Input applied").assertIsDisplayed()
+            text("Values filled").assertIsDisplayed()
             assertAbsent("Couldn’t check this request.")
             text("Continue").assertIsEnabled()
-
             // Followup failure takes precedence over ReadFailed as well.
             click("Continue")
             waitText("Couldn’t send the follow-up.")
@@ -542,17 +536,14 @@ class BrowserUserActionCardTest {
         val showOverlay = mutableStateOf(true)
         renderCard(api, showOverlay = { showOverlay.value })
         openSheet("First field (required)")
-
-        text("Apply input").assertIsEnabled().performClick()
+        text("Fill & return").assertIsEnabled().performClick()
         compose.waitForIdle()
         assertEquals(2, compose.onAllNodes(hasText(validationError)).fetchSemanticsNodes().size)
         api.assertNoApply()
-
         // Fix the first invalid field without resubmitting.
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("valid value")
         compose.waitForIdle()
         assertEquals(1, compose.onAllNodes(hasText(validationError)).fetchSemanticsNodes().size)
-
         // Recreating the sheet keeps model-owned invalidFields visible without resubmitting
         // and scrolls to the remaining invalid last field.
         recreateOverlay(showOverlay) { assertAbsent(validationError) }
@@ -563,45 +554,6 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun openingSheetKeepsCardButtonsDisabledAndUpdatesCheckboxValidationAtZeroMotion() {
-        val resolver = compose.activity.contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val savedScale = Settings.Global.getString(resolver, setting)
-        try {
-            Settings.Global.putFloat(resolver, setting, 0f)
-            withApi { api ->
-                api.response = browserInputResponse(checkboxField("agreement", "I agree"))
-                renderCard(api)
-                waitEnabledText("Enter input")
-                val card = compose.onNodeWithTag(cardTag)
-                val initialHeight = card.getUnclippedBoundsInRoot().height
-
-                openSheet("I agree (required)")
-                assertEquals(initialHeight, card.getUnclippedBoundsInRoot().height)
-                compose
-                    .onNode(hasText("Enter input") and inCard)
-                    .assertIsDisplayed()
-                    .assertIsNotEnabled()
-                compose
-                    .onNode(hasText("Cancel") and inCard)
-                    .assertIsDisplayed()
-                    .assertIsNotEnabled()
-
-                click("Apply input")
-                text(validationError).assertIsDisplayed()
-                text("I agree (required)").performClick().assertIsOn()
-                assertAbsent(validationError)
-
-                compose.onNode(hasText("Cancel") and inSheet).performClick()
-                waitEnabledText("Enter input")
-                compose.onNode(hasText("Cancel") and inCard).assertIsEnabled()
-            }
-        } finally {
-            Settings.Global.putString(resolver, setting, savedScale)
-        }
-    }
-
-    @Test
     fun checkStatusSwapsToCheckingAndRetainsKeyboardFocus() = compose.withKeyboardInput {
         val checkEntered = CountDownLatch(1)
         val releaseCheck = CountDownLatch(1)
@@ -609,7 +561,7 @@ class BrowserUserActionCardTest {
             releaseLatches(releaseCheck) {
                 api.response = browserInputResponse(state = ActionState.APPLYING)
                 renderCard(api)
-                waitEnabledText("Check status")
+                openDetails("Check status")
                 val checkButton = text("Check status").requestFocusAndAssert()
                 api.beforeRead = {
                     checkEntered.countDown()
@@ -622,65 +574,6 @@ class BrowserUserActionCardTest {
                 releaseCheck.countDown()
                 waitEnabledText("Continue")
                 text("Continue").assertIsFocused()
-            }
-        }
-    }
-
-    @Test
-    fun inlineCancelTransfersKeyboardFocusAcrossFollowupHandoff() = compose.withKeyboardInput {
-        val cancelEntered = CountDownLatch(1)
-        val releaseCancel = CountDownLatch(1)
-        val firstSendEntered = CountDownLatch(1)
-        val releaseFirstSend = CompletableDeferred<Unit>()
-        val secondSendEntered = CountDownLatch(1)
-        val releaseSecondSend = CompletableDeferred<Unit>()
-        val failSend = AtomicBoolean(true)
-        var sendAttempts = 0
-        withApi { api ->
-            releaseLatches(releaseCancel) {
-                completeOnExit(releaseFirstSend, releaseSecondSend) {
-                    api.cancel = {
-                        cancelEntered.countDown()
-                        assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
-                        api.jsonState(ActionState.CANCELLED)
-                    }
-                    api.continuation.onSend = {
-                        if (++sendAttempts == 1) {
-                            firstSendEntered.countDown()
-                            releaseFirstSend.await()
-                        } else {
-                            secondSendEntered.countDown()
-                            releaseSecondSend.await()
-                        }
-                        if (failSend.get())
-                            throw ApiFailure.Network(IOException("Follow-up failed"))
-                        FollowupDelivery.Sent
-                    }
-                    renderCard(api)
-                    waitEnabledText("Cancel")
-                    text("Cancel").requestFocusAndAssert().performClick()
-
-                    waitLatch(cancelEntered)
-                    assertDisabledFocused("Canceling request…")
-                    assertEquals(
-                        1,
-                        compose.onAllNodesWithText("Canceling request…").fetchSemanticsNodes().size,
-                    )
-
-                    releaseCancel.countDown()
-                    waitLatch(firstSendEntered)
-                    assertDisabledFocused("Sending…")
-
-                    releaseFirstSend.complete(Unit)
-                    waitEnabledText("Continue")
-                    text("Continue").assertIsFocused().performClick()
-
-                    waitLatch(secondSendEntered)
-                    assertDisabledFocused("Sending…")
-                    failSend.set(false)
-                    releaseSecondSend.complete(Unit)
-                    waitText("Follow-up sent")
-                }
             }
         }
     }
@@ -730,9 +623,9 @@ class BrowserUserActionCardTest {
         }
 
     private fun openSheet(readyText: String) {
-        waitText("Enter input")
-        click("Enter input")
+        openCard()
         waitText(readyText)
+        compose.onNodeWithTag(sheetTag).assertExists()
     }
 
     private fun waitText(text: String) = waitMatcher(hasText(text))
@@ -755,17 +648,14 @@ class BrowserUserActionCardTest {
             ),
         )
 
-    private fun assertStatusColor(label: String, role: (ColorScheme) -> Color) {
-        waitText(label)
-        assertThemeTextColor(label, role)
-    }
-
     private fun assertThemeTextColor(label: String, role: (ColorScheme) -> Color) {
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
             val colors = resolvePalette(OkouColorPalette.DEFAULT, isDark)
-            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-            compose.assertStatusColor(label, role(colors))
+            // The card repeats the sheet's status under it.
+            val inSheet = hasText(label) and hasAnyAncestor(isDialog())
+            compose.onNode(inSheet).assertIsDisplayed()
+            compose.onNode(inSheet, useUnmergedTree = true).assertTextColor(role(colors))
         }
     }
 
@@ -841,10 +731,7 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private fun recreateOverlay(
-        showOverlay: MutableState<Boolean>,
-        whileHidden: () -> Unit = {},
-    ) {
+    private fun recreateOverlay(showOverlay: MutableState<Boolean>, whileHidden: () -> Unit = {}) {
         compose.runOnIdle { showOverlay.value = false }
         compose.waitForIdle()
         whileHidden()
@@ -924,13 +811,12 @@ class BrowserUserActionCardTest {
                 }
             },
         ) {
-            compose.tapCardAction("Allow Cloud Browser")
+            compose.openAuthorization()
+            compose.tapCardAction("Allow Cloud Browser", fromDialog = true)
             compose.waitForCardText("Access allowed. Couldn’t send the follow-up.")
             text("Continue").assertIsEnabled()
-
-            compose.tapCardAction("Continue")
+            compose.tapCardAction("Continue", fromDialog = true)
             compose.waitForCardText("Follow-up sent")
-
             assertEquals(1, approvals.get())
             assertEquals(
                 listOf(authorizationId, authorizationId),
@@ -969,7 +855,8 @@ class BrowserUserActionCardTest {
             },
         ) {
             compose.waitForCardText("Action unavailable")
-            compose.tapCardAction("Cancel")
+            compose.openAuthorization()
+            compose.tapCardAction("Cancel request", fromDialog = true)
             compose.waitForCardText("Request canceled")
             assertAbsent("Allow Cloud Browser")
             assertEquals(0, writes.get())
@@ -1006,12 +893,18 @@ class BrowserUserActionCardTest {
             )
             assertAbsent("Try again")
             compose.reenterForeground()
-            compose.tapCardAction("Allow Cloud Browser")
+            compose.waitForCardText("Waiting for your confirmation")
+            compose.openAuthorization()
+            compose.tapCardAction("Allow Cloud Browser", fromDialog = true)
             compose.waitForCardText("Couldn’t allow Cloud Browser access.")
-            compose.assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
+            compose
+                .onNode(
+                    hasText("Couldn’t allow Cloud Browser access.") and hasAnyAncestor(isDialog()),
+                    useUnmergedTree = true,
+                )
+                .assertTextColor(colors.error)
             assertAbsent("Check status")
             text("Allow Cloud Browser").assertIsEnabled()
-
             emitResync(changes) { approved.set(true) }
             compose.waitForCardText("Cloud Browser access allowed")
             assertAbsent("Allow Cloud Browser")
@@ -1041,16 +934,16 @@ class BrowserUserActionCardTest {
             },
         ) { continuation ->
             compose.waitForCardText("Couldn’t check this Cloud Browser request.")
-
             emitResync(changes) { readable.set(true) }
+            compose.waitForCardText("Waiting for your confirmation")
+            compose.openAuthorization()
             compose.waitForCardText("Allow Cloud Browser")
-            text("Cancel").assertIsEnabled()
-
+            text("Cancel request").assertIsEnabled()
             emitResync(changes) { approved.set(true) }
             compose.waitForCardText("Cloud Browser access allowed")
-            assertAbsent("Cancel")
+            assertAbsent("Cancel request")
             assertTrue(continuation.sends.isEmpty())
-            compose.tapCardAction("Continue")
+            compose.tapCardAction("Continue", fromDialog = true)
             compose.waitForCardText("Follow-up sent")
             assertEquals(listOf(authorizationId), continuation.sends.map { it.actionId })
             assertEquals(0, writes.get())
@@ -1065,8 +958,9 @@ class BrowserUserActionCardTest {
                 else null
             },
         ) { continuation ->
+            compose.waitForCardText("Cloud Browser access allowed")
+            compose.openAuthorization()
             compose.waitForCardText("Continue")
-
             compose.runOnIdle {
                 continuation.setReceipt(authThreadId, authorizationId, FollowupDelivery.Sent)
             }
@@ -1113,5 +1007,121 @@ class BrowserUserActionCardTest {
         return jsonResponse(
             """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
         )
+    }
+
+    @Test
+    fun openingSheetKeepsCardHeightAndUpdatesCheckboxValidationAtZeroMotion() {
+        val resolver = compose.activity.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val savedScale = Settings.Global.getString(resolver, setting)
+        try {
+            Settings.Global.putFloat(resolver, setting, 0f)
+            withApi { api ->
+                api.response = browserInputResponse(checkboxField("agreement", "I agree"))
+                renderCard(api)
+                waitCardText("Waiting for your confirmation")
+                val card = compose.onNodeWithTag(cardTag)
+                val initialHeight = card.getUnclippedBoundsInRoot().height
+                openSheet("I agree (required)")
+                assertEquals(initialHeight, card.getUnclippedBoundsInRoot().height)
+                click("Fill & return")
+                text(validationError).assertIsDisplayed()
+                click("I agree (required)").assertIsOn()
+                assertAbsent(validationError)
+                closeSheet()
+                card.assertIsEnabled()
+                assertEquals(initialHeight, card.getUnclippedBoundsInRoot().height)
+            }
+        } finally {
+            Settings.Global.putString(resolver, setting, savedScale)
+        }
+    }
+
+    @Test
+    fun cancelingFromTheSheetReportsItsStateOnTheCardAndKeepsContinueFocused() =
+        compose.withKeyboardInput {
+            val cancelEntered = CountDownLatch(1)
+            val releaseCancel = CountDownLatch(1)
+            val firstSendEntered = CountDownLatch(1)
+            val releaseFirstSend = CompletableDeferred<Unit>()
+            val secondSendEntered = CountDownLatch(1)
+            val releaseSecondSend = CompletableDeferred<Unit>()
+            val failSend = AtomicBoolean(true)
+            var sendAttempts = 0
+            withApi { api ->
+                releaseLatches(releaseCancel) {
+                    completeOnExit(releaseFirstSend, releaseSecondSend) {
+                        api.cancel = {
+                            cancelEntered.countDown()
+                            assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
+                            api.jsonState(ActionState.CANCELLED)
+                        }
+                        api.continuation.onSend = {
+                            if (++sendAttempts == 1) {
+                                firstSendEntered.countDown()
+                                releaseFirstSend.await()
+                            } else {
+                                secondSendEntered.countDown()
+                                releaseSecondSend.await()
+                            }
+                            if (failSend.get())
+                                throw ApiFailure.Network(IOException("Follow-up failed"))
+                            FollowupDelivery.Sent
+                        }
+                        renderCard(api)
+                        openSheet("Cancel request")
+                        click("Cancel request")
+                        waitLatch(cancelEntered)
+                        waitCardText("Canceling request…")
+                        compose.onNodeWithTag(sheetTag).assertDoesNotExist()
+                        releaseCancel.countDown()
+                        waitLatch(firstSendEntered)
+                        waitCardText("Sending…")
+                        releaseFirstSend.complete(Unit)
+                        waitCardText("Couldn’t send the follow-up.")
+                        openDetails("Continue")
+                        text("Continue").requestFocusAndAssert().performClick()
+                        waitLatch(secondSendEntered)
+                        assertDisabledFocused("Sending…")
+                        failSend.set(false)
+                        releaseSecondSend.complete(Unit)
+                        waitText("Follow-up sent")
+                    }
+                }
+            }
+        }
+
+    private fun openDetails(readyText: String) {
+        openCard()
+        waitMatcher(
+            hasText(readyText) and hasAnyAncestor(hasTestTag("conversation_approval_sheet")),
+        )
+    }
+
+    private fun openCard() {
+        // A card that is still loading has no action, which also counts as enabled.
+        waitMatcher(hasTestTag(cardTag) and hasClickAction() and isEnabled())
+        compose.onNodeWithTag(cardTag).performClick()
+    }
+
+    /** Leaves the form as a swipe or Back does: the request stays open. */
+    private fun closeSheet() {
+        compose.runOnUiThread {
+            (checkNotNull(ShadowDialog.getLatestDialog()) as ComponentDialog)
+                .onBackPressedDispatcher
+                .onBackPressed()
+        }
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag(sheetTag)).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun waitCardText(text: String) =
+        waitMatcher(hasTestTag(cardTag) and hasText(text, substring = true))
+
+    private fun ComposeTestRule.openAuthorization() {
+        val card = hasTestTag("conversation_browser_authorization") and hasClickAction()
+        waitUntilAtLeastOneExists(card and isEnabled(), 10_000)
+        onNode(card).performClick()
     }
 }

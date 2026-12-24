@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="result_slides">स्लाइड</string>
+    <string name="result_document">दस्तावेज़</string>
+    <string name="result_spreadsheet">स्प्रेडशीट</string>
+    <string name="result_preview">%1$s का प्रीव्यू</string>
+    <string name="result_loading_preview">प्रीव्यू लोड हो रहा है</string>
+    <string name="result_load_preview">प्रीव्यू लोड करने के लिए टैप करें</string>
+    <string name="result_download_preview">प्रीव्यू डाउनलोड करने के लिए टैप करें</string>
+    <string name="result_retry_preview">प्रीव्यू फिर से आज़माएँ</string>
+    <string name="result_unavailable">अब उपलब्ध नहीं</string>
+    <string name="result_deliverables">डिलिवरेबल</string>
+    <string name="result_deliverables_count">डिलिवरेबल (%1$d)</string>
+    <string name="result_view_all">सभी देखें</string>
+    <plurals name="result_images">
+        <item quantity="one">%1$d इमेज</item>
+        <item quantity="other">%1$d इमेज</item>
+    </plurals>
+    <string name="result_denied">पहुंच नहीं</string>
+</resources>

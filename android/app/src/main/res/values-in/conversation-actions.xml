@@ -22,6 +22,21 @@
     <string name="gmail_run_attachment_review">Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.</string>
     <string name="gmail_run_attachment_submitted">File telah dikirim untuk satu proses.</string>
     <string name="gmail_run_attachment_title">Baca lampiran Gmail?</string>
+    <string name="gmail_run_attachment_scope">Hanya untuk proses ini</string>
     <string name="gmail_run_attachment_unavailable">File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB).</string>
     <string name="gmail_run_attachment_from">Dari: %1$s</string>
+    <string name="gmail_trigger_title">Pemicu Gmail</string>
+    <string name="gmail_trigger_create">Buat pemicu</string>
+    <string name="gmail_trigger_authorize">Hubungkan dan buat</string>
+    <string name="gmail_trigger_created">Pemicu Gmail dibuat</string>
+    <string name="gmail_trigger_followup">Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.</string>
+    <string name="gmail_trigger_mailbox">Kotak masuk mana yang perlu saya pantau?</string>
+    <string name="gmail_trigger_connect">Saya perlu akses ke Gmail untuk memantau pesan yang sesuai. Akun ini akan tetap terhubung ke Okou.</string>
+    <string name="gmail_trigger_reconnect">Hubungkan kembali akun Gmail ini agar saya dapat memantau pesan yang sesuai.</string>
+    <string name="gmail_trigger_unconfirmed">Pembuatan pemicu belum dapat dikonfirmasi. Periksa statusnya sebelum mencoba lagi.</string>
+    <string name="gmail_trigger_sign_in_failed">Tidak dapat menghubungkan Gmail. Coba lagi.</string>
+    <string name="gmail_trigger_wrong_mailbox">Pilih akun Gmail yang diminta untuk pemicu ini.</string>
+    <string name="gmail_trigger_missing_label">Label Gmail tidak ditemukan. Periksa nama label dan akun.</string>
+    <string name="gmail_trigger_review_required">Permintaan tidak dapat disetujui. Periksa detail terbaru.</string>
+    <string name="gmail_trigger_review_again">Tinjau lagi</string>
 </resources>

@@ -410,6 +410,44 @@ function rehypeTemplateVariables() {
   };
 }
 
+const prismOptions = { ignoreMissing: true } as const;
+
+/** Highlight literal source with the chat code-block plugin. File contents
+ * never pass through the Markdown or HTML parser, even if they contain fences.
+ */
+export function createCodeBlockTree(
+  text: string,
+  language: string | undefined,
+): Root {
+  const tree: Root = {
+    type: "root",
+    children: [
+      {
+        type: "element",
+        tagName: "pre",
+        properties: {},
+        children: [
+          {
+            type: "element",
+            tagName: "code",
+            properties: { className: language ? ["language-" + language] : [] },
+            children: [{ type: "text", value: text }],
+          },
+        ],
+      },
+    ],
+  };
+  // rehype-prism-plus filters the entire token tree for every line.
+  if (
+    !language ||
+    text.length > 65_536 ||
+    text.split("\n", 1001).length > 1000
+  ) {
+    return tree;
+  }
+  return unified().use(rehypePrism, prismOptions).runSync(tree);
+}
+
 function rehypePlugins(
   options: MarkdownParseOptions,
   sanitizeOptions: MarkdownSanitizeOptions,
@@ -431,7 +469,7 @@ function rehypePlugins(
     ...templateVariablePlugins,
     ...cardPlugins,
     ...mermaidPlugins,
-    [rehypePrism, { ignoreMissing: true }],
+    [rehypePrism, prismOptions],
   ];
 }
 

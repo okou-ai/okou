@@ -218,7 +218,7 @@ class ConversationTurnsTest {
         val reply = row(2, time = "10:00:25")
         val completed = done(3, time = "10:00:46")
         val base = arrayOf(input, reply, completed)
-        assertNull(transcript(input, reply).followupKey)
+        assertNull(projectEvents(input, reply).followupKey)
         val doneContent = content(*base)
         val finished = checkNotNull(doneContent.completion)
         assertEquals(reply.id, finished.anchorKey)
@@ -230,14 +230,14 @@ class ConversationTurnsTest {
         assertEquals(46_000L, doneContent.messages.last().summary?.elapsedMillis(0))
 
         val newRun = prompt(4, run = "second-run", time = "10:01:00")
-        assertNull(transcript(*base, newRun).followupKey)
+        assertNull(projectEvents(*base, newRun).followupKey)
         assertNull(content(*base, newRun).completion)
         assertEquals(
             newRun.id,
             content(*base, newRun, done(5, "second-run")).completion?.followupKey,
         )
 
-        assertNull(transcript(*base, prompt(4, run = null)).followupKey)
+        assertNull(projectEvents(*base, prompt(4, run = null)).followupKey)
         val rejected = row(4, "input.rejected", promptPayload("Rejected"), null)
         val olderCompletion = checkNotNull(content(*base, rejected).completion)
         assertEquals(reply.id, olderCompletion.anchorKey)
@@ -303,7 +303,7 @@ class ConversationTurnsTest {
             ReplyArtifactGroup(listOf(ReplyArtifact(notes, "Notes")), followsCard = true),
             ReplyMarkdown(latest.blocks, interactiveLinks = true, earlier = earlier).footer,
         )
-        val recap = recapHistory(recapEvent(1)).messages.single()
+        val recap = projectEvents(recapEvent(1)).messages.single()
         assertEquals(
             ReplyArtifactGroup(earlier, followsCard = true),
             ReplyMarkdown(recap.blocks, interactiveLinks = true, earlier = earlier).footer,
@@ -311,10 +311,12 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun workDurationCarriesSecondsAndMinutesAtRoundedBoundaries() {
+    fun workDurationCountsSecondsUnderAMinuteThenWholeMinutes() {
+        assertEquals(WorkDuration(0, 0, 1), workDuration(200))
         assertEquals(WorkDuration(0, 0, 46), workDuration(46_000))
         assertEquals(WorkDuration(0, 1, 0), workDuration(59_500))
-        assertEquals(WorkDuration(0, 1, 24), workDuration(84_000))
+        assertEquals(WorkDuration(0, 1, 0), workDuration(84_000))
+        assertEquals(WorkDuration(0, 2, 0), workDuration(90_000))
         assertEquals(WorkDuration(1, 0, 0), workDuration(3_599_500))
         assertEquals(WorkDuration(2, 0, 0), workDuration(7_170_000))
         assertEquals(WorkDuration(2, 5, 0), workDuration(7_490_000))
@@ -339,12 +341,12 @@ class ConversationTurnsTest {
         val steer = prompt(3)
         val live = liveOutput(assistantMsg("live", "Typing", streaming = true))
         assertTrue(
-            transcript(prompt, row(2, payload = """{"content":" "}"""), done(3))
+            projectEvents(prompt, row(2, payload = """{"content":" "}"""), done(3))
                 .responseRunIds
                 .isEmpty(),
         )
-        assertTrue(transcript(prompt, errorRow(2)).responseRunIds.isEmpty())
-        assertEquals(setOf(HISTORY_RUN), transcript(prompt, saved).responseRunIds)
+        assertTrue(projectEvents(prompt, errorRow(2)).responseRunIds.isEmpty())
+        assertEquals(setOf(HISTORY_RUN), projectEvents(prompt, saved).responseRunIds)
         fun target(content: ConversationContent) =
             content.messages
                 .single { it.turnActions?.latestResponse == true }
@@ -443,7 +445,6 @@ class ConversationTurnsTest {
             replying = false,
             completion = null,
             summarizeRun = summarizeRun,
-            nextModelNotice = null,
         )
 
     private fun ConversationMessage.workIds() = work.map { it.id }
@@ -500,20 +501,11 @@ class ConversationTurnsTest {
             createdAt = "2026-11-24T${time}Z",
         )
 
-    private fun transcript(vararg rows: HistoryEvent) =
-        projectHistory(
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                rows.toList(),
-                HistoryCursor(rows.last().id, rows.last().seqId),
-            ),
-        )
-
     private fun content(
         vararg rows: HistoryEvent,
         output: RunOutputState = RunOutputState(),
         previews: List<ComposerMessagePreview> = emptyList(),
-    ) = conversationContent(transcript(*rows), output, CHAT_PERSONAL, previews, emptySet())
+    ) = conversationContent(projectEvents(*rows), output, CHAT_PERSONAL, previews, emptySet())
 }
 
 class ConversationFollowupInsertionTest {

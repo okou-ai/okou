@@ -39,7 +39,7 @@ import {
   downloadArtifactHoverCard$,
   openArtifactHoverCardPreview$,
 } from "../../signals/okou-page/markdown-artifact-preview.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ArtifactDownloadMenu,
@@ -232,10 +232,7 @@ function ArtifactHoverCardPrimaryAction({
         href={download.href}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={(event) => {
-          download.onClick(event);
-          onClose();
-        }}
+        onClick={download.onClick}
         className={buttonVariants({ variant: "quiet", size: "xs" })}
       >
         <Download size={16} />
@@ -261,7 +258,7 @@ function ArtifactHoverCardCopyButton({
   readonly copyTarget: string;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const copyLink = useSet(copyArtifactHoverCardLink$);
   const copiedUrl = useGet(copiedArtifactHoverCardUrl$);
   const copied = copiedUrl === copyTarget;
@@ -282,7 +279,7 @@ function ArtifactHoverCardCopyButton({
       aria-label={label}
       onClick={() => {
         detach(
-          copyLink(copyTarget, pageSignal),
+          copyLink(copyTarget, viewSignal),
           Reason.DomCallback,
           "artifact hover card copy link",
         );
@@ -397,7 +394,7 @@ function ArtifactLinkHoverCardBody({
   readonly hoverCardKey: string;
   readonly label?: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifactPreview = useSet(openArtifactHoverCardPreview$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);
   const downloadHoverCard = useSet(downloadArtifactHoverCard$);
@@ -430,14 +427,14 @@ function ArtifactLinkHoverCardBody({
   const previewable = display.kind !== "file" || isOfficeFilePreview(filename);
   const download = useAttachmentLink(
     previewable ? null : { url: signals.url, filename, contentType },
-    "hover_card",
+    hoverCardKey,
   );
   const copyTarget =
     download?.href ?? resolveCopyTarget(signals.url, shareUrl, urlChanges);
 
   const handleOpenPreview = () => {
     detach(
-      openArtifactPreview(hoverCardKey, card, pageSignal),
+      openArtifactPreview(hoverCardKey, card, viewSignal),
       Reason.DomCallback,
     );
   };
@@ -453,7 +450,7 @@ function ArtifactLinkHoverCardBody({
           artifactKind,
           previewKind: display.kind,
         },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
       "artifact hover card download",
@@ -520,7 +517,7 @@ export function ArtifactLinkHoverCard({
   readonly label?: string;
   readonly trigger: ReactElement;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const activeKey = useGet(activeArtifactHoverCardKey$);
   const openHoverCard = useSet(openArtifactHoverCard$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);
@@ -537,7 +534,7 @@ export function ArtifactLinkHoverCard({
               url: card.signals.url,
               artifactShareIdentity$: card.signals.artifactShareIdentity$,
             },
-            pageSignal,
+            viewSignal,
           );
         } else {
           closeHoverCard(hoverCardKey, details.reason);

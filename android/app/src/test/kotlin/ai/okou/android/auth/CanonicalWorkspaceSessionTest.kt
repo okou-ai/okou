@@ -58,9 +58,7 @@ class CanonicalWorkspaceSessionTest {
     fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = sessionTest {
         enqueuePreferences()
         it.updatePreferences(MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT))
-        val request = server.requireRequest()
-        assertEquals("POST", request.method)
-        assertEquals("/api/user-preferences", request.path)
+        val request = server.requireRequest("POST", "/api/user-preferences")
         assertEquals("Bearer token", request.getHeader("Authorization"))
         assertEquals("Android", request.getHeader("X-Client-Type"))
         assertEquals("""{"locale":"zh-Hant"}""", request.body.readUtf8())
@@ -87,9 +85,7 @@ class CanonicalWorkspaceSessionTest {
             enqueuePreferences()
             owner().use { assertEquals("UTC", it.preferences().timezone) }
             server.requireRequest()
-            val initialize = server.requireRequest()
-            assertEquals("POST", initialize.method)
-            assertEquals("/api/user-preferences/initialize", initialize.path)
+            val initialize = server.requireRequest("POST", "/api/user-preferences/initialize")
             assertEquals(
                 """{"timezone":"Asia/Shanghai","locale":"zh-Hant"}""",
                 initialize.body.readUtf8(),

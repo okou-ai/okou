@@ -4,6 +4,7 @@ import { ArrowRight, Gift } from "lucide-react";
 import { Button } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
+import { platformStaticAssetUrl } from "../../lib/static-assets.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { HolidayCards, holidayAsset } from "./holiday-cards.tsx";
@@ -11,6 +12,7 @@ import { HolidayWebsites } from "./holiday-websites.tsx";
 import { SearchField } from "./search-field.tsx";
 import { TemplateSearchEmpty } from "./template-category-filter.tsx";
 import { matchesTemplateQuery } from "./template-search.ts";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 
 const gesturePermissions = "camera 'src'; fullscreen 'src'";
@@ -22,6 +24,27 @@ const studioSites = [
   { slug: "aurora" },
   { slug: "together", iframeAllow: "clipboard-write 'src'" },
 ] as const;
+
+// Each WebP is the first decoded frame of the same clip. Playground calls
+// Snow Together "snow" and features a different game in place of Aurora.
+function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
+  const previewUrl = holidayAsset(`${slug}/index.html`);
+  const name = slug === "together" ? "snow" : slug;
+  const base =
+    slug === "aurora"
+      ? platformStaticAssetUrl(
+          "views/okou-page/assets/christmas-aurora-9922a8411213/aurora",
+        )
+      : new URL(
+          `/web/assets/christmas/playground-373236ac6646/${name}`,
+          previewUrl,
+        ).href;
+  return {
+    previewUrl,
+    previewImageUrl: `${base}.webp`,
+    previewVideoUrl: `${base}.mp4`,
+  };
+}
 
 export function useHolidayTemplates() {
   return (
@@ -84,8 +107,7 @@ export function HolidayTemplatePage({
       return {
         ...site,
         ...copy[site.slug],
-        previewImageUrl: holidayAsset(`${site.slug}.webp`),
-        previewUrl: holidayAsset(`${site.slug}/index.html`),
+        ...studioPreview(site.slug),
         item: undefined,
       };
     }),
@@ -105,6 +127,7 @@ export function HolidayTemplatePage({
   return (
     <section
       aria-label={copy.title}
+      aria-busy={isLoading || undefined}
       className="flex min-w-0 flex-col gap-3 pb-16 pt-3 motion-safe:animate-template-page-in"
     >
       <div className="relative isolate flex aspect-[3.5] items-center overflow-hidden rounded-surface bg-sky-100 px-[5%] py-3 @lg:aspect-[5.6]">
@@ -142,12 +165,13 @@ export function HolidayTemplatePage({
         />
         {closeButton}
       </div>
+      <BuiltinTemplateError />
       {websites.length > 0 ? (
         <HolidayWebsites sites={websites} signals={signals} />
-      ) : !isLoading ? (
+      ) : catalog !== null ? (
         <TemplateSearchEmpty />
       ) : null}
-      <HolidayCards />
+      <HolidayCards signals={signals} />
     </section>
   );
 }

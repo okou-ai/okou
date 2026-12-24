@@ -20,6 +20,7 @@ import {
   embedMermaidSignals,
 } from "../../../../signals/mermaid-diagram.ts";
 import { testContext } from "../../../../signals/__tests__/test-helpers.ts";
+import { PageLifetime } from "../../../router.tsx";
 import { Markdown, MarkdownEventBody } from "../../rich-markdown.tsx";
 
 // ---------------------------------------------------------------------------
@@ -122,7 +123,9 @@ function prepareTree(source: string): Root {
 function renderTree(tree: Root): void {
   render(
     <StoreProvider value={context.store}>
-      <MarkdownEventBody tree={tree} mediaPreview />
+      <PageLifetime>
+        <MarkdownEventBody tree={tree} mediaPreview />
+      </PageLifetime>
     </StoreProvider>,
   );
   cleanup();
@@ -285,7 +288,9 @@ describe("standalone Markdown (parse-in-render surfaces)", () => {
       () => {
         render(
           <StoreProvider value={context.store}>
-            <Markdown source={REPORT_MESSAGE} mediaPreview />
+            <PageLifetime>
+              <Markdown source={REPORT_MESSAGE} mediaPreview />
+            </PageLifetime>
           </StoreProvider>,
         );
         cleanup();

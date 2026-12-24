@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.129.4](https://github.com/okou-ai/okou/compare/ios-v0.129.3...ios-v0.129.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** open workflow sources in web automation settings ([#59117](https://github.com/okou-ai/okou/issues/59117)) ([7183ec6](https://github.com/okou-ai/okou/commit/7183ec67cdeed6c588ce9e61822dd197645e642d))
+
+## [0.129.3](https://github.com/okou-ai/okou/compare/ios-v0.129.2...ios-v0.129.3) (2026-12-23)
+
+
+### Refactoring
+
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+## [0.129.2](https://github.com/okou-ai/okou/compare/ios-v0.129.1...ios-v0.129.2) (2026-12-23)
+
+
+### CI
+
+* **ios:** reuse verified queue tests for metadata-only releases ([#59060](https://github.com/okou-ai/okou/issues/59060)) ([b8b0a68](https://github.com/okou-ai/okou/commit/b8b0a68bc5253e8b52d383ce20b08d329d722e99))
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+## [0.129.1](https://github.com/okou-ai/okou/compare/ios-v0.129.0...ios-v0.129.1) (2026-12-23)
+
+
+### Refactoring
+
+* **api:** retire five legacy remote device routes ([#58937](https://github.com/okou-ai/okou/issues/58937)) ([0a9efb9](https://github.com/okou-ai/okou/commit/0a9efb93828282bc914e37834f66e908f325c044))
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
 ## [0.129.0](https://github.com/okou-ai/okou/compare/ios-v0.128.1...ios-v0.129.0) (2026-12-23)
 
 

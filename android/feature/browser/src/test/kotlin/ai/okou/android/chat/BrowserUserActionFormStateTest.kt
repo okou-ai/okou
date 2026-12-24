@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.browser.BrowserUserActionApplyRequest
 import ai.okou.android.api.generated.browser.BrowserUserActionResponse
 import ai.okou.android.chat.BrowserUserActionColorMode as ColorMode
@@ -351,15 +352,17 @@ class BrowserUserActionFormStateTest {
         BrowserUserActionTestFixture(resolver = { error("unused") }).use { api ->
             api.prepareUrl = "http://storage.example.test/upload"
             val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
-            try {
+            expectFailure<ApiFailure.IncompatibleResponse>(
+                "Expected IncompatibleResponse for non-HTTPS upload URL",
+            ) {
                 api.service.uploadFiles(browserInputRequest, "file", listOf(picked))
-                fail("Expected IncompatibleResponse for non-HTTPS upload URL")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
+            }
             api.response = browserInputResponse(browserInputField("dup"), browserInputField("dup"))
-            try {
+            expectFailure<ApiFailure.IncompatibleResponse>(
+                "Expected IncompatibleResponse for duplicate field keys",
+            ) {
                 api.service.read(browserInputRequest)
-                fail("Expected IncompatibleResponse for duplicate field keys")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
+            }
         }
     }
 }

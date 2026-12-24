@@ -11,6 +11,97 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.4](https://github.com/okou-ai/okou/compare/api-v3.112.3...api-v3.112.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* omit sender attribution in integration dms to yourself ([#59093](https://github.com/okou-ai/okou/issues/59093)) ([123dd51](https://github.com/okou-ai/okou/commit/123dd51325caea8d4ea9d0ff7c803c348781c4de))
+
+## [3.112.3](https://github.com/okou-ai/okou/compare/api-v3.112.2...api-v3.112.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **api:** reject computer reference names that cannot be saved in drafts ([#59071](https://github.com/okou-ai/okou/issues/59071)) ([797eebe](https://github.com/okou-ai/okou/commit/797eebe141e92984585bdc6611c2a5c533bb2640))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.1
+    * @okouai/core bumped to 8.1030.1
+    * @okouai/db bumped to 3.52.12
+    * @okouai/pi-agent-runtime bumped to 1.59.47
+
+## [3.112.2](https://github.com/okou-ai/okou/compare/api-v3.112.1...api-v3.112.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **android:** count draft reference names and paths in unicode code points ([#59058](https://github.com/okou-ai/okou/issues/59058)) ([032b8b0](https://github.com/okou-ai/okou/commit/032b8b0144176d9fe04be79b6261b14e399d72d4))
+* **chat:** refresh git and cached events when a run finishes ([#59073](https://github.com/okou-ai/okou/issues/59073)) ([126f7ef](https://github.com/okou-ai/okou/commit/126f7ef6ecf6f1bf611615112dfb6177bf2994a6))
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#59090](https://github.com/okou-ai/okou/issues/59090)) ([732a7f1](https://github.com/okou-ai/okou/commit/732a7f1ef26804d8007be679d50ead27814c14ff))
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.0
+    * @okouai/connectors bumped to 3.38.2
+    * @okouai/core bumped to 8.1030.0
+    * @okouai/db bumped to 3.52.11
+    * @okouai/pi-agent-runtime bumped to 1.59.46
+
+## [3.112.1](https://github.com/okou-ai/okou/compare/api-v3.112.0...api-v3.112.1) (2026-12-23)
+
+
+### Refactoring
+
+* **api:** return actual host kinds in remote device directories ([#59009](https://github.com/okou-ai/okou/issues/59009)) ([1788b50](https://github.com/okou-ai/okou/commit/1788b50f1092d35d6ef9ba37b002e96d32056943))
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.1
+    * @okouai/core bumped to 8.1029.1
+    * @okouai/db bumped to 3.52.10
+    * @okouai/pi-agent-runtime bumped to 1.59.45
+
+## [3.112.0](https://github.com/okou-ai/okou/compare/api-v3.111.0...api-v3.112.0) (2026-12-23)
+
+
+### Features
+
+* review local project git changes over the node filesystem ([#58816](https://github.com/okou-ai/okou/issues/58816)) ([b3c9e6a](https://github.com/okou-ai/okou/commit/b3c9e6a4d6cef3a53cfcd215710d1a8f9fc3bbf3))
+
+
+### Refactoring
+
+* **api:** retire five legacy remote device routes ([#58937](https://github.com/okou-ai/okou/issues/58937)) ([0a9efb9](https://github.com/okou-ai/okou/commit/0a9efb93828282bc914e37834f66e908f325c044))
+* **api:** share subscription usage by provider account ([#58967](https://github.com/okou-ai/okou/issues/58967)) ([e80b03a](https://github.com/okou-ai/okou/commit/e80b03a117aea5fad92f157b3f8cf2bff61e0686))
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.105.0
+    * @okouai/core bumped to 8.1029.0
+    * @okouai/db bumped to 3.52.9
+    * @okouai/pi-agent-runtime bumped to 1.59.44
+
 ## [3.111.0](https://github.com/okou-ai/okou/compare/api-v3.110.1...api-v3.111.0) (2026-12-23)
 
 

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BankingWrite.*
@@ -380,22 +381,20 @@ class BankingActionModelTest {
     @Test
     fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() {
         bankingTest(granted()) {
-            val entered = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            completeOnExit(release) {
+            val requestGate = SuspendGate()
+            completeOnExit(requestGate.release) {
                 api.continuation.failWithUnavailable()
                 api.continuation.onSend = {
-                    entered.complete(Unit)
-                    release.await()
+                    requestGate.hold()
                 }
                 model.continueRequest(key, bankingRequest)
-                entered.await()
+                requestGate.started.await()
                 api.continuation.record(
                     bankingRequest.threadId,
                     key.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                release.complete(Unit)
+                requestGate.release.complete(Unit)
                 awaitIdle()
 
                 api.continuation.clearRecorded()
@@ -462,7 +461,7 @@ class BankingActionModelTest {
             awaitIdle()
             assertEquals(2, count("POST"))
 
-            api.status = bankingStatusFixture(connected = true)
+            api.status = bankingStatusFixture()
             refresh { it.status?.connection != null }
             api.mutationStatus = 400
             save()
@@ -689,8 +688,7 @@ class BankingActionModelTest {
 
     @Test
     fun serviceStatusAndConnectDecodePayloadsAndVerifyHeaders() = runTest {
-        val snapshot =
-            bankingStatusFixture(connected = true, granted = true, repair = true, pending = true)
+        val snapshot = bankingStatusFixture(granted = true, repair = true, pending = true)
         withBankingService(
             jsonResponse(snapshot.toWireJson()),
             jsonResponse(
@@ -792,7 +790,7 @@ class BankingActionModelTest {
         reverify: suspend () -> Unit = {},
         block: suspend (MockWebServer, CanonicalBankingActionService) -> Unit,
     ) {
-        withMockApiTransport(tokens = { "test-token" }, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = { "test-token" }) { server, transport ->
             responses.forEach(server::enqueue)
             block(server, CanonicalBankingActionService(transport, reverify))
         }

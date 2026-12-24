@@ -84,16 +84,16 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             assertPanelVisible()
 
             // Delete confirmation survives recreating MailReviewPanel against the same model.
-            text("Delete").performClick()
-            text("Delete email draft?").assertIsDisplayed()
+            text("Discard").performClick()
+            text("Discard this draft?").assertIsDisplayed()
             onIdle { fixture.showReview = false }
             compose.waitForIdle()
-            assertTextNotShown("Delete email draft?")
+            assertTextNotShown("Discard this draft?")
             onIdle { fixture.showReview = true }
             compose.waitForIdle()
-            text("Delete email draft?").assertIsDisplayed()
+            text("Discard this draft?").assertIsDisplayed()
             text("Cancel").performClick()
-            assertTextNotShown("Delete email draft?")
+            assertTextNotShown("Discard this draft?")
             assertNull(fixture.model.draftReviews.value[firstMailId])
 
             // Attachment preview survives panel recreation and clears on Close.
@@ -142,9 +142,8 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             // Release batch while holding first draft read -> streaming delivers the row summary,
             // and opening the row exposes the lazy detail skeleton label.
             checkNotNull(fixture.batchReadGate).complete(Unit)
-            val pendingFirstDraftRow = batchRow("Release review", "Draft")
-            waitNode(pendingFirstDraftRow)
-            node(pendingFirstDraftRow).performClick()
+            val pendingFirstDraftRow = batchRow("Release review", "Draft · not sent")
+            awaitNode(pendingFirstDraftRow).performClick()
             waitUnmergedTag("mail-review-detail-skeleton")
             compose
                 .onNodeWithTag("mail-review-detail-skeleton", useUnmergedTree = true)
@@ -228,12 +227,12 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             draft = mailDraft().copy(status = MailDraftStatus.QUEUED),
             singleMemberBatch = true,
         ) {
-            waitNode(campaignCard and hasText("Queued"))
+            waitNode(campaignCard and hasText("Queued to send"))
             node(campaignCard and hasText("1 queued")).assertDoesNotExist()
             openBatch()
             compose
                 .onNode(
-                    inPanel and hasText("Queued") and !hasAnyAncestor(batchRow),
+                    inPanel and hasText("Queued to send") and !hasAnyAncestor(batchRow),
                     useUnmergedTree = true,
                 )
                 .assertIsDisplayed()
@@ -243,8 +242,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     fun batchDetailsReadFailureUsesSupportingColor() =
         withMailFixture(batchFailure = ApiFailure.IncompatibleResponse()) {
             val card = mailCard and hasText("Couldn’t load this mail batch.")
-            waitNode(card)
-            node(card).assert(politeLiveRegion).performClick()
+            awaitNode(card).assert(politeLiveRegion).performClick()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             panelText("Couldn’t load this mail batch.")
                 .assertIsDisplayed()
@@ -292,7 +290,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             text("Your email provider couldn’t send this email right now. Try again later.")
                 .assertTextColor(colors.onSurfaceVariant)
             text("Send").assertIsEnabled()
-            text("Delete").assertIsEnabled()
+            text("Discard").assertIsEnabled()
             onIdle {
                 assertEquals(beforeSend + 1, fixture.reads.size)
                 assertEquals(listOf(firstMailId), fixture.sends)

@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextRange
@@ -39,23 +38,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class ContentReadTimingTest {
-    @get:Rule val compose = createComposeRule()
+class ContentReadTimingTest : CoreUiContentFixture() {
 
     @Test
     fun shortPreparationStaysQuietAndEndingPreparationClearsTheSkeleton() {
@@ -107,18 +95,14 @@ class ContentReadTimingTest {
         val skeleton = setSkeletonContent { rememberContentReadSkeleton(start.value) }
         skeleton.assertExists()
         updateRead { start.value = clock.markNow() }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(320)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(320)
         updateRead { start.value = null }
         skeleton.assertDoesNotExist()
         val partial = clock.markNow()
         clock += 160.milliseconds
         updateRead { start.value = partial }
         compose.mainClock.advanceTimeBy(48)
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(100)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(100)
     }
 
     @Test
@@ -151,9 +135,7 @@ class ContentReadTimingTest {
             pending.value = true
             startedAt.value = clock.markNow()
         }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(304)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(304)
 
         updateRead {
             destination.value = "second"
@@ -177,9 +159,7 @@ class ContentReadTimingTest {
         }
 
         compose.mainClock.advanceTimeBy(128)
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(192)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(192)
 
         updateRead { preparing.value = false }
         skeleton.assertExists()
@@ -190,9 +170,7 @@ class ContentReadTimingTest {
         skeleton.assertDoesNotExist()
 
         updateRead { readScope.value = Any() }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(304)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(304)
 
         // Both rounds have the same start time, so the scope must reset visible feedback.
         updateRead { readScope.value = Any() }
@@ -219,9 +197,7 @@ class ContentReadTimingTest {
         skeleton.assertExists()
 
         updateRead { startedAt.value = second }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(304)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(304)
     }
 
     @Test
@@ -350,6 +326,12 @@ class ContentReadTimingTest {
         }
         compose.onNodeWithText("Kolkata (UTC+5:30)").assertIsDisplayed()
         compose.onNodeWithText("Custom/Unknown").assertIsDisplayed()
+    }
+
+    private fun SemanticsNodeInteraction.assertAppearsAfter(millis: Long) {
+        assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(millis)
+        assertExists()
     }
 
     private fun setSkeletonContent(

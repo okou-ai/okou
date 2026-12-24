@@ -1,22 +1,20 @@
 package ai.okou.android.push
 
+import ai.okou.android.AppEntryTestApplication
 import ai.okou.android.EmptyComposeFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.R
+import ai.okou.android.SuspendGate
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceThreadSpec
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.awaitClerkWorkspaceSelection
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
@@ -25,6 +23,7 @@ import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.createdChatEvent
 import ai.okou.android.decodeChatEvents
+import ai.okou.android.inTag
 import ai.okou.android.openChatListSettings
 import ai.okou.android.readyWorkspaceId
 import ai.okou.android.replyEvent
@@ -43,7 +42,6 @@ import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -63,26 +61,13 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-open class NotificationTapTestApplication : TestOkouApplication() {
-    var chatServicesByWorkspace: Map<String, TestChatBackend> = emptyMap()
-
-    override fun createWorkspaceSession(
-        identity: WorkspaceIdentity,
-        tokens: WorkspaceTokenProvider,
-    ): WorkspaceSession {
-        val scoped = chatServicesByWorkspace[identity.workspaceId]
-        if (scoped != null) testChats = scoped
-        return super.createWorkspaceSession(identity, tokens)
-    }
-}
-
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w411dp-h731dp-notnight",
-    application = NotificationTapTestApplication::class,
+    application = AppEntryTestApplication::class,
 )
 internal class NotificationTapRoutingTest : EmptyComposeFixture() {
-    private val app: NotificationTapTestApplication
+    private val app: AppEntryTestApplication
         get() = ApplicationProvider.getApplicationContext()
 
     @After
@@ -170,23 +155,21 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                 CompletableDeferred<Unit>,
             ) -> Unit,
     ) {
-        val catchupStarted = CompletableDeferred<Unit>()
-        val allowCatchup = CompletableDeferred<Unit>()
+        val catchupGate = SuspendGate()
         setWorkspaceService(
             workspaceChatService(
                 emptyList(),
                 delayedThread = WorkspaceThreadSpec(THREAD_A, title, RUN_A, replyText),
                 beforeEvents = { read ->
                     if (read >= 2) {
-                        catchupStarted.complete(Unit)
-                        allowCatchup.await()
+                        catchupGate.hold()
                     }
                 },
             ),
         )
         ActivityScenario.launch<MainActivity>(notificationTapIntent()).use { scenario ->
-            completeOnExit(allowCatchup) {
-                block(scenario, catchupStarted, allowCatchup)
+            completeOnExit(catchupGate.release) {
+                block(scenario, catchupGate.started, catchupGate.release)
             }
         }
     }
@@ -196,20 +179,18 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         block: (MainActivity, () -> Unit, TestAuthentication, CompletableDeferred<Unit>) -> Unit,
     ) {
         val auth = app.authentication as TestAuthentication
-        val membershipsEntered = CompletableDeferred<Unit>()
-        val releaseMemberships = CompletableDeferred<Unit>()
+        val membershipsGate = SuspendGate()
         auth.available = twoWorkspaces()
         val extraMemberships =
             auth.available + WorkspaceMembership("org-c", "Workspace C", "org:member")
         app.chatServicesByWorkspace =
             mapOf("org-a" to singleThreadService("Reply A"), otherWorkspace)
-        withMainController(onBeforeDestroy = { releaseMemberships.complete(Unit) }) {
+        withMainController(onBeforeDestroy = { membershipsGate.release.complete(Unit) }) {
             activity,
             sendNewIntent ->
             val triggerGate = {
                 auth.membershipsAction = {
-                    membershipsEntered.complete(Unit)
-                    releaseMemberships.await()
+                    membershipsGate.hold()
                     extraMemberships
                 }
                 sendNewIntent(
@@ -219,9 +200,9 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                         runId = RUN_B,
                     ),
                 )
-                waitMainIdle { membershipsEntered.isCompleted }
+                waitMainIdle { membershipsGate.started.isCompleted }
             }
-            block(activity, triggerGate, auth, releaseMemberships)
+            block(activity, triggerGate, auth, membershipsGate.release)
         }
     }
 
@@ -231,13 +212,11 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
             val nm = app.getSystemService(NotificationManager::class.java)
             shadowOf(nm).setNotificationsEnabled(true)
-
             val payload1 = pushPayload("org-a", THREAD_A, RUN_A, "Run A finished")
             val payload2 = pushPayload("org-b", THREAD_B, RUN_B, "Run B finished")
             assertEquals(payload1.notificationId.hashCode(), payload2.notificationId.hashCode())
             assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload1))
             assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload2))
-
             fun savedIntent(notificationId: String) =
                 shadowOf(
                         shadowOf(nm)
@@ -248,7 +227,6 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                             .contentIntent,
                     )
                     .savedIntent
-
             val intent1 = savedIntent(payload1.notificationId)
             val intent2 = savedIntent(payload2.notificationId)
             val dest1 = extractNotificationDestination(intent1)
@@ -259,7 +237,6 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             assertEquals(RUN_A, dest1?.runId)
             assertEquals("org-b", dest2?.workspaceId)
             assertEquals(THREAD_B, dest2?.threadId)
-
             // Recents relaunch flag must be rejected.
             assertNull(
                 extractNotificationDestination(
@@ -274,11 +251,8 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                     PushNotificationRenderer.EXTRA_WORKSPACE_ID to "w".repeat(513),
                 )
                 .forEach { (key, value) ->
-                    assertNull(
-                        extractNotificationDestination(Intent(intent1).putExtra(key, value)),
-                    )
+                    assertNull(extractNotificationDestination(Intent(intent1).putExtra(key, value)))
                 }
-
             // Clearing extras strips all notification keys.
             clearNotificationDestinationExtras(intent1)
             assertNull(extractNotificationDestination(intent1))
@@ -298,16 +272,15 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             scenario.onActivity { activity ->
                 assertNull(extractNotificationDestination(activity.intent))
             }
-
             // Back from notification-opened chat returns to workspace list.
-            desc("Back").performClick()
-            waitMainText("New chat")
+            clickBack()
+            waitMainText("New Message")
 
             // Configuration change (recreate) must not replay the consumed launch tap and must
             // pass Debug SavedStatePolicy verification.
             scenario.recreate()
-            waitMainText("New chat")
-            text("Completed answer A", substring = true).assertDoesNotExist()
+            waitMainText("New Message")
+            partialText("Completed answer A").assertDoesNotExist()
         }
     }
 
@@ -341,17 +314,14 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                             ),
                     ),
             )
-
         withMainController { activity, sendNewIntent ->
             waitMainNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            text("Display mode").assertIsDisplayed()
-
+            text("Appearance").performScrollTo().assertIsDisplayed()
             // Deliver warm onNewIntent targeting org-b and newly created THREAD_B.
             sendNewIntent(
                 notificationTapIntent(workspaceId = "org-b", threadId = THREAD_B, runId = RUN_B),
             )
-
             waitMainIdle { sdkWorkspace.value == "org-b" }
             // The SDK switched before the app's combined authentication flow published it.
             assertNotNull(app.notificationTaps.pending.value)
@@ -359,7 +329,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             auth.state.value =
                 previous.copy(session = checkNotNull(previous.session).copy(workspaceId = "org-b"))
             waitMainText("Fresh reply in B", substring = true)
-            text("Display mode").assertDoesNotExist()
+            assertMissing("Appearance")
             waitMainIdle { activity.readyWorkspaceId() == "org-b" }
         }
     }
@@ -373,7 +343,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             )
             .use {
                 waitMainText(missingMessage, substring = true)
-                text("New chat").assertIsDisplayed()
+                assertDisplayed("New Message")
                 assertNull(app.notificationTaps.pending.value)
             }
     }
@@ -381,27 +351,21 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
     @Test
     fun mismatchedUserUnauthorizedWorkspaceAndColdStartAuthRestorationFailClosedOrResume() {
         val auth = app.authentication as TestAuthentication
-        auth.state.value = AuthenticationState(initialized = false)
+        auth.state.value = AuthenticationState()
         setWorkspaceService(singleThreadService("Restored reply A"))
-
         // Cold-start tap submitted before auth initializes must survive until auth restores user-a.
         withMainController(notificationTapIntent()) { activity, sendNewIntent ->
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
             assertNotNull(app.notificationTaps.pending.value)
-
             auth.state.value = testAuthenticationState("user-a", "session-a", "org-a")
             waitMainText("Restored reply A", substring = true)
-
             // Mismatched userId tap must be dropped without leaving the workspace.
-            sendNewIntent(
-                notificationTapIntent("user-other", "org-b", THREAD_B, RUN_B),
-            )
+            sendNewIntent(notificationTapIntent("user-other", "org-b", THREAD_B, RUN_B))
             awaitPendingCleared()
             val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
             text(switchFailure).assertDoesNotExist()
             assertEquals("org-a", activity.readyWorkspaceId())
-
             // An unavailable membership reports why the tap stayed in its original workspace.
             sendNewIntent(
                 notificationTapIntent(
@@ -411,12 +375,11 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                 ),
             )
             waitMainNode(
-                hasText(switchFailure) and hasAnyAncestor(hasTestTag("conversation_feedback")),
+                hasText(switchFailure) and inTag("conversation_feedback"),
             )
             text(switchFailure).assertIsDisplayed()
             assertNull(app.notificationTaps.pending.value)
             assertEquals("org-a", activity.readyWorkspaceId())
-
             // Non-sticking selectWorkspace drops the tap instead of looping.
             var selectAttempts = 0
             auth.selectAction = { _, _ -> selectAttempts++ }
@@ -445,55 +408,49 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             .use {
                 waitMainText(readFailure)
                 assertNull(app.notificationTaps.pending.value)
-                text(missingMessage, substring = true).assertDoesNotExist()
+                partialText(missingMessage).assertDoesNotExist()
             }
     }
 
     @Test
     fun notificationRunMissWaitsForConfirmedHistoryAndKeepsTheConversationOpen() {
         val holdHistory = CompletableDeferred<Unit>()
-        val historyEntered = CompletableDeferred<Unit>()
-        val releaseHistory = CompletableDeferred<Unit>()
+        val historyGate = SuspendGate()
         setWorkspaceService(
             singleThreadService("Known reply") {
                 if (holdHistory.isCompleted) {
-                    historyEntered.complete(Unit)
-                    releaseHistory.await()
+                    historyGate.hold()
                 }
             },
         )
         val missingRun = app.getString(R.string.chat_search_message_unavailable)
         withMainController(
             notificationTapIntent(),
-            onBeforeDestroy = { releaseHistory.complete(Unit) },
+            onBeforeDestroy = { historyGate.release.complete(Unit) },
         ) { _, sendNewIntent ->
             waitMainText("Known reply", substring = true)
-
             holdHistory.complete(Unit)
             sendNewIntent(notificationTapIntent(runId = RUN_B))
-            waitMainIdle { historyEntered.isCompleted }
-            text("Known reply", substring = true).assertIsDisplayed()
+            waitMainIdle { historyGate.started.isCompleted }
+            partialText("Known reply").assertIsDisplayed()
             text(missingRun).assertDoesNotExist()
 
-            releaseHistory.complete(Unit)
+            historyGate.release.complete(Unit)
             waitMainText(missingRun)
-            text("Known reply", substring = true).assertIsDisplayed()
+            partialText("Known reply").assertIsDisplayed()
         }
     }
 
     @Test
     fun sameThreadNotificationTapWaitsForFollowUpHistoryReadBeforeReportingMissingRun() {
-        val firstReadEntered = CompletableDeferred<Unit>()
-        val releaseFirstRead = CompletableDeferred<Unit>()
-        val secondReadEntered = CompletableDeferred<Unit>()
-        val releaseSecondRead = CompletableDeferred<Unit>()
+        val firstReadGate = SuspendGate()
+        val secondReadGate = SuspendGate()
         var historyCalls = 0
         setWorkspaceService(
             scriptedThreadAService { threadId, cursor ->
                 when (++historyCalls) {
                     1 -> {
-                        firstReadEntered.complete(Unit)
-                        releaseFirstRead.await()
+                        firstReadGate.hold()
                         replyPage(
                             "88888888-8888-4888-8888-888888888881",
                             10L,
@@ -506,8 +463,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                     // queued follow-up refresh starts.
                     2 -> HistoryPage(emptyList(), cursor, false)
                     3 -> {
-                        secondReadEntered.complete(Unit)
-                        releaseSecondRead.await()
+                        secondReadGate.hold()
                         replyPage(
                             "88888888-8888-4888-8888-888888888882",
                             20L,
@@ -524,22 +480,22 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         withMainController(
             notificationTapIntent(),
             onBeforeDestroy = {
-                releaseFirstRead.complete(Unit)
-                releaseSecondRead.complete(Unit)
+                firstReadGate.release.complete(Unit)
+                secondReadGate.release.complete(Unit)
             },
         ) { _, sendNewIntent ->
-            waitMainIdle { firstReadEntered.isCompleted }
-
+            waitMainIdle { firstReadGate.started.isCompleted }
             sendNewIntent(notificationTapIntent(runId = RUN_B))
             awaitPendingCleared()
 
-            releaseFirstRead.complete(Unit)
+            firstReadGate.release.complete(Unit)
             waitMainIdle {
-                secondReadEntered.isCompleted && hasAny(hasText("First reply", substring = true))
+                secondReadGate.started.isCompleted &&
+                    hasAny(hasText("First reply", substring = true))
             }
             text(missingRun).assertDoesNotExist()
 
-            releaseSecondRead.complete(Unit)
+            secondReadGate.release.complete(Unit)
             waitMainText("Second reply", substring = true)
             text(missingRun).assertDoesNotExist()
         }
@@ -564,7 +520,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
         ActivityScenario.launch<MainActivity>(notificationTapIntent(workspaceId = "org-b")).use {
             waitMainText(switchFailure)
-            text("Workspace A").assertIsDisplayed()
+            assertDisplayed("Workspace A")
             assertNull(app.notificationTaps.pending.value)
         }
     }
@@ -576,16 +532,13 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         ) { activity, sendGatedOrgCTap, auth, releaseMemberships ->
             val model = activity.sessionModel()
             waitMainIdle { activity.readyWorkspaceId() == "org-a" }
-
             // Gate the live membership lookup triggered by a tap for newly joined org-c.
             sendGatedOrgCTap()
-
             // User explicitly chooses org-b before org-c lookup resolves; manual choice must
             // win.
             auth.membershipsAction = { auth.available }
             model.chooseWorkspace("org-b", model.uiState.value.generation)
             releaseMemberships.complete(Unit)
-
             waitMainIdle { activity.readyWorkspaceId() == "org-b" }
             assertNull(app.notificationTaps.pending.value)
             assertNull(model.notificationSwitchFailureId.value)
@@ -627,14 +580,11 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         )
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitMainText("Open reply A", substring = true)
-            val renameLabel = app.getString(R.string.chat_rename)
+            val renameLabel = app.getString(R.string.chat_rename_confirm)
             desc("Chat actions").performClick()
             val manageLabel = app.getString(R.string.chat_manage)
-            waitMainText(manageLabel)
-            text(manageLabel).performClick()
-            waitMainText(renameLabel)
-            text(renameLabel).assertIsDisplayed()
-
+            awaitMainMatch(hasText(manageLabel)).performClick()
+            awaitMainMatch(hasText(renameLabel)).assertIsDisplayed()
             secondRunReady = true
             sendNewIntent(notificationTapIntent(runId = RUN_B))
             awaitPendingCleared()
@@ -653,13 +603,11 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                     hasAny(hasTestTag("workspace_search_entry"))
             }
             sendGatedOrgCTap()
-
             // User opens Connectors in org-a while org-c membership verification is still
             // pending.
             openConnectorsTab()
             tag("search_type_Connectors").assertIsSelected()
             assertEquals("org-c", app.notificationTaps.pending.value?.workspaceId)
-
             releaseMemberships.complete(Unit)
             waitMainText("Reply C", substring = true)
             assertEquals("org-c", activity.readyWorkspaceId())
@@ -676,15 +624,13 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             waitMainTag("workspace_search_entry")
             openConnectorsTab()
             awaitPendingCleared()
-
             scenario.recreate()
             allowCatchup.complete(Unit)
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
-
             // Connectors stays open across recreation and is not hijacked by the cancelled tap.
             tag("search_type_Connectors").assertIsSelected()
-            text("Should not hijack", substring = true).assertDoesNotExist()
+            partialText("Should not hijack").assertDoesNotExist()
             assertNull(app.notificationTaps.pending.value)
         }
 
@@ -725,14 +671,13 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         val missingMessage = app.getString(UiR.string.history_missing)
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitMainText("Old reply in A", substring = true)
-
             // While viewing THREAD_A, THREAD_A is deleted remotely and a notification for THREAD_B
             // is tapped. Catch-up must still route into THREAD_B without false missing feedback.
             deleteThreadA = true
             sendNewIntent(notificationTapIntent(threadId = THREAD_B, runId = RUN_B))
             waitMainIdle { eventReadCount >= 2 && app.notificationTaps.pending.value == null }
             waitMainText("New reply in B", substring = true)
-            text(missingMessage, substring = true).assertDoesNotExist()
+            partialText(missingMessage).assertDoesNotExist()
         }
     }
 

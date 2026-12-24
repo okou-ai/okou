@@ -2,12 +2,14 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouShapes
 import ai.okou.android.designsystem.foundations.okouCallout
 import ai.okou.android.designsystem.foundations.okouCode
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.designsystem.foundations.okouLargeTitle
 import ai.okou.android.designsystem.foundations.okouStyle
 import ai.okou.android.designsystem.foundations.okouTitle3
+import ai.okou.android.designsystem.foundations.okouTypography
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.fonts.Font as PlatformFont
@@ -121,7 +123,7 @@ private object GeistTypefaceLoader : AndroidFont.TypefaceLoader {
 val GeistFontFamily =
     FontFamily(GeistRegisteredWeights.map { weight -> GeistVariableFont(R.font.geist, weight) })
 
-val OkouTypography = Typography(fontFamily = GeistFontFamily)
+val OkouTypography: Typography = okouTypography(GeistFontFamily)
 
 /** Geist Mono, the variable face iOS bundles for code, copied from `ios/Okou/Resources/Fonts`. */
 val OkouMonoFontFamily: FontFamily =
@@ -130,10 +132,10 @@ val OkouMonoFontFamily: FontFamily =
     )
 
 /**
- * The iOS text styles Material has no slot for. `okouTypography` maps every other iOS role to a
- * `MaterialTheme.typography` slot: Title → headlineMedium, Title 2 → titleLarge, Headline →
- * titleMedium, Body → bodyLarge, Subheadline → bodyMedium, Footnote → bodySmall, Caption →
- * labelMedium, Caption 2 → labelSmall.
+ * The iOS text styles Material has no slot for. Every other iOS role is a
+ * `MaterialTheme.typography` slot (see `okouTypography`): Title → headlineMedium, Title 2 →
+ * titleLarge, Headline → titleMedium, Body → bodyLarge, Subheadline → bodyMedium, Footnote →
+ * bodySmall, Caption → labelMedium, Caption 2 → labelSmall.
  */
 object OkouTextStyles {
     /** iOS Large title 34 semibold. */
@@ -185,6 +187,7 @@ fun OkouTheme(
     MaterialTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.standard(),
+        shapes = OkouShapes,
         typography = OkouTypography,
         content = {
             CompositionLocalProvider(

@@ -6,13 +6,14 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.keyboardInputModeManager
+import ai.okou.android.withTouchMode
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -32,7 +33,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -50,27 +50,18 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w412dp-h892dp",
-    application = ArtifactsTestApplication::class,
-)
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ArtifactSqlitePreviewTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
     private fun col(name: String, type: String = "TEXT", primaryKey: Boolean = false) =
@@ -356,7 +347,6 @@ class ArtifactSqlitePreviewTest {
                 sampleOverlay(
                     temporary.newFile("trunc_exp.sqlite"),
                     exportableSchema,
-                    canExport = true,
                 )
         }
         compose
@@ -561,15 +551,8 @@ class ArtifactSqlitePreviewTest {
 
     @Test
     fun tableDetailFindDismissalRestoresTriggerFocusInKeyboardMode() {
-        val keyboardInput =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-            }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
+        val keyboardInput = keyboardInputModeManager()
+        withTouchMode(false) {
             compose.activityRule.scenario.recreate()
             renderTablePage(
                 "focus.sqlite",
@@ -590,8 +573,6 @@ class ArtifactSqlitePreviewTest {
 
             compose.awaitTag("artifact_sqlite_find_button")
             compose.waitUntilAsserts { findButton.assertIsFocused() }
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 
@@ -613,24 +594,7 @@ class ArtifactSqlitePreviewTest {
         compose.tag("artifact_sqlite_schema_button").assertIsDisplayed()
         compose.tag("artifact_sqlite_copy_button").assertIsDisplayed()
 
-        val header0 = compose.tag("artifact_sqlite_header_0")
-        val header1 = compose.tag("artifact_sqlite_header_1")
-        val initial0 = header0.getUnclippedBoundsInRoot()
-        val initial1 = header1.getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected >= 48dp header height, got ${initial0.height}",
-            initial0.height >= 48.dp,
-        )
-        assertEquals(initial1.height, initial0.height)
-
-        header1.performClick()
-        compose.waitUntilAsserts {
-            header1.assertStateRes(R.string.artifact_table_sorted_ascending)
-        }
-        val sorted1 = header1.getUnclippedBoundsInRoot()
-        assertEquals(initial1.width, sorted1.width)
-        assertEquals(initial1.height, sorted1.height)
-        assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
+        compose.assertStableSortableHeaders("artifact_sqlite_header")
 
         openFind(barTag = "artifact_find_bar_two_row")
     }
@@ -700,4 +664,27 @@ internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMil
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.pressBack() = runOnUiThread {
     activity.onBackPressedDispatcher.onBackPressed()
+}
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.assertStableSortableHeaders(
+    prefix: String,
+) {
+    val header0 = tag("${prefix}_0")
+    val header1 = tag("${prefix}_1")
+    val initial0 = header0.getUnclippedBoundsInRoot()
+    val initial1 = header1.getUnclippedBoundsInRoot()
+    assertTrue(
+        "Expected >= 48dp header height, got ${initial0.height}",
+        initial0.height >= 48.dp,
+    )
+    assertEquals(initial1.height, initial0.height)
+
+    header1.performClick()
+    waitUntilAsserts {
+        header1.assert(hasStateDescription(str(R.string.artifact_table_sorted_ascending)))
+    }
+    val sorted1 = header1.getUnclippedBoundsInRoot()
+    assertEquals(initial1.width, sorted1.width)
+    assertEquals(initial1.height, sorted1.height)
+    assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
 }

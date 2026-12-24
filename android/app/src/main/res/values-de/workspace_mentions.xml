@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">Element erwähnen</string>
+    <string name="composer_paths_search">Chats, Projekte und Pfade suchen</string>
+    <string name="composer_paths_searching">Dateien und Ordner werden gesucht…</string>
+    <string name="composer_paths_empty">Keine passenden Dateien oder Ordner</string>
+    <string name="composer_paths_unavailable">Suche nach Dateien und Ordnern fehlgeschlagen</string>
+</resources>

@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">添加自动化</string>
     <string name="workflow_automations">自动化</string>
     <string name="workflow_last_run">上次运行 · %1$s</string>
-    <string name="workflow_view_rule">查看规则</string>
+    <string name="workflow_view_rule">查看自动化</string>
     <string name="workflow_run_now">立即运行</string>
     <string name="workflow_queueing">正在加入队列</string>
     <string name="workflow_queued">已加入队列</string>
@@ -14,7 +14,7 @@
     <string name="workflow_chat">聊天</string>
     <string name="workflow_chat_finished">聊天运行结束</string>
     <string name="workflow_connect_provider">连接 %1$s 后才能启用。</string>
-    <string name="workflow_create_uncertain">未能确认是否已添加。请退出编辑并查看现有规则。</string>
+    <string name="workflow_create_uncertain">未能确认是否已添加。请退出编辑并查看现有自动化。</string>
     <string name="workflow_daily">每天</string>
     <string name="workflow_daily_schedule">每天 %1$s</string>
     <string name="workflow_edit_automation">编辑自动化</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">说明</string>
     <string name="workflow_instructions_heading">工作流说明</string>
-    <string name="workflow_rules_load_failed">暂时无法加载触发规则。</string>
+    <string name="workflow_rules_load_failed">暂时无法加载自动化。</string>
     <string name="workflow_mail_from_contains">发件人包含%1$s</string>
     <string name="workflow_mail_field_body">正文</string>
     <string name="workflow_mail_field_cc">抄送</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">显示名称</string>
     <string name="workflow_name_required">请输入显示名称。</string>
     <string name="workflow_field_too_long">最多输入 %1$s 个字符。</string>
-    <string name="workflow_connect_to_save">保存这条规则需要连接 %1$s。</string>
+    <string name="workflow_connect_to_save">保存这个自动化需要连接 %1$s。</string>
     <string name="workflow_needs_connection">需连接</string>
     <string name="workflow_new">新建</string>
     <string name="workflow_next_run">下次运行 · %1$s</string>
@@ -109,19 +109,19 @@
     <string name="workflow_time">时间</string>
     <string name="workflow_transcript">Google Meet 转录已完成</string>
     <string name="workflow_trigger">触发方式</string>
-    <string name="workflow_trigger_rules">触发规则</string>
+    <string name="workflow_trigger_rules">你的自动化</string>
     <string name="workflow_unavailable">工作流不可用</string>
     <string name="workflow_use_in_chat">在聊天中使用</string>
     <string name="workflow_view_connection">查看连接</string>
     <string name="workflow_webhook">收到 Webhook</string>
-    <string name="workflow_rule_id">规则 ID</string>
+    <string name="workflow_rule_id">自动化 ID</string>
     <string name="workflow_weekday_schedule">工作日 %1$s</string>
     <string name="workflow_weekdays">工作日</string>
     <plurals name="workflow_enabled_count">
         <item quantity="other">%d 项自动化启用</item>
     </plurals>
-    <string name="workflow_rule_change_failed">未能更改此规则。</string>
-    <string name="workflow_rule_network_failed">未能更改此规则，请检查网络后重试。</string>
+    <string name="workflow_rule_change_failed">未能更改此自动化。</string>
+    <string name="workflow_rule_network_failed">未能更改此自动化，请检查网络后重试。</string>
     <string name="workflow_write_conflict">保存时此工作流已更新。你的修改已保留。</string>
     <string name="workflow_catalog_refresh_failed">暂时无法更新工作流目录，显示已加载内容</string>
     <string name="workflow_rule_checking">正在核对结果…</string>

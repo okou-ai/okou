@@ -1188,12 +1188,10 @@
       "starting": "Démarrage…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} travaille",
       "handBack": "Rendre la main",
       "handBackMessage": "J’ai terminé dans le navigateur. Tu peux continuer.",
       "memberInControl": "Vous avez la main",
-      "takeOver": "Prendre la main",
-      "takeOverMessage": "J’ai pris la main sur le navigateur. Ne l’utilise pas avant que je te le rende."
+      "takeOver": "Prendre la main"
     },
     "reclaimHint_one": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minute d’inactivité.",
     "reclaimHint_many": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minutes d’inactivité.",
@@ -1892,7 +1890,7 @@
         "continue": "Continuer",
         "filesystemFullDescription": "Cette exécution n’a pas pu enregistrer d’autres fichiers. Réessayez pour continuer.",
         "filesystemFullTitle": "L’espace de stockage de cette exécution est épuisé",
-        "fiveHourReset": "La limite de 5 h se réinitialise {{time}}",
+        "fiveHourReset": "Réinitialisation de la limite de 5 h le {{time}}",
         "googleAccountVerificationDescription": "Ouvrez Antigravity avec le même compte Google, effectuez la vérification, puis réessayez.",
         "googleAccountVerificationTitle": "Vérification du compte Google requise",
         "inputTooLargeDescription": "Raccourcissez votre message et renvoyez-le.",
@@ -1934,7 +1932,7 @@
         "usageDescription": "Vous pourrez continuer lorsque votre limite d'utilisation sera réinitialisée, ou changer de modèle maintenant.",
         "usageFallbackTitle": "Limite du fournisseur de modèles atteinte",
         "usageTitle": "Limite {{framework}} atteinte",
-        "weeklyReset": "La limite hebdomadaire se réinitialise {{time}}"
+        "weeklyReset": "Réinitialisation de la limite hebdomadaire le {{time}}"
       },
       "runCancelled": "Exécution en pause — reprenez."
     },
@@ -1996,6 +1994,7 @@
         "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
         "title": "Photomaton de Noël"
       },
+      "cardPrompt": "Aidez-moi à personnaliser ce modèle de Noël. Demandez-moi d’abord ce que je veux changer. {{url}}",
       "cards": "Créer une carte",
       "fill": "Insérer un exemple",
       "fireworks": {
@@ -2416,13 +2415,13 @@
       "done": {
         "allDone": "Tout est fait — {{time}}",
         "default": "Terminé",
-        "delivered": "Livré à {{time}}",
-        "doneAndDusted": "Terminé et bouclé — {{time}}",
-        "finished": "Terminé à {{time}}, à votre service",
+        "delivered": "Livré — {{time}}",
+        "doneAndDusted": "Tout est réglé — {{time}}",
+        "finished": "Terminé, à votre service — {{time}}",
         "missionComplete": "Mission accomplie, {{time}}",
-        "signedOff": "Signé à {{time}}",
-        "wrap": "C'était dans la boîte — {{time}}",
-        "wrappedUp": "Terminé à {{time}}"
+        "signedOff": "Travail terminé — {{time}}",
+        "wrap": "C’est dans la boîte — {{time}}",
+        "wrappedUp": "Terminé — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2450,20 +2449,21 @@
       "justNow": "à l'instant",
       "keepGoing": "Continuez",
       "keepGoingAt": "Continuez · {{timestamp}}",
-      "modelChangedTo": "Le modèle a été changé en {{model}}",
-      "modelWorkedFor": "{{model}} a travaillé pendant {{duration}}",
+      "modelChangedTo": "Modèle sélectionné : {{model}}",
+      "modelWorkedFor": "{{model}} · Durée {{duration}}",
+      "modelWorkingFor": "{{model}} travaille depuis {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefact",
       "relatedArtifactCount_many": "{{formattedCount}} artefacts",
       "relatedArtifactCount_other": "{{formattedCount}} artefacts",
       "relatedArtifacts": "Artefacts associés",
-      "selectedModelAppliesAfterCurrentRun": "Votre modèle sélectionné {{model}} entrera en vigueur après cette exécution",
+      "selectedModelAppliesAfterCurrentRun": "La prochaine exécution utilisera {{model}}",
       "speedChangedTo": "Vitesse réglée sur {{speed}}",
       "thinking": {
         "default": "Réflexion en cours..."
       },
       "ultrafastModelName": "{{model}} · Ultrarapide",
       "viewLogs": "Voir les journaux d'exécution",
-      "workedFor": "Fonctionné pendant {{duration}}",
+      "workedFor": "Durée · {{duration}}",
       "workingFor": "En cours depuis {{duration}}"
     },
     "sharing": {
@@ -5271,6 +5271,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Aucun changement",
+    "cleanHint": "Les modifications de ce dossier apparaîtront ici.",
+    "closePreview": "Fermer l’aperçu",
+    "count": "Fichiers · {{n}}",
+    "diff": "Diff",
+    "empty": "Aucune modification du texte",
+    "emptyFile": "Fichier vide",
+    "failed": "Lecture impossible",
+    "failedHint": "Fermez ce panneau et rouvrez-le pour réessayer.",
+    "file": "Fichier",
+    "folderHint": "Aucun dossier connecté n’est disponible pour ce projet.",
+    "largeHint": "Consultez les modifications sur votre ordinateur.",
+    "noCommits": "Aucun commit",
+    "noPreview": "Aperçu indisponible",
+    "notRepository": "Aucun dépôt Git",
+    "offline": "Ordinateur indisponible",
+    "offlineHint": "Reconnectez votre ordinateur ou vérifiez l’accès au dossier.",
+    "repositoryHint": "Choisissez un dossier dans un dépôt Git.",
+    "resize": "Ajuster la hauteur de la liste des fichiers",
+    "review": "Voir les modifications de {{name}}",
+    "staged": "Indexés",
+    "title": "Modifications de {{name}}",
+    "tooLarge": "Trop de modifications",
+    "unstaged": "Non indexés",
+    "unsupported": "Mettez à jour Okou Node",
+    "untracked": "Non suivis"
+  },
   "projects": {
     "back": "Retour",
     "clearLocalFolder": "Retirer le dossier",
@@ -5599,7 +5627,7 @@
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
         "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
-        "resetTimeUnavailable": "Réinitialisation du temps indisponible",
+        "resetTimeUnavailable": "Heure de réinitialisation indisponible",
         "updated": "Mis à jour le {{date}}",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
@@ -5824,7 +5852,7 @@
         "creditsLabel": "Crédits {{provider}}",
         "creditsUnlimited": "Illimité",
         "disconnectAccount": "Déconnecter le compte",
-        "disconnectDescription": "Cette action supprime le compte d’Okou. Elle n’annule pas votre abonnement auprès du fournisseur.",
+        "disconnectDescription": "Ce compte sera retiré d’Okou. Votre abonnement auprès du fournisseur ne sera pas résilié.",
         "disconnecting": "Déconnexion…",
         "disconnectTitle": "Déconnecter {{account}} ?",
         "loadError": "Impossible de charger vos comptes.",
@@ -5838,8 +5866,8 @@
           "fiveHour": "5h",
           "fiveHourShort": "5h",
           "left": "{{percent}} restant",
-          "modelWeekly": "{{model}} hebdo",
-          "stale": "Attention",
+          "modelWeekly": "Quota hebdomadaire de {{model}}",
+          "stale": "Reconnexion nécessaire",
           "week": "Semaine",
           "weekShort": "S"
         },
@@ -5879,12 +5907,12 @@
         "ultrafastUsage": "Utilise une plus grande part de votre quota Codex."
       },
       "reset": {
-        "confirmDescription": "Utilisez une réinitialisation de Codex pour remettre à zéro vos fenêtres d'utilisation actuelles. Il vous en reste {{remaining}}.",
+        "confirmDescription": "La consommation de chaque période en cours sera remise à zéro. Cette opération utilise une réinitialisation Codex. {{remaining}}.",
         "progress": "Réinitialisation en cours...",
         "remaining_one": "{{value}} réinitialisation restante",
         "remaining_many": "{{value}} réinitialisations restantes",
         "remaining_other": "{{value}} réinitialisations restantes",
-        "remainingUnavailable": "Réinitialisations restantes non disponibles",
+        "remainingUnavailable": "Nombre de réinitialisations restantes inconnu",
         "remainingUnknown": "Réinitialisations —",
         "remainingWithExpiry_one": "{{value}} réinitialisation restante · expire {{expiry}}",
         "remainingWithExpiry_many": "{{value}} réinitialisations restantes · expirent {{expiry}}",
@@ -5899,17 +5927,17 @@
         "resetUnneeded": "L'utilisation de Codex n'a pas besoin d'être réinitialisée pour le moment"
       },
       "usage": {
-        "inDays": "dans {{days}}j",
-        "inDaysHours": "dans {{days}}j {{hours}}h",
-        "inHours": "dans {{hours}}h",
-        "inHoursMinutes": "dans {{hours}}h {{minutes}}m",
-        "inLessThanMinute": "dans <1m",
-        "inMinutes": "dans {{minutes}}m",
-        "resetsAt": "résélections {{date}}",
-        "resetsRaw": "résélections {{value}}",
-        "resetsRelative": "Réinitialisations {{relative}}",
-        "resetTimePassed": "temps écoulé depuis la réinitialisation",
-        "resetTimePassedTitle": "Temps écoulé depuis la réinitialisation"
+        "inDays": "dans {{days}} j",
+        "inDaysHours": "dans {{days}} j {{hours}} h",
+        "inHours": "dans {{hours}} h",
+        "inHoursMinutes": "dans {{hours}} h {{minutes}} min",
+        "inLessThanMinute": "dans moins de 1 min",
+        "inMinutes": "dans {{minutes}} min",
+        "resetsAt": "Réinitialisation le {{date}}",
+        "resetsRaw": "Réinitialisation · {{value}}",
+        "resetsRelative": "Réinitialisation {{relative}}",
+        "resetTimePassed": "Heure de réinitialisation dépassée",
+        "resetTimePassedTitle": "Heure de réinitialisation dépassée"
       }
     },
     "paidTools": {
@@ -5977,13 +6005,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Désactivé",
-          "enabled_one": "Activé pour la prochaine exécution de {{count}}",
-          "enabled_many": "Activé pour les prochaines exécutions de {{count}}",
-          "enabled_other": "Activé pour les prochaines exécutions de {{count}}",
-          "title": "Capturer les corps réseau"
-        },
         "indexedDb": {
           "countExplanation": "Le comptage utilise des transactions en lecture seule et ne lit pas le contenu des enregistrements.",
           "description": "Consultez le nombre d’enregistrements dans le cache de chat local IndexedDB.",
@@ -6275,7 +6296,7 @@
         "computerDescription": "S’applique à tous les ordinateurs, y compris ceux partagés. Réduire la durée limite aussi les accès en cours.",
         "computerLimit": "Durée maximale d’accès aux ordinateurs",
         "computerUpgradeDescription": "Limitez la durée d’accès à tous les ordinateurs, y compris les ordinateurs partagés.",
-        "description": "Après 10 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
+        "description": "Après 60 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
         "limitFailed": "Impossible d’enregistrer la durée maximale.",
         "noLimit": "Sans limite",
         "sectionTitle": "Sécurité",

@@ -148,14 +148,13 @@ class ZipArchiveReaderTest {
     private fun rawEntry(
         name: String,
         payload: ByteArray,
-        gpbf: Int = 0x0800,
         method: Int = ZipEntry.STORED,
         uncompressedSizeOverride: Int? = null,
     ) =
         RawZipEntrySpec(
             nameBytes = name.toByteArray(Charsets.UTF_8),
             payload = payload,
-            gpbf = gpbf,
+            gpbf = 0x0800,
             method = method,
             uncompressedSizeOverride = uncompressedSizeOverride,
         )
@@ -218,7 +217,6 @@ class ZipArchiveReaderTest {
                     RawZipEntrySpec(
                         nameBytes = "报告/季度总结.txt".toByteArray(gb18030),
                         payload = "中文内容".toByteArray(Charsets.UTF_8),
-                        gpbf = 0,
                     ),
                 ),
             )
@@ -366,7 +364,6 @@ class ZipArchiveReaderTest {
         val targetDir = temporary.newFolder("extract-synthetic")
 
         val extracted = ZipArchiveReader.extractEntryToFile(file, entry, targetDir)
-        assertTrue(extracted is ZipExtractResult.Ready)
         val outFile = (extracted as ZipExtractResult.Ready).file
         assertEquals(targetDir.canonicalFile, outFile.canonicalFile.parentFile)
         assertTrue(outFile.name.matches(Regex("^entry-\\d+\\.png$")))

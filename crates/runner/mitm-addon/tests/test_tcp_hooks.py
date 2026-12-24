@@ -13,6 +13,7 @@ import flow_metadata_keys as metadata_keys
 import logging_utils
 import mitm_addon
 import registry
+import tcp_logging
 from tests.deferred_callback_helpers import (
     capture_deferred_callbacks,
     run_deferred_callbacks,
@@ -267,6 +268,38 @@ class TestTcpLog:
         assert entry["request_size"] == len(first_client.content) + len(second_client.content)
         assert entry["response_size"] == len(first_server.content) + len(second_server.content)
         assert flow.messages == []
+
+    @pytest.mark.parametrize("failed", [False, True])
+    @pytest.mark.parametrize("details", [False, True])
+    def test_registered_tcp_drains_before_and_during_finish(
+        self, tmp_path, registry_file, mitm_ctx, real_tcp_flow, monkeypatch, failed, details
+    ):
+        flow = real_tcp_flow(client_ip="10.200.0.1", messages=[])
+        path = tmp_path / "tcp.jsonl"
+        scheduled = capture_deferred_callbacks(monkeypatch)
+        with mitm_ctx(registry_path=str(registry_file)):
+            mitm_addon.tcp_start(flow)
+            flow.metadata[metadata_keys.SANDBOX_NETWORK_LOG_PATH] = str(path) if details else ""
+            for i in range(128):
+                flow.messages.append(tcp.TCPMessage(i % 2 == 0, b"x" * 8192))
+                mitm_addon.tcp_message(flow)
+                if i == 63:
+                    run_deferred_callbacks(scheduled)
+                    assert flow.messages == []
+            if failed:
+                flow.error = Error("connection reset")
+                mitm_addon.tcp_error(flow)
+            else:
+                mitm_addon.tcp_end(flow)
+        assert flow.messages == []
+        assert tcp_logging.byte_totals(flow) == (524288, 524288)
+        run_deferred_callbacks(scheduled)
+        assert tcp_logging.byte_totals(flow) == (524288, 524288)
+        if details:
+            [row] = read_jsonl_entries_after_flush(path)
+            assert (row["request_size"], row["response_size"]) == (524288, 524288)
+        else:
+            assert not jsonl_exists_after_flush(path)
 
     def test_tcp_message_leaves_unregistered_flow_messages(
         self, monkeypatch, mitm_ctx, real_tcp_flow

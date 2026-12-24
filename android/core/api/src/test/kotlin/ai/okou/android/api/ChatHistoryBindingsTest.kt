@@ -227,9 +227,7 @@ class ChatHistoryBindingsTest {
                 "2026-11-13T00:00:00.000Z",
                 api.markRead("Bearer fixture", threadId).body()!!.lastReadAt,
             )
-            val read = server.requireRequest()
-            assertEquals("POST", read.method)
-            assertEquals("/api/chat-threads/$threadId/mark-read", read.path)
+            val read = server.requireRequest("POST", "/api/chat-threads/$threadId/mark-read")
             assertEquals(0L, read.bodySize)
 
             val beforeInvalid = server.requestCount

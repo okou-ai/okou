@@ -39,17 +39,8 @@ internal class ConversationShareApiFixture(
                 )
             } +
                 listOf(
-                    historyEventWire(
-                        SHARE_ANSWER_ID,
-                        prompts.size.toLong() + 1,
-                        payload = """{"content":${JsonPrimitive(SHARE_ANSWER)}}""",
-                    ),
-                    historyEventWire(
-                        HISTORY_LAST_EVENT,
-                        prompts.size.toLong() + 2,
-                        type = "run.completed",
-                        payload = "null",
-                    ),
+                    replyEventWire(SHARE_ANSWER_ID, prompts.size.toLong() + 1, SHARE_ANSWER),
+                    completedEventWire(seq = prompts.size.toLong() + 2),
                 ),
         )
         fixture.setThreadDraft(CHAT_PERSONAL, "Keep this draft")
@@ -67,10 +58,7 @@ internal class ConversationShareApiFixture(
                     jsonResponse("""{"id":"${body.id}"}""").setResponseCode(createStatus)
                 }
                 id != null && path == "/api/shared-threads/$id/visibility" && !linkAvailable ->
-                    jsonResponse(
-                            """{"error":{"code":"NOT_FOUND","message":"Shared conversation not found"}}""",
-                        )
-                        .setResponseCode(404)
+                    errorResponse("NOT_FOUND", "Shared conversation not found", 404)
                 id != null && path == "/api/shared-threads/$id/visibility" -> {
                     if (request.method == "PUT") {
                         edits +=

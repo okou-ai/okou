@@ -1,5 +1,62 @@
 # Changelog
 
+## [11.62.7](https://github.com/okou-ai/okou/compare/cli-v11.62.6...cli-v11.62.7) (2026-12-24)
+
+
+### Bug Fixes
+
+* omit sender attribution in integration dms to yourself ([#59093](https://github.com/okou-ai/okou/issues/59093)) ([123dd51](https://github.com/okou-ai/okou/commit/123dd51325caea8d4ea9d0ff7c803c348781c4de))
+
+## [11.62.6](https://github.com/okou-ai/okou/compare/cli-v11.62.5...cli-v11.62.6) (2026-12-24)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.106.1
+    * @okouai/core bumped to 8.1030.1
+    * @okouai/pi-agent-runtime bumped to 1.59.47
+
+## [11.62.5](https://github.com/okou-ai/okou/compare/cli-v11.62.4...cli-v11.62.5) (2026-12-23)
+
+
+### Refactoring
+
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.106.0
+    * @okouai/connectors bumped to 3.38.2
+    * @okouai/core bumped to 8.1030.0
+    * @okouai/pi-agent-runtime bumped to 1.59.46
+
+## [11.62.4](https://github.com/okou-ai/okou/compare/cli-v11.62.3...cli-v11.62.4) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.105.1
+    * @okouai/core bumped to 8.1029.1
+    * @okouai/pi-agent-runtime bumped to 1.59.45
+
+## [11.62.3](https://github.com/okou-ai/okou/compare/cli-v11.62.2...cli-v11.62.3) (2026-12-23)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.105.0
+    * @okouai/core bumped to 8.1029.0
+    * @okouai/pi-agent-runtime bumped to 1.59.44
+
 ## [11.62.2](https://github.com/okou-ai/okou/compare/cli-v11.62.1...cli-v11.62.2) (2026-12-23)
 
 

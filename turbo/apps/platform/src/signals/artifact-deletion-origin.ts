@@ -1,3 +1,4 @@
+import { updatePanelParams$, detachedNavigateTo$ } from "./route.ts";
 import { command } from "ccstate";
 import {
   artifactPreviewDeletionScope,
@@ -9,10 +10,9 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-page/chat-thread-pane-state.ts";
-import { closeDeletedThreadArtifact$ } from "./chat-page/thread-sidebar-coordinator.ts";
+import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { closeLightboxWithDialogExit$ } from "./okou-page/attachment-chips.ts";
 import { rootSignal$ } from "./root-signal.ts";
-import { detachedNavigateTo$ } from "./route.ts";
 
 /**
  * The preview surface an artifact is deleted from. The deletion command
@@ -20,6 +20,8 @@ import { detachedNavigateTo$ } from "./route.ts";
  * is instead of passing what happens after the deletion.
  */
 export type ArtifactDeletionOrigin =
+  /** A message gallery on any workspace page. */
+  | { readonly kind: "image-panel" }
   /** The standalone artifact page, which returns to the catalog. */
   | { readonly kind: "artifact-page" }
   /** The lightbox preview dialog. */
@@ -42,6 +44,7 @@ export function artifactDeletionSurface(
     case "preview-dialog": {
       return "dialog";
     }
+    case "image-panel":
     case "catalog-sidebar":
     case "thread-sidebar": {
       return "sidebar";
@@ -95,6 +98,10 @@ export const confirmArtifactDeletion$ = command(
             set(artifactCatalogRowDeletionScope.dismiss$);
             return;
           }
+          case "image-panel": {
+            set(updatePanelParams$, new URLSearchParams());
+            return;
+          }
           case "artifact-page": {
             set(detachedNavigateTo$, "/artifacts");
             return;
@@ -117,6 +124,8 @@ export const confirmArtifactDeletion$ = command(
             });
             if (thread) {
               set(closeDeletedThreadArtifact$, thread, signal);
+            } else {
+              set(updatePanelParams$, new URLSearchParams());
             }
             return;
           }

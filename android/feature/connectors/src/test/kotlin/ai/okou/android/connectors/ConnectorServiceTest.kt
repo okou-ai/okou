@@ -27,19 +27,17 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectorServiceTest {
+    private fun withConnectorService(
+        block: suspend (ConnectorApiFixture, ConnectorService) -> Unit,
+    ) = runBlocking { ConnectorApiFixture().use { block(it, it.service) } }
+
     @Test
-    fun memberPolicyPersistsAcrossServiceAccountsAndPolicies() = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            val service = fixture.service
+    fun memberPolicyPersistsAcrossServiceAccountsAndPolicies() =
+        withConnectorService { _, service ->
             val saved =
                 service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
@@ -59,12 +57,10 @@ class ConnectorServiceTest {
                     ],
             )
         }
-    }
 
     @Test
-    fun recommendationsAndCategoryBrowsesUseTheCanonicalDirectory() = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            val service = fixture.service
+    fun recommendationsAndCategoryBrowsesUseTheCanonicalDirectory() =
+        withConnectorService { _, service ->
             val initial = service.discover(null, null)
             assertEquals(
                 listOf(CONNECTOR_CALENDAR, "gmail", "slack"),
@@ -79,21 +75,18 @@ class ConnectorServiceTest {
             val inspection = service.inspect(service.connected())
             assertEquals(ConnectorAccountStatus.Reauthorize, inspection[CONNECTOR_SLACK_ACCOUNT])
         }
-    }
 
     @Test
-    fun discoveryOverviewAndDetailCarryTheCurrentCatalogArtwork() = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            val service = fixture.service
+    fun discoveryOverviewAndDetailCarryTheCurrentCatalogArtwork() =
+        withConnectorService { fixture, service ->
             fixture.omittedFromDefaultBrowse = setOf("slack")
             val artwork = FixtureConnectorIcon("slack-v1", invertInDarkMode = true, scale = 2.2)
             fixture.icons = mapOf("slack" to artwork)
 
             assertFalse(service.discover(null, null).entries.any { it.slug == "slack" })
-            val connected =
-                checkNotNull(
-                    service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon,
-                )
+            suspend fun connectedIcon() =
+                service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon
+            val connected = checkNotNull(connectedIcon())
             assertEquals("slack-v1.svg", connected.url.pathSegments.last())
             assertTrue(connected.invertInDarkMode)
             assertEquals(2.2f, connected.scale, 0f)
@@ -104,17 +97,12 @@ class ConnectorServiceTest {
             val updated = checkNotNull(service.detail("slack").entry.icon)
             assertEquals("slack-v2.svg", updated.url.pathSegments.last())
             assertEquals(1f, updated.scale, 0f)
-            assertEquals(
-                updated,
-                service.connected().getValue(ConnectorTarget.Builtin("slack")).entry.icon,
-            )
+            assertEquals(updated, connectedIcon())
         }
-    }
 
     @Test
-    fun accountWritesKeepTheExactConnectorAndDoNotChangeOtherAccounts() = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            val service = fixture.service
+    fun accountWritesKeepTheExactConnectorAndDoNotChangeOtherAccounts() =
+        withConnectorService { _, service ->
             val before = service.accounts(CONNECTOR_CALENDAR)
             assertEquals(
                 ConnectorAccountStatus.UpdatePermissions,
@@ -146,28 +134,24 @@ class ConnectorServiceTest {
             )
             assertTrue(ConnectorTarget.Builtin("slack") in service.connected())
         }
-    }
 
     @Test
-    fun oauthReceiptIsBoundToTheAttemptAndConnector() = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            val service = fixture.service
-            val method = service.detail("gmail").methods.single()
-            val pending =
-                service.start(
-                    ConnectorAccountTarget(ConnectorTarget.Builtin("gmail"), null),
-                    method,
-                    emptyMap(),
-                ) as ConnectorAuthorization.Browser
-            assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
-            assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
-            assertNull(service.oauthCompletion("gmail", pending.attemptId))
-            fixture.authorizeGmail()
-            assertNull(service.oauthCompletion(CONNECTOR_CALENDAR, pending.attemptId))
-            val result = service.oauthCompletion("gmail", pending.attemptId)
-            assertEquals(CONNECTOR_GMAIL_ACCOUNT, result)
-            assertTrue(service.accountIsConnected("gmail", requireNotNull(result)))
-        }
+    fun oauthReceiptIsBoundToTheAttemptAndConnector() = withConnectorService { fixture, service ->
+        val method = service.detail("gmail").methods.single()
+        val pending =
+            service.start(
+                ConnectorAccountTarget(ConnectorTarget.Builtin("gmail"), null),
+                method,
+                emptyMap(),
+            ) as ConnectorAuthorization.Browser
+        assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
+        assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
+        assertNull(service.oauthCompletion("gmail", pending.attemptId))
+        fixture.authorizeGmail()
+        assertNull(service.oauthCompletion(CONNECTOR_CALENDAR, pending.attemptId))
+        val result = service.oauthCompletion("gmail", pending.attemptId)
+        assertEquals(CONNECTOR_GMAIL_ACCOUNT, result)
+        assertTrue(service.accountIsConnected("gmail", requireNotNull(result)))
     }
 
     @Test
@@ -324,24 +308,13 @@ class ConnectorServiceTest {
             )
             service.approve(request)
 
-            val accountRead = server.requireRequest()
-            assertEquals(
-                "/api/connector-accounts/$conversationId",
-                accountRead.requestUrl?.encodedPath,
-            )
-            assertEquals(
-                conversationCustomId,
-                accountRead.requestUrl?.queryParameter("customConnectorId"),
-            )
-            val policyRead = server.requireRequest()
-            assertEquals(
-                "/api/connector-account-access/policies",
-                policyRead.requestUrl?.encodedPath,
-            )
-            assertEquals(
-                conversationCustomId,
-                policyRead.requestUrl?.queryParameter("customConnectorId"),
-            )
+            fun assertRead(path: String) {
+                val url = checkNotNull(server.requireRequest().requestUrl)
+                assertEquals(path, url.encodedPath)
+                assertEquals(conversationCustomId, url.queryParameter("customConnectorId"))
+            }
+            assertRead("/api/connector-accounts/$conversationId")
+            assertRead("/api/connector-account-access/policies")
             val write = server.requireRequest()
             assertEquals("POST", write.method)
             assertEquals(

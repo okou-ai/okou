@@ -48,6 +48,7 @@ internal fun ExternalConversationCard(
         is ConversationActionBlock.GmailAttachment ->
             if (action.request == null) GmailAttachmentCard(modifier)
             else GmailRunAttachmentCard(action.request, modifier)
+        is ConversationActionBlock.GmailTrigger -> GmailTriggerCard(action.request, modifier)
         is ConversationActionBlock.BrowserUserAction ->
             BrowserUserActionConversationCard(action.request, modifier)
         is ConversationActionBlock.Banking ->
@@ -240,8 +241,10 @@ internal fun BankingConversationCard(
 @Composable
 internal fun WorkspaceCardAuthorizations(cards: ConversationActionCards) {
     // Hidden verification still needs the authorization hosts' resume/stop callbacks.
-    cards.connectors?.authorization?.let { ConnectorConversationAuthorizationHost(it) }
-    cards.gmailAttachments?.let { GmailAttachmentAuthorizationHost(it) }
+    cards.connectors?.let {
+        ConnectorConversationAuthorizationHost(it.authorization)
+        GmailAuthorizationHost(it.overlayAuthorization)
+    }
     cards.mailDrafts?.let { model ->
         cards.mailReconnectAuthorization?.let { MailReconnectAuthorizationHost(model, it) }
     }

@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -63,15 +66,7 @@ class GmailAttachmentTest {
         withMockApiTransport { server, transport ->
             runTest {
                 var enabled = false
-                val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { enabled },
-                        { error("Unexpected connection") },
-                        { error("Unexpected run") },
-                        { throw it },
-                    )
+                val model = attachmentModel(transport, enabled = { enabled })
                 model.check(card)
                 model.approve(card)
                 enabled = true
@@ -91,21 +86,11 @@ class GmailAttachmentTest {
     fun readyDoubleTapAndResumeOnlySubmitOnce() = withMockApiTransport { server, transport ->
         runTest {
             val accepted = mutableListOf<String>()
-            val model =
-                GmailAttachmentModel(
-                    GmailAttachmentService(transport),
-                    this,
-                    { true },
-                    { error("Unexpected connection") },
-                    { accepted.add(it) },
-                    { throw it },
-                )
+            val model = attachmentModel(transport, onAccepted = { accepted.add(it) })
             server.enqueue(jsonResponse(ready))
             server.enqueue(jsonResponse(ready))
             server.enqueue(jsonResponse(receipt).setResponseCode(201))
-            model.check(card)
-            model.waitForReview()
-            model.approve(card)
+            model.approveAfterReview()
             model.approve(card)
             model.check(card, refresh = true)
             model.waitFor(GmailAttachmentState.Submitted)
@@ -126,24 +111,19 @@ class GmailAttachmentTest {
                 val oauth = CompletableDeferred<String>()
                 val opened = CompletableDeferred<GmailAccess.Connect>()
                 val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { true },
-                        {
+                    attachmentModel(
+                        transport,
+                        authorize = {
                             check(opened.complete(it))
                             oauth.await()
                         },
-                        { assertEquals(thread, it) },
-                        { throw it },
+                        onAccepted = { assertEquals(thread, it) },
                     )
                 server.enqueue(jsonResponse(initial))
                 server.enqueue(jsonResponse(initial))
                 if (initial == ready) server.enqueue(jsonResponse(reconnect))
                 server.enqueue(jsonResponse(receipt).setResponseCode(201))
-                model.check(card)
-                model.waitForReview()
-                model.approve(card)
+                model.approveAfterReview()
                 val intent = opened.await()
                 assertEquals(if (initial == ready) gmail else null, intent.reconnectId)
                 model.approve(card)
@@ -163,19 +143,9 @@ class GmailAttachmentTest {
     fun cancelledOrMismatchedReconnectCannotSubmit() {
         for (id in listOf(null, mcp)) withMockApiTransport { server, transport ->
             runTest {
-                val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { true },
-                        { id },
-                        { error("Unexpected run") },
-                        { throw it },
-                    )
+                val model = attachmentModel(transport, authorize = { id })
                 repeat(2) { server.enqueue(jsonResponse(reconnect)) }
-                model.check(card)
-                model.waitForReview()
-                model.approve(card)
+                model.approveAfterReview()
                 if (id == null) model.waitForReview()
                 else model.waitFor(GmailAttachmentState.Unavailable)
                 assertEquals(2, server.requestCount)
@@ -191,21 +161,16 @@ class GmailAttachmentTest {
                 val opened = CompletableDeferred<Unit>()
                 val receipt = CompletableDeferred<String>()
                 val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { enabled },
-                        {
+                    attachmentModel(
+                        transport,
+                        enabled = { enabled },
+                        authorize = {
                             opened.complete(Unit)
                             receipt.await()
                         },
-                        { error("Unexpected run") },
-                        { throw it },
                     )
                 repeat(2) { server.enqueue(jsonResponse(add)) }
-                model.check(card)
-                model.waitForReview()
-                model.approve(card)
+                model.approveAfterReview()
                 opened.await()
                 if (exit) model.clear() else enabled = false
                 receipt.complete(gmail)
@@ -223,7 +188,45 @@ class GmailAttachmentTest {
     }
 
     @Test
-    fun changedAccessRequiresFreshReviewAndAnotherDevicesSubmissionCannotRepeat() =
+    fun approvalElsewhereDuringOAuthPreventsTheLocalContinuation() {
+        for (notifyBeforeReturn in listOf(true, false)) withMockApiTransport { server, transport ->
+            runTest {
+                val opened = CompletableDeferred<Unit>()
+                val result = CompletableDeferred<String>()
+                var receipt: FollowupDelivery? = null
+                val model =
+                    GmailAttachmentModel(
+                        GmailAttachmentService(transport),
+                        this,
+                        { true },
+                        {
+                            opened.complete(Unit)
+                            result.await()
+                        },
+                        { error("Unexpected local submission") },
+                        { throw it },
+                        recorded = { receipt },
+                    )
+                repeat(2) { server.enqueue(jsonResponse(add)) }
+                model.check(card)
+                model.waitForReview()
+                model.approve(card)
+                opened.await()
+                receipt = FollowupDelivery.Sent
+                // The OAuth result can resume before the history collector runs.
+                if (notifyBeforeReturn) model.onHistoryChanged()
+                result.complete(gmail)
+                testScheduler.advanceUntilIdle()
+                assertEquals(GmailAttachmentState.Submitted, model.states.value[card])
+                server.expect("GET")
+                server.expect("GET")
+                assertEquals(2, server.requestCount)
+            }
+        }
+    }
+
+    @Test
+    fun aRestoredRejectionClosesTheCardWithoutAnAccessRequest() =
         withMockApiTransport { server, transport ->
             runTest {
                 val model =
@@ -231,16 +234,29 @@ class GmailAttachmentTest {
                         GmailAttachmentService(transport),
                         this,
                         { true },
-                        { error("Unexpected OAuth") },
-                        { error("Unexpected run") },
+                        { error("Unexpected connection") },
+                        { error("Unexpected local submission") },
                         { throw it },
+                        recorded = { FollowupDelivery.Rejected },
                     )
+                model.check(card)
+                model.check(card, refresh = true)
+                model.approve(card)
+                testScheduler.advanceUntilIdle()
+                assertEquals(GmailAttachmentState.Closed, model.states.value[card])
+                assertEquals(0, server.requestCount)
+            }
+        }
+
+    @Test
+    fun changedAccessRequiresFreshReviewAndAnotherDevicesSubmissionCannotRepeat() =
+        withMockApiTransport { server, transport ->
+            runTest {
+                val model = attachmentModel(transport)
                 server.enqueue(jsonResponse(ready))
                 server.enqueue(jsonResponse(add))
                 server.enqueue(jsonResponse("""{"kind":"submitted"}"""))
-                model.check(card)
-                model.waitForReview()
-                model.approve(card)
+                model.approveAfterReview()
                 model.waitFor(
                     GmailAttachmentState.Review(GmailAccess.Connect("me@example.org", null)),
                 )
@@ -256,21 +272,11 @@ class GmailAttachmentTest {
     fun rejectedExpiredOrUnverifiedGrantCannotStartAnotherOAuth() {
         for (code in listOf(403, 409, 410, 200, 201)) withMockApiTransport { server, transport ->
             runTest {
-                val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { true },
-                        { gmail },
-                        { error("Unexpected run") },
-                        {},
-                    )
+                val model = attachmentModel(transport, authorize = { gmail }, onSessionFailure = {})
                 repeat(2) { server.enqueue(jsonResponse(add)) }
                 val body = if (code == 201) receipt.replace(thread, event) else reconnect
                 server.enqueue(jsonResponse(body).setResponseCode(code))
-                model.check(card)
-                model.waitForReview()
-                model.approve(card)
+                model.approveAfterReview()
                 model.waitFor(
                     if (code >= 400) GmailAttachmentState.Unavailable
                     else GmailAttachmentState.Unconfirmed,
@@ -285,20 +291,10 @@ class GmailAttachmentTest {
     fun failedRevalidationCannotOpenOAuthOrImplyThatFilesWereSubmitted() =
         withMockApiTransport { server, transport ->
             runTest {
-                val model =
-                    GmailAttachmentModel(
-                        GmailAttachmentService(transport),
-                        this,
-                        { true },
-                        { error("Unexpected OAuth") },
-                        { error("Unexpected run") },
-                        {},
-                    )
+                val model = attachmentModel(transport, onSessionFailure = {})
                 server.enqueue(jsonResponse(add))
                 server.enqueue(jsonResponse("{}").setResponseCode(503))
-                model.check(card)
-                model.waitForReview()
-                model.approve(card)
+                model.approveAfterReview()
                 model.waitFor(GmailAttachmentState.Unavailable)
                 model.approve(card)
                 repeat(2) { server.expect("GET") }
@@ -309,21 +305,11 @@ class GmailAttachmentTest {
     @Test
     fun unknownWriteOnlyReadsBackOnExplicitCheck() = withMockApiTransport { server, transport ->
         runTest {
-            val model =
-                GmailAttachmentModel(
-                    GmailAttachmentService(transport),
-                    this,
-                    { true },
-                    { error("Unexpected connection") },
-                    { error("Unexpected local send") },
-                    {},
-                )
+            val model = attachmentModel(transport, onSessionFailure = {})
             repeat(2) { server.enqueue(jsonResponse(ready)) }
             server.enqueue(jsonResponse("{}").setResponseCode(503))
             server.enqueue(jsonResponse("""{"kind":"submitted"}"""))
-            model.check(card)
-            model.waitForReview()
-            model.approve(card)
+            model.approveAfterReview()
             model.waitFor(GmailAttachmentState.Unconfirmed)
             model.approve(card)
             model.check(card, refresh = true)
@@ -334,6 +320,28 @@ class GmailAttachmentTest {
             server.expect("GET")
             assertEquals(4, server.requestCount)
         }
+    }
+
+    private fun TestScope.attachmentModel(
+        transport: ApiTransport,
+        enabled: () -> Boolean = { true },
+        authorize: suspend (GmailAccess.Connect) -> String? = { error("Unexpected connection") },
+        onAccepted: (String) -> Unit = { error("Unexpected run") },
+        onSessionFailure: (ApiFailure) -> Unit = { throw it },
+    ) =
+        GmailAttachmentModel(
+            GmailAttachmentService(transport),
+            this,
+            enabled,
+            authorize,
+            onAccepted,
+            onSessionFailure,
+        )
+
+    private suspend fun GmailAttachmentModel.approveAfterReview() {
+        check(card)
+        waitForReview()
+        approve(card)
     }
 
     private suspend fun GmailAttachmentModel.waitForReview() {

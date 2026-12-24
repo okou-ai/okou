@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
+import ai.okou.android.withTouchMode
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
@@ -22,7 +23,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -416,24 +416,15 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     scenario.moveToState(Lifecycle.State.RESUMED)
 }
 
-internal inline fun withTouchModeDisabled(block: () -> Unit) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.setInTouchMode(false)
-    try {
-        block()
-    } finally {
-        instrumentation.resetInTouchMode()
-    }
-}
-
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withKeyboardInput(
     recreate: Boolean = true,
     block: () -> Unit,
-) = withTouchModeDisabled {
-    if (recreate) activityRule.scenario.recreate()
-    block()
-}
+) =
+    withTouchMode(false) {
+        if (recreate) activityRule.scenario.recreate()
+        block()
+    }
 
 internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
     mainClock.autoAdvance = false

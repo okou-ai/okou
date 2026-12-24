@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.httpError
+import ai.okou.android.feature.remotedevices.R
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -23,7 +24,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
         openComputerSetup(h)
         val state = h.model.uiState
         assertEquals(emptySet<String>(), state.value.setup?.initialHostIds)
-
         h.authorized = false
         h.model.checkComputerConnection()
         assertFalse(state.value.setup?.checked == true)
@@ -41,7 +41,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             h.service.listDevicesHandler = { listOf(empty) }
             runStep { h.model.setOpen(true) }
             h.model.setOpen(false)
-
             val baseline = CompletableDeferred<List<RemoteDeviceItem>>()
             h.service.listDevicesHandler = { baseline.await() }
             h.model.setOpen(true)
@@ -52,13 +51,11 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             runStep { baseline.complete(listOf(existing, empty)) }
             assertEquals(1, state.value.linkedComputerCount)
             assertTrue(state.value.newComputers.isEmpty())
-
             val reordered = existing.copy(connections = existing.connections.reversed())
             h.service.listDevicesHandler = { listOf(sharedDevice(), reordered, empty) }
             checkComputerConnection(h)
             assertTrue(state.value.setup?.checked == true)
             assertTrue(state.value.newComputers.isEmpty())
-
             h.model.selectSetupSystem(linux = true)
             val expanded = ownedDevice(hostIds = listOf("first", "second", "third", "fourth"))
             h.service.listDevicesHandler = { listOf(expanded, other, sharedDevice(), empty) }
@@ -66,13 +63,11 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             assertEquals(listOf(expanded, other), state.value.newComputers)
             assertEquals(2, state.value.linkedComputerCount)
             assertFalse("host-shared" in h.service.hostCalls)
-
             h.model.foregroundChanged(false)
             h.service.listDevicesHandler = { listOf(existing, other) }
             runStep { h.model.foregroundChanged(true) }
             assertTrue(state.value.setup?.linux == true)
             assertEquals(listOf(other), state.value.newComputers)
-
             h.model.dismissComputerSetup()
             openComputerSetup(h)
             assertTrue(state.value.newComputers.isEmpty())
@@ -96,7 +91,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             checkComputerConnection(h)
             assertFalse(requireNotNull(state.value.setup).checked)
             assertNull(state.value.directoryFailure)
-
             h.service.listDevicesHandler = { throw failure }
             checkComputerConnection(h)
             assertEquals(RemoteDeviceReadFailure.Transient, state.value.directoryFailure)
@@ -105,7 +99,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
             checkComputerConnection(h)
             assertEquals(listOf(added), state.value.newComputers)
             assertNull(state.value.directoryFailure)
-
             h.service.listDevicesHandler = { throw httpError(403, message = "Forbidden") }
             checkComputerConnection(h)
             assertNull(state.value.setup)
@@ -134,7 +127,6 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
         val existing = ownedDevice(hostIds = listOf("host-1"))
         val firstGate = CompletableDeferred<List<RemoteDeviceItem>>()
         h.service.listDevicesHandler = { firstGate.await() }
-
         // Calling openComputerSetup() right after setOpen(true) before coroutine dispatch must
         // join the pending directory read rather than queueing a duplicate listDevices() call.
         h.model.setOpen(true)
@@ -142,11 +134,9 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
         assertEquals(1, h.service.listCalls)
         assertTrue(h.ui.directoryRefreshing)
         assertNull(h.ui.setup?.initialHostIds)
-
         runStep { firstGate.complete(listOf(existing)) }
         assertEquals(1, h.service.listCalls)
         assertEquals(setOf("host-1"), h.ui.setup?.initialHostIds)
-
         // Repeated checkComputerConnection() taps before coroutine dispatch must be gated by
         // directoryRead.running and join without queueing a trailing rerun.
         val secondGate = CompletableDeferred<List<RemoteDeviceItem>>()
@@ -155,8 +145,25 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
         checkComputerConnection(h)
         assertEquals(2, h.service.listCalls)
         assertTrue(h.ui.setup?.checked == true)
-
         runStep { secondGate.complete(listOf(existing)) }
         assertEquals(2, h.service.listCalls)
+    }
+
+    @Test
+    fun computerPictureShowsWhatTheComputerIsAsOnIos() {
+        fun software(product: RemoteDeviceSoftwareProduct) =
+            RemoteDeviceSoftwareInfo(product, "1.2.0", supportsRemoteUpdate = false)
+        val desktop = software(RemoteDeviceSoftwareProduct.DESKTOP)
+        assertEquals(R.drawable.okou_computer_mac, ownedDevice(software = desktop).picture())
+        assertEquals(
+            R.drawable.okou_computer_mini,
+            ownedDevice(displayName = "Office Mac Mini", software = desktop).picture(),
+        )
+        assertEquals(
+            R.drawable.okou_computer_server,
+            ownedDevice(software = software(RemoteDeviceSoftwareProduct.NODE)).picture(),
+        )
+        assertEquals(R.drawable.okou_computer_display, ownedDevice(software = null).picture())
+        assertEquals(R.drawable.okou_computer_display, sharedDevice().picture())
     }
 }

@@ -13,8 +13,19 @@ fun MockWebServer.requireRequest(): RecordedRequest =
         "Expected another HTTP request within 5 seconds (received $requestCount in total)"
     }
 
+fun MockWebServer.requireRequest(method: String, path: String): RecordedRequest {
+    val request = requireRequest()
+    if (request.method != method || request.path != path) {
+        throw AssertionError("Expected $method $path, got ${request.method} ${request.path}")
+    }
+    return request
+}
+
 fun jsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+fun errorResponse(code: String, message: String, status: Int): MockResponse =
+    jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
 
 inline fun <T> withMockApiTransport(
     tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },

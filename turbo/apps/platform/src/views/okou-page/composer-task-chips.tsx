@@ -1,9 +1,10 @@
 import { BRAND_GUIDES } from "@okouai/core/brand-guide-templates";
-import { useGet, useSet } from "ccstate-react";
+import { useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Image } from "lucide-react";
-import { TabsContent } from "@okouai/ui";
+import { cn, TabsContent } from "@okouai/ui";
 import {
+  TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
@@ -24,7 +25,7 @@ import type {
   ComposerTask,
   ComposerTemplateTask,
 } from "../../signals/okou-page/composer-task-chips.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { TemplateImportCard } from "./chat-composer.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
@@ -37,6 +38,7 @@ import {
   toDocumentGenerationTemplate,
   type ComposerTemplatePreviewCategory,
 } from "./composer-template-catalog.ts";
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import { useCustomTemplateRecommendations } from "./use-custom-template-recommendations.ts";
 import { ComposerVisualizationOptions } from "./composer-visualization-options.tsx";
@@ -191,21 +193,32 @@ function ComposerTemplateShelf({
     }),
   };
   const label = labels[task];
+  const rail = (
+    <ComposerTemplateRail
+      page={!!page}
+      signals={signals}
+      task={task}
+      templates={task === "image" ? custom : []}
+      previews={previews}
+      isLoading={builtinLoading}
+    />
+  );
   return (
     <div
-      className="flex min-w-0 flex-col gap-3"
+      className={cn(
+        "flex min-w-0 flex-col",
+        page ? TEMPLATE_PAGE_FILL : "gap-3",
+      )}
       role="group"
       aria-label={label}
       aria-busy={builtinLoading || undefined}
     >
-      <ComposerTemplateRail
-        page={!!page}
-        signals={signals}
-        task={task}
-        templates={task === "image" ? custom : []}
-        previews={previews}
-        isLoading={builtinLoading}
-      />
+      <BuiltinTemplateError />
+      {page ? (
+        <TemplateCategoryBody page={page}>{rail}</TemplateCategoryBody>
+      ) : (
+        rail
+      )}
     </div>
   );
 }
@@ -279,7 +292,7 @@ export function ComposerTemplateRail({
     templates.length + previews.length + (showImport ? 1 : 0);
   const insertTemplate = useSet(signals.taskChips.insertTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <ComposerRail
       page={page}
@@ -313,7 +326,7 @@ export function ComposerTemplateRail({
                   : undefined
               }
               onSelect={() => {
-                detach(insertTemplate(item, pageSignal), Reason.DomCallback);
+                detach(insertTemplate(item, viewSignal), Reason.DomCallback);
               }}
             />
           );
@@ -352,7 +365,7 @@ export function ComposerTemplateRail({
                   : undefined
               }
               onSelect={() => {
-                detach(insertTemplate(preview, pageSignal), Reason.DomCallback);
+                detach(insertTemplate(preview, viewSignal), Reason.DomCallback);
               }}
             />
           );
@@ -474,7 +487,7 @@ function useImageTemplatePanels(signals: ComposerSignals) {
       : []),
     { category: "brandGuides" as const, templates: [], previews: guides },
   ];
-  return { panels, isLoading };
+  return { panels, isLoading, catalogReady: catalog !== null };
 }
 
 export function ComposerImageTemplateCategories({
@@ -485,7 +498,7 @@ export function ComposerImageTemplateCategories({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const { panels, isLoading } = useImageTemplatePanels(signals);
+  const { panels, isLoading, catalogReady } = useImageTemplatePanels(signals);
   const labels = useImageCategoryLabels();
   const query = templatePageQuery(page);
   const shown = panels.map((panel) => {
@@ -516,8 +529,9 @@ export function ComposerImageTemplateCategories({
         return $.chat.taskChips.shelf.image;
       })}
       aria-busy={isLoading || undefined}
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         defaultValue="all"
@@ -538,12 +552,12 @@ export function ComposerImageTemplateCategories({
             <TabsContent
               key={panel.category}
               value={panel.category}
-              className="min-w-0"
+              className={cn("min-w-0", page && TEMPLATE_PAGE_FILL)}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalogReady}
                   count={count}
                 >
                   <div className="flex min-w-0 flex-col gap-4">
@@ -602,7 +616,7 @@ function ComposerDocumentTemplateRail({
 }) {
   const selectTemplate = useSet(signals.taskChips.selectTemplateAndSave$);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <ComposerRail
       page={page}
@@ -652,7 +666,7 @@ function ComposerDocumentTemplateRail({
                       },
                       type: "document",
                     },
-                    pageSignal,
+                    viewSignal,
                   ),
                   Reason.DomCallback,
                 );
@@ -694,7 +708,7 @@ function ComposerDocumentTemplateRail({
                             category: "document",
                           },
                         },
-                        pageSignal,
+                        viewSignal,
                       ),
                       Reason.DomCallback,
                     );
@@ -780,8 +794,9 @@ export function ComposerDocumentTemplateCategories({
         return $.chat.taskChips.shelf.document;
       })}
       aria-busy={isLoading || undefined}
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         defaultValue="all"
@@ -797,12 +812,15 @@ export function ComposerDocumentTemplateCategories({
             <TabsContent
               key={panel.category}
               value={panel.category}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className={cn(
+                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+                page && TEMPLATE_PAGE_FILL,
+              )}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalog !== null}
                   count={panel.templates.length + panel.items.length}
                 >
                   <ComposerDocumentTemplateRail

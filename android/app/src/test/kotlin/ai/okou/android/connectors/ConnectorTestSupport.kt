@@ -5,6 +5,7 @@ import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
 import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.testModel
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -26,11 +28,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlin.time.TimeSource
 import kotlinx.coroutines.job
@@ -54,23 +53,18 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         configure(fixture)
         val store = ViewModelStore()
         val model = runOnUiThread {
-            ViewModelProvider.create(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            ConnectorModel(
-                                fixture.service,
-                                { true },
-                                clock = clock,
-                                snapshotClock = snapshotClock,
-                            ) { error ->
-                                if (!allowSessionFailures) {
-                                    throw AssertionError("Unexpected session failure", error)
-                                }
-                            }
-                        }
-                    },
-                )[ConnectorModel::class]
+            store.testModel {
+                ConnectorModel(
+                    fixture.service,
+                    { true },
+                    clock = clock,
+                    snapshotClock = snapshotClock,
+                ) { error ->
+                    if (!allowSessionFailures) {
+                        throw AssertionError("Unexpected session failure", error)
+                    }
+                }
+            }
         }
         val modelJob = model.viewModelScope.coroutineContext.job
         try {
@@ -146,6 +140,12 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         },
         verify = exercise,
     )
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.awaitNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+    waitUntilAtLeastOneExists(matcher, 10_000)
+    return onNode(matcher)
+}
 
 @OptIn(ExperimentalTestApi::class)
 internal fun ComposeTestRule.waitText(text: String, timeoutMillis: Long = 10_000) =

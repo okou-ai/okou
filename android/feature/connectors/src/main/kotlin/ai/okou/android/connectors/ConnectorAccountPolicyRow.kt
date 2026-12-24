@@ -5,17 +5,16 @@ import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
 import ai.okou.android.formatRemainingDuration
 import ai.okou.android.rememberExpiryClock
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -101,7 +100,8 @@ fun ConnectorPolicyMenuRow(
                 enabled = enabled,
                 segmented = segmented,
                 supportingContent = supportingContent,
-                trailingContent = { Icon(painterResource(UiR.drawable.okou_ic_expand_more), null) },
+                // iOS `ConnectorAccountPolicyMenu`'s `chevron-down`.
+                trailingContent = { OkouRowChevron(icon = UiR.drawable.okou_ic_expand_more) },
                 content = title,
             )
         }

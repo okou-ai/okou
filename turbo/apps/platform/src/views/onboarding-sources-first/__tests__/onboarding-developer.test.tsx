@@ -1,6 +1,7 @@
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import {
   remoteDevicesContract,
+  type RemoteDeviceConnectionKind,
   type RemoteDeviceWireItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -272,7 +273,7 @@ test("the disabled developer switch keeps the standard onboarding entry", async 
 
 function directoryDevice(
   displayName: string,
-  hostKind?: "standalone" | "android",
+  kind: RemoteDeviceConnectionKind = "desktop",
 ): RemoteDeviceWireItem {
   const id = crypto.randomUUID();
   return {
@@ -285,9 +286,7 @@ function directoryDevice(
       {
         id,
         displayName,
-        kind: "desktop",
-        hostKind,
-        sshDependencyIds: [],
+        kind,
         lastSeenAt: null,
       },
     ],

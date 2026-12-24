@@ -20,7 +20,6 @@ import {
   workspaceChatComposerSignals$,
   setWorkspaceComposerContext$,
 } from "./workspace-composer-signals.ts";
-import { openQueueDrawer$ } from "../queue-page/queue-drawer-state.ts";
 import { checkUnifiedSettingsParam$ } from "./settings/settings-dialog.ts";
 import { setupChatKeyboardShortcuts$ } from "./chat-keyboard.ts";
 import {
@@ -62,7 +61,6 @@ export const setupHomeChatPage$ = command(
 
     const params = get(searchParams$);
     const prompt = params.get("prompt");
-    const queue = params.get("queue");
     if (!prompt) {
       await set(workspaceDraft.load$, signal);
     }
@@ -74,9 +72,6 @@ export const setupHomeChatPage$ = command(
       const next = new URLSearchParams(params);
       next.delete("prompt");
       set(updateSearchParams$, next);
-    }
-    if (queue === "1") {
-      set(openQueueDrawer$);
     }
   },
 );

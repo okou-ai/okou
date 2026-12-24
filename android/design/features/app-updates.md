@@ -1,28 +1,110 @@
 # App updates
 
+## Entry and presentation
+
+- Keep the list menu and Settings in their usual [Inbox](inbox.md#home-toolbar)
+  positions. The unread dot on the account avatar and an accessible state
+  description indicate an available update. Do not move controls when the status changes.
+- Under **On this device**, show `App updates` with the `update` icon and
+  `Current version: <version>` as supporting text. Reserve space for status,
+  stacked on narrow screens and at large font scales. Allow two lines for a
+  status next to the version. Indicate a new version
+  with a dot. Opening the row never leaves Okou.
+- Both channels use the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+  with an `App updates` heading, installed version, result and pinned actions.
+  In one grouped card show Installed, plus Available and Size when known.
+  Keep space for the status below the card. Use the shared form actions,
+  reserving the longest label so the buttons stay put. Support keyboard
+  reading in short windows. Restore focus to the row after dismissal and retain it
+  when progress replaces a focused action or vice versa, following the
+  [current input mode](../shared/components.md#press-hover-focus-and-selection).
+- Offer only confirmed information. For the website APK include target
+  version and package size when available. Google Play determines availability
+  for the current account and device. Do not infer a version name or size
+  from the website release or the Play build number.
+
+### Action and progress appearance
+
+Use the primary treatment for download and install, and the outline
+treatment for checks. Replace the action in place while it works. Use tabular progress
+and the [registered progress treatment](../shared/foundations.md#color-exceptions).
+Show transferred size, total and a fraction only with a known positive total.
+Keep an indeterminate
+state while waiting. Never start another download from a progress indicator.
+
+## Check and download states
+
+- Keep the installed version visible during checks. On failure offer
+  `Retry check`. An unknown result cannot establish that the app is up to date.
+- Show progress both in Settings and in the open panel. Closing the panel
+  keeps the transfer running. On failure replace progress with a recovery
+  action. For a definitive result after dismissal, use the originating
+  pane's [Snackbar](../shared/state-and-feedback.md#snackbar-and-undo).
+  Offer installation directly for a verified download. Keep the result
+  accessible in Settings after the message disappears. If installation
+  fails, show the failure on the row even if the package remains available.
+  If a package disappears before installation, offer another download and
+  report the failure even when installation started from the Snackbar.
+- For ordinary updates, let the user decide when to install a downloaded
+  update. Canceling platform confirmation is a normal return. Do not
+  reopen it automatically or report cancellation as a failure.
+- A required update replaces the workspace with the
+  [full-screen entry screen](../shared/layout-and-navigation.md#full-screen-entry-screens).
+  Keep the installed version, reason and retry action available. Returning
+  from a store or canceling does not lift the block.
+
 ## Google Play
 
-- Keep the Home filter visible. Play manages normal updates. There is no
-  version polling, Home update action, or update status in Settings.
-- The `App updates` row under `On this device` opens the Okou listing in Google
-  Play. The full-screen required update uses the same destination for its
-  `Update` button. Show the current version and the reason for the block.
-- A server rejection (HTTP 426) blocks the installed version, including after
-  returning from the store or restarting. Keep the session in its startup state
-  until the saved decision is available. A live rejection takes effect immediately.
-  Open the listing only on a tap.
-  If the Play app is unavailable, open the same listing in the browser.
-  Follow the [external link failure rules](../shared/layout-and-navigation.md#external-links)
-  when neither can open. Keep the action available for another attempt.
+Check through Google Play on opening the panel. Recover in-progress work
+and downloaded updates on foreground return. A tap on `Update` starts
+the Play confirmation when permitted. Use flexible updates for ordinary
+downloads and `Install and restart` after successful download. For a required
+update, prefer an immediate update and resume it when Play permits. If a
+flexible download is already running and Play cannot start an immediate
+update, keep its progress and the eventual restart action on the required screen.
+Keep the required decision for the installed version across restarts.
+
+- Distinguish waiting for Play from a failed download. Recheck availability
+  before a new attempt. When Play withdraws an update, clear its progress
+  and restart action. Show them again only when Play confirms an active
+  update, including one started in another window. Keep progress moving
+  forward when notifications arrive out of order. A newly opened window
+  shows the latest progress, completion, failure or cancellation even when
+  the download changes during its first check. If another window finishes
+  or cancels a download while Play checks a tap on `Update`, show the
+  result without reopening confirmation.
+- Install only when Play confirms the download is still ready. While Play
+  processes a restart, keep installation progress visible across foreground
+  returns, window recreation and a switch to the required screen. Late
+  download notifications must never offer a second restart or hide an
+  installation failure. Keep listening during recreation so a failed
+  download or installation still offers recovery and cancellation returns
+  quietly.
+- Returning to the foreground with the same offer does not clear an
+  installation failure. Keep `Retry check` available until the
+  user checks again or Play reports a new operation, a different version
+  or no available update. A failed automatic check preserves the confirmed
+  update indicator, transfer progress and any unresolved installation
+  failure. Finding the same offer on a later check still leaves the failure
+  visible.
+  Offer storage management only when Play identifies insufficient storage.
+- When Play requires the store, in-app updates are unavailable or Android
+  cannot launch Play confirmation, offer `Open Google Play`. After a launch
+  failure, keep that action when returning to the same offer or reopening
+  the panel, including when the result arrives before the first version
+  check after activity recreation. Open the listing only on user action, following
+  [external link failures](../shared/layout-and-navigation.md#external-links).
+  Keep the update indicator when Play confirms an offer but requires the
+  store. An unavailable store alone does not establish that an update exists.
+  If Play cannot recheck an update when the user chooses to install it from
+  the Snackbar, offer to open the recovery action in Okou. Keep routine
+  discovery silent.
+  If no release is available for a blocked device, allow another check
+  without repeatedly sending the user to the store.
 
 ## Website APK and Debug
 
-The following checks, transfers and installation controls apply to these builds.
-Home, Settings, update detail, and required update share one check, download,
-and installation state. Started downloads continue across navigation or panel
-dismissal; verified packages are reused when eligible.
-
-## Check timing
+### Check timing
 
 - On first visible window for an unchecked installed version, check
   immediately. Otherwise check when due—ten minutes after the previous
@@ -39,100 +121,36 @@ dismissal; verified packages are reused when eligible.
   version as soon as the record is loaded. Only offer a recovered APK if it
   still meets that minimum and passes verification.
 
-## Entry and presentation
+### Verification and installation
 
-- **Home toolbar:** Occupies the first of two fixed `48dp` slots (`4dp` gap to
-  More, keeping search pill width fixed). When an update is known, render a
-  `FilledIconButton` (`Primary` / `OnPrimary`, matching search bar height,
-  `12dp` corners, `24dp` `download` when downloadable or `update` for install
-  stages/incompatibility; during download show tabular `12sp` Bold localized
-  percent capped at `16dp` per
-  [typography exceptions](../shared/foundations.md#registered-typography-exceptions)).
-- **Settings row:** Standard `On this device` row (`20dp` `update` icon,
-  `bodyMedium` supporting status stacking at narrow/large text, `8dp` `Primary`
-  dot `6dp` before `New version`; checking or failure takes precedence over
-  known update; omit status when never checked and no update is known).
+Keep background retries for transient network errors. `Retry check` and
+`Retry download` take over pending backoff immediately. Preserve the last
+confirmed release. Report saving failures without assuming storage is full.
+Discard incomplete or corrupt downloads and download again. Never install
+a mismatched package. After an identity mismatch, show `Retry check` and
+keep the rejected package unavailable for download. Show checking progress
+until the request finishes. A package rejection and a failed release check
+can occur in either order. Show both in the panel or required screen until
+each is resolved. A successful check for the same package clears only the
+check error. If this device needs a newer Android version, offer a check
+for compatible releases.
 
-### Detail panel
-
-Uses the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-titled `App updates` (`bodyMedium` version, size, state, and error copy):
-installed version first, then a reserved two-line result block `8dp` below
-(target version and package size, condensed in short windows while preserving
-full accessible size—above status/error), and a pinned bottom row
-(`16dp` gap, `12dp` short) with `Close` (`>= 72dp`) and the primary action
-filling remaining width (`>= 48dp` tall, scrollable body + `PageUp`/`PageDown`
-keyboard scrolling in short windows).
-
-### Action and progress appearance
-
-Primary actions use a pill filled `Button`. During preparation and download,
-keep the same button frame with `SurfaceContainerHigh` and `OnSurface` text
-([color exceptions](../shared/foundations.md#color-exceptions)): show
-`Preparing…` until byte progress arrives, then tabular percent plus a `2dp`
-bottom progress line (`Primary` fill on `SecondaryContainer`, `2dp` inset
-focus outline). Use `OnSurfaceVariant` for check/download errors and `Error`
-for Android incompatibility and install errors.
-
-## Check and download states
-
-| Phase                                            | Home and Settings                                                                | Update detail                                                                                                     |
-| ------------------------------------------------ | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Initial (no result or update)                    | Normal Home Filter + Settings; Settings row without status                       | Installed version, `Check for updates`                                                                            |
-| Checking                                         | Settings `Checking…` (retain confirmed version state)                            | Installed version, in-place `Checking…`                                                                           |
-| Up to date                                       | Settings `Up to date`                                                            | Installed version, `You are up to date`                                                                           |
-| Check failed                                     | Settings `Check failed`                                                          | Last confirmed version, failure reason, `Retry check`                                                             |
-| Compatible update available                      | `Download update` toolbar button; Settings dot + `New version`                   | Installed + target version & size, `Download update`                                                              |
-| Higher Android required                          | Update opens detail; rest of app stays usable while supported                    | Versions + `This update requires a newer version of Android.` (`Error`); `Check versions` / `Retry check`         |
-| Preparing & downloading                          | Toolbar shows immediate `0%` then live percent; Settings keeps `New version`     | `Preparing…` then `Downloading · <percent>` + `2dp` bottom bar                                                    |
-| Download failed or interrupted                   | Download icon opens detail; Settings keeps `New version`                         | `The download didn’t finish.` or `The download was interrupted.`, `Retry download`                                |
-| Could not save the update                        | Download icon opens detail; Settings keeps `New version`                         | `Couldn’t save the update.` (`Error`), `Retry download`                                                            |
-| Verified package, waiting for install            | Update icon (`Waiting to install`)                                               | `Waiting to install` until foreground handoff proceeds                                                            |
-| Deferred, install permission denied, or canceled | Update icon continues install                                                    | `Continue installation` (retaining verified package)                                                              |
-| Install failed                                   | Update icon opens continuation                                                   | `Android couldn’t install the update.` (`Error`); `Continue installation` if valid, else clear corrupt package    |
-
-`Retry check` and `Retry download` run immediately (superseding scheduled
-backoff while preventing concurrent attempts) and preserve focus in place.
-If the device cannot save the update, show the error immediately and wait
-for a manual retry. Keep the eligible version and any required update in place.
-
-## Required update and installation
-
-When the installed version falls below the minimum supported floor, display the
-[full-screen entry screen](../shared/layout-and-navigation.md#full-screen-entry-screens)
-with pinned heading and bottom full-width action (scrollable explanation,
-versions, and errors; short title below `13em` height). If compatibility
-requires a newer Android release or no suitable target exists, explain clearly
-(`A suitable update is not available yet.`) with `Check versions`.
-
-Once a download verifies, continue installation automatically in the foreground
-or on the next foreground return, even after the user closes the panel. Explain
-missing install-source permission in the shared confirmation dialog
-(`Later` / `Open Settings`) and continue automatically once granted. On Android 12
-and later, eligible updates can install without a second prompt. If Android
-requires confirmation, show its prompt once when the app is in the foreground.
-If the prompt disappears before Android reports a result, keep
-`Continue installation` available to reopen that same request. Returning to
-the app or rotating the device must not open the prompt again automatically.
-
-Cancellation, denial, or failure returns to the user's prior task with
-`Continue installation` available. If Android evicted the package, offer a
-download when revalidation finds it missing. On first start after upgrade,
-clean up old APKs, show the new installed version, and start fresh check state.
+Keep verified packages for `Continue installation`. For a required
+download, begin the handoff when in the foreground. Explain missing
+install-source permission in the shared confirmation dialog (`Later` /
+`Open Settings`). Continue once granted. If Android needs confirmation,
+launch it only once per request. Allow explicit continuation after denial,
+cancellation or a lost prompt. Revalidate the file before installation,
+and offer a download when the file is missing.
 
 ## Verification
 
-- On Play, verify both listing actions, the absence of Home prompts, and a
-  persistent 426 block across return, rotation and restart until upgrade.
-  Verify the remaining scenarios on the website APK and Debug.
-
-- Verify 10-minute check cadence across visible/hidden windows, `Retry-After`
-  handling, and manual `Retry check` / `Retry download` takeover.
-- Verify Home toolbar slot stability across no-update, immediate `0%`, live
-  percent, failed download, and ready-to-install states.
-- Verify automatic installation after returning to the app, both with and
-  without system confirmation. Dismiss the prompt without a result, rotate,
-  and explicitly continue. Only one installation session should be submitted.
-- Verify optional vs. required incompatible flows, install-source permission
-  confirmation, continuation from a verified APK, and compact `< 480dp` +
-  `200%` font layout in light and dark themes.
+- Check stable Home actions, Settings, status changes, focus and pinned
+  controls in narrow and short windows, 200% text and both themes.
+- Check interrupted downloads, dismissal, permission, retries, file
+  validation, installation and cancellation across navigation and recreation.
+- Open another window during a Play download. Verify completion, failure
+  and cancellation there without having to leave and return.
+- Verify Play eligibility, consent, download, restart, store failures and
+  required updates on a Play test track. Confirm both channels keep the
+  required gate while an eligible release is unavailable.

@@ -1,10 +1,10 @@
 import { Button } from "@okouai/ui/components/ui/button";
-import { useGet, useLoadable } from "ccstate-react";
+import { useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Check, Globe, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { BrowserAuthorizationSignals } from "../../signals/chat-page/browser-authorization-block.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 
@@ -14,7 +14,7 @@ export function BrowserAuthorizationCard({
   signals: BrowserAuthorizationSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const request = useLoadable(signals.request$);
   const [operation, allow] = useLoadableSet(signals.allow$);
   const loading = request.state === "loading";
@@ -70,7 +70,7 @@ export function BrowserAuthorizationCard({
           disabled={loading || busy || (enabled && !failed)}
           pending={busy}
           onClick={() => {
-            detach(allow(pageSignal), Reason.DomCallback);
+            detach(allow(viewSignal), Reason.DomCallback);
           }}
         >
           {loading ? (

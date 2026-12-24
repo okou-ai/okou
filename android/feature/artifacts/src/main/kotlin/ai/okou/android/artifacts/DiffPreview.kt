@@ -10,7 +10,10 @@ import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.SettingsChoiceSheet
 import ai.okou.android.chat.CodeIconButton
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.pageBottomInset
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +46,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
@@ -89,7 +94,10 @@ internal fun DiffReadingArea(
         return
     }
     val navigation = remember(diff, scrollState) { DiffNavigation(diff.changes, scrollState) }
-    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        Modifier.fillMaxSize().pageBottomInset(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         CompositionLocalProvider(LocalDiffNavigation provides navigation) {
             content(Modifier.weight(1f))
         }
@@ -116,8 +124,13 @@ private fun DiffNavigationBar(navigation: DiffNavigation, interactive: Boolean) 
     val trigger = remember { FocusRequester() }
     val inputMode = LocalInputModeManager.current
     var open by remember(navigation, interactive) { mutableStateOf(false) }
-    Column(Modifier.widthIn(max = 768.dp).fillMaxWidth()) {
-        HorizontalDivider()
+    val colors = MaterialTheme.colorScheme
+    var height by remember { mutableIntStateOf(0) }
+    if (interactive) ViewerBottomControls(with(LocalDensity.current) { height.toDp() })
+    Column(
+        Modifier.widthIn(max = 768.dp).fillMaxWidth().onSizeChanged { height = it.height },
+    ) {
+        HorizontalDivider(thickness = OkouSpace.hairline)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -225,6 +238,7 @@ internal fun Modifier.diffBackgrounds(
 ): Modifier {
     if (diff == null) return this
     val colors = MaterialTheme.colorScheme
+    val okouColors = LocalOkouColors.current
     val dark = LocalOkouDarkMode.current
     val added = if (dark) Color(0xFF173C2A) else Color(0xFFD9F1DF)
     val removed = if (dark) Color(0xFF512828) else Color(0xFFFBE0DE)
@@ -239,8 +253,9 @@ internal fun Modifier.diffBackgrounds(
                     when (band.kind) {
                         DiffLine.Added -> added
                         DiffLine.Removed -> removed
-                        DiffLine.File -> colors.surfaceContainerHigh
-                        DiffLine.Hunk -> colors.surfaceContainer
+                        // Headers step up the neutral layers over the code block's hover fill.
+                        DiffLine.File -> okouColors.fillPressed
+                        DiffLine.Hunk -> okouColors.fillSelected
                     }
                 DiffBounds(band.start, top, bottom - top, color)
             }
@@ -249,12 +264,12 @@ internal fun Modifier.diffBackgrounds(
             for (band in bands) {
                 val start = Offset(0f, band.top)
                 val selected = band.offset == current
-                drawRect(
-                    if (selected) colors.secondaryContainer else band.color,
-                    start,
-                    Size(size.width, band.height),
-                )
-                if (selected) drawRect(colors.primary, start, Size(3.dp.toPx(), band.height))
+                // The selected change keeps its band and gains a muted start rule: selection is
+                // neutral, never amber.
+                drawRect(band.color, start, Size(size.width, band.height))
+                if (selected) {
+                    drawRect(colors.onSurfaceVariant, start, Size(3.dp.toPx(), band.height))
+                }
             }
         }
     }

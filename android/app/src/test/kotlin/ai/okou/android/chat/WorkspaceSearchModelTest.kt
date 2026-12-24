@@ -16,15 +16,17 @@ import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorMatches
 import ai.okou.android.connectors.ConnectorRead
+import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorAuthMode
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorKind
-import ai.okou.android.connectors.connectorDirectorySections
+import ai.okou.android.connectors.connectorCatalog
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.own
+import ai.okou.android.runStep
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.withTestMain
@@ -51,11 +53,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -67,12 +65,52 @@ class WorkspaceSearchModelTest {
     private val identity = WorkspaceIdentity("https://api.okou.ai/", "user", "session", "org")
 
     @Test
+    fun sameQueryUsesTheCurrentPreviewSettingWithoutRestartingArtifacts() = runTest {
+        val html = "<p id='Roadmap'>Roadmap</p>"
+        val source = "```html-preview\n$html\n```"
+        val matches = Regex("Roadmap").findAll(source).map { it.range }.toList()
+        withModel(
+            messages = { _, enabled ->
+                val excerpt = workspaceSearchMessageExcerpt(source, matches, enabled)
+                listOf(
+                    SearchMessageHit(
+                        "thread",
+                        23,
+                        excerpt.text,
+                        excerpt.ranges,
+                        excerpt.sourceRange,
+                    ),
+                )
+            },
+        ) { model ->
+            model.update("Roadmap", WorkspaceSearchType.All, artifactsAvailable = true)
+            advanceAndRun(300)
+            val artifacts = model.artifacts
+            val code = (model.messages as SearchRead.Ready).rows.single()
+            assertEquals(html, code.content)
+            assertEquals(matches.first(), code.sourceRange)
+
+            model.update(
+                "Roadmap",
+                WorkspaceSearchType.All,
+                artifactsAvailable = true,
+                htmlPreviewEnabled = true,
+            )
+            advanceAndRun(300)
+            val preview = (model.messages as SearchRead.Ready).rows.single()
+            assertEquals("Roadmap", preview.content)
+            assertEquals(matches.last(), preview.sourceRange)
+            assertSame(artifacts, model.artifacts)
+        }
+    }
+
+    @Test
     fun obsoleteMessagesCannotPublishAndReturningToScopeRechecksOnlyTheCurrentKeyword() = runTest {
         val requests = mutableListOf<String>()
         val pending = mutableMapOf<String, Continuation<List<SearchMessageHit>>>()
         val hit = messageHit("current")
         withModel(
-            messages = { keyword ->
+            messages = { keyword, _ ->
                 // Hold a response independently of cancellation to exercise the consumer's fence.
                 suspendCoroutine {
                     requests.add(keyword)
@@ -91,8 +129,7 @@ class WorkspaceSearchModelTest {
                 assertEquals(SearchRead.Scheduled, model.messages)
                 assertTrue(requests.isEmpty())
 
-                model.update("older", WorkspaceSearchType.Messages)
-                runCurrent()
+                runStep { model.update("older", WorkspaceSearchType.Messages) }
                 assertEquals(SearchRead.Loading, model.messages)
                 val earlierStart = checkNotNull(model.messagesStartedAt)
                 model.update("older", WorkspaceSearchType.All)
@@ -112,8 +149,7 @@ class WorkspaceSearchModelTest {
                 assertEquals(listOf("older", "current"), requests)
                 model.update("current", WorkspaceSearchType.Messages)
                 advanceAndRun(300)
-                pending.remove("current")!!.resume(listOf(hit))
-                runCurrent()
+                runStep { pending.remove("current")!!.resume(listOf(hit)) }
                 assertEquals(listOf("older", "current", "current"), requests)
                 assertEquals(SearchRead.Ready(listOf(hit)), model.messages)
             } finally {
@@ -127,7 +163,7 @@ class WorkspaceSearchModelTest {
         val requests = mutableListOf<String>()
         val hit = messageHit()
         withModel(
-            messages = { keyword ->
+            messages = { keyword, _ ->
                 requests.add(keyword)
                 when (requests.size) {
                     1 -> throw httpError(503, retryAfter = 1L)
@@ -155,8 +191,7 @@ class WorkspaceSearchModelTest {
             assertEquals(2, requests.size)
             assertEquals(SearchRead.Retrying, model.messages)
 
-            model.update("launch", WorkspaceSearchType.Messages)
-            runCurrent()
+            runStep { model.update("launch", WorkspaceSearchType.Messages) }
             assertEquals(listOf("launch", "launch", "launch"), requests)
             assertEquals(SearchRead.Ready(listOf(hit)), model.messages)
         }
@@ -167,7 +202,7 @@ class WorkspaceSearchModelTest {
         val hit = messageHit()
         var requests = 0
         withModel(
-            messages = {
+            messages = { _, _ ->
                 when (++requests) {
                     1 -> listOf(hit)
                     in 2..4 -> throw httpError(503)
@@ -254,7 +289,7 @@ class WorkspaceSearchModelTest {
         val fresh = SearchArtifactHit("new", "Launch notes", ArtifactKind.File)
         var pending: Continuation<SearchArtifactPage>? = null
         withModel(
-            messages = { listOf(message) },
+            messages = { _, _ -> listOf(message) },
             artifacts = { suspendCoroutine { pending = it } },
         ) { model ->
             try {
@@ -318,8 +353,7 @@ class WorkspaceSearchModelTest {
             withModel(recents = store) { model ->
                 val chat =
                     testConfirmedChat(id = "archived", title = "Archived chat", archived = true)
-                model.opened(chat)
-                runCurrent()
+                runStep { model.opened(chat) }
                 assertEquals(expected, store.observe(identity).first())
 
                 model.opened(chat.copy(archived = false))
@@ -350,9 +384,53 @@ class WorkspaceSearchModelTest {
                 calendar to calendarAccount,
                 listOf(calendar, slack),
             )
-        val result = state.searchCatalog("team@example.com") as SearchRead.Ready
+        val result = state.searchConnectors("team@example.com") as SearchRead.Ready
         assertEquals(listOf("google-calendar", "slack"), result.rows.map { it.slug })
         assertEquals(listOf(calendarAccount), result.rows.first().accounts)
+    }
+
+    @Test
+    fun connectorTotalsRequireOnlyTheReadsForTheCurrentScopeAndFilter() {
+        val slack = ConnectorEntry("slack", "Slack", "Team messaging", "chat", 1L, null)
+        val account = connectorAccount("work", "Operations", "ops@example.com")
+        val filter = checkNotNull(ConnectorBrowseFilter.of("slack", null))
+        val state = connectorState(filter, slack to account, listOf(slack))
+        val hit = SearchConnectorHit(slack, listOf(account))
+        val pending = state.copy(customConnectors = ConnectorRead())
+        assertEquals(
+            SearchRead.Ready(listOf(hit), refresh = SearchRefresh.Reading),
+            pending.searchConnectors("slack", includePartial = true),
+        )
+        val failed =
+            state.copy(customConnectors = ConnectorRead(failure = ConnectorReadFailure.Network))
+        assertEquals(
+            SearchRead.Ready(listOf(hit), refresh = SearchRefresh.Failed),
+            failed.searchConnectors("slack"),
+        )
+        assertEquals(
+            SearchRead.Ready(listOf(hit)),
+            failed.searchConnectors(
+                "ops@example.com",
+                ConnectorDirectoryScope.Connected,
+                filter = null,
+            ),
+        )
+        val category = checkNotNull(ConnectorBrowseFilter.of("slack", "chat"))
+        assertEquals(
+            SearchRead.Loading,
+            state.searchConnectors("slack", ConnectorDirectoryScope.All, category),
+        )
+        val byCategory = pending.copy(matches = checkNotNull(state.matches).copy(filter = category))
+        assertEquals(
+            SearchRead.Ready(listOf(hit)),
+            byCategory.searchConnectors("slack", ConnectorDirectoryScope.All, category),
+        )
+        assertEquals(
+            SearchRead.Ready(emptyList<SearchConnectorHit>()),
+            state
+                .copy(connected = ConnectorRead())
+                .searchConnectors("slack", ConnectorDirectoryScope.Custom, filter = null),
+        )
     }
 
     @Test
@@ -379,23 +457,47 @@ class WorkspaceSearchModelTest {
         val filter = checkNotNull(ConnectorBrowseFilter.of("messaging", null))
         val state = connectorState(filter, slack to slackAccount, listOf(discord, slack))
 
-        val searchHits = state.searchCatalog("messaging") as SearchRead.Ready
+        val searchHits = state.searchConnectors("messaging") as SearchRead.Ready
         assertEquals(listOf("slack", "discord"), searchHits.rows.map { it.slug })
         assertEquals(listOf(slackAccount), searchHits.rows.first().accounts)
 
         val sections =
             checkNotNull(
-                connectorDirectorySections(
-                    state = state,
-                    scope = ConnectorDirectoryScope.All,
-                    category = null,
-                    filter = filter,
-                    query = "messaging",
-                ),
+                state.connectorCatalog(ConnectorDirectoryScope.All, filter, "messaging").sections,
             )
         assertEquals(listOf("slack"), sections.connected.map { it.slug })
         assertEquals(listOf("discord"), sections.discover.map { it.slug })
         assertEquals(ConnectorsR.string.connector_discover, sections.discoverHeading)
+    }
+
+    @Test
+    fun connectedCategoryNeedsDiscoveryOnlyForConnectedBuiltins() {
+        val category = checkNotNull(ConnectorBrowseFilter.of("", "chat"))
+        val custom =
+            ConnectorEntry(
+                "billing",
+                "Billing",
+                "",
+                null,
+                null,
+                null,
+                ConnectorTarget.Custom("billing"),
+            )
+        val builtin = ConnectorEntry("slack", "Slack", "", "chat", 1L, null)
+        val account = connectorAccount("work", "Work", "ops@example.com")
+        fun search(entry: ConnectorEntry) =
+            connectorState(category, entry to account, emptyList())
+                .copy(
+                    matches =
+                        ConnectorMatches(
+                            category,
+                            ConnectorRead(failure = ConnectorReadFailure.Network),
+                        ),
+                )
+                .searchConnectors("ops", ConnectorDirectoryScope.Connected, category)
+
+        assertEquals(SearchRead.Ready(emptyList<SearchConnectorHit>()), search(custom))
+        assertEquals(SearchRead.Failed, search(builtin))
     }
 
     @Test
@@ -438,7 +540,7 @@ class WorkspaceSearchModelTest {
                     ),
             )
 
-        val searchHits = state.searchCatalog("billing") as SearchRead.Ready
+        val searchHits = state.searchConnectors("billing") as SearchRead.Ready
         assertEquals(
             listOf(ConnectorTarget.Custom("custom-billing")),
             searchHits.rows.map { it.target },
@@ -446,13 +548,7 @@ class WorkspaceSearchModelTest {
 
         val customScope =
             checkNotNull(
-                connectorDirectorySections(
-                    state = state,
-                    scope = ConnectorDirectoryScope.Custom,
-                    category = null,
-                    filter = null,
-                    query = "",
-                ),
+                state.connectorCatalog(ConnectorDirectoryScope.Custom, null, "").sections,
             )
         assertEquals(
             listOf(ConnectorTarget.Custom("custom-billing")),
@@ -468,7 +564,7 @@ class WorkspaceSearchModelTest {
         var messageCalls = 0
         var artifactCalls = 0
         withModel(
-            messages = {
+            messages = { _, _ ->
                 when (++messageCalls) {
                     1 -> throw httpError(401)
                     else -> throw ApiFailure.UpdateRequired(RequiredUpdate("2.0.0"))
@@ -486,7 +582,6 @@ class WorkspaceSearchModelTest {
             assertEquals(1, messageCalls)
             assertEquals(1, artifactCalls)
             assertEquals(1, catalogDenied)
-            assertEquals(1, reported.size)
             assertTrue(reported.single() is ApiFailure.Http)
             assertEquals(SearchRead.AccessLost, model.messages)
             assertNull(model.messagesStartedAt)
@@ -579,9 +674,8 @@ class WorkspaceSearchModelTest {
         get() = results.value.messagesReadStartedAt
 
     private suspend fun TestScope.withModel(
-        messages: suspend (String) -> List<SearchMessageHit> = {
-            EmptyWorkspaceSearchService.searchMessages(it)
-        },
+        messages: suspend (String, Boolean) -> List<SearchMessageHit> =
+            EmptyWorkspaceSearchService::searchMessages,
         artifacts: suspend (String) -> SearchArtifactPage = {
             EmptyWorkspaceSearchService.searchArtifacts(it)
         },
@@ -592,7 +686,8 @@ class WorkspaceSearchModelTest {
     ) {
         val service =
             object : WorkspaceSearchService {
-                override suspend fun searchMessages(keyword: String) = messages(keyword)
+                override suspend fun searchMessages(keyword: String, htmlPreviewEnabled: Boolean) =
+                    messages(keyword, htmlPreviewEnabled)
 
                 override suspend fun searchArtifacts(keyword: String) = artifacts(keyword)
             }
@@ -629,6 +724,13 @@ class WorkspaceSearchModelTest {
             identities = listOf(identity),
             status = ConnectorAccountStatus.Connected,
         )
+
+    private fun ConnectorUiState.searchConnectors(
+        keyword: String,
+        scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
+        filter: ConnectorBrowseFilter? = ConnectorBrowseFilter.of(keyword, null),
+        includePartial: Boolean = false,
+    ) = searchCatalog(connectorCatalog(scope, filter, keyword, includePartial))
 
     private fun connectorState(
         filter: ConnectorBrowseFilter,

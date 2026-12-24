@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">項目をメンション</string>
+    <string name="composer_paths_search">チャット、プロジェクト、パスを検索</string>
+    <string name="composer_paths_searching">ファイルとフォルダを検索中…</string>
+    <string name="composer_paths_empty">一致するファイルやフォルダはありません</string>
+    <string name="composer_paths_unavailable">ファイルとフォルダを検索できませんでした</string>
+</resources>

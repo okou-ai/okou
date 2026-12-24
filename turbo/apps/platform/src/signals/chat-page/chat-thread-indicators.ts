@@ -1,6 +1,7 @@
 import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
+import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { readEndedWithExpiredSession } from "../api-client-base.ts";
@@ -36,14 +37,22 @@ const reloadChatThreadIndicators$ = command(({ set }) => {
   });
 });
 
+function activeIds(threads: Indicators["threads"]) {
+  return new Set(
+    Object.keys(threads).filter((id) => {
+      return threads[id] === "active";
+    }),
+  );
+}
+
 const refreshChatThreadIndicators$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
-    const before = get(optimisticReadMarks$);
+    const marks = get(optimisticReadMarks$);
     set(reloadChatThreadIndicators$);
     const indicators = await get(chatThreadIndicators$);
     signal.throwIfAborted();
-    set(reconcileReadMarks$, before, indicators.unreadAt);
+    set(reconcileReadMarks$, marks, indicators.unreadAt);
   },
 );
 
@@ -97,10 +106,6 @@ export const handleChatThreadReadCursorUpdated$ = command(
 export const sidebarActiveThreadIds$ = computed(
   async (get): Promise<ReadonlySet<string>> => {
     const indicators = await get(chatThreadIndicators$);
-    return new Set(
-      Object.entries(indicators.threads).flatMap(([threadId, indicator]) => {
-        return indicator === "active" ? [threadId] : [];
-      }),
-    );
+    return activeIds(indicators.threads);
   },
 );

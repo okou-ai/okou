@@ -12,13 +12,14 @@ from mitmproxy import http
 
 import mitm_addon
 import registry
-import request_streaming
 import subscription_usage
 from tests.auth_endpoint_helpers import FakeAuthEndpoint, firewall_auth_success_response
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.registry_builtin_helpers import write_registry_with_cache
 from tests.registry_helpers import write_multi_sandbox_registry
 from tests.requestheaders_helpers import await_requestheaders_result
+from tests.run_usage_helpers import control as control
+from tests.run_usage_helpers import read_network
 
 _HOST = "daily-cloudcode-pa.googleapis.com"
 _STREAM = "/v1internal:streamGenerateContent?alt=sse"
@@ -34,6 +35,7 @@ def _antigravity_registry(
         {
             "10.200.0.6": {
                 "runId": "antigravity-reconnect",
+                "usageGeneration": "generation-1",
                 "cliAgentType": cli,
                 "sandboxToken": "sandbox-token",
                 "firewallToken": "host-firewall-token",
@@ -117,6 +119,7 @@ def _antigravity_registry(
     ],
 )
 async def test_antigravity_auth_failure_preserves_reconnect_evidence(
+    control,
     tmp_path,
     real_flow,
     auth_endpoint,
@@ -154,6 +157,10 @@ async def test_antigravity_auth_failure_preserves_reconnect_evidence(
     network = read_jsonl_entries_after_flush(tmp_path / "network.jsonl")
     assert len(network) == 1
     assert network[0]["firewall_error"] == expected_diagnostic
+    expected = {"state": "available", "runId": "antigravity-reconnect"}
+    if expected_diagnostic == "antigravity_oauth_reconnect_required":
+        expected["antigravity"] = "reconnect_required"
+    assert read_network(control, "antigravity-reconnect") == expected
     assert network[0]["firewall_name"] == "model-provider:antigravity"
     proxy = read_jsonl_entries_after_flush(tmp_path / "proxy.jsonl")
     auth_errors = [entry for entry in proxy if entry.get("error_code") == "TOKEN_REFRESH_FAILED"]
@@ -227,7 +234,6 @@ async def _upload(flow):
     body = b"x" * 78478
     assert stream(body) == body
     assert stream(b"") == b""
-    assert request_streaming.captured_request_stream_body(flow) is None
     await mitm_addon.request(flow)
     return flow.request.headers["Authorization"]
 

@@ -4,6 +4,7 @@ import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.push.AndroidNotificationReconciler
 import androidx.lifecycle.ViewModel
@@ -20,13 +21,13 @@ internal class WorkspaceRealtime : ViewModel() {
     fun attach(
         service: RealtimeService,
         chats: ChatListModel,
+        history: ConversationHistoryModel,
         warming: ChatHistoryWarming,
         authorized: () -> Boolean,
         onFailure: (Exception) -> Unit,
-        onDraftChanged: (String) -> Unit,
+        onDraftChanged: (ChatChanges) -> Unit,
         onNotificationsMayBeRead: (Long) -> Unit,
     ): ChatUpdatesModel {
-        val history = chats.history
         val updates =
             ChatUpdatesModel(
                 service,
@@ -36,7 +37,7 @@ internal class WorkspaceRealtime : ViewModel() {
                 history.output,
                 foregroundChanged = warming::foreground,
             ) { change ->
-                change.draftTargets.forEach(onDraftChanged)
+                if (change.resync || change.draftTargets.isNotEmpty()) onDraftChanged(change)
                 if (!mutableChanges.tryEmit(change))
                     viewModelScope.launch { mutableChanges.emit(change) }
 

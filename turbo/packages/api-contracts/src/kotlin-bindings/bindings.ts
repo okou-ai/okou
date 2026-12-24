@@ -25,7 +25,10 @@ import {
   computerUseSessionHostsContract,
   deviceNodeContract,
 } from "../contracts/computer-use";
-import { userPreferencesContract } from "../contracts/user-preferences";
+import {
+  userPreferencesContract,
+  userPreferencesSchema,
+} from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
@@ -124,6 +127,7 @@ import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
   chatThreadWorkflowScheduleAutomationSchema,
   eventAutomationSummarySchema,
+  gmailNewMessageEventConfigSchema,
   workflowAutomationsContract,
   workflowAutomationSummarySchema,
   workflowScheduleAutomationSummarySchema,
@@ -870,6 +874,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "importedSkills",
     response: "ImportedSkills",
     route: skillImportSessionsContract.listSkills,
+  },
+  {
+    domain: "workflows",
+    name: "reviewGmailTrigger",
+    response: "GmailTriggerReview",
+    route: workflowAutomationsContract.reviewGmailTrigger,
+  },
+  {
+    domain: "workflows",
+    name: "confirmGmailTrigger",
+    request: "GmailTriggerConfirmation",
+    response: "GmailTriggerReceipt",
+    route: workflowAutomationsContract.confirmGmailTrigger,
   },
   {
     domain: "workflows",
@@ -2483,6 +2500,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "workflows",
+    name: "WorkflowAutomationVariant3EventConfigMatch",
+    schema: gmailNewMessageEventConfigSchema.shape.match.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "workflows",
     name: "WorkflowAutomation",
     schema: workflowAutomationsContract.enable.responses[200],
     readSchema: automationReadSchema,
@@ -2497,6 +2521,24 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       "official",
       "workflow",
     ],
+  },
+  {
+    domain: "workflows",
+    name: "GmailTriggerReview",
+    schema: workflowAutomationsContract.reviewGmailTrigger.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "GmailTriggerConfirmation",
+    schema: workflowAutomationsContract.confirmGmailTrigger.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "GmailTriggerReceipt",
+    schema: workflowAutomationsContract.confirmGmailTrigger.responses[201],
+    direction: "output",
   },
   {
     domain: "workflows",
@@ -3367,6 +3409,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "UserPreferences",
     schema: userPreferencesContract.get.responses[200],
+    readSchema: userPreferencesSchema,
     direction: "output",
   },
   {

@@ -241,7 +241,6 @@ async def test_broader_shared_owners_cannot_interrupt_active_request_authenticat
             firewall_name="broad-b",
             api_entry=firewalls["broad-b"]["apis"][0],
             network_policy={"allow": ["read"], "deny": [], "ask": [], "unknownPolicy": "allow"},
-            sandbox_fields={"captureNetworkBodies": True},
         ),
     )
     flow = real_flow(

@@ -4,6 +4,20 @@ import OkouCore
 import Sparkle
 import SwiftUI
 
+// Handle Escape before a focused terminal can forward it to the host shell.
+private final class DesktopWindow: NSWindow {
+  override func sendEvent(_ event: NSEvent) {
+    if styleMask.contains(.fullScreen), attachedSheet == nil, event.type == .keyDown,
+      event.keyCode == 53,
+      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+    {
+      if !event.isARepeat { toggleFullScreen(nil) }
+      return
+    }
+    super.sendEvent(event)
+  }
+}
+
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbarDelegate,
   SPUUpdaterDelegate
@@ -87,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       // from Applications terminates immediately instead of draining a host it never started.
       if readOnlyVolume, relaunchFromApplications(runningVersion: desktopModel.version) { return }
       model = desktopModel
-      window = NSWindow(
+      window = DesktopWindow(
         contentRect: NSRect(origin: .zero, size: Self.compactSize),
         styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
         backing: .buffered,
@@ -105,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       window.isMovableByWindowBackground = true
       window.collectionBehavior = [.fullScreenNone]
       window.delegate = self
+      model.computers.window = window
       let hostingView = NSHostingView(rootView: DesktopView(model: model))
       // Prevent SwiftUI intrinsic content size from expanding NSWindow beyond screen/Metal limits.
       hostingView.sizingOptions = []
@@ -336,7 +351,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     return item
   }
   private func syncWindowSize(expanded: Bool) {
-    guard window.styleMask.contains(.resizable) != expanded else { return }
+    guard !model.computers.fullScreen, window.styleMask.contains(.resizable) != expanded else {
+      return
+    }
 
     let previous = window.frame
     if expanded {
@@ -412,6 +429,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       modeSwitchControl = nil
     }
   }
+  func windowDidBecomeKey(_ notification: Notification) {
+    guard let viewer = model?.computers.viewer, !(window.firstResponder is NSTextView) else {
+      return
+    }
+    viewer.surface?.focus()
+    viewer.console?.focus()
+  }
+
+  func windowDidResignKey(_ notification: Notification) {
+    model?.computers.viewer?.surface?.suspend()
+  }
+
+  func windowWillEnterFullScreen(_ notification: Notification) {
+    model.computers.fullScreen = true
+  }
+
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    if model.computers.viewer == nil { window.toggleFullScreen(nil) }
+  }
+
+  func window(
+    _ window: NSWindow,
+    willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions
+  ) -> NSApplication.PresentationOptions {
+    proposedOptions.union([.autoHideToolbar])
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) { restoreWindow() }
+  func windowDidFailToEnterFullScreen(_ window: NSWindow) { restoreWindow() }
+
+  private func restoreWindow() {
+    model.computers.fullScreen = false
+    if model.computers.viewer == nil { window.collectionBehavior = [.fullScreenNone] }
+    syncToolbarModeSwitch()
+  }
+
   func windowDidChangeOcclusionState(_ notification: Notification) {
     guard let window, model != nil else { return }
     model.computers.visible = window.occlusionState.contains(.visible)
@@ -489,6 +542,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     return false
   }
   func windowShouldClose(_ sender: NSWindow) -> Bool {
+    model?.computers.disconnect()
     sender.orderOut(nil)
     NSApplication.shared.setActivationPolicy(.accessory)
     return false

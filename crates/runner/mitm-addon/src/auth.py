@@ -28,6 +28,7 @@ import flow_metadata_keys as metadata_keys
 import http_local_responses
 import matching
 import mcp_firewall
+import network_auth
 import request_probe_snapshot
 import subscription_usage
 import subscription_usage_webhook
@@ -90,7 +91,7 @@ class FirewallAuthHandlingResult(Enum):
 
 
 class FirewallHeaderPhaseAuthResult(Enum):
-    """Firewall auth result for requestheaders() stream-capture probing."""
+    """Firewall authorization result for header-phase request streaming."""
 
     APPLIED = "applied"
     FALLBACK = "fallback"
@@ -113,11 +114,11 @@ _HTTP_STATUS_CLIENT_ERROR_MIN = 400
 _HTTP_STATUS_SERVER_ERROR_MIN = 500
 _HTTP_STATUS_BAD_GATEWAY = 502
 _PERSONAL_PROVIDER_RECONNECT_DIAGNOSTICS: dict[tuple[str, str], str] = {
-    ("codex-oauth-token", "model-provider:codex-oauth-token"): "codex_oauth_reconnect_required",
-    ("antigravity", "model-provider:antigravity"): "antigravity_oauth_reconnect_required",
+    ("codex-oauth-token", "model-provider:codex-oauth-token"): network_auth.CODEX_RECONNECT,
+    ("antigravity", "model-provider:antigravity"): network_auth.ANTIGRAVITY_RECONNECT,
 }
 AUTH_BASE_FORWARDING_SATURATED_ERROR = "auth_base_forwarding_saturated"
-FIREWALL_AUTH_FETCH_SATURATED_ERROR = "firewall_auth_fetch_saturated"
+FIREWALL_AUTH_FETCH_SATURATED_ERROR = network_auth.AUTH_FETCH_SATURATED
 AWS_SIGV4_REQUEST_BODY_ADMISSION_SATURATED_ERROR = "aws_sigv4_request_body_admission_saturated"
 AWS_SIGV4_REQUEST_BODY_LENGTH_REQUIRED_ERROR = "aws_sigv4_request_body_length_required"
 AWS_SIGV4_REQUEST_BODY_TOO_LARGE_ERROR = "aws_sigv4_request_body_too_large"
@@ -267,7 +268,7 @@ def handle_response_auth_failure(flow: http.HTTPFlow, *, at_headers: bool) -> bo
             )
             if retry:
                 flow.metadata[metadata_keys.FIREWALL_ORIGINAL_STATUS] = flow.response.status_code
-                flow.metadata[metadata_keys.FIREWALL_ERROR] = "antigravity_oauth_retry"
+                flow.metadata[metadata_keys.FIREWALL_ERROR] = network_auth.ANTIGRAVITY_RETRY
                 return True
     return False
 
@@ -873,7 +874,6 @@ def _log_auth_base_forwarding_saturated(
     proxy_log_path: str,
     firewall_base: str,
 ) -> None:
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     log_proxy_entry(
         proxy_log_path,
         "warn",
@@ -1020,11 +1020,10 @@ def _log_request_body_too_large(
     limit_bytes: int,
     observed_size: int | None = None,
 ) -> None:
-    """Suppress body capture and record an oversized matched firewall request."""
+    """Record an oversized matched firewall request."""
     if observed_size is None:
         body = flow.request.raw_content
         observed_size = len(body) if body is not None else 0
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     log_proxy_entry(
         proxy_log_path,
         "warn",
@@ -1093,7 +1092,6 @@ def mark_auth_base_request_length_required(
     reason: str,
 ) -> None:
     """Record unbounded auth.base body framing before killing the flow."""
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     log_proxy_entry(
         proxy_log_path,
         "warn",
@@ -1167,7 +1165,6 @@ def mark_aws_sigv4_request_length_required(
     action: Literal["ALLOW", "BLOCK"] = "ALLOW",
 ) -> None:
     """Record unbounded SigV4 body framing before killing the flow."""
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     log_proxy_entry(
         proxy_log_path,
         "warn",
@@ -1192,7 +1189,6 @@ def mark_aws_sigv4_request_admission_saturated(
     action: Literal["ALLOW", "BLOCK"] = "ALLOW",
 ) -> None:
     """Record aggregate SigV4 body admission saturation before killing the flow."""
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     log_proxy_entry(
         proxy_log_path,
         "warn",
@@ -1359,7 +1355,6 @@ def _set_firewall_auth_resolution_failure(
         return FirewallAuthHandlingResult.LOCAL_RESPONSE
 
     if isinstance(exc, FirewallAuthFetchSaturatedError):
-        flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
         log_proxy_entry(
             context.proxy_log_path,
             "warn",

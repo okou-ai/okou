@@ -3,11 +3,14 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
+import ai.okou.android.inTag
+import ai.okou.android.stateDesc
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.*
@@ -21,10 +24,10 @@ private const val FILTER_TAG = "connector_filter"
 private const val SEARCH_TAG = "chat_search_query"
 private const val SHEET_TAG = "connector-sheet"
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
 
-    private val onSheet = hasAnyAncestor(hasTestTag(SHEET_TAG))
+    private val onSheet = inTag(SHEET_TAG)
 
     private fun sheet(label: String) = node(hasText(label) and onSheet)
 
@@ -47,7 +50,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     private fun back() {
-        desc("Back").performClick()
+        clickBack()
     }
 
     private fun awaitNode(m: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(m, 10_000)
@@ -57,7 +60,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     }
 
     private fun SemanticsNodeInteraction.assertState(value: String) {
-        assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value))
+        assert(stateDesc(value))
     }
 
     private fun withLatch(attach: (CountDownLatch) -> Unit, block: (CountDownLatch) -> Unit) {
@@ -83,9 +86,15 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     @Test
     fun directoryControlsKeepKeyboardFocusWhenCachedResultsRefresh() = withKeyboard {
         withCalendar { fixture, model ->
+            // The hero card keeps 20dp under its actions; the Accounts heading follows 16dp below.
+            val addTouch = text("Add account").fetchSemanticsNode().touchBoundsInRoot
+            assertTrue(
+                text("查看日程、查找空闲时间和创建会议。").bounds().bottom <
+                    with(compose.density) { addTouch.top.toDp() },
+            )
             assertEquals(
-                33.dp,
-                text("Accounts").bounds().top - text("查看日程、查找空闲时间和创建会议。").bounds().bottom,
+                36.dp,
+                text("Accounts").bounds().top - with(compose.density) { addTouch.bottom.toDp() },
             )
             back()
             val filter = tag(FILTER_TAG)
@@ -109,17 +118,16 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             search.assertIsFocused()
             filter.performClick()
             text("Connected only").assertIsSelected()
-            click("Meetings and scheduling")
+            click("Meetings")
             search.performTextReplacement("calendar")
-            compose.waitTag(CAL_TAG)
-            val calendar = tag(CAL_TAG)
+            val calendar = compose.awaitNode(hasTestTag(CAL_TAG))
             calendar.focus()
             calendar.performKeyInput { pressKey(Key.Enter) }
             compose.waitText("Permission update required")
             back()
             calendar.assertIsDisplayed().assertIsFocused()
             search.assertTextContains("calendar")
-            filter.assertState("Connected only · Meetings and scheduling")
+            filter.assertState("Connected only · Meetings")
         }
     }
 
@@ -146,8 +154,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val search = tag(SEARCH_TAG)
             search.performTextReplacement("gmail")
             compose.waitTag(GMAIL_TAG)
-            val gmailDetail =
-                node(hasText("Gmail") and hasAnyAncestor(hasTestTag("connector-detail")))
+            val gmailDetail = node(hasText("Gmail") and inTag("connector-detail"))
             fixture.denyCatalogDetail = true
             withLatch({ fixture.detailReplyGate = it }) {
                 val gmail = tag(GMAIL_TAG)
@@ -159,7 +166,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 compose.waitTag(CAL_TAG)
                 gmail.assertDoesNotExist()
                 gmailDetail.assertIsDisplayed()
-                filter("Connected only", "Meetings and scheduling")
+                filter("Connected only", "Meetings")
                 compose.waitTag(CAL_TAG)
                 search.assertTextContains("calendar")
                 gmailDetail.assertIsDisplayed()
@@ -193,8 +200,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             compose.pauseAndResume(model)
             val feedback = hasText("Couldn’t refresh. Showing the last loaded connectors.")
             awaitNode(feedback)
-            node(feedback and !hasAnyAncestor(hasTestTag("connector-directory")))
-                .assertIsDisplayed()
+            node(feedback and !inTag("connector-directory")).assertIsDisplayed()
             assertEquals(directoryBounds, directory.bounds())
             assertEquals(rowBounds, calendar.bounds())
             filter("Connected only")
@@ -213,18 +219,26 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         withLatch({ fixture.detailReplyGate = it }) {
             tag(GMAIL_TAG).performClick()
             assertDisplayed("Gmail")
-            assertMissing("Connect account")
+            assertMissing("Connect")
         }
-        awaitNode(hasText("Connect account") and isEnabled())
-        val accounts = text("Accounts").bounds()
-        val connect = text("Connect account")
+        awaitNode(hasText("Connect") and isEnabled())
+        // With no account yet the hero's Connect stands alone: no Accounts heading or card.
+        assertMissing("Accounts")
+        val connect = text("Connect")
         val action = connect.bounds()
         val touch = connect.fetchSemanticsNode().touchBoundsInRoot
         val permissions = text("Permissions")
-        assertEquals(accounts.left, action.left)
-        assertTrue(action.right < permissions.bounds().right)
+        val permissionsBounds = permissions.bounds()
+        // Connect leads Permissions on one row at equal widths, 8dp apart, under the hero text.
+        assertTrue(text("Gmail").bounds().bottom < action.top)
+        assertEquals(action.top, permissionsBounds.top)
+        assertEquals(action.width.value, permissionsBounds.width.value, 1f)
+        assertEquals((action.right + 8.dp).value, permissionsBounds.left.value, 1f)
         assertTrue(touch.height >= with(compose.density) { 48.dp.toPx() })
-        assertEquals(accounts.bottom + 8.dp, with(compose.density) { touch.top.toDp() })
+        assertTrue(
+            permissions.fetchSemanticsNode().touchBoundsInRoot.height >=
+                with(compose.density) { 48.dp.toPx() },
+        )
         permissions.performClick()
         compose.waitText("读取邮件")
         assertMissing(NET_FAIL)
@@ -235,8 +249,10 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         compose.waitText("Gmail")
         fixture.denyAccountReads = true
         tag(GMAIL_TAG).performClick()
-        compose.waitText("Couldn’t load accounts.")
-        text("Couldn’t load accounts.").assertWidthIsAtLeast(300.dp).assert(politeLiveRegion)
+        compose
+            .awaitNode(hasText("Couldn’t load accounts."))
+            .assertWidthIsAtLeast(300.dp)
+            .assert(politeLiveRegion)
         back()
         tag(GMAIL_TAG).assertIsDisplayed()
     }
@@ -248,8 +264,10 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         compose.waitText("Permissions")
         fixture.denyPermissionReads = true
         click("Permissions")
-        compose.waitText("Couldn’t load permissions.")
-        text("Couldn’t load permissions.").assertWidthIsAtLeast(300.dp).assert(politeLiveRegion)
+        compose
+            .awaitNode(hasText("Couldn’t load permissions."))
+            .assertWidthIsAtLeast(300.dp)
+            .assert(politeLiveRegion)
         back()
         assertDisplayed("Permissions")
     }
@@ -357,8 +375,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             withLatch({ fixture.oauthCompletionReplyGate = it }) { releaseReceipt ->
                 withLatch({ fixture.calendarReadbackReplyGate = it }) {
                     check.performClick()
-                    compose.waitText("Checking…")
-                    val checking = text("Checking…")
+                    val checking = compose.awaitNode(hasText("Checking…"))
                     disabled(checking, reopen, text("Cancel"))
                     assertEquals(checkBounds, checking.bounds())
                     assertMissing("Checking account…")
@@ -439,7 +456,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     @Test
     fun removingAnAccountDoesNotCarryItsDisconnectConfirmationToAnotherAccount() =
         withCalendar { fixture, _ ->
-            val confirmation = "Disconnect this account?"
+            val confirmation = "Disconnect account?"
             click("工作日历", "Disconnect account")
             assertDisplayed(confirmation)
             reenter(Lifecycle.State.CREATED) { fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY) }
@@ -554,4 +571,28 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         }
 
     private fun withKeyboard(exercise: () -> Unit) = compose.withKeyboardInput(block = exercise)
+}
+
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+internal class ConnectorSearchRecoveryTest : ActivityComposeFixture() {
+    @Test
+    fun failedDiscoveryOnlyKeepsAnEmptyResultAfterItWasConfirmed() =
+        compose.withConnectorHub { fixture, model ->
+            compose.waitText("Google Calendar")
+            fixture.discoveryRetryAfterSeconds = 0
+            fixture.failDiscoveryForKeyword = { it != null }
+            tag(SEARCH_TAG).performTextReplacement("unmatched")
+            compose.waitText("Couldn’t load connectors")
+            text("No matching connectors").assertDoesNotExist()
+
+            fixture.failDiscoveryForKeyword = null
+            compose.pauseAndResume(model)
+            compose.waitText("No matching connectors")
+            text("No matching connectors").assertIsDisplayed()
+
+            fixture.failDiscoveryForKeyword = { it != null }
+            compose.pauseAndResume(model)
+            compose.waitText("Couldn’t refresh. Showing the last loaded connectors.")
+            text("No matching connectors").assertIsDisplayed()
+        }
 }

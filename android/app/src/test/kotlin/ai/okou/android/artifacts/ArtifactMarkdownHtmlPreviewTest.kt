@@ -9,10 +9,8 @@ import ai.okou.android.ComposeTestModels
 import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.bounds
+import ai.okou.android.assertDisplayed
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConversationCodeActions
@@ -26,8 +24,9 @@ import ai.okou.android.chat.startChatWebView
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.displayedBounds
 import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
@@ -43,7 +42,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -91,11 +89,7 @@ import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -104,9 +98,8 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
 @OptIn(ExperimentalTestApi::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
-
     private fun markdownPreview(
         id: String,
         source: String,
@@ -116,28 +109,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val item = ArtifactItem(id, "Report", ArtifactKind.File, null)
         return ArtifactPreviewState(id, item, content = ArtifactContent.Text(source, document)) to
             document
-    }
-
-    @Composable
-    private fun PreviewUnderTest(
-        preview: ArtifactPreviewState,
-        position: ScrollState = rememberScrollState(),
-        active: Boolean = true,
-        paging: Boolean = false,
-    ) {
-        ArtifactPreview(
-            source = ViewerMediaSource.Artifact(preview, model = null),
-            position = position,
-            wide = false,
-            sourceChat = null,
-            restoreSourceFocus = false,
-            onSourceFocusRestored = {},
-            onSource = {},
-            chrome = ViewerPageChrome(),
-            onBrowserLaunchFailure = null,
-            active = active,
-            paging = paging,
-        )
     }
 
     @Composable
@@ -279,7 +250,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 ```html-preview
                 <p>mark</p>
                 ```
-                """
+            """
                     .trimIndent()
             },
         ) { _, fixture, model, document ->
@@ -292,10 +263,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             }
             waitTag("conversation_html_preview", 5_000)
             desc("More actions").performClick()
-            waitText("Find")
-            text("Find").performClick()
-            waitTag("artifact_find_input", 5_000)
-            tag("artifact_find_input").performTextInput("mark")
+            awaitLabel("Find", 5_000).performClick()
+            awaitTagNode("artifact_find_input", 5_000).performTextInput("mark")
             waitText("1 / 2")
             compose.runOnIdle { enabled.value = false }
             waitText("1 / 3")
@@ -334,19 +303,16 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         assertFalse(ArtifactMarkdownDocument("```html-preview\n   \n```").hasHtmlPreviews)
         val enabled = mutableStateOf(true)
         val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
-        setPreviewContent(host = { host.takeIf { enabled.value } }) { PreviewUnderTest(preview) }
+        setPreviewContent(host = { host.takeIf { enabled.value } }) { TestArtifactPreview(preview) }
         waitTagCount("conversation_html_preview", 2)
         tagNodes("conversation_html_preview").assertCountEquals(2)
         tagNodes("conversation_code_card").assertCountEquals(2)
-        text("Summary prose").assertIsDisplayed()
-
+        assertDisplayed("Summary prose")
         // Turning the switch off immediately shows code cards for the same cached document.
         compose.runOnIdle { enabled.value = false }
         waitTagCount("conversation_code_card", 4)
         assertNoHtmlPreviews()
-        text("<p>Metric</p>", substring = true).assertIsDisplayed()
-        text("<p>Quoted</p>", substring = true).assertIsDisplayed()
-
+        assertDisplayed(partialText("<p>Metric</p>"), partialText("<p>Quoted</p>"))
         // Re-enabling restores the static HTML previews without re-parsing.
         compose.runOnIdle { enabled.value = true }
         waitTagCount("conversation_html_preview", 2)
@@ -369,7 +335,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         setPreviewContent(host = { host }) {
             LaunchedEffect(scroll) { scroll.scroll { stopped.await() } }
             Box(Modifier.width(260.dp).height(140.dp)) {
-                PreviewUnderTest(preview, position = scroll, paging = paging.value)
+                TestArtifactPreview(preview, position = scroll, paging = paging.value)
             }
         }
         tagNodes("conversation_html_placeholder").assertCountEquals(12)
@@ -389,7 +355,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         }
         waitIdle(5_000) { starts == 1 }
         tagNodes("conversation_html_preview").assertCountEquals(0)
-
         compose.runOnIdle { startup.complete(true) }
         compose.waitUntil(5_000) {
             tagNodes("conversation_html_preview").fetchSemanticsNodes().isNotEmpty()
@@ -417,13 +382,12 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             interactive = { active.value },
         ) {
             Box(Modifier.width(240.dp).height(300.dp)) {
-                PreviewUnderTest(preview, active = active.value)
+                TestArtifactPreview(preview, active = active.value)
             }
         }
         tag("conversation_html_placeholder").assertHeightIsEqualTo(132.dp)
         tagNodes("conversation_html_preview").assertCountEquals(0)
         assertEquals(0, starts)
-
         compose.runOnIdle {
             active.value = true
             lifecycle.currentState = Lifecycle.State.RESUMED
@@ -439,7 +403,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val second = markdownPreview("second", "Intro\n\n```html-preview\n$html```")
         val draft = markdownPreview("draft", "```html-preview\n$html```", inlineImages = false)
         assertFalse(draft.second.hasHtmlPreviews)
-
         val shown = mutableStateOf(true)
         val width = mutableStateOf(240.dp)
         val current = mutableStateOf(first.first)
@@ -454,31 +417,28 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             },
         ) {
             if (shown.value) {
-                Box(Modifier.width(width.value).height(320.dp)) { PreviewUnderTest(current.value) }
+                Box(Modifier.width(width.value).height(320.dp)) {
+                    TestArtifactPreview(current.value)
+                }
             }
         }
         val slot = tag("conversation_html_placeholder")
         slot.assertHeightIsEqualTo(132.dp)
-
         // Simulating an overlay push/pop or pager eviction preserves the cached height on remount.
-        compose.runOnIdle { shown.value = false }
-        compose.waitForIdle()
+        updateAndSettle { shown.value = false }
         compose.runOnIdle { shown.value = true }
         slot.assertHeightIsEqualTo(132.dp)
-
         // Width changes ignore stale width entries, and returning to the original width restores
         // it.
         compose.runOnIdle { width.value = 200.dp }
         slot.assertHeightIsEqualTo(96.dp)
         compose.runOnIdle { width.value = 240.dp }
         slot.assertHeightIsEqualTo(132.dp)
-
         // A different document revision uses its own height scope and does not collide, while
         // reusing the workspace host's single memoized WebView startup across remounts/pages.
         compose.runOnIdle { current.value = second.first }
         slot.assertHeightIsEqualTo(96.dp)
         compose.runOnIdle { assertEquals(1, starts) }
-
         // Unsent local drafts (inlineImages = false) render only as code cards even when enabled.
         compose.runOnIdle { current.value = draft.first }
         waitTag("conversation_code_card", 5_000)
@@ -495,10 +455,10 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 remember(context) { MarkdownHtmlPreviewHost { startChatWebView(context) } }
             },
         ) {
-            PreviewUnderTest(preview)
+            TestArtifactPreview(preview)
         }
         waitTag("conversation_code_card", 5_000)
-        text("<p>Offline</p>", substring = true).assertIsDisplayed()
+        partialText("<p>Offline</p>").assertIsDisplayed()
         assertNoHtmlPreviews()
     }
 
@@ -514,24 +474,23 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             },
             summaryBody = { _, _ ->
                 """
-                ```html-preview
-                <img src="/artifacts/${images.readyReference}">
-                <p>Authorized</p>
-                ```
+                                ```html-preview
+                                <img src="/artifacts/${images.readyReference}">
+                                <p>Authorized</p>
+                                ```
 
-                ```html-preview
-                <img src="https://example.invalid/tracker.png">
-                <p>External</p>
-                ```
+                                ```html-preview
+                                <img src="https://example.invalid/tracker.png">
+                                <p>External</p>
+                                ```
 
-                [Checklist](/artifacts/checklist1.md)
-                """
+                                [Checklist](/artifacts/checklist1.md)
+                                """
                     .trimIndent()
             },
         ) { _, fixture, model, summaryDoc ->
             assertFalse(summaryDoc.hasInlineMedia)
             assertTrue(summaryDoc.hasHtmlPreviews)
-
             val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
             val shown = mutableStateOf(true)
             val page = ArtifactPageState()
@@ -540,27 +499,21 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             }
             waitTag("conversation_html_preview", 5_000)
             waitTag("conversation_code_card", 5_000)
-            text("tracker.png", substring = true).assertIsDisplayed()
+            partialText("tracker.png").assertIsDisplayed()
             assertEquals(listOf(images.readyReference), images.references.toList())
-
             // Resuming an html-preview-only report marks its document image scope for
             // revalidation, so returning from STARTED to RESUMED rechecks authorization.
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
-            compose.waitForIdle()
-            compose.runOnIdle { shown.value = false }
-            compose.waitForIdle()
-            compose.runOnIdle { shown.value = true }
-            compose.waitForIdle()
+            updateAndSettle { lifecycle.currentState = Lifecycle.State.STARTED }
+            updateAndSettle { shown.value = false }
+            updateAndSettle { shown.value = true }
             tagNodes("conversation_html_preview").assertCountEquals(0)
             assertEquals(listOf(images.readyReference), images.references.toList())
-
             compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
             waitTag("conversation_html_preview", 5_000)
             waitIdle(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 images.references.count { it == images.readyReference } >= 2
             }
-
             // Linked Markdown artifacts opened in the single-level overlay also render
             // html-preview.
             text("Checklist").performFirstLinkClick()
@@ -609,7 +562,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                             wideDetailInset = false,
                         ) {}
                         ArtifactReadingPreviewFrame(
-                            header = null,
                             wide = false,
                             saveResult = null,
                             sharing = false,
@@ -637,13 +589,14 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
 
     private fun expectVisibleHit(counter: String, target: SemanticsNodeInteraction) {
         waitText(counter)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+        val colors = okouColors(dark = true)
         compose.waitUntil(5_000) {
             val layout = target.textLayoutResult()
             val text = layout.layoutInput.text
             val active =
                 text.spanStyles.lastOrNull {
-                    it.item.background == colors.primary && it.item.color == colors.onPrimary
+                    it.item.background == colors.primaryAction &&
+                        it.item.color == colors.onPrimaryAction
                 } ?: return@waitUntil false
             assertTrue(
                 text.text.substring(active.start, active.end).equals("hit", ignoreCase = true),
@@ -662,9 +615,9 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 "Details\n\n".repeat(12) +
                 "Tail"
         val (preview, _) = markdownPreview("compact-dark", source)
-        setPreviewContent(dark = true) { PreviewUnderTest(preview) }
+        setPreviewContent(dark = true) { TestArtifactPreview(preview) }
         waitTag("conversation_html_preview", 5_000)
-        text("Selectable").assertIsDisplayed()
+        assertDisplayed("Selectable")
         assertCopySelection("Selectable")
         text("Tail").performScrollTo().assertIsDisplayed()
     }
@@ -679,10 +632,10 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 "النهاية"
         val (preview, _) = markdownPreview("review", source)
         setPreviewContent(dark = true, host = null, layoutDirection = LayoutDirection.Rtl) {
-            PreviewUnderTest(preview)
+            TestArtifactPreview(preview)
         }
-        val first = text("رقم").assertIsDisplayed().bounds()
-        val second = text("اسم").assertIsDisplayed().bounds()
+        val first = text("رقم").displayedBounds()
+        val second = text("اسم").displayedBounds()
         assertTrue(first.left >= second.right)
         assertCopySelection("Selectable")
         text("النهاية").performScrollTo().assertIsDisplayed()
@@ -707,8 +660,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             appendLine("~~~")
         }
         openFind(source)
-        val heading = text("HIT start", useUnmergedTree = true)
-        val cell = text("Hit cell", useUnmergedTree = true)
+        val heading = unmergedText("HIT start")
+        val cell = unmergedText("Hit cell")
         val code = tag("conversation_code_source")
         expectVisibleHit("1 / 3", heading)
         tag("artifact_find_next").performClick()
@@ -738,11 +691,11 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             """
                 .trimIndent(),
         )
-        expectVisibleHit("1 / 3", text("hit title", useUnmergedTree = true))
+        expectVisibleHit("1 / 3", unmergedText("hit title"))
         tag("artifact_find_prev").performClick()
         expectVisibleHit("3 / 3", text("Hit link", substring = true, useUnmergedTree = true))
         tag("artifact_find_prev").performClick()
-        expectVisibleHit("2 / 3", text("hit quote", useUnmergedTree = true))
+        expectVisibleHit("2 / 3", unmergedText("hit quote"))
         tag("artifact_find_input").performTextReplacement("absent")
         waitText("0 / 0")
         tag("artifact_find_next").assertIsNotEnabled()
@@ -790,7 +743,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             if (rememberArtifactCatalogSkeleton(state)) Text("Loading artifacts")
         }
         val skeleton = text("Loading artifacts")
-
         compose.runWithManualClock {
             skeleton.assertDoesNotExist()
             advance(48)
@@ -814,7 +766,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 SummarySelectionPreview(model, page, fixture.summary.id)
             }
             waitText("Positioning: help teams", substring = true, timeoutMillis = 10_000)
-
             // Switch active model selection to another artifact while keeping this preview
             // mounted as an inactive route: it keeps displaying its own key-addressed preview.
             compose.runOnIdle {
@@ -827,7 +778,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             text("Positioning: help teams", substring = true, useUnmergedTree = true).assertExists()
             text("Check the release notes", substring = true, useUnmergedTree = true)
                 .assertDoesNotExist()
-
             // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
             // inactive summary preview while leaving checklist intact.
             compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
@@ -836,7 +786,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 .assertDoesNotExist()
             assertNull(model.observePreview(fixture.checklist.id).value?.problem)
             assertNotNull(model.observePreview(fixture.checklist.id).value?.content)
-
             // Workspace-wide catalog denial also revokes the remaining preview cleanly.
             compose.runOnIdle { model.evictDeniedCatalogs() }
             waitIdle {
@@ -886,7 +835,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             waitText(fixture.video.title, timeoutMillis = 10_000)
             text(fixture.video.title).performClick()
             waitDesc("Play")
-
             gateDetail.set(true)
             restoration.emulateSavedInstanceStateRestore()
             compose.waitUntil(10_000) {
@@ -897,12 +845,11 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
             advance(ContentReadFeedbackDelayMillis + 48)
             tag("artifact_video_loading_skeleton").assertIsDisplayed()
             tag("artifact_preview_loading").assertDoesNotExist()
-
             compose.runWithManualClock {
                 desc("Back to chat resources").performClick()
                 advance(80)
-                tag("artifact_video_loading_skeleton", useUnmergedTree = true).assertExists()
-                tag("artifact_preview_loading", useUnmergedTree = true).assertDoesNotExist()
+                unmergedTag("artifact_video_loading_skeleton").assertExists()
+                unmergedTag("artifact_preview_loading").assertDoesNotExist()
                 advance(250)
             }
             tag("chat_resources_list").assertIsDisplayed()
@@ -923,19 +870,16 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 source = ViewerMediaSource.Artifact(preview, model),
                 description = "Spec PDF",
                 modifier = Modifier.fillMaxSize(),
-                active = true,
             )
         }
         advance(ContentReadFeedbackDelayMillis + 48)
         tag("artifact_pdf_loading_skeleton").assertIsDisplayed()
-
         compose.runOnIdle {
             interactive = false
             preview = null
         }
-        val skeleton = tag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+        val skeleton = unmergedTag("artifact_pdf_loading_skeleton")
         skeleton.assertExists()
-
         compose.runOnIdle {
             preview =
                 ArtifactPreviewState(
@@ -944,7 +888,6 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 )
         }
         skeleton.assertExists()
-
         compose.runOnIdle {
             preview = ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
         }

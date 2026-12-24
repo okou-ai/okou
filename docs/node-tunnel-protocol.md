@@ -663,6 +663,29 @@ and home relay updates from the control stream.
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory and atomically renames it; `204`.
 
+Desktop nodes also expose read-only Git review under the same FS grant.
+`path` is the project's absolute directory. File paths are relative to that
+directory, even for a project inside a larger repository.
+
+- `GET /v1/fs/git/summary?path=` → `{branch, oid, count}`. Counts changed
+  paths once each, including untracked files, without sending their names.
+  The detail list limit does not apply to this count. Optional
+  `lines: {additions, deletions}` reports net working-tree changes against HEAD
+  within the directory, including new text files. Binary changes contribute
+  no lines. If line stats are unavailable (older node, conflicts, or the
+  size or time budget is exceeded), the file count remains available.
+- `GET /v1/fs/git/status?path=` → `{branch, oid, files: [{path, xy}]}`.
+  A detached HEAD has a null branch. The short oid may be null before the
+  first commit. Status uses porcelain v2 XY codes and `??` for untracked files.
+  Renames appear as delete/add pairs. Submodules are ignored.
+- `GET /v1/fs/git/diff?path=&file=&kind=` → `{text}` containing a unified
+  patch for one staged, unstaged or untracked file.
+- `GET /v1/fs/git/file?path=&file=` → `{text}` for one UTF-8 working copy file.
+
+Reads time out after 10 seconds and reject output above 512 KiB or 1,000
+status entries. A 422 includes a reason such as `not_repository` or `too_large`.
+Older nodes can return 404 or 405. The client can keep showing the folder basename.
+
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.
 

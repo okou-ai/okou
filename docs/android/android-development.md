@@ -35,12 +35,12 @@ Android Gradle subprojects follow a strict directed layering contract enforced b
 [`check-module-layers.py`](../../android/scripts/check-module-layers.py) (invoked
 in `android/scripts/check.sh` and CI):
 
-| Layer | Modules | Allowed `project(...)` targets |
-| --- | --- | --- |
-| `app` | `:app` | `:core:*`, `:feature:*` |
-| `feature` | `:feature:<name>` | `:core:*` only (no feature-to-feature edges) |
-| `core` | `:core:<name>` | `:core:*` only (within `:core:api*`, `:core:api-common` declares none, `:core:api-<domain>` may depend only on `:core:api-common`, and `:core:api` must not depend directly or transitively on `:core:api-<domain>`) |
-| `checks` | `:checks` | None (isolated build/test check module) |
+| Layer     | Modules           | Allowed `project(...)` targets                                                                                                                                                                                       |
+| --------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app`     | `:app`            | `:core:*`, `:feature:*`                                                                                                                                                                                              |
+| `feature` | `:feature:<name>` | `:core:*` only (no feature-to-feature edges)                                                                                                                                                                         |
+| `core`    | `:core:<name>`    | `:core:*` only (within `:core:api*`, `:core:api-common` declares none, `:core:api-<domain>` may depend only on `:core:api-common`, and `:core:api` must not depend directly or transitively on `:core:api-<domain>`) |
+| `checks`  | `:checks`         | None (isolated build/test check module)                                                                                                                                                                              |
 
 All declared `project(...)` dependencies—across main, test, androidTest, and KSP
 configurations—must remain acyclic, preventing cross-configuration cycles that
@@ -164,6 +164,9 @@ Before adding or changing product UI, update the relevant section of the
 [Android design specification](../../android/design/README.md#maintaining-the-specification).
 Verify behavior and presentation against its acceptance scenarios.
 
+The [Android Design System](android-design-system.md) maps the iOS visual standard onto
+Material: color roles, tokens, Lucide icons, shared components, exceptions and the catalog.
+
 Use Kotlin and Compose for application UI and native APIs for OS interactions.
 Use the [external link rule](../../android/design/shared/layout-and-navigation.md#external-links)
 for third-party browser launches and external OAuth, keeping provider
@@ -192,13 +195,16 @@ Custom Tabs.
   handling, and close immediately on sign-out, workspace switch, or required
   updates.
 
-Use the generated Android Material 3 Tonal Spot scheme. Palette identifiers
-follow the shared workspace preferences. Shared brand
-assets and licensed Geist fonts retain their source artwork and licenses;
-Android controls own dp/sp, touch targets, scaling, back navigation and focus.
-Do not copy iOS point sizes, Apple materials or Swift UI APIs as Android rules.
-Use the component's Material 3 color defaults and verify contrast against the
-actual adjacent surface for product-specific color treatments.
+The default palette is Okou's own mapping of the shared Web color roles onto
+the Material 3 scheme (`okouColors`); the seven other workspace palettes are
+generated Material 3 Tonal Spot schemes (`android/scripts/theme/generate.mjs`).
+Palette identifiers follow the shared workspace preferences. Dynamic color is
+off: the app never takes its scheme from the wallpaper. Shared brand assets and
+the licensed Geist fonts retain their source artwork and licenses; Android
+controls own dp/sp, touch targets, scaling, back navigation and focus. Do not
+copy Apple materials or SwiftUI APIs; translate iOS values through the design
+system's mapping. Material components read the themed scheme; verify contrast
+against the actual adjacent surface for product-specific color treatments.
 
 Use string resources for product copy and preserve user text verbatim. Keep
 IME composition, selection, undo and cursor state with the editing owner.
@@ -224,33 +230,60 @@ instead of accepting a newer action against an obsolete value. IO failure must
 not masquerade as a saved preference, and cancellation retains its native meaning.
 
 Resolve a saved display mode from the active workspace member preferences.
-Follow system derives from the device configuration and supplies the first
+`System` derives from the device configuration and supplies the first
 display until an identified member's appearance is available. A confirmed,
 identity-scoped cache can color the workspace loading state while requests run.
 The current server response owns the workspace values. Apply the matching
 generated day or night resources and use the resolved appearance for system
 bars. Keep the Activity context and its owners intact during resource lookup.
 
+### Fonts
+
+The app bundles the faces iOS ships, copied from `ios/Okou/Resources/Fonts` at
+build time by `:core:ui`'s `generateBrandFonts` task (`Geist.ttf` →
+`geist.ttf`, `GeistMono.ttf` → `geist_mono.ttf` in generated resources); do not
+commit copies. **Geist** (`GeistFontFamily`) is the app face behind
+`okouTypography`. **Geist Mono** (`OkouMonoFontFamily`) is for code: code
+blocks and inline code (`OkouTextStyles.code`) and monospaced text
+(`OkouTextStyles.bodyMono`, `captionMono`). Use these rather than
+`FontFamily.Monospace`, which `core/markdown` still names in places. Both are
+variable fonts on their
+`wght` axis, registered at each Compose weight from Thin to Black; product UI
+uses only the four standard weights. From API 29 each weighted
+face attaches the untouched `sans-serif` system fallback chain, so CJK and
+missing glyphs keep native weight matching; API 28 loads weighted typefaces.
+Both are OFL-1.1; `scripts/generate-open-source-licenses.py` lists them with
+the Geist license text.
+
 ### Interface Icons
 
-Use [Material Symbols Outlined](https://fonts.google.com/icons) for app actions.
-Choose the symbol named in the Android design, such as `filter_list` for Filter
-and `more_horiz` for More. Use the 24dp Android XML with the default weight 400,
-grade 0 and fill 0. The bundled vectors come from
-[Google's Material Symbols sources](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/symbols/android).
-Keep one `res/drawable/ic_<symbol>.xml` per symbol (`okou_ic_<symbol>.xml` in shared library
-modules such as `:core:ui` and `:core:media` so flat Android resource merging cannot collide with
-third-party AAR drawables) and preserve its path and
-viewport. Remove the exported vector's `android:tint` so the Compose control
-supplies the tint. Set `android:autoMirrored` for directional navigation such
-as Back and end chevrons.
+Product interface icons are [Lucide](https://lucide.dev), the set Web and iOS
+use. `android/scripts/sync-design-assets.py` generates them from
+`core/ui/src/main/kotlin/ai/okou/android/designsystem/foundations/icons.json`,
+which maps each module's drawable names to Lucide names and pins the library,
+version, integrity, stroke width and intrinsic size to the iOS manifest. To add
+or change an icon, edit the manifest and run the script (`--check` reports
+drift); never hand-edit the generated XML or draw substitute paths. Each glyph
+is a VectorDrawable with a 24-unit viewport, a `20dp` intrinsic size and a
+2-unit round stroke, untinted so the Compose control supplies the tint;
+directional glyphs such as Back and end chevrons keep `android:autoMirrored`.
+Keep one `res/drawable/ic_<name>.xml` per glyph (`okou_ic_<name>.xml` in shared
+library modules such as `:core:ui` and `:core:media` so flat Android resource
+merging cannot collide with third-party AAR drawables). Names from the
+Material-era drawables stay, so a resource name need not match its glyph:
+`okou_ic_more_vert` draws `ellipsis-vertical`, the app-wide overflow `⋮` that
+replaces iOS's `•••`. The script copies Lucide's ISC license to
+`app/src/main/assets/licenses`; the license generator lists it. The animated
+Project folder (`avd_project_folder`) still adapts Material Symbols paths, so
+the Material Symbols Apache-2.0 notice stays.
 
-Render vectors with `Icon(painterResource(...))`. Use a 24dp icon in the top app
-bar and a native `IconButton` with at least a 48 × 48dp touch target for a
-standalone action. Give that icon a localized action label. Use
-`contentDescription = null` when visible text or the parent control already
-describes it. Workspace logos, brand marks and system controls keep their own
-assets. Ship the Apache-2.0 license with the local vectors in `assets/licenses`.
+Render vectors with `Icon(painterResource(...))` at the role sizes in the
+[Android Design System](android-design-system.md#iconography) (`20dp` in bars,
+floating controls and rows), inside a native `IconButton` or another control
+with at least a 48 × 48dp touch target for a standalone action. Give that icon
+a localized action label. Use `contentDescription = null` when visible text or
+the parent control already describes it. Workspace logos, brand marks, partner
+logos and system controls keep their own assets.
 
 ### Saved Instance State
 

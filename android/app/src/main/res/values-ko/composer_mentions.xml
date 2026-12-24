@@ -6,4 +6,13 @@
     <string name="composer_mention_no_match">일치하는 채팅이나 프로젝트가 없습니다</string>
     <string name="composer_mention_chat_item">%1$s, 채팅</string>
     <string name="composer_mention_project_item">%1$s, 프로젝트</string>
+    <string name="inline_reference_chat">채팅</string>
+    <string name="inline_reference_project">프로젝트</string>
+    <string name="inline_reference_computer">컴퓨터</string>
+    <string name="inline_reference_artifact">결과물</string>
+    <string name="inline_reference_template">템플릿</string>
+    <string name="inline_reference_file">파일</string>
+    <string name="inline_reference_folder">폴더</string>
+    <string name="inline_reference_skill">스킬</string>
+    <string name="composer_suggestions_dismiss">제안 닫기</string>
 </resources>

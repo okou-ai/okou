@@ -94,7 +94,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
 
     @Test
     fun previewPlatformChatLinksAndTrustedRelativeActionRoutesResolveCleanly() {
-        for (origin in listOf("https://www.okou.ai", "https://pr-42-platform.vm6.ai")) {
+        for (origin in listOf("https://www.okou.ai", "https://pr-42-platform.vm7.ai")) {
             assertEquals(
                 ConversationLink.Chat(CHAT_IN_PROJECT, null),
                 conversationLink(

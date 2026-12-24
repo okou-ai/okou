@@ -6,4 +6,13 @@
     <string name="composer_mention_no_match">Tidak ada chat atau proyek yang cocok</string>
     <string name="composer_mention_chat_item">%1$s, chat</string>
     <string name="composer_mention_project_item">%1$s, proyek</string>
+    <string name="inline_reference_chat">Chat</string>
+    <string name="inline_reference_project">Proyek</string>
+    <string name="inline_reference_computer">Komputer</string>
+    <string name="inline_reference_artifact">Artefak</string>
+    <string name="inline_reference_template">Templat</string>
+    <string name="inline_reference_file">File</string>
+    <string name="inline_reference_folder">Folder</string>
+    <string name="inline_reference_skill">Keahlian</string>
+    <string name="composer_suggestions_dismiss">Tutup saran</string>
 </resources>

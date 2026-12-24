@@ -2,7 +2,6 @@
 <resources>
     <string name="chat_connector_member_approval">Approve connector account</string>
     <string name="chat_connector_member_scope">This approval applies to the account across your chats in this workspace.</string>
-    <string name="chat_connector_review_permissions">Review connector permissions</string>
     <string name="chat_connector_permission_count">Requested permissions: %1$d</string>
     <string name="chat_connector_review">Review</string>
     <string name="chat_connector_currently_allowed">Currently allowed</string>
@@ -13,4 +12,11 @@
     <string name="chat_connector_apply_failed">Couldn’t save the request.</string>
     <string name="chat_connector_saved">Request saved</string>
     <string name="chat_connector_saving">Saving request…</string>
+    <string name="approval_permissions_requested">Permissions requested</string>
+    <string name="approval_connector_permissions">%1$s permissions</string>
+    <string name="approval_permission_request">Permission request</string>
+    <string name="approval_service">Service</string>
+    <string name="approval_permission">Permission</string>
+    <string name="approval_endpoint">Endpoint</string>
+    <string name="approval_member">Member</string>
 </resources>

@@ -2,7 +2,6 @@ import { rewritePlatformHostname } from "@okouai/core/platform-service-origin";
 
 import { resolvePlatformOriginForTarget } from "../api-base.ts";
 
-const PREVIEW_PLATFORM_DOMAINS = ["vm6.ai", "vm7.ai"] as const;
 const PLATFORM_SERVICE_HOSTNAME_PATTERN = /(^|-)(platform|app|www|api)\./u;
 
 function browserOrigin(): string | null {
@@ -55,22 +54,16 @@ function hasExplicitUrlOrigin(value: string): boolean {
   );
 }
 
-function isDomainOrSubdomain(hostname: string, domain: string): boolean {
-  return hostname === domain || hostname.endsWith(`.${domain}`);
-}
-
 export function isTrustedPlatformHostname(hostname: string): boolean {
   const normalizedHostname = hostname.toLowerCase();
   if (normalizedHostname === "app.okou.ai") {
     return true;
   }
 
-  return PREVIEW_PLATFORM_DOMAINS.some((domain) => {
-    return (
-      isDomainOrSubdomain(normalizedHostname, domain) &&
-      PLATFORM_SERVICE_HOSTNAME_PATTERN.test(normalizedHostname)
-    );
-  });
+  return (
+    normalizedHostname.endsWith(".vm7.ai") &&
+    PLATFORM_SERVICE_HOSTNAME_PATTERN.test(normalizedHostname)
+  );
 }
 
 function isHttpUrl(url: URL): boolean {

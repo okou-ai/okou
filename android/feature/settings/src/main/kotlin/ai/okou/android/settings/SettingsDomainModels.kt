@@ -27,8 +27,8 @@ enum class ModelServiceTier {
 
 enum class ModelProvider {
     BUILT_IN,
-    CLAUDE,
     CODEX,
+    CLAUDE,
     ANTIGRAVITY,
 }
 

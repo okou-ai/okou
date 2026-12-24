@@ -10,7 +10,7 @@ import { settle } from "../utils";
 import {
   isSlackConversationShared,
   isSlackConversationSharedByMembers,
-  isSlackConversationWritable,
+  resolveSlackConversationWriteAccess,
 } from "../../lib/slack-client";
 import {
   integrationMessageSendLabels$,
@@ -24,9 +24,12 @@ import { escapeSlackFooterLabel } from "../../lib/integration-message-footer";
 export const resolveSlackMessageSendFooter$ = command(
   async (
     { get },
-    workspaceId: string,
+    target: { readonly workspaceId: string; readonly isSelfDm: boolean },
     signal: AbortSignal,
   ): Promise<string | undefined> => {
+    if (target.isSelfDm) {
+      return undefined;
+    }
     const labels = await get(integrationMessageSendLabels$);
     signal.throwIfAborted();
     if (!labels.runOwner) {
@@ -38,7 +41,7 @@ export const resolveSlackMessageSendFooter$ = command(
       .where(
         and(
           eq(slackOrgConnections.userId, labels.runOwner.userId),
-          eq(slackOrgConnections.slackWorkspaceId, workspaceId),
+          eq(slackOrgConnections.slackWorkspaceId, target.workspaceId),
         ),
       )
       .limit(2);
@@ -78,7 +81,7 @@ interface SlackTargetChannelArgs {
 }
 
 type SlackTargetChannelResult =
-  | { channelId: string }
+  | { channelId: string; isSelfDm: boolean }
   | { status: 400 | 404; body: { error: { code: string; message: string } } };
 
 /**
@@ -210,7 +213,7 @@ export const authorizeSlackChannel$ = command(
       );
     }
     const writable = await settle(
-      isSlackConversationWritable(
+      resolveSlackConversationWriteAccess(
         {
           token: args.botToken,
           slackUserId: connectedUser,
@@ -239,6 +242,6 @@ export const authorizeSlackChannel$ = command(
         "This Slack conversation is not writable by your connected account and Okou.",
       );
     }
-    return { channelId };
+    return { channelId, isSelfDm: writable.value.isSelfDm };
   },
 );

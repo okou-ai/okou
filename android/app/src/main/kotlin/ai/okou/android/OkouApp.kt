@@ -8,6 +8,7 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.LocalVoicePlayback
@@ -56,6 +57,7 @@ import java.util.TimeZone
 internal data class OkouAppModels(
     val chats: ChatListModel? = null,
     val cachedStartupChats: ChatListModel? = null,
+    val history: ConversationHistoryModel? = null,
     val composer: ChatComposerModel? = null,
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,
@@ -89,7 +91,7 @@ internal data class OkouAppConfig(
     val workspaceName: String? = null,
     val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
-    val updateToolbarAction: UpdateToolbarContent? = null,
+    val updateAvailable: Boolean = false,
     val incomingShare: IncomingShare? = null,
     val pendingNotification: WorkspaceNotificationTap? = null,
     val pendingAppEntry: WorkspaceAppEntry? = null,
@@ -209,7 +211,7 @@ internal fun OkouApp(
         rememberWorkspaceState(
             models = workspaceModels,
             attachmentPicker = attachmentPicker,
-            updateToolbarAction = config.updateToolbarAction,
+            updateAvailable = config.updateAvailable,
             initialTarget =
                 if (
                     config.incomingShare != null ||

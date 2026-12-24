@@ -27,7 +27,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private val back = DirectNavigationEventInput()
@@ -36,8 +36,8 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private var primary by mutableStateOf(Color.Green)
 
     @Test
-    fun imageViewerKeepsPageGestureCompletionTimingAfterAShortDrag() {
-        render(pageMotion = WorkspacePageMotion.ImageViewer)
+    fun aPreviewKeepsPageGestureCompletionTimingAfterAShortDrag() {
+        render(pageMotion = WorkspacePageMotion.Preview)
         navigate(1)
         compose.runWithManualClock {
             drag(progress = 0.05f)
@@ -49,11 +49,11 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
                 releaseCenter.blue > 0.75f,
             )
 
-            advance(160)
+            advance(272)
             assertRed(pixel(0.5f))
             assertEquals(Color.Blue, pixel(0.85f))
 
-            advance(96)
+            advance(240)
             assertEquals(Color.Red, pixel(0.5f))
             assertEquals(Color.Red, pixel(0.85f))
         }
@@ -113,10 +113,9 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
                 Snapshot.sendApplyNotifications()
             }
             repeat(3) {
-                advanceFrame()
-                compose.waitForIdle()
+                nextFrameAndSettle()
             }
-            tag("page-0", useUnmergedTree = true).assertExists()
+            unmergedTag("page-0").assertExists()
 
             compose.runOnIdle {
                 back.backCompleted()
@@ -124,17 +123,15 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             }
             var sawSlideMidFlight = false
             repeat(25) {
-                advanceFrame()
-                compose.waitForIdle()
+                nextFrameAndSettle()
                 if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) {
                     sawSlideMidFlight = true
                 }
             }
             assertTrue("Expected zero-progress edge commit to slide smoothly", sawSlideMidFlight)
-            advance(200)
-            compose.waitForIdle()
+            advanceAndSettle(200)
             assertEquals(Color.Red, pixel(0.5f))
-            tag("page-1", useUnmergedTree = true).assertDoesNotExist()
+            unmergedTag("page-1").assertDoesNotExist()
         }
     }
 
@@ -193,8 +190,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
 
     private fun awaitLivePage(index: Int) {
         repeat(5) {
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             if (hasAny(hasTestTag("page-$index"))) return
         }
         error("Page $index did not become live after Back")
@@ -215,8 +211,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
         repeat(5) {
             val color = pixel(x)
             if (matches(color)) return color
-            advanceFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
         }
         val color = pixel(x)
         assertTrue("Expected the transition at $x, saw $color", matches(color))

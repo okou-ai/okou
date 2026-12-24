@@ -121,7 +121,9 @@ async function route(other = false) {
     path:
       "/chats/" +
       ATTACHMENT_THREAD_ID +
-      (other ? "?sidebar=" + SECOND_ATTACHMENT_THREAD_ID : ""),
+      (other
+        ? "?pnl_type=chat&pnl_threadId=" + SECOND_ATTACHMENT_THREAD_ID
+        : ""),
   });
 }
 async function page(
@@ -220,13 +222,13 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
     {
       threadId: ATTACHMENT_THREAD_ID,
       title: "Glacier",
-      events: [earlier.message],
+      events: [{ ...earlier.message, id: "glacier-message" }],
       artifacts: [earlier.metadata],
     },
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Estuary",
-      events: [next.message],
+      events: [{ ...next.message, id: "estuary-message" }],
       artifacts: [next.metadata],
     },
   );
@@ -248,7 +250,21 @@ test("chat-artifact-action-group-001 a second thread cannot inherit the first pr
   await expect(
     findAction("button", "Download artifact", previous),
   ).resolves.toBeVisible();
-  click(await findAction("link", next.item.title));
+  window.history.back();
+  await waitFor(() => {
+    expect(previous).not.toBeInTheDocument();
+  });
+  const panel = await screen.findByTestId("chat-thread-sidebar-pane");
+  await within(panel).findByText("Estuary", {
+    selector: '[data-testid="chat-thread-header-title"]',
+  });
+  await findAction("link", next.item.title, panel);
+  const trigger = getAction("link", next.item.title, panel);
+  expect(trigger).toBeInTheDocument();
+  await userEvent.setup({ delay: null }).click(trigger);
+  expect(new URLSearchParams(location.search).get("pnl_type")).toBe(
+    "attachment",
+  );
   const side = await waitFor(() => {
     const node = screen.getAllByTestId("artifact-sidebar").find((x) => {
       return x.querySelector("iframe")?.src.includes(next.file.url);

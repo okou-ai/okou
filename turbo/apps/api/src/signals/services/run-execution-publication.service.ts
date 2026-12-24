@@ -94,9 +94,7 @@ export async function buildExecutionContext(args: {
     args.run.threadHidden || args.run.triggerSource === "proactive";
   const featureFlags = {
     ...(!publisher && { skipSessionOutput: true }),
-    ...(skipSuggestionHints
-      ? { skipSuggestionHints: true }
-      : { forYouInnerVoice: true }),
+    ...(skipSuggestionHints && { skipSuggestionHints: true }),
     ...(preparedFeatureFlags.sessionRestore ? { sessionRestore: true } : {}),
     ...(agentLiveProgress ? { agentLiveProgress: true } : {}),
   };
@@ -131,6 +129,7 @@ export async function buildExecutionContext(args: {
       args.run.orgId,
       {
         threadId: args.run.chatThreadId,
+        // A rollback API still needs this signed claim to suppress hidden previews.
         threadHidden: args.run.threadHidden,
         modelBillable: isBuiltInModelProviderType(args.run.modelProvider),
         modelUsageProvider: args.run.modelUsageProvider,

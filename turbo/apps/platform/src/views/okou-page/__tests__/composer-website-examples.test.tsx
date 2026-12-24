@@ -226,6 +226,30 @@ test("Website from the Create card shows only its examples under its own title a
   ).resolves.toBeInTheDocument();
 });
 
+test("narrowing a scrolled template page shows its catalog from the top", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+    },
+  });
+  const panel = await openWebsite();
+  const card = await within(panel).findByLabelText("Conference registration");
+  const scroller = card.closest<HTMLElement>("[data-template-scroller]")!;
+  scroller.scrollTop = 400;
+  click(await findAction("tab", "Booking", panel));
+  await waitFor(() => {
+    expect(
+      within(panel).queryByText("Enterprise software demo"),
+    ).not.toBeInTheDocument();
+  });
+  expect(
+    panel.querySelector<HTMLElement>("[data-template-scroller]")!.scrollTop,
+  ).toBe(0);
+});
+
 test.each([false, true])(
   "plain website templates show static covers with page=%s",
   async (page) => {

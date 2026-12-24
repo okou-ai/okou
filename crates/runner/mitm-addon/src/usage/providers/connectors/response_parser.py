@@ -34,7 +34,7 @@ class ConnectorResponseParser(NamedTuple):
     ### Terminal fallback for non-incremental encodings
 
     When policy allows buffered JSON inspection for ``zstd``, the addon strictly
-    decodes the complete capture before passing the body to ``feed_steps``.
+    decodes the complete response before passing the body to ``feed_steps``.
     The native response hook owns and joins the cooperative continuation.
     Implementations must treat ``b""`` as a no-op.
 
@@ -54,13 +54,14 @@ class ConnectorResponseParser(NamedTuple):
     the closure created by the connector parser factory.
 
     ``finish_decode_error`` replaces normal finalization on failure, including
-    incomplete compressed input. It runs before any opted-in interruption
+    incomplete compressed input. Its second argument indicates an oversized
+    wire response. It runs before any opted-in interruption
     report so partial input cannot be mistaken for a successful zero count.
     """
 
     feed: Callable[[bytes], None]
     feed_steps: Callable[[bytes], Iterator[None]]
     report_on_interruption: bool
-    finish_decode_error: Callable[[str], None]
+    finish_decode_error: Callable[[str, bool], None]
     finish: Callable[[], None] | None = None
     should_continue: Callable[[], bool] | None = None

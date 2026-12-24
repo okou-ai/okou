@@ -1,13 +1,17 @@
+import type { Command } from "ccstate";
 import { ExternalLink, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button, FullscreenPanel, buttonVariants } from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { useLastResolved, useGet, useSet } from "ccstate-react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
-import type { BrowserSessionSignals } from "../../signals/chat-page/browser-session-block.ts";
+import {
+  endSidebarSession$,
+  type BrowserSessionSignals,
+} from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { BrowserSessionPanel } from "./browser-session-panel.tsx";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
@@ -17,18 +21,19 @@ interface BrowserSessionSidebarProps {
   readonly signals: BrowserSessionSignals;
   readonly fullscreen: boolean;
   readonly onToggleFullscreen: () => void;
-  readonly onClose: () => void;
+  readonly closeSidebar$: Command<void, []>;
   /** Status layered over the live viewer, such as who is in control. */
   readonly overlay?: ReactNode;
 }
 
 function BrowserSessionActions({
   signals,
-  onClose,
-}: Pick<BrowserSessionSidebarProps, "signals" | "onClose">) {
+  closeSidebar$,
+}: Pick<BrowserSessionSidebarProps, "signals" | "closeSidebar$">) {
   const { t } = useTranslation();
-  const closeBrowser = useSet(signals.close$);
-  const pageSignal = useGet(pageSignal$);
+  const closeBrowser = useSet(endSidebarSession$);
+  // The explicit Close action releases the server session after unmount.
+  const rootSignal = useGet(rootSignal$);
   return (
     <>
       <IconTooltip>
@@ -48,9 +53,8 @@ function BrowserSessionActions({
         showTooltip
         type="button"
         onClick={() => {
-          onClose();
           detach(
-            closeBrowser(pageSignal),
+            closeBrowser(closeSidebar$, signals, rootSignal),
             Reason.DomCallback,
             "close thread browser sidebar",
           );
@@ -69,7 +73,7 @@ function BrowserSessionActions({
 
 export function BrowserSessionSidebar({
   signals,
-  onClose,
+  closeSidebar$,
   fullscreen,
   onToggleFullscreen,
   overlay,
@@ -86,7 +90,7 @@ export function BrowserSessionSidebar({
           onToggleFullscreen={onToggleFullscreen}
         />
       ) : null}
-      <BrowserSessionActions signals={signals} onClose={onClose} />
+      <BrowserSessionActions signals={signals} closeSidebar$={closeSidebar$} />
     </>
   );
   return (

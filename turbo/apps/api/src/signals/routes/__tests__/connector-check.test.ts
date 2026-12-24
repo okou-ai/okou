@@ -312,7 +312,7 @@ describe("POST /api/connectors/diagnostics/check", () => {
         body: {
           mode: "url",
           method: "GET",
-          url: "https://pr1.vm6.ai/api/test/oauth-provider/echo",
+          url: "https://pr1.example.test/api/test/oauth-provider/echo",
           connectorSlug: "test-oauth",
         },
       }),

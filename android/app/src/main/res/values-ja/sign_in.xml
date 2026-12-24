@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_welcome">Okou へようこそ</string>
+    <string name="sign_in_subtitle">ログインするか、アカウントを作成します。</string>
+    <string name="sign_in_continue_with">%1$s で続ける</string>
+    <string name="sign_in_or">または</string>
+    <string name="sign_in_email">メールアドレス</string>
+    <string name="sign_in_continue">続ける</string>
+    <string name="sign_in_wait">お待ちください…</string>
+    <string name="sign_in_legal">続行すると、Okou の次の規約に同意したものとみなされます</string>
+    <string name="sign_in_terms">利用規約</string>
+    <string name="sign_in_and">と</string>
+    <string name="sign_in_privacy">プライバシーポリシー</string>
+    <string name="sign_in_code_title">メールを確認してください</string>
+    <string name="sign_in_code_detail">%1$s に送信した確認コードを入力してください。</string>
+    <string name="sign_in_password_title">パスワードを入力</string>
+    <string name="sign_in_profile_title">あなたについて</string>
+    <string name="sign_in_profile_detail">続けるには、アカウント情報を入力してください。</string>
+    <string name="sign_in_more_title">あと1ステップ</string>
+    <string name="sign_in_more_detail">このアカウントには追加の確認が必要です。続けて安全に完了してください。</string>
+    <string name="sign_in_more_action">安全に続行</string>
+    <string name="sign_in_change_email">メールアドレスを変更</string>
+    <string name="sign_in_code">認証コード</string>
+    <string name="sign_in_code_hint">6桁のコード</string>
+    <string name="sign_in_verify">確認して続ける</string>
+    <string name="sign_in_use_password">代わりにパスワードを使用</string>
+    <string name="sign_in_resend">コードを再送信</string>
+    <string name="sign_in_resend_in">%1$d 秒後に再送信できます</string>
+    <string name="sign_in_password">パスワード</string>
+    <string name="sign_in_log_in">ログイン</string>
+    <string name="sign_in_password_help">パスワードを忘れた場合・別の方法を使う場合</string>
+    <string name="sign_in_first_name">名</string>
+    <string name="sign_in_last_name">姓</string>
+    <string name="sign_in_username">ユーザー名</string>
+    <string name="sign_in_create_password">パスワードを作成</string>
+    <string name="sign_in_agree">利用規約とプライバシーポリシーに同意します</string>
+    <string name="sign_in_failed">ログインを完了できませんでした。もう一度お試しください。</string>
+</resources>

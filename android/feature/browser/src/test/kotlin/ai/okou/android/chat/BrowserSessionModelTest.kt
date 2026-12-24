@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.cancelAndJoinFixtureJobs
@@ -88,7 +89,6 @@ class BrowserSessionModelTest {
     ) =
         withMockApiTransport(
             tokens = { "token" },
-            version = "0.1.0",
             dispatcher = dispatcher,
         ) { server, transport ->
             block(server, CanonicalBrowserSessionService(transport))
@@ -181,9 +181,8 @@ class BrowserSessionModelTest {
         withService { server, service ->
             server.enqueueSession()
             assertEquals(BrowserSessionStatus.Live, service.read(BROWSER_TEST_THREAD).status)
-            val request = server.requireRequest()
-            assertEquals("GET", request.method)
-            assertEquals("/api/chat-threads/$BROWSER_TEST_THREAD/browser", request.path)
+            val request =
+                server.requireRequest("GET", "/api/chat-threads/$BROWSER_TEST_THREAD/browser")
             assertEquals("Bearer token", request.getHeader("Authorization"))
             assertEquals(0L, request.bodySize)
             server.enqueueSession(
@@ -319,9 +318,8 @@ class BrowserSessionModelTest {
             status = 401,
             body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
         ) { failures ->
-            assertEquals(1, failures.size)
             assertTrue(
-                failures[0] is ApiFailure.Http && (failures[0] as ApiFailure.Http).status == 401,
+                (failures.single() as? ApiFailure.Http)?.status == 401,
             )
         }
 
@@ -735,8 +733,7 @@ class BrowserSessionModelTest {
         var calls = 0
         val firstStarted = gate()
         val releaseFirst = gate()
-        val secondStarted = gate()
-        val releaseSecond = gate()
+        val secondGate = SuspendGate()
         browserTest(
             read = {
                 if (++calls == 1) {
@@ -746,26 +743,25 @@ class BrowserSessionModelTest {
                         throw httpError(400)
                     }
                 } else {
-                    secondStarted.complete(Unit)
-                    releaseSecond.await()
+                    secondGate.hold()
                     auth(enabled = false)
                 }
             },
         ) {
-            completeOnExit(releaseFirst, releaseSecond) {
+            completeOnExit(releaseFirst, secondGate.release) {
                 activate(request)
                 firstStarted.await()
                 deactivate(request)
                 assertEquals(null, entry(request))
 
                 activate(request)
-                secondStarted.await()
+                secondGate.started.await()
                 val reading = AuthEntry(Reading, reading = true)
                 assertEquals(reading, entry(request))
                 // Cancelled first read throws ApiFailure after second read starts; must be ignored.
                 release(releaseFirst)
                 assertEquals(reading, entry(request))
-                release(releaseSecond, settle = true)
+                release(secondGate.release, settle = true)
                 assertEquals(readyEntry(), entry(request))
             }
         }

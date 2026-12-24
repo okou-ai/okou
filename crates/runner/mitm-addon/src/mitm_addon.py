@@ -272,6 +272,7 @@ def running() -> None:
             registry_owner,
             runner_flush_lifecycle.DeliveryControl(),
             usage_snapshot=run_usage.snapshot,
+            network_snapshot=run_usage.network_snapshot,
             # Native server maps are replaced, and is_running only reads each
             # instance's published listener state. No policy work runs here.
             listener_ready=lambda: any(server.is_running for server in proxy_servers),
@@ -1075,7 +1076,6 @@ def _requestheaders_after_authority(
                     classification=classification,
                     metadata_snapshot=metadata_snapshot,
                     request_end_stream=request_end_stream,
-                    capture_body=bool(sandbox_info.get("captureNetworkBodies", False)),
                     aws_sigv4_buffered_fallback=aws_sigv4_body_check,
                 )
             _admit_buffered_aws_sigv4_request(
@@ -1101,10 +1101,7 @@ def _requestheaders_after_authority(
             connector_diagnostics.record_allow_context(flow, classification)
         request_classification.cache_classification(flow, classification)
         _start_request_timing(flow)
-        request_streaming.configure_request_stream(
-            flow,
-            capture_body=bool(classification.sandbox_info.get("captureNetworkBodies", False)),
-        )
+        request_streaming.configure_request_stream(flow)
         return None
 
     if (
@@ -1116,7 +1113,6 @@ def _requestheaders_after_authority(
             classification=classification,
             metadata_snapshot=metadata_snapshot,
             request_end_stream=request_end_stream,
-            capture_body=bool(classification.sandbox_info.get("captureNetworkBodies", False)),
             aws_sigv4_buffered_fallback=None,
         )
 
@@ -1136,7 +1132,6 @@ def _reject_managed_openrouter_request(
     upload = managed_upload.get(flow)
     if upload is None or not callable(flow.request.stream):
         flow.request.stream = False
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     flow.metadata[metadata_keys.FIREWALL_BILLABLE] = False
     flow_metadata.set_firewall_decision(
         flow.metadata, "BLOCK", error="managed_openrouter_request_rejected"
@@ -1226,7 +1221,6 @@ def _authorize_managed_upload(
         classification=classification,
         metadata_snapshot={},
         request_end_stream=False,
-        capture_body=classification.sandbox_info.get("captureNetworkBodies") is True,
         aws_sigv4_buffered_fallback=None,
         managed_policy=managed_openrouter.policy_for_sandbox(classification.sandbox_info),
     )
@@ -1245,7 +1239,6 @@ def _reject_buffered_allowed_request_body(
     """Record and terminate an allowed request rejected by buffered body admission."""
     _start_request_timing(flow)
     prepare_firewall_metadata(flow, classification.firewall_allow, classification.sandbox_info)
-    flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] = True
     flow_metadata.set_firewall_decision(flow.metadata, "ALLOW", error=error)
     log_proxy_entry(
         flow_metadata.proxy_log_path(flow.metadata),
@@ -1420,7 +1413,6 @@ async def _try_firewall_request_stream_from_headers(
     classification: request_classification.FirewallAllow,
     metadata_snapshot: dict[str, object],
     request_end_stream: bool | None,
-    capture_body: bool,
     aws_sigv4_buffered_fallback: request_body_admission.RequestBodyHeaderCheck | None,
     managed_policy: managed_openrouter.PresetPolicy | None = None,
 ) -> None:
@@ -1519,11 +1511,7 @@ async def _try_firewall_request_stream_from_headers(
             request_end_stream=request_end_stream is True,
         )
         if flow.response is None:
-            request_streaming.configure_request_stream(
-                flow,
-                capture_body=capture_body,
-                inspect_body=usage.needs_connector_request_body_inspection(flow),
-            )
+            request_streaming.configure_request_stream(flow)
             if managed_policy is not None:
                 upload = managed_upload.get(flow)
                 if upload is None or not callable(flow.request.stream):
@@ -1810,14 +1798,11 @@ async def request(flow: http.HTTPFlow) -> None:
         # transport ownership until its drain or terminal response boundary.
         if flow.error is not None:
             managed_openrouter.release_from_flow(flow)
-        elif managed_upload.get(flow) is not None:
-            flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
         _release_early_request_preparation(flow)
         return
 
     try:
-        if request_streaming.streamed_request_size(flow) is not None:
-            flow.metadata[metadata_keys.REQUEST_STREAM_COMPLETE] = True
+        request_streaming.finish_request_inspection(flow)
 
         try:
             preparation = custom_http.prepare(flow, registry_path=get_registry_path())
@@ -2015,7 +2000,7 @@ async def request(flow: http.HTTPFlow) -> None:
 
 
 def responseheaders(flow: http.HTTPFlow) -> None:
-    """Install response stream buffering and incremental body parsers."""
+    """Set up response forwarding, byte counts and usage inspection."""
     # Invalidate cached firewall credentials on 401/403 before response headers
     # stream downstream so an immediate client retry (or aborted error body)
     # observes the cleared cache and force-refresh marker.
@@ -2256,14 +2241,16 @@ def _finish_response_handling(
     original_url: str,
     firewall_action: str,
 ) -> Awaitable[None] | None:
-    request_size = http_network_log.request_size(flow)
     client_status = flow.response.status_code if flow.response else 0
     status_code = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS, client_status)
+
+    run_usage.observe_network_auth(flow, status_code)
 
     # [NETWORK_LOG_FIELDS] The Runner combines HTTP rows with its DNS and kmsg rows.
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
     if network_log_path:
+        request_size = http_network_log.request_size(flow)
         response_size = http_network_log.response_size(flow)
         http_network_log.write_entry(
             flow,
@@ -2347,16 +2334,18 @@ async def _finish_error_after_inspection(flow: http.HTTPFlow, *, latency_ms: int
 
 
 def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
+    original_status = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS)
+    run_usage.observe_network_auth(flow, original_status or 0)
+
     run_id = flow_metadata.run_id(flow.metadata)
     network_log_path = flow_metadata.network_log_path(flow.metadata)
     proxy_log_path = flow_metadata.proxy_log_path(flow.metadata)
     original_url = flow.metadata[metadata_keys.ORIGINAL_URL]
     firewall_action = flow_metadata.firewall_action(flow.metadata)
-    request_size = http_network_log.request_size(flow)
     error_msg = project_connection_error_for_log(flow.error.msg if flow.error else "unknown error")
-    original_status = flow.metadata.get(metadata_keys.FIREWALL_ORIGINAL_STATUS)
 
     if network_log_path:
+        request_size = http_network_log.request_size(flow)
         # [NETWORK_LOG_FIELDS] — HTTP error fields.
         http_network_log.write_entry(
             flow,
@@ -2365,7 +2354,7 @@ def _finish_error_handling(flow: http.HTTPFlow, *, latency_ms: int) -> None:
             status_code=original_status or 0,
             latency_ms=latency_ms,
             request_size=request_size,
-            response_size=0,
+            response_size=response_streaming.streamed_response_size(flow) or 0,
             error=error_msg,
         )
 
@@ -2483,12 +2472,12 @@ def tcp_message(flow: tcp.TCPFlow) -> None:
 
 
 def tcp_end(flow: tcp.TCPFlow) -> None:
-    """Log TCP connection details when it closes."""
+    """Finish byte accounting and optionally log the closed connection."""
     tcp_logging.end(flow)
 
 
 def tcp_error(flow: tcp.TCPFlow) -> None:
-    """Log TCP connection errors."""
+    """Finish byte accounting and optionally log the failed connection."""
     tcp_logging.error(flow)
 
 

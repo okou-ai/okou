@@ -66,13 +66,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private const val WORKFLOW_TEST_DATE = "2026-04-01T12:00:00.000Z"
@@ -216,6 +210,27 @@ internal abstract class WorkflowModelTestFixture {
         }
 
         fun openSearch() = act { model.searchVisibilityChanged(true) }
+
+        fun visitChat() {
+            showChat("one")
+            model.showChatAutomations(null)
+        }
+
+        fun awaitFailedChatRefresh() {
+            reopenChatOffline()
+            advance(6_001)
+        }
+
+        fun reopenChatOffline() {
+            showDirectory(false)
+            service.chatRead = { throw networkError() }
+            model.showChatAutomations("one")
+        }
+
+        fun holdManagementReads() {
+            val _ = service.holdDetail()
+            val _ = service.holdRules()
+        }
 
         fun showChat(threadId: String?) = act { model.showChatAutomations(threadId) }
 
@@ -657,12 +672,10 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
         val latest = listOfNotNull(active, after)
         service.chatRead = { latest }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
 
-        // View rule can open a cached detail before either management read finishes.
-        val _ = service.holdDetail()
-        val _ = service.holdRules()
+        // View automation can open a cached detail before either management read finishes.
+        holdManagementReads()
         openWorkflow(tab = WorkflowTab.Automations)
         assertEquals(latest, automations)
         assertEquals(latest, rulesFor())
@@ -672,10 +685,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val expected = listOfNotNull(paused, after)
         assertEquals(expected, automations)
         assertEquals(expected, rulesFor())
-        showDirectory(false)
-
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
+        reopenChatOffline()
         assertEquals(expected, model.chatAutomations.value.rules)
         advance(6_001)
         assertTrue(model.chatAutomations.value.failure is WorkflowReadFailure.Failed)
@@ -687,8 +697,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val active = service.boundRule()
         var server = active
         service.chatRead = { listOf(server) }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
         val rule = openRule(active.copy(workflow = null))
         val receipt = CompletableDeferred<WorkflowAutomation>()
         service.toggle = { _, _ -> receipt.await() }
@@ -724,8 +733,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         model.showChatAutomations(null)
 
         // The old chat was emptied. Only the edited rule has a confirmed new destination.
-        val _ = service.holdDetail()
-        val _ = service.holdRules()
+        holdManagementReads()
         openWorkflow(tab = WorkflowTab.Automations)
         val moved = active.paused().copy(chatThreadId = "two")
         service.toggle = { _, _ -> moved }
@@ -758,10 +766,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val remaining = listOf(rules.last())
         assertEquals(remaining, automations)
         assertEquals(remaining, rulesFor())
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         assertEquals(remaining, model.chatAutomations.value.rules)
     }
 
@@ -775,13 +780,9 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val _ = receipt.completeExceptionally(httpError(404))
         runCurrent()
 
-        val _ = service.holdDetail()
-        val _ = service.holdRules()
+        holdManagementReads()
         act { model.foregroundChanged(true) }
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         assertEquals(listOf(rules.last()), model.chatAutomations.value.rules)
         assertEquals(listOf(rules.first().id to false), service.toggleRequests)
     }
@@ -811,10 +812,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         assertNull(ui.detail)
         assertNull(rulesFor())
         assertTrue(checkNotNull(ui.catalog).isEmpty())
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
     }
 
@@ -905,11 +903,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         val expected = listOf(paused, previous.last())
         assertEquals(expected, automations)
         assertEquals(expected, rulesFor())
-        showDirectory(false)
-
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
         model.showChatAutomations("two")
         assertEquals(
@@ -987,10 +981,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         completeAndRun(refreshed, remaining.map { service.automationItem(it) })
         assertEquals(remaining, rulesFor())
 
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         assertEquals(remaining, model.chatAutomations.value.rules)
     }
 
@@ -1008,10 +999,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         completeAndRun(directory, listOf(service.automationItem(previous)))
 
         assertEquals(listOf(moved), rulesFor())
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
     }
 
@@ -1019,8 +1007,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
     fun pauseDoesNotRenewAFullDetailOrChatRead() = workflowTest {
         val active = service.boundRule()
         service.chatRead = { listOf(active) }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
         val rule = openRule(active.copy(workflow = null))
         advance(590_000)
         service.toggle = { _, _ -> rule.paused() }
@@ -1043,14 +1030,11 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     fun confirmedPauseSurvivesAFailedRefreshWhenReturningFromManagement() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
         val active = openRule(rule.copy(workflow = null))
         service.toggle = { _, _ -> active.paused() }
         toggleAndRun(active)
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
+        reopenChatOffline()
         assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
         advance(6_001)
         assertFalse(checkNotNull(model.chatAutomations.value.rules).single().enabled)
@@ -1084,10 +1068,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         openWorkflow(tab = WorkflowTab.Automations)
         editAndSave(WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC"))))
         assertEquals(added.id, ui.savedRuleId)
-        showDirectory(false)
-
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
+        reopenChatOffline()
         assertEquals(listOf(added), model.chatAutomations.value.rules)
         advance(6_001)
         assertEquals(listOf(added), model.chatAutomations.value.rules)
@@ -1098,8 +1079,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     fun lateDirectoryResultCannotRestoreAGroupRevokedByTheFirstCatalogRead() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
 
         val catalog = service.holdCatalog()
         val directory = service.holdRules()
@@ -1155,8 +1135,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     fun catalogRenameReachesCachedChatsAndOverridesOlderDirectoryNames() = workflowTest {
         val rule = service.boundRule()
         service.chatRead = { listOf(rule) }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
 
         val catalog = service.holdCatalog()
         val directory = service.holdRules()
@@ -1164,11 +1143,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
         val renamed = service.summary.copy(displayName = "Weekly release")
         completeAndRun(catalog, listOf(renamed))
         completeAndRun(directory, listOf(service.automationItem(rule.copy(workflow = null))))
-        showDirectory(false)
-
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
-        advance(6_001)
+        awaitFailedChatRefresh()
         val groups = checkNotNull(model.chatAutomations.value.groups)
         assertEquals(renamed.displayName, groups.keys.single().displayName)
         assertEquals(rule.id, groups.values.single().single().id)
@@ -1177,8 +1152,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     @Test
     fun lateDirectoryCannotAddAnInvisibleWorkflowToAPreviouslyEmptyChat() = workflowTest {
         service.chatRead = { emptyList() }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
 
         val catalog = service.holdCatalog()
         val directory = service.holdRules()
@@ -1195,8 +1169,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     @Test
     fun laterCatalogUpdatesChatHeadingsAndDropsRevokedDirectoryRules() = workflowTest {
         service.chatRead = { emptyList() }
-        showChat("one")
-        model.showChatAutomations(null)
+        visitChat()
 
         val catalog = service.holdCatalog()
         val rule = service.weeklyRule().copy(chatThreadId = "one")
@@ -1257,9 +1230,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
             )
         }
         showDirectory()
-        showDirectory(false)
-        service.chatRead = { throw networkError() }
-        model.showChatAutomations("one")
+        reopenChatOffline()
         assertEquals(listOf(paused, system), model.chatAutomations.value.rules)
         advance(6_001)
         assertEquals(listOf(paused, system), model.chatAutomations.value.rules)
@@ -2628,7 +2599,6 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             service.rulesRead = { throw httpError(401) }
             model.select(null)
             reforeground()
-            assertEquals(1, auth.failures.size)
             assertEquals(401, (auth.failures.single() as? ApiFailure.Http)?.status)
             assertSnapshots(present = false)
             val heldCatalog = service.holdCatalog()

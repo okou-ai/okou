@@ -12,7 +12,7 @@ Signed-out launches open the native Clerk login page. A restored active session
 with a selected workspace opens the native conversation list while access is
 checked. The toolbar uses the bundled workspace logo and shows filter and
 Settings as soon as the selected workspace is identified. The tool shortcuts
-stay in place in the same shell, and a known optional update uses the toolbar.
+stay in place. A dot on Settings indicates a known optional update.
 A restored active session with known permissions for its selected workspace can
 show matching cached conversations and Projects while Clerk verifies access.
 Local filters and Settings are usable during verification. Online confirmation
@@ -448,7 +448,9 @@ explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
-palettes using the pinned Node and pnpm toolchain. CI runs `check.sh --ci-build` and
+palettes using the pinned Node and pnpm toolchain. Only the `release-smoke` and `play-bundle`
+validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
+and local builds keep their default collector. CI runs `check.sh --ci-build` and
 `check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
 analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
 one Gradle invocation.
@@ -652,7 +654,7 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
   `app_name` and shared navigation/dialog/feedback labels) live in `core/ui/src/main/res/` under
   namespace `ai.okou.android.core.ui`. Other modules reference them via
   `import ai.okou.android.core.ui.R as UiR`. Shared `:core:ui` drawables use the `okou_` prefix
-  (`okou_ic_*`, `okou_entry_mark`, `okou_content_empty`, `okou_load_failed`) so flat Android
+  (`okou_ic_*`, `okou_wordmark`) so flat Android
   resource merging cannot collide with third-party AAR drawables (such as `clerk-android-ui`).
 - Shared media viewer/export resources (`okou_ic_*` viewer icons, export/playback strings, and
   `artifact_share_paths.xml`) live in `core/media/src/main/res/` under namespace
@@ -989,10 +991,17 @@ Android CI, capture runs and signed APK builds use the same private R2 bucket
 as Rust sccache. Cache steps use the existing repository variables
 `R2_ACCOUNT_ID`, `R2_USER_STORAGES_BUCKET_NAME` and secrets `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY`. Gradle dependency archives are stored at
-`android-gradle-dependencies/dependencies-v1/<os>-<arch>/<wrapper-hash>.tar.zst`,
+`android-gradle-dependencies/dependencies-v2/<os>-<arch>/<wrapper-hash>.tar.zst`,
 and the bucket expires objects under `android-gradle-dependencies/` after 14
 days via an R2 Object Lifecycle Rule. Gradle resolves additional dependencies
 online when build scripts change.
+
+The archive includes the Wrapper, Maven files and metadata. To speed up Gradle
+initialization it also includes the pinned Gradle version's Kotlin DSL scripts
+and accessors, plus plugin classpath transforms marked with
+`transformed/.gradle-instrumented-classpath.marker`. Check this internal layout
+when upgrading Gradle. Gradle generates missing entries normally. Other
+transforms, incremental state and local task outputs stay out of the archive.
 
 Both APK workflows run `resolve-r2-cache-credentials` outside `production`
 to read the repository settings before the environment overrides them.
@@ -1001,8 +1010,8 @@ outputs. Release Please shares this job with Runner image builds. The
 Android restore step decrypts and masks both keys before starting the cache
 client. Signing and update publication keep their own credentials.
 
-Only instrumentation shard 0 on a successful main push refreshes the Wrapper,
-Maven files and metadata. Publication reuses the restore-time `GRADLE_INPUTS`
+Only instrumentation shard 0 on a successful main push refreshes the archive.
+Publication reuses the restore-time `GRADLE_INPUTS`
 fingerprint passed through `steps.gradle-r2.outputs.inputs`, so generated build
 files (such as `android/.gradle/`) cannot trigger redundant refreshes. It
 validates the archive with the same checks as readers before uploading it with
@@ -1014,7 +1023,12 @@ tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
 unpacks the compatible warm seed and schedules a refresh on main. When a seed is
 at least 7 days old (half of the 14-day lifecycle TTL) or its `LastModified`
 timestamp is unavailable, restore unpacks the warm seed and schedules a refresh
-so active seeds renew before expiration. Restore and publish steps log numeric
+so active seeds renew before expiration. On either refresh path the publishing
+shard restores only the Wrapper and Maven dependencies. Its build regenerates
+initialization outputs so obsolete plugin versions do not accumulate. Other
+readers reuse the initialization outputs if the version directory is absent.
+
+Restore and publish steps log numeric
 per-phase timing diagnostics (`helper_ms` on CI and capture runs, `transfer_ms`,
 `extract_ms`, `archive_ms`, `validate_ms`, `upload_ms`, `total_ms`, `bytes`, and
 `files`) without exposing object URLs, keys or credentials. If no seed exists,
@@ -1049,7 +1063,7 @@ cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
 an ancestor of `main` or the head of a non-Dependabot repository branch
-(unverified/fork targets fall back to pre-target read-only `dependencies-v1` and
+(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
 `node-jni-v1` restores that exit before target code executes, plus a cold managed
 device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
@@ -1115,9 +1129,12 @@ Android CI runs `play-bundle` in parallel with `release-smoke` after the native
 libraries are ready on build configuration changes, update-related changes
 and manual runs.
 
-Play uses `:feature:play-updates`. Settings and the HTTP 426 screen open the
-Google Play listing. Debug and the website APK use `:feature:updates`, which
-owns APK checks, installation and both package installation permissions.
+Play uses `:feature:play-updates` with Google's in-app update API for flexible
+downloads and immediate required updates. The store listing remains available
+when an in-app flow is unavailable. Debug and the website APK use
+`:feature:updates` for discovery, verification, installation and both package
+installation permissions. Both show the installed version, progress and recovery
+actions in the [native update panel](design/features/app-updates.md).
 The bundle check does not verify availability on a Play track. Confirm rollout
 availability separately before raising the shared Android minimum version.
 
@@ -1352,15 +1369,15 @@ release; only its exact GET recovery path bypasses installed-client exclusion.
 The release and `minimumSupportedVersion` use stable `x.y.z` versions, comparing
 each numeric component. APK `versionCode` is internal build/installation metadata
 and is absent from both the public response and the R2 manifest.
-Optional releases appear in the chat-list toolbar and app update settings.
+The App updates row in Settings shows the installed version and update status.
 Required updates own the full-screen recovery flow. Automatic checks run on
 foreground without holding the first native frame and reuse successful discovery
 for 10 minutes, including across process restarts.
 Recoverable checks and downloads get two automatic retries. Each uses the
-delay supplied by `Retry-After`, or three seconds when no delay is supplied. Opening
-details can start a new check after failure when no compatible update is known
-and the server's wait has passed. The retry actions in details and the required
-update screen can advance a scheduled attempt without starting a second job.
+delay supplied by `Retry-After`, or three seconds when no delay is supplied.
+Reopening the panel shows the last result. Users can retry a failed check or
+download in the panel or on the required update screen. Retrying during
+backoff advances the scheduled attempt without starting a second job.
 
 Startup retains and revalidates an eligible pending APK for the current
 installed version. It removes other updater-owned APKs, including the package
@@ -1374,7 +1391,10 @@ during preparation is not queued against a later version or recovery result.
 
 Users initiate credential-free APK downloads inside Okou. The app streams into
 private files and validates byte count, SHA-256, package/version and signer.
-After installation-source authorization, the app stages the verified APK in a
+For an optional update, the user chooses when to continue installation. For a
+required update, the app starts the handoff when the verified package is ready
+and the activity is in the foreground. After installation-source authorization,
+the app stages the verified APK in a
 `PackageInstaller.Session`. A resumed Activity triggers the commit on the I/O
 dispatcher. The app closes the session handle as soon as commit returns and
 listens for the result across Activity lifetimes. Android 12

@@ -114,8 +114,8 @@ pub struct RunCompletion {
 
 /// Choose once for the whole report, including a failed writeback or cancellation.
 /// A failed read of Home capacity cannot authorize an early release.
-/// Eligible Antigravity/Codex failures also defer so Runner Host can apply
-/// host-owned network-log auth classification before `/complete` settles.
+/// Eligible Antigravity and Codex failures also defer so the Runner can use
+/// the proxy's auth decision before reporting `/complete`.
 pub async fn finish_run(
     runtime: &GuestRuntime,
     completion: RunCompletion,

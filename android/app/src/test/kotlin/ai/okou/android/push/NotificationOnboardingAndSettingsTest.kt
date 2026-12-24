@@ -37,11 +37,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -59,7 +55,6 @@ import org.robolectric.annotation.Config
 internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
     @get:Rule override val compose = createEmptyComposeRule()
     @get:Rule val temporary = TemporaryFolder()
-
     private val app: ComposerRootApplication
         get() = ApplicationProvider.getApplicationContext()
 
@@ -131,8 +126,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         return registrar
     }
 
-    private fun waitNode(matcher: SemanticsMatcher) =
-        waitMainIdle(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitNode(matcher: SemanticsMatcher) = waitMainIdle(5_000) { hasAny(matcher) }
 
     private fun withMainActivity(
         onFinally: () -> Unit = {},
@@ -154,8 +148,8 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
 
     private fun typeMessageUntilSendReady(text: String, openNewChat: Boolean = false) {
         if (openNewChat) {
-            waitNode(hasText("New chat"))
-            text("New chat").performClick()
+            waitNode(hasText("New Message"))
+            text("New Message").performClick()
         } else {
             waitNode(hasSetTextAction())
         }
@@ -209,11 +203,10 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
     fun firstAcceptedSendPromptsPostNotificationsAtMostOnceAndNeverOnColdLaunch() {
         val registrar = installPushRegistrar(denyPostNotifications = true)
         withMainActivity { scenario ->
-            waitNode(hasText("New chat"))
+            waitNode(hasText("New Message"))
             // Cold launch must never prompt for POST_NOTIFICATIONS.
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()
-
             // Rejected send must never prompt for POST_NOTIFICATIONS.
             app.fixture.rejectSend = true
             typeMessageUntilSendReady("Rejected message", openNewChat = true)
@@ -227,13 +220,11 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             settleUi()
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()
-
             // First accepted message requests POST_NOTIFICATIONS once.
             app.fixture.rejectSend = false
             tapSend()
             waitMainIdle(5_000) { registrar.permissionPrompted.value }
             val firstPermissionRequest = scenario.awaitPermissionRequested()
-
             // Second accepted send must not re-prompt.
             typeMessageUntilSendReady("Second message")
             tapSend()
@@ -276,12 +267,10 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         withMainActivity { scenario ->
             openSettingsNotifications()
             assertDisplayed("Notifications", "Off")
-
             // First click while unprompted requests POST_NOTIFICATIONS runtime permission.
             text("Notifications").performClick()
             scenario.awaitPermissionRequested()
             assertTrue(registrar.permissionPrompted.value)
-
             // Subsequent click after prompt without rationale opens Android notification settings.
             text("Notifications").performClick()
             scenario.awaitNotificationSettingsOpened()
@@ -289,7 +278,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             assertTrue(
                 nm.getNotificationChannel(PushNotificationRenderer.CHANNEL_ID_CHAT_RUNS) != null,
             )
-
             // Enabling notifications in system settings and resuming refreshes row to On and syncs.
             enabled = true
             shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -297,7 +285,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             scenario.moveToState(Lifecycle.State.RESUMED)
             waitNode(hasText("On"))
             waitMainIdle(5_000) { registrations >= 1 }
-
             // Recreating while Settings is open keeps On on the first frame without blinking Off.
             scenario.recreate()
             text("Notifications").performScrollTo().assertIsDisplayed()
@@ -346,7 +333,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             holdNextCheck.set(true)
             tapSend()
             waitMainIdle(5_000) { firstCheckEntered.isCompleted }
-
             // Stop Activity while isPushAvailable() is suspended: repeatOnLifecycle(STARTED) must
             // cancel the automatic prompt.
             scenario.moveToState(Lifecycle.State.CREATED)
@@ -355,7 +341,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             assertFalse(registrar.permissionPrompted.value)
             assertFalse(runBlocking { registrar.hasPromptedPermission() })
             scenario.assertNoPermissionRequested()
-
             // Returning to foreground and sending another message still shows the one-time prompt.
             scenario.moveToState(Lifecycle.State.RESUMED)
             typeMessageUntilSendReady("Foreground follow-up")
@@ -379,7 +364,6 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             text("Notifications").assertIsDisplayed()
             text("Off").assertIsDisplayed().assertIsEnabled()
             text(explanation).assertDoesNotExist()
-
             // Play Services becomes unavailable before the next click: tapping updates row to
             // disabled Unavailable without launching permission or system settings.
             playServicesAvailable = false

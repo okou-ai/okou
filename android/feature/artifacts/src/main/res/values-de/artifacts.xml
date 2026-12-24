@@ -196,4 +196,10 @@
     <string name="artifact_table_sorted_ascending">Aufsteigend sortiert</string>
     <string name="artifact_table_sorted_descending">Absteigend sortiert</string>
     <string name="artifact_table_not_sorted">Nicht sortiert</string>
+    <string name="artifact_details">Details</string>
+    <string name="artifact_details_kind">Art</string>
+    <string name="artifact_details_created">Erstellt</string>
+    <string name="artifact_details_access">Zugriff</string>
+    <string name="artifact_details_source">Ursprungsunterhaltung</string>
+    <string name="artifact_website_no_cover">Für diese Website ist keine Vorschau verfügbar</string>
 </resources>

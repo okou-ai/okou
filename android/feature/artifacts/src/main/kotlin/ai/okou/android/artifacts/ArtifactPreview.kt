@@ -1,35 +1,39 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
-import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
-import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.chat.ConversationHtmlViewport
-import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
 import ai.okou.android.chat.LocalMarkdownFind
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBanner
+import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyState
+import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
-import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,8 +41,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,15 +49,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -72,46 +75,30 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 
 const val PreviewAspectRatio = 16f / 9f
 
-data class ArtifactReadingPreviewHeader(
-    @DrawableRes val icon: Int,
-    val title: String,
-    val metadata: String,
-    val titleModifier: Modifier = Modifier,
-)
-
 @Composable
 fun ArtifactReadingPreviewFrame(
-    header: ArtifactReadingPreviewHeader?,
     wide: Boolean,
     saveResult: ArtifactSaveResult?,
     sharing: Boolean,
@@ -121,8 +108,6 @@ fun ArtifactReadingPreviewFrame(
     scrollState: ScrollState = rememberScrollState(),
     scrollEnabled: Boolean = true,
     htmlViewport: ConversationHtmlViewport? = null,
-    headerExtra: (@Composable ColumnScope.() -> Unit)? = null,
-    afterHeader: (@Composable ColumnScope.() -> Unit)? = null,
     structured: ArtifactStructuredText? = null,
     active: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -154,49 +139,22 @@ fun ArtifactReadingPreviewFrame(
                         .widthIn(max = 768.dp)
                         .fillMaxWidth()
                         .then(if (scrollEnabled) Modifier.verticalScroll(scrollState) else Modifier)
+                        .pageBottomInset()
                         .padding(
                             start = horizontalInset,
                             end = horizontalInset,
                             top = 16.dp,
-                            bottom = 24.dp,
+                            bottom = 24.dp + LocalViewerCountHeight.current,
                         ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (header != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(painterResource(header.icon), null, Modifier.size(20.dp))
-                                Text(
-                                    header.title,
-                                    Modifier.semantics { heading() }
-                                        .testTag("artifact_preview_title")
-                                        .then(header.titleModifier),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Text(
-                                header.metadata,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.onSurfaceVariant,
-                            )
-                            headerExtra?.invoke(this)
-                        }
-                    }
-                    afterHeader?.invoke(this)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-                }
+                    verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+                    content = content,
+                )
             }
             if (feedback != null || shareSnackbar != null) {
                 ViewerActionFeedbackOverlay(
                     feedback = feedback,
                     snackbar = shareSnackbar,
-                    modifier = Modifier.align(Alignment.BottomCenter),
+                    modifier = Modifier.align(Alignment.BottomCenter).pageBottomInset(),
                 )
             }
         }
@@ -211,12 +169,7 @@ fun ArtifactPreview(
     source: ViewerMediaSource,
     position: ScrollState,
     wide: Boolean,
-    sourceChat: ArtifactSourceChat?,
-    restoreSourceFocus: Boolean,
-    onSourceFocusRestored: () -> Unit,
-    onSource: () -> Unit,
     chrome: ViewerPageChrome,
-    onBrowserLaunchFailure: (() -> Unit)?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
     paging: Boolean = false,
@@ -229,46 +182,12 @@ fun ArtifactPreview(
     onReturnFocusConsumed: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
+    onOpenInBrowser: (() -> Unit)? = null,
     find: PreviewFindController? = null,
     textSelectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
     val preview = source.preview
-    val dates = rememberLocalActivityDates()
-    val context = LocalContext.current
-    val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
-    val sourceFocus = remember { FocusRequester() }
-    val inputMode = LocalInputModeManager.current
-    val titleFocus = remember { FocusRequester() }
-    val browserFocusRequester = remember { FocusRequester() }
-    val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
     val focusActive = active && LocalDestinationInteractive.current
-    val browserFocus =
-        rememberBrowserReturnFocus(
-            enabled = true,
-            hasBrowserUrl = browserUrl != null,
-            observeLifecycle = focusActive,
-            resetKey = preview?.id,
-        )
-    LaunchedWhenInteractive(active, sourceChat?.id, restoreSourceFocus) {
-        if (
-            active &&
-                sourceChat != null &&
-                restoreSourceFocus &&
-                sourceFocus.restoreFocusIfKeyboard(inputMode)
-        ) {
-            onSourceFocusRestored()
-        }
-    }
-    val returnToBrowserAction = browserFocus.shouldRestore(browserUrl != null)
-    LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction) {
-        if (
-            active &&
-                returnToBrowserAction &&
-                browserFocusRequester.restoreFocusIfKeyboard(inputMode)
-        ) {
-            browserFocus.consume()
-        }
-    }
     // Keep a saved offset until the page has a reading range again.
     val atTop by remember(position) { derivedStateOf { position.value == 0 } }
     val scrollEnabled = preview?.content != null || preview?.problem != null || atTop
@@ -286,36 +205,7 @@ fun ArtifactPreview(
                 )
             }
         } else null
-    val header =
-        preview?.item?.let { item ->
-            val kind = stringResource(item.kind.label())
-            val baseMetadata =
-                item.createdAt?.let {
-                    stringResource(UiR.string.okou_metadata, kind, dates.timestamp(it))
-                } ?: kind
-            val metadata =
-                if (preview.access?.previewOnly == true) {
-                    stringResource(
-                        UiR.string.okou_metadata,
-                        baseMetadata,
-                        stringResource(MediaR.string.artifact_preview_only),
-                    )
-                } else baseMetadata
-            val titleModifier =
-                if (documentActions != null) {
-                    Modifier.focusRequester(titleFocus)
-                        .focusProperties { canFocus = focusActive }
-                        .focusable()
-                } else Modifier
-            ArtifactReadingPreviewHeader(
-                icon = item.kind.icon(),
-                title = item.title,
-                metadata = metadata,
-                titleModifier = titleModifier,
-            )
-        }
     ArtifactReadingPreviewFrame(
-        header = header,
         wide = wide,
         saveResult = chrome.saveResult,
         sharing = chrome.sharing,
@@ -333,58 +223,12 @@ fun ArtifactPreview(
         structured = (preview?.content as? ArtifactContent.Text)?.structured,
         active = active,
         htmlViewport = htmlViewport,
-        headerExtra =
-            sourceChat?.let { chat ->
-                {
-                    ArtifactSourceAction(chat, Modifier.focusRequester(sourceFocus), active) {
-                        onSource()
-                    }
-                }
-            },
-        afterHeader =
-            browserUrl?.let { url ->
-                {
-                    OkouActionSurface(
-                        treatment = OkouActionTreatment.Outline,
-                        onClick = {
-                            if (active) {
-                                browserFocus.launch(
-                                    context,
-                                    url,
-                                    onBrowserLaunchFailure,
-                                    authenticatedWebOpener,
-                                    preview?.item?.title.orEmpty(),
-                                )
-                            }
-                        },
-                        modifier =
-                            Modifier.focusRequester(browserFocusRequester)
-                                .focusProperties { if (!active) canFocus = false }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    ) {
-                        FlowRow(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(ButtonDefaults.IconSpacing),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_open_in_new),
-                                null,
-                                Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Text(stringResource(UiR.string.okou_action_open_in_browser))
-                        }
-                    }
-                }
-            },
     ) {
         PreviewContent(
             source = source,
             active = active,
             paging = paging,
-            documentActions =
-                documentActions?.withReplyFallback { titleFocus.restoreFocusIfKeyboard(inputMode) },
+            documentActions = documentActions,
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
             onCopyFeedback = chrome.onFeedback,
@@ -394,53 +238,13 @@ fun ArtifactPreview(
             onReturnFocusConsumed = onReturnFocusConsumed,
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
+            onRetry = chrome.recovery.retry,
+            onOpenInBrowser = onOpenInBrowser,
             find = find,
             textSelectionModifier = textSelectionModifier,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
-        }
-    }
-}
-
-@Composable
-private fun ArtifactSourceAction(
-    source: ArtifactSourceChat,
-    modifier: Modifier,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
-    val label = stringResource(MediaR.string.artifact_view_source)
-    val description = stringResource(UiR.string.okou_metadata, label, name)
-    val accessibility =
-        if (active) Modifier.semantics { contentDescription = description }
-        else Modifier.clearAndSetSemantics { hideFromAccessibility() }
-    ConversationTextAction(
-        onClick,
-        modifier
-            .focusProperties { if (!active) canFocus = false }
-            .testTag("artifact_source_conversation")
-            .then(accessibility),
-        enabled = active,
-        role = Role.Button,
-    ) { color ->
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                name,
-                Modifier.weight(1f, fill = false).clearAndSetSemantics {},
-                style = MaterialTheme.typography.bodyMedium,
-                color = color,
-            )
-            Icon(
-                painterResource(MediaR.drawable.okou_ic_arrow_forward),
-                null,
-                Modifier.size(16.dp),
-                tint = color,
-            )
         }
     }
 }
@@ -470,6 +274,8 @@ private fun PreviewContent(
     onReturnFocusConsumed: () -> Unit,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
+    onRetry: (() -> Unit)?,
+    onOpenInBrowser: (() -> Unit)?,
     find: PreviewFindController?,
     textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
 ) {
@@ -506,6 +312,15 @@ private fun PreviewContent(
         DisablePreviewFind(find)
     }
     when {
+        content is ArtifactContent.WebsiteCover && content.bitmap == null ->
+            Box(surface) {
+                OpenInBrowserStatus(
+                    label = R.string.artifact_website_no_cover,
+                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
+                    onOpenInBrowser = onOpenInBrowser,
+                    focusable = interactiveActive,
+                )
+            }
         content is ArtifactContent.WebsiteCover -> {
             val cover = content.bitmap ?: return
             Image(
@@ -514,6 +329,7 @@ private fun PreviewContent(
                 modifier =
                     Modifier.fillMaxWidth()
                         .aspectRatio(cover.width.toFloat() / cover.height)
+                        .previewPictureFrame()
                         .testTag("artifact_website_cover"),
                 contentScale = ContentScale.Fit,
             )
@@ -539,7 +355,9 @@ private fun PreviewContent(
             Image(
                 remember(content) { content.bitmap.asImageBitmap() },
                 preview.item?.title,
-                surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
+                surface
+                    .aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height)
+                    .previewPictureFrame(),
                 contentScale = ContentScale.Fit,
             )
         content is ArtifactContent.FilePreview && content != ArtifactContent.Unsupported -> {
@@ -579,21 +397,32 @@ private fun PreviewContent(
                     paging = paging,
                     problem = problem,
                     mediaState = mediaState,
+                    onRetry = onRetry,
                     modifier = surface,
+                )
+            }
+        problem == null && content == ArtifactContent.Unsupported && onOpenInBrowser != null ->
+            Box(surface) {
+                OpenInBrowserStatus(
+                    label = MediaR.string.artifact_preview_unsupported,
+                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
+                    onOpenInBrowser = onOpenInBrowser,
+                    focusable = interactiveActive,
                 )
             }
         !checkingLocalAudio && (problem != null || content == ArtifactContent.Unsupported) ->
             Box(surface) {
                 PreviewStatus(
                     problem?.previewLabel() ?: MediaR.string.artifact_preview_unsupported,
+                    icon = preview.item?.kind?.icon() ?: UiR.drawable.okou_ic_description,
                     ratio = preview.item?.kind != ArtifactKind.Audio,
                     onOpenWith =
                         onOpenWith.takeIf {
-                            problem == ArtifactProblem.Unsupported ||
-                                (problem == null && content == ArtifactContent.Unsupported)
+                            problem == ArtifactProblem.Unsupported || problem.canRetry
                         },
                     openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
+                    onRetry = onRetry.takeIf { problem != null && problem.canRetry },
+                    actionsFocusable = interactiveActive,
                 )
             }
         showLoading ->
@@ -607,6 +436,40 @@ private fun PreviewContent(
                     announce = interactiveActive && waited,
                 )
             }
+    }
+}
+
+/** A page on the web that is opened, not drawn, here says so and offers the way on. */
+@Composable
+private fun OpenInBrowserStatus(
+    @StringRes label: Int,
+    @DrawableRes icon: Int,
+    onOpenInBrowser: (() -> Unit)?,
+    focusable: Boolean,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = maxWidth / PreviewAspectRatio),
+            contentAlignment = Alignment.Center,
+        ) {
+            PreviewEmptyState(
+                icon = icon,
+                label = stringResource(label),
+                action =
+                    onOpenInBrowser?.let { open ->
+                        {
+                            PreviewOutlineButton(
+                                label = stringResource(UiR.string.okou_action_open_in_browser),
+                                onClick = { if (focusable) open() },
+                                modifier =
+                                    Modifier.focusProperties { if (!focusable) canFocus = false }
+                                        .testTag("artifact_website_open_button"),
+                                icon = UiR.drawable.okou_ic_open_in_new,
+                            )
+                        }
+                    },
+            )
+        }
     }
 }
 
@@ -664,12 +527,21 @@ fun FilePreviewBody(
         content.allowsExternalOpen() &&
             content != ArtifactContent.ZipEmpty &&
             content != ArtifactContent.SqliteEmpty
+    val icon =
+        when (content) {
+            ArtifactContent.SqliteEmpty,
+            ArtifactContent.SqliteOversized,
+            ArtifactContent.SqliteInvalid -> UiR.drawable.okou_ic_database
+            ArtifactContent.Unsupported -> UiR.drawable.okou_ic_description
+            else -> UiR.drawable.okou_ic_folder_zip
+        }
     Box(modifier) {
         PreviewStatus(
             status,
+            icon = icon,
             onOpenWith = onOpenWith.takeIf { allowOpen },
             openWithEnabled = openWithEnabled,
-            openWithFocusable = active && LocalDestinationInteractive.current,
+            actionsFocusable = active && LocalDestinationInteractive.current,
         )
     }
 }
@@ -771,11 +643,9 @@ fun ArtifactTextPreviewBody(
         content(modifier)
     } else {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(
+            PreviewStatusBanner(
                 text = artifactTextTruncationNotice(truncation, canExport),
-                modifier = Modifier.fillMaxWidth().testTag("artifact_text_truncation_notice"),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textModifier = Modifier.testTag("artifact_text_truncation_notice"),
             )
             content(Modifier.fillMaxWidth())
         }
@@ -880,7 +750,95 @@ fun PreviewLoading(
                 }
                 .testTag("artifact_preview_loading")
         } else Modifier
-    OkouSkeletonBlock(modifier.then(accessibility))
+    // iOS `OkouPictureLoading`: content of an unknown shape waits on the neutral hover ground,
+    // with the skeleton shimmer crossing it.
+    val okou = LocalOkouColors.current
+    Spacer(
+        modifier
+            .clip(RoundedCornerShape(OkouRadius.small))
+            .background(okou.fillHover)
+            .okouShimmer(okou.tokens.background)
+            .then(accessibility),
+    )
+}
+
+/**
+ * A cover or picture in the reading column, framed as iOS `OkouResultCard` frames its cover: the
+ * chat card corner and a hairline over the neutral ground, so a white page never melts into the
+ * white page around it.
+ */
+@Composable
+private fun Modifier.previewPictureFrame(): Modifier {
+    val shape = MaterialTheme.shapes.medium
+    return clip(shape)
+        .background(LocalOkouColors.current.fillHover)
+        .border(OkouSpace.hairline, MaterialTheme.colorScheme.outlineVariant, shape)
+}
+
+/** iOS `OkouBanner` in its `.status` tone: a status line in the reading flow. */
+@Composable
+internal fun PreviewStatusBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+    textModifier: Modifier = Modifier,
+) {
+    OkouBanner(
+        message = text,
+        icon = MediaR.drawable.okou_ic_info,
+        modifier = modifier.fillMaxWidth(),
+        textModifier = textModifier,
+    )
+}
+
+/**
+ * The outline action of an empty state or a reading page: [OkouActionButton]'s compact outline (iOS
+ * `OkouButtonStyle(isPrimary: false, isCompact: true)`), with an optional 16 dp glyph.
+ */
+@Composable
+internal fun PreviewOutlineButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    @DrawableRes icon: Int? = null,
+) {
+    OkouActionButton(
+        label = label,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        treatment = OkouActionTreatment.Outline,
+        isCompact = true,
+        isCapsule = false,
+        leadingIcon =
+            icon?.let { glyph ->
+                {
+                    Icon(
+                        painterResource(glyph),
+                        contentDescription = null,
+                        modifier = Modifier.size(OkouIconSize.inline),
+                    )
+                }
+            },
+    )
+}
+
+/** iOS `OkouEmptyState` for a preview that cannot show its content. Never red. */
+@Composable
+internal fun PreviewEmptyState(
+    @DrawableRes icon: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+    announce: Boolean = true,
+    action: (@Composable () -> Unit)? = null,
+) {
+    OkouEmptyState(
+        title = label,
+        icon = icon,
+        modifier = modifier,
+        announce = announce,
+        actions = action?.let { content -> { content() } },
+    )
 }
 
 @Composable
@@ -889,52 +847,33 @@ fun PreviewStatus(
     ratio: Boolean = true,
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
-    openWithFocusable: Boolean = true,
+    onRetry: (() -> Unit)? = null,
+    actionsFocusable: Boolean = true,
+    @DrawableRes icon: Int = UiR.drawable.okou_ic_description,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val height = if (ratio) maxWidth / PreviewAspectRatio else AudioPreviewHeight
-        val inset = if (maxWidth >= 600.dp) 32.dp else 16.dp
+        // The empty state carries iOS's own 24dp padding.
         Box(
-            Modifier.fillMaxWidth().heightIn(min = height).padding(inset),
+            Modifier.fillMaxWidth().heightIn(min = height),
             contentAlignment = Alignment.Center,
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    stringResource(label),
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (onOpenWith != null) {
-                    OkouActionSurface(
-                        treatment = OkouActionTreatment.Outline,
-                        onClick = { if (openWithFocusable) onOpenWith() },
-                        enabled = openWithEnabled,
-                        modifier =
-                            Modifier.focusProperties { if (!openWithFocusable) canFocus = false }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .testTag("artifact_open_with_button"),
-                        contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    ) {
-                        FlowRow(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(ButtonDefaults.IconSpacing),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_open_in_new),
-                                null,
-                                Modifier.size(ButtonDefaults.IconSize),
+            PreviewEmptyState(
+                icon = icon,
+                label = stringResource(label),
+                action =
+                    if (onRetry == null && onOpenWith == null) null
+                    else {
+                        {
+                            ViewerRecoveryActions(
+                                retry = onRetry,
+                                openWith = onOpenWith,
+                                openWithEnabled = openWithEnabled,
+                                focusable = actionsFocusable,
                             )
-                            Text(stringResource(MediaR.string.artifact_open_with))
                         }
-                    }
-                }
-            }
+                    },
+            )
         }
     }
 }
@@ -947,6 +886,7 @@ fun AudioMediaPreview(
     problem: ArtifactProblem?,
     mediaState: ArtifactPreviewMediaState?,
     modifier: Modifier,
+    onRetry: (() -> Unit)? = null,
 ) {
     val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
     val localFile: Any? =
@@ -970,7 +910,20 @@ fun AudioMediaPreview(
         (content != null && failedRead === content) || (content == null && failedWithoutRemote)
     Box(modifier) {
         if (failed) {
-            PreviewStatus(MediaR.string.artifact_preview_unavailable, ratio = false)
+            PreviewStatus(
+                MediaR.string.artifact_preview_unavailable,
+                ratio = false,
+                onRetry =
+                    onRetry?.let { readAgain ->
+                        {
+                            failedRead = null
+                            failedWithoutRemote = false
+                            readAgain()
+                        }
+                    },
+                actionsFocusable = active && LocalDestinationInteractive.current,
+                icon = UiR.drawable.okou_ic_audio_file,
+            )
         } else {
             AudioArtifactPreview(
                 source = source,

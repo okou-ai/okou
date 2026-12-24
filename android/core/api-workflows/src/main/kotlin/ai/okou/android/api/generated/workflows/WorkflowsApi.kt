@@ -88,6 +88,21 @@ interface WorkflowsApi {
         @Path("sessionId") `pathSessionId`: String,
     ): Response<ImportedSkills>
 
+    @GET("/api/chat-threads/{threadId}/events/{sourceEventId}/gmail-trigger")
+    suspend fun `reviewGmailTrigger`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("sourceEventId") `pathSourceEventId`: String,
+    ): Response<GmailTriggerReview>
+
+    @POST("/api/chat-threads/{threadId}/events/{sourceEventId}/gmail-trigger")
+    suspend fun `confirmGmailTrigger`(
+        @Header("Authorization") token: String,
+        @Path("threadId") `pathThreadId`: String,
+        @Path("sourceEventId") `pathSourceEventId`: String,
+        @Body body: GmailTriggerConfirmation,
+    ): Response<GmailTriggerReceipt>
+
     @GET("/api/chat-threads/{threadId}/workflow-automations")
     suspend fun `chatWorkflowAutomations`(
         @Header("Authorization") token: String,

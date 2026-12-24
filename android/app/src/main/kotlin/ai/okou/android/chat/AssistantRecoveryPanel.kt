@@ -7,17 +7,22 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardDetails
+import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetOutcome
 import ai.okou.android.settings.modelAccountQuotaLabel
+import ai.okou.android.settings.modelAccountRemainingLabel
 import ai.okou.android.settings.quotas
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -128,6 +133,7 @@ fun AssistantRecoveryPanel(
             ConversationActionButtons {
                 OkouActionButton(
                     label = stringResource(destination.first),
+                    treatment = OkouActionTreatment.Outline,
                     onClick = {
                         if (isCurrentFailure()) destination.second()
                     },
@@ -170,6 +176,7 @@ fun AssistantRecoveryPanel(
                 OkouActionButton(
                     label = stringResource(R.string.recovery_open_model_accounts),
                     onClick = { if (isCurrentFailure()) openModelAccounts(openFocused) },
+                    treatment = OkouActionTreatment.Outline,
                     modifier =
                         Modifier.focusRequester(openFocus).onFocusChanged {
                             openFocused = it.isFocused
@@ -285,6 +292,7 @@ fun AssistantRecoveryPanel(
                     label = stringResource(R.string.recovery_change_model),
                     onClick = changeModel,
                     enabled = recoveryEnabled,
+                    treatment = OkouActionTreatment.Outline,
                 )
             }
         }
@@ -331,34 +339,33 @@ fun AssistantRecoveryPanel(
             if (showInlineActions)
                 ConversationActionButtons {
                     val workingLabel = stringResource(R.string.recovery_working)
+                    if (data.classification.canChangeModel && changeModel != null) {
+                        OkouActionButton(
+                            label = stringResource(R.string.recovery_change_model),
+                            onClick = changeModel,
+                            enabled = recoveryEnabled,
+                            treatment = OkouActionTreatment.Outline,
+                        )
+                    }
                     if (data.canSend) {
-                        val primaryLabel =
+                        val retryLabel =
                             stringResource(
                                 when (data.classification.kind) {
-                                    FailureKind.Retryable,
-                                    FailureKind.Capacity,
-                                    FailureKind.Unavailable -> R.string.recovery_retry
-                                    else -> UiR.string.conversation_action_continue
+                                    FailureKind.Timeout,
+                                    FailureKind.Autonomy,
+                                    FailureKind.OutputLimit ->
+                                        UiR.string.conversation_action_continue
+                                    else -> UiR.string.okou_retry
                                 },
                             )
                         val preparing = recoveryProgress == RecoveryOperationPhase.Preparing
                         OkouActionButton(
-                            label = if (preparing) workingLabel else primaryLabel,
+                            label = if (preparing) workingLabel else retryLabel,
                             onClick = { composer.recover(target, data.selection.failureId) },
                             enabled = recoveryEnabled,
-                            layoutLabels = listOf(primaryLabel, workingLabel),
+                            treatment = OkouActionTreatment.Outline,
+                            layoutLabels = listOf(retryLabel, workingLabel),
                             pending = preparing,
-                        )
-                    }
-                    if (data.classification.canChangeModel && changeModel != null) {
-                        val label = stringResource(R.string.recovery_change_model)
-                        OkouActionButton(
-                            label = label,
-                            onClick = changeModel,
-                            enabled = recoveryEnabled,
-                            treatment =
-                                if (data.canSend) OkouActionTreatment.Outline
-                                else OkouActionTreatment.Primary,
                         )
                     }
                     if (data.resetAccount != null && !confirmedReset || unknownReset) {
@@ -434,7 +441,7 @@ internal fun recoveryResetEligible(
     return !unknownReset && !confirmedReset
 }
 
-private data class RecoveryFact(val label: String, val value: String)
+internal data class RecoveryFact(val label: String, val value: String)
 
 @Composable
 internal fun RecoveryInformation(data: FailureRecoveryData) {
@@ -469,21 +476,17 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 }
 
 @Composable
-internal fun CodexResetInformation(account: ModelAccountSubscription) {
+internal fun codexResetFacts(account: ModelAccountSubscription): List<RecoveryFact> {
     val locale = LocalConfiguration.current.locales[0]
-    val percent =
-        remember(locale) {
-            NumberFormat.getPercentInstance(locale).apply { maximumFractionDigits = 1 }
-        }
     val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val quotas = remember(account) { account.quotas() }
-    val facts = buildList {
+    return buildList {
         account.visibleLabel()?.let {
             add(RecoveryFact(stringResource(R.string.recovery_account), it))
         }
         for (quota in quotas) {
             quota.remaining?.let {
-                add(RecoveryFact(modelAccountQuotaLabel(quota), percent.format(it / 100)))
+                add(RecoveryFact(modelAccountQuotaLabel(quota), modelAccountRemainingLabel(it)))
             }
         }
         recoveryDate(account.subscriptionNextResetAt)?.let {
@@ -498,7 +501,6 @@ internal fun CodexResetInformation(account: ModelAccountSubscription) {
             )
         }
     }
-    RecoveryFacts(facts)
 }
 
 @Composable
@@ -523,7 +525,12 @@ private fun RecoveryFacts(facts: List<RecoveryFact>) {
 @Composable
 internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Unit = {}) {
     val copy = assistantRunFailureCopy(reason)
-    FailureFeedbackCard(copy.title, description = copy.description, content = content)
+    FailureFeedbackCard(
+        copy.title,
+        description = copy.description,
+        resumes = remember(reason) { classifyRunFailure(reason).resumes },
+        content = content,
+    )
 }
 
 @Composable
@@ -533,16 +540,19 @@ internal fun FailureFeedbackCard(
     @StringRes description: Int? = null,
     testTag: String = "conversation_failure_card",
     titleText: String? = null,
+    resumes: Boolean = false,
     content: @Composable () -> Unit = {},
 ) {
-    ConversationActionCard(
-        title = title,
-        modifier = modifier,
-        description = description,
-        testTag = testTag,
-        titleText = titleText,
-        content = content,
-    )
+    val icon = if (resumes) UiR.drawable.okou_ic_schedule else UiR.drawable.okou_ic_circle_alert
+    val heading = titleText ?: title?.let { stringResource(it) }
+    val details: @Composable ColumnScope.() -> Unit = {
+        if (description != null) Text(stringResource(description))
+    }
+    ConversationActionCard(title = null, modifier = modifier, testTag = testTag) {
+        if (heading != null) ChatCardHeader(heading, icon, details = details)
+        else ChatCardDetails(details)
+        content()
+    }
 }
 
 @Composable
@@ -553,6 +563,7 @@ private fun RecoveryFirstReadState(read: FailureRecoveryState) {
             "assistant_recovery_skeleton",
             R.string.recovery_loading,
             topPadding = 8.dp,
+            lineStyle = MaterialTheme.typography.bodyLarge,
         )
     }
     if (read.phase == ChatReadPhase.Failed && read.data == null) {

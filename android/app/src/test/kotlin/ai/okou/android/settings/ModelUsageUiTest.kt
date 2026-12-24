@@ -123,8 +123,8 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         app.fixture.enabledFeatureSwitches = emptyList()
         recreate()
         openSettings()
-        awaitText("Model accounts")
-        text("Model usage").assertDoesNotExist()
+        awaitText("Subscriptions")
+        assertMissing("Model usage")
         assertTrue(app.fixture.modelUsageReads.isEmpty())
     }
 
@@ -133,10 +133,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         compose.withKeyboardInput {
             openModelUsage(keyboard = true)
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
-            text("Total tokens").assertIsDisplayed()
-            text("170K").assertIsDisplayed()
-            text("Cache hit rate").assertIsDisplayed()
-            text("65.5%").assertIsDisplayed()
+            assertDisplayed("Total tokens", "170K", "Cache hit rate", "65.5%")
             text("Claude Sonnet 4").performScrollTo().assertIsDisplayed()
             text("GPT-5.4").performScrollTo().assertIsDisplayed()
 
@@ -155,7 +152,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         openUsageDuringTimezoneSave { throw httpError(400, "BAD_REQUEST") }
 
         awaitText(app.getString(SettingsR.string.settings_timezone_save_failed))
-        text("170K").assertIsDisplayed()
+        assertDisplayed("170K")
         assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
     }
 
@@ -190,8 +187,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         completeOnExit(release) {
             openModelUsage {
                 val row = hasText("Time zone") and isEnabled()
-                waitExists(row)
-                node(row).performScrollTo().performClick()
+                awaitMatch(row).performScrollTo().performClick()
                 node(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
                 val losAngeles = hasText("Los Angeles", substring = true)
                 node(losAngeles and isSelectable()).performClick()
@@ -221,13 +217,13 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             chart.performKeyInput { pressKey(Key.DirectionRight) }
 
             awaitText("09:00", timeoutMillis = 5_000)
-            text("90K tokens", substring = true).assertIsDisplayed()
+            partialText("90K tokens").assertIsDisplayed()
 
             // Closing the detail strip via keyboard returns focus to the chart.
             val close = desc("Close")
             close.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             close.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            text("09:00").assertDoesNotExist()
+            assertMissing("09:00")
             desc("Today: 170K tokens").assertIsFocused()
 
             // Escape while focused inside the detail strip also dismisses and returns focus to the
@@ -239,7 +235,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             val closeAgain = desc("Close")
             closeAgain.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             closeAgain.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-            text("09:00").assertDoesNotExist()
+            assertMissing("09:00")
             desc("Today: 170K tokens").assertIsFocused()
 
             val claudeRow = text("Claude Sonnet 4").performScrollTo()
@@ -254,7 +250,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         app.fixture.modelUsageStatus = 404
         text("Yesterday").performScrollTo().performClick()
         awaitText("Default model")
-        text("Model usage").assertDoesNotExist()
+        assertMissing("Model usage")
     }
 
     @Test
@@ -263,7 +259,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         openModelUsage()
         text("Billing period").performScrollTo().performClick()
         awaitText("No active billing period for subscription token usage.")
-        text("By model").assertDoesNotExist()
+        assertMissing("By model")
     }
 
     @Test
@@ -287,7 +283,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     fun creditBalanceAndUsageOpenFromOverviewAndMemberBalancesReturnsToBalance() {
         openSettings()
         awaitText("Credit balance")
-        text("Credit usage").assertIsDisplayed()
+        assertDisplayed("Credit usage")
 
         // Open Credit balance -> verify read-only cards and Member balances child route.
         text("Credit balance").performClick()
@@ -298,10 +294,10 @@ internal class ModelUsageUiTest : MainActivityFixture() {
 
         text("Member balances").performScrollTo().performClick()
         awaitText("Alex Chen", substring = true)
-        text("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
+        partialText("Sam Patel").performScrollTo().assertIsDisplayed()
         text("No active usage pack credits").performScrollTo().assertIsDisplayed()
         text("Credit additions (1)").performScrollTo().performClick()
-        text("+800", substring = true).performScrollTo().assertIsDisplayed()
+        partialText("+800").performScrollTo().assertIsDisplayed()
         assertSingleTimeFormatReceiver()
 
         // Back from Member balances returns to Credit balance.
@@ -310,13 +306,12 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         awaitText("2,400", substring = true)
 
         back()
-        awaitText("Credit usage")
-        text("Credit usage").performClick()
+        awaitLabel("Credit usage").performClick()
         awaitText("Quarterly forecast", substring = true)
-        text("Team usage").assertIsDisplayed()
+        assertDisplayed("Team usage")
         back()
         awaitText("Credit balance")
-        text("Credit usage").assertIsDisplayed()
+        assertDisplayed("Credit usage")
     }
 
     private fun assertSingleTimeFormatReceiver(): Unit = compose.runOnIdle {
@@ -334,13 +329,12 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         waitTag("chat_$CHAT_PERSONAL")
         compose.openChatListSettings()
-        awaitText("Credit balance")
-        text("Credit balance").performClick()
+        awaitLabel("Credit balance").performClick()
         awaitText("860", substring = true)
         awaitText("2,400", substring = true)
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
         compose.waitForIdle()
-        text("Member balances").assertDoesNotExist()
+        assertMissing("Member balances")
         back()
         awaitText("Credit usage")
 
@@ -350,27 +344,23 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         text("Credit usage").performClick()
         awaitText("Deleted sprint", substring = true)
-        text("Deleted sprint", substring = true).performScrollTo().performClick()
-        awaitText("Open chat")
-        text("Open chat").performClick()
+        partialText("Deleted sprint").performScrollTo().performClick()
+        awaitLabel("Open chat").performClick()
         awaitText("This conversation was deleted or is unavailable.")
 
         // Verify accessible thread closes Settings into the conversation.
-        text("Quarterly forecast", substring = true).performScrollTo().performClick()
-        awaitText("Open chat")
-        text("Open chat").performClick()
+        partialText("Quarterly forecast").performScrollTo().performClick()
+        awaitLabel("Open chat").performClick()
         awaitText("Personal chat")
     }
 
     @Test
     fun adminRevocationExitsMemberBalancesBackToCreditBalance() {
         openSettings()
-        awaitText("Credit balance")
-        text("Credit balance").performClick()
+        awaitLabel("Credit balance").performClick()
         awaitText("860", substring = true)
         awaitText("2,400", substring = true)
-        awaitText("Member balances")
-        text("Member balances").performScrollTo().performClick()
+        awaitLabel("Member balances").performScrollTo().performClick()
         awaitText("Alex Chen", substring = true)
 
         // Revoke admin access and trigger foreground refresh via activity recreation.
@@ -387,13 +377,11 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             section = "Credit usage",
             open = {
                 openSettings()
-                awaitText("Credit usage")
-                text("Credit usage").performClick()
+                awaitLabel("Credit usage").performClick()
                 awaitText("Quarterly forecast", substring = true)
             },
             selectLast7Days = {
-                text("Last 7 days").performClick()
-                compose.waitForIdle()
+                text("Last 7 days").clickAndSettle()
             },
             awaitRecreated = { awaitText("Quarterly forecast", substring = true) },
             overviewAnchor = "Credit usage",
@@ -421,8 +409,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         awaitText(overviewAnchor)
         back()
         openSettings()
-        awaitText(section)
-        text(section).performScrollTo().performClick()
+        awaitLabel(section).performScrollTo().performClick()
         awaitReopened()
         text("Today").assertIsSelected()
     }

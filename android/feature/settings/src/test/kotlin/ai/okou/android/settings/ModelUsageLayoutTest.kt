@@ -102,7 +102,6 @@ internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
                 workspaceName = "Acme",
                 state =
                     ModelUsageState(
-                        selectedRange = ModelUsageRange.Today,
                         timezone = "UTC",
                         data = SettingsRead(usage),
                     ),

@@ -16,15 +16,14 @@ import {
   DialogTitle,
 } from "@okouai/ui";
 import { assistantName$ } from "../../signals/branding.ts";
-import { detachedNavigateTo$ } from "../../signals/route.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import {
   getStartedQuests$,
   questIntroKey$,
   questIntroLastKey$,
   setQuestIntroKey$,
+  startQuestWorkflow$,
 } from "../../signals/okou-page/get-started.ts";
 import type { PlatformConnectorCatalogConnectItem } from "../../signals/connector-domain.ts";
 import {
@@ -189,11 +188,7 @@ function IntroLink({
         buttonVariants({ variant: "link" }),
         "px-0 text-muted-foreground hover:text-foreground sm:mr-auto",
       )}
-      onClick={(event) => {
-        if (shouldHandleLinkClick(event)) {
-          onClose();
-        }
-      }}
+      beforeNavigate={onClose}
       data-testid="quest-intro-confirm"
     >
       {children}
@@ -370,7 +365,7 @@ function InviteIntro({
 function WorkflowIntro({ onClose, reward }: IntroProps) {
   const { t } = useTranslation();
   const assistantName = useGet(assistantName$);
-  const navigate = useSet(detachedNavigateTo$);
+  const startWorkflow = useSet(startQuestWorkflow$);
   const copy = t(
     ($) => {
       return $.chat.taskChips.workflows.items;
@@ -405,12 +400,7 @@ function WorkflowIntro({ onClose, reward }: IntroProps) {
     >
       <QuestWorkflowPicker
         onSelect={(item) => {
-          const searchParams = new URLSearchParams();
-          searchParams.set("prompt", copy[item.id].prompt);
-          // The composer picks the prompt up on arrival, so the user lands in a
-          // chat that is already filled in rather than on an empty page.
-          navigate(ROUTES.home, { searchParams });
-          onClose();
+          startWorkflow(copy[item.id].prompt);
         }}
       />
     </IntroLayout>
@@ -438,10 +428,6 @@ export function GetStartedQuestIntroDialog({
   const close = () => {
     setOpenKey(null);
   };
-  const confirmInvite = () => {
-    onInvite();
-    close();
-  };
   // The dialog stays mounted and closed rather than appearing already open:
   // a popup that is born open never runs its enter transition, so its portal
   // has nothing to show.
@@ -467,7 +453,7 @@ export function GetStartedQuestIntroDialog({
             <QuestIntroContent
               introducedKey={introducedKey}
               close={close}
-              confirmInvite={confirmInvite}
+              confirmInvite={onInvite}
             />
           )}
         </DialogContent>

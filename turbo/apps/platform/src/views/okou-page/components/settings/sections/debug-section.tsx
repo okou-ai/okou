@@ -1,15 +1,9 @@
-import { Field } from "@base-ui/react/field";
 import { DEBUG_RUN_DURATIONS } from "@okouai/api-contracts/validators/user-preferences";
 import { Button } from "@okouai/ui/components/ui/button";
-import { Switch } from "@okouai/ui/components/ui/switch";
-import { useGet, useLastResolved, useLoadable } from "ccstate-react";
+import { useGet, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Bug, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import {
-  captureNetworkBodiesRemaining$,
-  updateCaptureNetworkBodies$,
-} from "../../../../../signals/okou-page/settings/debug-network-capture.ts";
 import { displayExactDateTimeFormat$ } from "../../../../../signals/locale-formatters.ts";
 import {
   updateUserPreference$,
@@ -23,8 +17,6 @@ import { ConnectorCatalogReleaseBlock } from "../connector-catalog-release-block
 import { OpenrouterPresetSettings } from "../openrouter-preset-settings.tsx";
 import { IndexedDbDiagnosticsBlock } from "../indexeddb-diagnostics-block.tsx";
 import { WelcomeThreadCard } from "../welcome-thread-card.tsx";
-
-const CAPTURE_RUN_COUNT = 3;
 
 function DebugRunBlock() {
   const { t } = useTranslation();
@@ -106,64 +98,6 @@ function DebugRunBlock() {
   );
 }
 
-function CaptureNetworkBodiesBlock() {
-  const { t } = useTranslation();
-  const remainingLoadable = useLoadable(captureNetworkBodiesRemaining$);
-  const remaining =
-    remainingLoadable.state === "hasData" ? remainingLoadable.data : 0;
-  const [captureLoadable, updateCapture] = useLoadableSet(
-    updateCaptureNetworkBodies$,
-  );
-  const saving = captureLoadable.state === "loading";
-  const pageSignal = useGet(pageSignal$);
-  const enabled = remaining > 0;
-
-  const handleToggle = (checked: boolean) => {
-    detach(
-      updateCapture(checked ? CAPTURE_RUN_COUNT : 0, pageSignal),
-      Reason.DomCallback,
-    );
-  };
-
-  return (
-    <div className="flex flex-col gap-3">
-      <Field.Root className="flex items-center gap-4 bg-card p-4 rounded-xl border border-surface-border">
-        <div className="shrink-0">
-          <div className="flex h-7 w-7 items-center justify-center">
-            <Bug size={22} className="text-muted-foreground" />
-          </div>
-        </div>
-        <div className="flex flex-1 flex-col gap-1 min-w-0">
-          <Field.Label className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.settings.preferences.debug.capture.title;
-            })}
-          </Field.Label>
-          <Field.Description className="text-sm text-muted-foreground">
-            {enabled
-              ? t(
-                  ($) => {
-                    return $.settings.preferences.debug.capture.enabled;
-                  },
-                  {
-                    count: remaining,
-                  },
-                )
-              : t(($) => {
-                  return $.settings.preferences.debug.capture.disabled;
-                })}
-          </Field.Description>
-        </div>
-        <Switch
-          checked={enabled}
-          onCheckedChange={handleToggle}
-          disabled={saving}
-        />
-      </Field.Root>
-    </div>
-  );
-}
-
 export function DebugSection() {
   return (
     <div className="flex flex-col gap-6">
@@ -173,7 +107,6 @@ export function DebugSection() {
       <WelcomeThreadCard />
       <IndexedDbDiagnosticsBlock />
       <DebugRunBlock />
-      <CaptureNetworkBodiesBlock />
     </div>
   );
 }

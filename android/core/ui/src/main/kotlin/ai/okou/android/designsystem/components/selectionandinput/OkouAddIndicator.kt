@@ -6,8 +6,7 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
-import ai.okou.android.designsystem.foundations.OkouSpace
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,10 +18,10 @@ import androidx.compose.ui.res.painterResource
 
 /**
  * iOS `OkouAddIndicator`, ported (Material has no counterpart): the trailing control on a catalog
- * card as the web draws it. "+" in a 32 dp outlined square (8 dp corner, `control-border` hairline)
- * adds straight from the list without opening the item, a 16 dp glyph in supporting text; once
- * added it is the row chevron ([OkouRowChevron]) and the whole card opens the item. Both are
- * centred in the 48 dp touch target. The card owns the click and the accessible name.
+ * card as the web draws it. "+" in a 32 dp tonal square (8 dp corner) adds straight from the list
+ * without opening the item, a 16 dp glyph in supporting text; once added it is the row chevron
+ * ([OkouRowChevron]) and the whole card opens the item. Both are centred in the 48 dp touch target.
+ * The card owns the click and the accessible name.
  */
 @Composable
 fun OkouAddIndicator(isAdded: Boolean, modifier: Modifier = Modifier) {
@@ -33,8 +32,7 @@ fun OkouAddIndicator(isAdded: Boolean, modifier: Modifier = Modifier) {
             val okou = LocalOkouColors.current
             val shape = RoundedCornerShape(OkouRadius.small)
             Box(
-                Modifier.size(OkouControl.addControl)
-                    .border(OkouSpace.hairline, okou.tokens.controlBorder, shape),
+                Modifier.size(OkouControl.addControl).background(okou.tonalFill, shape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

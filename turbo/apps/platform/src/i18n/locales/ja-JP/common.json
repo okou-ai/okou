@@ -1177,12 +1177,10 @@
       "starting": "開始中…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} が作業中",
       "handBack": "操作を戻す",
       "handBackMessage": "ブラウザでの操作が終わりました。続けてください。",
       "memberInControl": "あなたが操作中",
-      "takeOver": "操作を代わる",
-      "takeOverMessage": "ブラウザの操作を引き継ぎました。お返しするまで使わないでください。"
+      "takeOver": "操作を代わる"
     },
     "reclaimHint_one": "パネル表示中は保持し、{{formattedCount}} 分間操作がないと解放します。",
     "reclaimHint_other": "パネル表示中は保持し、{{formattedCount}} 分間操作がないと解放します。",
@@ -1974,6 +1972,7 @@
         "sample": "新郎新婦にメッセージを残し、挙式日入りの写真を保存できる結婚式用フォトブースを作ってください。",
         "title": "クリスマスフォトブース"
       },
+      "cardPrompt": "このクリスマスデザインをアレンジしてください。作成する前に、変更したい点を聞いてください。{{url}}",
       "cards": "カードを作る",
       "fill": "例を入力",
       "fireworks": {
@@ -2369,13 +2368,13 @@
       "done": {
         "allDone": "すべて完了 — {{time}}",
         "default": "完了",
-        "delivered": "{{time}} に配信",
-        "doneAndDusted": "完了し、埃を払いました — {{time}}",
-        "finished": "{{time}} に終了しました。ご対応ください",
-        "missionComplete": "ミッション完了、{{time}}",
-        "signedOff": "{{time}} でサインオフされました",
-        "wrap": "これで終わりです — {{time}}",
-        "wrappedUp": "{{time}} で終了"
+        "delivered": "お届けしました — {{time}}",
+        "doneAndDusted": "すべて片付きました — {{time}}",
+        "finished": "完了です。またどうぞ — {{time}}",
+        "missionComplete": "ミッション完了 — {{time}}",
+        "signedOff": "作業を終えました — {{time}}",
+        "wrap": "これで完了です — {{time}}",
+        "wrappedUp": "作業完了 — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}}時間{{minutes}}分",
@@ -2401,19 +2400,20 @@
       "keepGoing": "続ける",
       "keepGoingAt": "続ける · {{timestamp}}",
       "modelChangedTo": "モデルを{{model}}に変更しました",
-      "modelWorkedFor": "{{model}} の作業時間は {{duration}}",
+      "modelWorkedFor": "{{model}} での作業時間 · {{duration}}",
+      "modelWorkingFor": "{{model}} で作業中 · {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifactCount_other": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifacts": "関連するアーティファクト",
-      "selectedModelAppliesAfterCurrentRun": "選択した{{model}}モデルはこの実行後に適用されます",
+      "selectedModelAppliesAfterCurrentRun": "次の実行では {{model}} を使用します",
       "speedChangedTo": "速度を {{speed}} に変更しました",
       "thinking": {
         "default": "考え中..."
       },
       "ultrafastModelName": "{{model}} · 超高速",
       "viewLogs": "実行ログを表示する",
-      "workedFor": "{{duration}}で働いていました",
-      "workingFor": "{{duration}}作業中"
+      "workedFor": "作業時間 · {{duration}}",
+      "workingFor": "作業中 · {{duration}}"
     },
     "sharing": {
       "accessNote": "アクセス権を変更できるのはあなただけです。",
@@ -5196,6 +5196,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "変更なし",
+    "cleanHint": "このフォルダ内の変更がここに表示されます。",
+    "closePreview": "プレビューを閉じる",
+    "count": "{{n}} ファイル",
+    "diff": "差分",
+    "empty": "テキストの変更なし",
+    "emptyFile": "空のファイル",
+    "failed": "変更を読み込めません",
+    "failedHint": "パネルを閉じて開き直してください。",
+    "file": "ファイル",
+    "folderHint": "このプロジェクトで利用できる接続済みフォルダはありません。",
+    "largeHint": "コンピュータで変更を確認してください。",
+    "noCommits": "コミットなし",
+    "noPreview": "プレビューできないファイルです",
+    "notRepository": "Git リポジトリではありません",
+    "offline": "コンピューターに接続できません",
+    "offlineHint": "コンピュータを再接続するか、フォルダのアクセス権を確認してください。",
+    "repositoryHint": "Git リポジトリ内のフォルダを選択してください。",
+    "resize": "変更ファイル一覧の高さを調整",
+    "review": "{{name}} の変更を確認",
+    "staged": "ステージ済み",
+    "title": "{{name}} の変更",
+    "tooLarge": "変更が多すぎます",
+    "unstaged": "未ステージ",
+    "unsupported": "Okou Node を更新してください",
+    "untracked": "未追跡"
+  },
   "projects": {
     "back": "戻る",
     "clearLocalFolder": "フォルダをクリア",
@@ -5517,7 +5545,7 @@
         "limitReached": "上限に達しました",
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
         "modelWeeklyLimit": "{{model}} 週間上限",
-        "resetTimeUnavailable": "リセット時間は利用不可",
+        "resetTimeUnavailable": "リセット時刻を取得できません",
         "updated": "{{date}} に更新",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
@@ -5742,7 +5770,7 @@
         "creditsLabel": "{{provider}} クレジット",
         "creditsUnlimited": "無制限",
         "disconnectAccount": "アカウントの接続を解除",
-        "disconnectDescription": "このアカウントをOkouから削除します。プロバイダーとのサブスクリプションは解約されません。",
+        "disconnectDescription": "Okou とこのアカウントの接続を解除します。ご利用のサービスのサブスクリプションは解約されません。",
         "disconnecting": "接続を解除中…",
         "disconnectTitle": "{{account}}の接続を解除しますか？",
         "loadError": "アカウントを読み込めませんでした。",
@@ -5755,9 +5783,9 @@
           "connected": "接続済み",
           "fiveHour": "5時間",
           "fiveHourShort": "5h",
-          "left": "{{percent}} 残り",
-          "modelWeekly": "{{model}} 週間",
-          "stale": "注意",
+          "left": "残り {{percent}}",
+          "modelWeekly": "{{model}} の週間利用枠",
+          "stale": "再接続が必要です",
           "week": "週",
           "weekShort": "週"
         },
@@ -5797,13 +5825,13 @@
         "ultrafastUsage": "Codex の利用枠をより多く消費します。"
       },
       "reset": {
-        "confirmDescription": "Codexリセットを1回使用して、現在の使用枠をリセットします。{{remaining}}。",
+        "confirmDescription": "現在の各利用期間の使用量をリセットします。Codex のリセット枠を 1 回分消費します。{{remaining}}。",
         "progress": "リセット中...",
-        "remaining_one": "リセット残り{{value}}回",
-        "remaining_other": "リセット残り{{value}}回",
-        "remainingUnavailable": "残りのリセット回数を取得できません",
+        "remaining_one": "残り{{value}}回リセット可能",
+        "remaining_other": "残り{{value}}回リセット可能",
+        "remainingUnavailable": "リセットの残り回数を取得できません",
         "remainingUnknown": "リセット —",
-        "remainingWithExpiry_other": "リセット残り{{value}}回 · 有効期限{{expiry}}",
+        "remainingWithExpiry_other": "残り{{value}}回リセット可能 · {{expiry}}に失効",
         "title": "Codexの使用量をリセットしますか？"
       },
       "toasts": {
@@ -5818,7 +5846,7 @@
         "inDaysHours": "{{days}}日{{hours}}時間後",
         "inHours": "{{hours}}時間後",
         "inHoursMinutes": "{{hours}}時間{{minutes}}分後",
-        "inLessThanMinute": "1分未満",
+        "inLessThanMinute": "1分以内",
         "inMinutes": "{{minutes}}分後",
         "resetsAt": "{{date}}にリセット",
         "resetsRaw": "リセット: {{value}}",
@@ -5892,12 +5920,6 @@
         "sectionTitle": "チャット"
       },
       "debug": {
-        "capture": {
-          "disabled": "障害者",
-          "enabled_one": "次回の {{count}} の実行で有効になります",
-          "enabled_other": "次回の {{count}} の実行に対して有効になります",
-          "title": "ネットワーク本体をキャプチャする"
-        },
         "indexedDb": {
           "countExplanation": "件数は読み取り専用トランザクションで取得し、レコード本体は読み取りません。",
           "description": "ローカルの IndexedDB チャットキャッシュのレコード件数を確認します。",
@@ -6189,7 +6211,7 @@
         "computerDescription": "共有パソコンを含むすべてのパソコンに適用されます。上限を短くすると、既存の許可の残り時間も制限されます。",
         "computerLimit": "パソコンへのアクセス許可の最長期間",
         "computerUpgradeDescription": "共有パソコンを含むすべてのパソコンのアクセス許可期間に上限を設定できます。",
-        "description": "前回の認証から10分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
+        "description": "前回の認証から60分経過すると、アクセスの許可やターミナル、リモートデスクトップの起動前に再認証が必要になります。",
         "limitFailed": "アクセス期間の上限を保存できませんでした。",
         "noLimit": "無制限",
         "sectionTitle": "セキュリティ",

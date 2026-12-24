@@ -303,6 +303,7 @@ test(
     const run = await openDiscordRun();
     const okouHeaders = runOkouHeaders(run);
     const dmMessageId = uniqueDiscordSnowflake();
+    const note = "a".repeat(2000);
     run.provider.messages.set(dmMessageId, {
       id: dmMessageId,
       channel_id: run.provider.dmChannelId,
@@ -350,7 +351,7 @@ test(
         headers: okouHeaders,
         body: {
           channelId: run.provider.dmChannelId,
-          text: "this organization can still reply",
+          text: note,
         },
       }),
       [200],
@@ -359,9 +360,26 @@ test(
     expect(run.provider.sentMessages).toStrictEqual([
       expect.objectContaining({
         channel_id: run.provider.dmChannelId,
-        content: expect.stringContaining("this organization can still reply"),
+        content: note,
       }),
     ]);
+    const otherDm = uniqueDiscordSnowflake();
+    run.provider.channels.set(otherDm, {
+      id: otherDm,
+      type: 1,
+      recipients: [{ id: uniqueDiscordSnowflake(), username: "recipient" }],
+    });
+    await accept(
+      messageApi.sendMessage({
+        headers: okouHeaders,
+        body: { channelId: otherDm, text: "For the reviewer" },
+      }),
+      [200],
+    );
+    expect(run.provider.sentMessages.at(-1)).toMatchObject({
+      channel_id: otherDm,
+      content: `For the reviewer\n\n-# Triggered by <@${run.linked.discordUserId}>`,
+    });
     await complete(run);
   },
 );

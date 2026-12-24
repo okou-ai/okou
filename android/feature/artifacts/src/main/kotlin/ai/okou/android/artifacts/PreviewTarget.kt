@@ -6,7 +6,7 @@ import android.net.Uri
 import okhttp3.HttpUrl
 
 const val ExternalImagePreviewPrefix = "external-image:"
-private const val ChatAttachmentPreviewPrefix = "chat-attachment:"
+internal const val ChatAttachmentPreviewPrefix = "chat-attachment:"
 
 sealed interface PreviewTarget {
     val rawId: String

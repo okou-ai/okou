@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">Sebutkan item</string>
+    <string name="composer_paths_search">Cari chat, proyek, dan jalur</string>
+    <string name="composer_paths_searching">Mencari file dan folder…</string>
+    <string name="composer_paths_empty">Tidak ada file atau folder yang cocok</string>
+    <string name="composer_paths_unavailable">File dan folder tidak dapat dicari</string>
+</resources>

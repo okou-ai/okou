@@ -41,13 +41,6 @@
 /* The project and default action fit together before the full model name does. */
 @custom-variant composer-scope-inline (@container composer (width >= 490px));
 
-/* Below the width rule, where the action row
-   holds a task chip and one parameter beside its own icons. The actions take
-   185px of a phone composer, and the chip with a GPT Image 2 picker or the
-   Tools button fits in what is left from a 358px composer (iPhone 15 and
-   up). It decides where the task's line goes, never a control's size. */
-@custom-variant composer-task-inline (@container composer (width >= 358px));
-
 /* The run activity panel sits in the chat pane's right margin. The pane keeps
    the centered 900px transcript and composer, so each margin needs room for
    the 320px panel plus 16px clearance on each side of it. */

@@ -9,11 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsApiModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun subscriptionCreditsPreservesAbsentExplicitNullAndPresentBalance() {

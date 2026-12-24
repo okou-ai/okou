@@ -22,6 +22,7 @@ checked-in texts are bound to their exact Maven versions in the policy.
 | `ratex-android.txt`   | [RaTeX 0.1.16](https://github.com/erweixin/RaTeX/blob/v0.1.16/LICENSE)                                                                                        |
 | `sentry.txt`          | [Sentry Java 8.67.0](https://github.com/getsentry/sentry-java/blob/8.67.0/LICENSE)                                                                             |
 | `slf4j.txt`           | [SLF4J 1.7.21](https://github.com/qos-ch/slf4j/blob/v_1.7.21/LICENSE.txt)                                                                                      |
+| `uuid-creator.txt`    | [UUID Creator 6.1.1](https://github.com/f4b6a3/uuid-creator/blob/uuid-creator-6.1.1/src/main/java/com/github/f4b6a3/uuid/UuidCreator.java#L1-L22)              |
 
 The catalog also includes the [Android SDK License](https://developer.android.com/studio/terms)
 dated April 28, 2026, [SPDX CC0 1.0](https://github.com/spdx/license-list-data/blob/v3.28.0/text/CC0-1.0.txt),

@@ -853,7 +853,6 @@ export const clientDescriptorManifest = [
       "webhookHeartbeatContract",
       "webhookMemoryArchiveContract",
       "webhookNotionContract",
-      "webhookSessionOutputContract",
       "webhookStoragesCommitContract",
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",

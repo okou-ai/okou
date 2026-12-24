@@ -1,10 +1,16 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
-import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import {
+  click,
+  fill,
+  queryAllByRoleFast,
+  setupPage,
+} from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
 import {
   findAction,
   queryAction,
@@ -47,11 +53,33 @@ test("the studio shows its featured sites and opens a single card editor without
   await findAction("button", "Aurora mirrors", page);
   await findAction("button", "Starlit tree", page);
   await findAction("button", "Wish fireworks", page);
-  click(await findAction("button", "Make a card · Kitten Post", page));
-  const dialog = await screen.findByRole("dialog");
-  expect(within(dialog).getByTitle("Kitten Post")).toHaveAttribute(
+  const gallery = within(page).getByRole("region", { name: "Make a card" });
+  const cards = queryAllByRoleFast("button", gallery);
+  expect(cards).toHaveLength(23);
+  expect(
+    cards.slice(0, 3).map((button) => {
+      return button.getAttribute("aria-label");
+    }),
+  ).toStrictEqual([
+    "Make a card · Christmas express",
+    "Make a card · Elf of the year",
+    "Make a card · Reindeer cam",
+  ]);
+  expect(cards.at(-1)).toHaveAccessibleName("Make a card · Sleigh bells");
+  const winter = await findAction(
+    "button",
+    "Make a card · Winter wishes",
+    page,
+  );
+  expect(winter.querySelector("img")).toHaveAttribute(
     "src",
-    expect.stringContaining("post/index.html?card=21"),
+    expect.stringContaining("/card-21.webp"),
+  );
+  click(winter);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByTitle("Winter wishes")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/index.html?card=21"),
   );
   expect(queryAction("button", "Use this template", dialog)).toBeNull();
   click(await findAction("button", "Close", dialog));
@@ -61,6 +89,113 @@ test("the studio shows its featured sites and opens a single card editor without
   click(await findAction("button", "All capabilities", page));
   await screen.findByRole("region", { name: "Create" });
   expect(editor).toHaveTextContent("Include the office hours.");
+});
+
+test("Customize with Okou uses only the active card's cover and preserves the existing draft", async () => {
+  const home = await start(true);
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Use green paper.");
+  click(await findAction("button", "Christmas Studio", home));
+  click(await findAction("button", "Make a card · Sweater weather"));
+  const dialog = await screen.findByRole("dialog");
+  const frame = within(dialog).getByTitle("Sweater weather");
+  if (!(frame instanceof HTMLIFrameElement)) {
+    throw new Error("Missing card editor");
+  }
+  // The test DOM does not create a browsing context for a remote iframe.
+  Object.defineProperty(frame, "contentWindow", {
+    configurable: true,
+    value: {},
+  });
+  const origin = new URL(frame.src).origin;
+  const customize = "holiday-card.customize";
+  const post = (
+    sender: string,
+    data: unknown,
+    source = frame.contentWindow,
+  ) => {
+    fireEvent(
+      window,
+      new MessageEvent("message", { origin: sender, source, data }),
+    );
+  };
+  post("https://other.example", customize);
+  post(origin, customize, window);
+  post(origin, { type: customize, prompt: "private text" });
+  expect(dialog).toBeInTheDocument();
+  expect(editor).not.toHaveTextContent("customize");
+  post(origin, customize);
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+  expect(editor).toHaveTextContent("Use green paper.");
+  expect(editor).toHaveTextContent("Help me customize this Christmas design");
+  expect(editor).toHaveTextContent("/post/7.webp");
+  expect(editor).not.toHaveTextContent("private text");
+  await screen.findByRole("region", { name: "Create" });
+});
+
+test("Studio plays only visible covers and pauses them behind dialogs", async () => {
+  const reduced = (query: string) => {
+    return (
+      query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
+      query === "(prefers-reduced-motion: reduce)"
+    );
+  };
+  const media = context.mocks.browser.matchMedia(reduced);
+  const home = await start(true);
+  click(await findAction("button", "Christmas Studio", home));
+  const page = await screen.findByRole("region", { name: "Christmas Studio" });
+  const tree = await findAction("button", "Starlit tree", page);
+  const snow = await findAction("button", "Snow together", page);
+  const first = tree.querySelector("video")!;
+  const last = snow.querySelector("video")!;
+  const rail = tree.closest<HTMLElement>("[data-rail]")!;
+  const scroller = rail.closest<HTMLElement>("[data-template-scroller]")!;
+  vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 900, 500),
+  );
+  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(200, 80, 400, 180),
+  );
+  const inside = new DOMRect(210, 90, 180, 100);
+  const treePosition = vi
+    .spyOn(first, "getBoundingClientRect")
+    .mockReturnValue(inside);
+  const snowPosition = vi
+    .spyOn(last, "getBoundingClientRect")
+    .mockReturnValue(new DOMRect(610, 90, 180, 100));
+  expect(tree.querySelector("img")?.src).toContain("/tree.webp");
+  expect(first).not.toHaveAttribute("src");
+  media.setMatches((query) => {
+    return query === SIDEBAR_DESKTOP_MEDIA_QUERY;
+  });
+  expect(first.paused).toBeFalsy();
+  expect(first.muted).toBeTruthy();
+  expect(first.loop).toBeTruthy();
+  expect(first).toHaveAttribute("playsinline");
+  expect(last).not.toHaveAttribute("src");
+
+  treePosition.mockReturnValue(new DOMRect(0, 90, 180, 100));
+  snowPosition.mockReturnValue(inside);
+  fireEvent.scroll(rail);
+  await waitFor(() => {
+    expect(last.paused).toBeFalsy();
+  });
+  expect(first.paused).toBeTruthy();
+  expect(last.src).toContain("/snow.mp4");
+  expect(snow.querySelector("img")?.src).toBe(
+    last.src.replace(".mp4", ".webp"),
+  );
+  click(snow);
+  const dialog = await screen.findByRole("dialog");
+  expect(last.paused).toBeTruthy();
+  click(await findAction("button", "Close", dialog));
+  await waitFor(() => {
+    expect(last.paused).toBeFalsy();
+  });
+  media.setMatches(reduced);
+  expect(last.paused).toBeTruthy();
 });
 
 test("a gesture-enabled site keeps its own preview and request after filtering", async () => {

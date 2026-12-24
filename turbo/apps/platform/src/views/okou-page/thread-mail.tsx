@@ -1,3 +1,4 @@
+import type { ThreadMailSignals } from "../../signals/chat-page/thread-mail.ts";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import type { ThreadMailSummary } from "@okouai/api-contracts/contracts/mail";
 import {
@@ -12,8 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-  Popover,
-  PopoverContent,
   Skeleton,
 } from "@okouai/ui";
 import { useGet, useLastLoadable, useSet } from "ccstate-react";
@@ -26,21 +25,18 @@ import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signal
 import {
   navigateThreadMail$,
   openThreadMailList$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import {
-  threadMailRoute,
+  threadMailParams,
   type ThreadMailDestination,
 } from "../../signals/chat-page/thread-mail-location.ts";
-import { hash$, pathname$, searchParams$ } from "../../signals/route.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { panelSearchParams$, panelHref$ } from "../../signals/route.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { ChatPanelEmptyState } from "./chat-panel-empty-state.tsx";
-import {
-  CHAT_HEADER_PANEL_CLASS,
-  ChatHeaderPanelHeader,
-} from "./chat-header-panel.tsx";
+import { ChatHeaderPanelHeader } from "./chat-header-panel.tsx";
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { emptyMailImg } from "./platform-assets.ts";
 
@@ -51,25 +47,22 @@ export function ThreadMailLink({
   className,
   ...props
 }: Omit<ComponentProps<"a">, "href" | "onClick"> & {
-  readonly thread: ChatPanelSignals;
+  readonly thread: { threadId: string };
   readonly destination: ThreadMailDestination;
   readonly disabled?: boolean;
 }) {
-  const pathname = useGet(pathname$);
-  const searchParams = useGet(searchParams$);
-  const currentHash = useGet(hash$);
-  const signal = useGet(pageSignal$);
+  const href = useGet(panelHref$);
+  const signal = useViewSignal();
   const navigate = useSet(navigateThreadMail$);
-  const { params, hash } = threadMailRoute(
-    searchParams,
-    currentHash,
+  const params = threadMailParams(
+    useGet(panelSearchParams$),
     thread.threadId,
     destination,
   );
   return (
     <a
       {...props}
-      href={`${pathname}?${params.toString()}${hash}`}
+      href={href(params)}
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : props.tabIndex}
       className={cn(className, disabled && "pointer-events-none opacity-50")}
@@ -82,7 +75,7 @@ export function ThreadMailLink({
           // Only plain activation updates this page; modified links retain
           // their native destination and browsing context.
           event.preventDefault();
-          detach(navigate(thread, destination, signal), Reason.DomCallback);
+          navigate(thread.threadId, destination, signal);
         }
       }}
     />
@@ -92,91 +85,54 @@ export function ThreadMailLink({
 export function ThreadMailButton({
   thread,
   largeTarget = false,
-  menuAnchor,
 }: {
-  readonly thread: ChatPanelSignals;
-  readonly largeTarget?: boolean;
-  readonly menuAnchor?: HTMLElement | null;
+  thread: ChatPanelSignals;
+  largeTarget?: boolean;
 }) {
   const exists = useGet(thread.threadExists$);
+  const open = useSet(openThreadMailList$);
+  const { t } = useTranslation();
   return exists ? (
-    <ThreadMailButtonInner
+    <ChatHeaderIconButton
+      id={`mail-trigger-${thread.threadId}`}
       thread={thread}
+      icon={<Mail size={18} />}
+      label={t(($) => {
+        return $.chat.mail.manager.open;
+      })}
       largeTarget={largeTarget}
-      menuAnchor={menuAnchor}
+      usage={{
+        kind: "action",
+        onClick: () => {
+          open(thread.threadId);
+        },
+      }}
     />
   ) : null;
 }
-
-function ThreadMailButtonInner({
-  thread,
-  largeTarget,
-  menuAnchor,
-}: {
-  readonly thread: ChatPanelSignals;
-  readonly largeTarget: boolean;
-  readonly menuAnchor?: HTMLElement | null;
-}) {
+type MailOwner = { threadId: string; mail: ThreadMailSignals };
+export function MailListPanel({ thread }: { thread: MailOwner }) {
   const { t } = useTranslation();
-  const open = useGet(thread.mail.open$);
-  const openList = useSet(openThreadMailList$);
   const close = useSet(thread.mail.close$);
-  const target = useGet(thread.sidebar.target$);
   const pending = useGet(thread.mail.pending$);
   return (
-    <>
-      <Popover
-        open={open}
-        onOpenChange={(next, details) => {
-          if (!next && pending !== null) {
-            details.cancel();
-            return;
-          }
-          if (next) {
-            openList(thread);
-          } else {
-            close();
-          }
-        }}
-      >
-        {menuAnchor === undefined && (
-          <ChatHeaderIconButton
-            thread={thread}
-            icon={<Mail size={18} />}
-            label={t(($) => {
-              return $.chat.mail.manager.open;
-            })}
-            largeTarget={largeTarget}
-            usage={{ kind: "popup", popup: "popover" }}
-          />
-        )}
-        <PopoverContent
-          anchor={menuAnchor}
-          align="end"
-          sideOffset={8}
-          aria-label={t(($) => {
-            return $.chat.mail.manager.title;
-          })}
-          finalFocus={
-            target?.type === "email-draft" && target.fromMailList
-              ? false
-              : menuAnchor === undefined
-                ? undefined
-                : () => {
-                    return menuAnchor;
-                  }
-          }
-          className={CHAT_HEADER_PANEL_CLASS}
-        >
-          <ThreadMailList thread={thread} />
-        </PopoverContent>
-      </Popover>
+    <aside
+      aria-label={t(($) => {
+        return $.chat.mail.manager.title;
+      })}
+      className="flex h-full min-h-0 flex-col overflow-hidden bg-card"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented && !pending) {
+          close();
+        }
+      }}
+    >
+      <ThreadMailList thread={thread} />
       <ThreadMailConfirmation thread={thread} />
-    </>
+    </aside>
   );
 }
-
-function ThreadMailList({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadMailList({ thread }: { readonly thread: MailOwner }) {
   return (
     <>
       <ThreadMailHeader thread={thread} />
@@ -187,9 +143,10 @@ function ThreadMailList({ thread }: { readonly thread: ChatPanelSignals }) {
   );
 }
 
-function ThreadMailHeader({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadMailHeader({ thread }: { readonly thread: MailOwner }) {
   const { t } = useTranslation();
   const manager = thread.mail;
+  const close = useSet(manager.close$);
   const mails = useLastLoadable(manager.mails$);
   const query = useGet(manager.query$);
   const setQuery = useSet(manager.setQuery$);
@@ -199,6 +156,7 @@ function ThreadMailHeader({ thread }: { readonly thread: ChatPanelSignals }) {
   const empty = mails.state === "hasData" && mails.data.length === 0;
   return (
     <ChatHeaderPanelHeader
+      onClose={close}
       icon={<Mail size={18} />}
       title={t(($) => {
         return $.chat.mail.manager.title;
@@ -251,7 +209,7 @@ function ThreadMailHeaderSkeleton() {
   );
 }
 
-function ThreadMailFilters({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadMailFilters({ thread }: { readonly thread: MailOwner }) {
   const mails = useLastLoadable(thread.mail.mails$);
   return (
     <MailFilters
@@ -261,17 +219,13 @@ function ThreadMailFilters({ thread }: { readonly thread: ChatPanelSignals }) {
   );
 }
 
-function ThreadMailSelection({
-  thread,
-}: {
-  readonly thread: ChatPanelSignals;
-}) {
+function ThreadMailSelection({ thread }: { readonly thread: MailOwner }) {
   const { t } = useTranslation();
   const filtered = useLastLoadable(thread.mail.filteredDrafts$);
   const selected = useGet(thread.mail.selected$);
   const pending = useGet(thread.mail.pending$);
   const selectAll = useSet(thread.mail.selectAll$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const rows = filtered.state === "hasData" ? filtered.data : [];
   const allSelected = rows.every((mail) => {
     return selected.has(mail.mailDraftId);
@@ -313,7 +267,7 @@ function ThreadMailSelection({
   );
 }
 
-function ThreadMailRows({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadMailRows({ thread }: { readonly thread: MailOwner }) {
   const { t } = useTranslation();
   const mails = useLastLoadable(thread.mail.mails$);
   const filtered = useLastLoadable(thread.mail.filtered$);
@@ -405,7 +359,7 @@ function ThreadMailRowsSkeleton() {
   );
 }
 
-function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
+function ThreadMailFooter({ thread }: { readonly thread: MailOwner }) {
   const { t } = useTranslation();
   const drafts = useLastLoadable(thread.mail.selectedMails$);
   const readyDrafts = useLastLoadable(thread.mail.selectedDrafts$);
@@ -413,7 +367,7 @@ function ThreadMailFooter({ thread }: { readonly thread: ChatPanelSignals }) {
   const pending = useGet(thread.mail.pending$);
   const result = useGet(thread.mail.result$);
   const prepare = useSet(thread.mail.prepare$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draftCount = drafts.state === "hasData" ? drafts.data.length : 0;
   const resultText = result ? (
     <MailResultText result={result} />
@@ -496,7 +450,7 @@ function ThreadMailRow({
   mail,
   showSelection,
 }: {
-  readonly thread: ChatPanelSignals;
+  readonly thread: MailOwner;
   readonly mail: ThreadMailSummary;
   readonly showSelection: boolean;
 }) {
@@ -587,18 +541,15 @@ function ThreadMailRow({
   );
 }
 
-function ThreadMailConfirmation({
-  thread,
-}: {
-  readonly thread: ChatPanelSignals;
-}) {
+function ThreadMailConfirmation({ thread }: { readonly thread: MailOwner }) {
   const { t } = useTranslation();
   const pending = useGet(thread.mail.pending$);
   const reviewing = useGet(thread.mail.approval$) !== null;
   const cancel = useSet(thread.mail.cancel$);
   const [confirmation, confirm] = useLoadableSet(thread.mail.confirm$);
-  const busy = confirmation.state === "loading";
-  const signal = useGet(pageSignal$);
+  const sendingRequest = useGet(thread.mail.running$);
+  const busy = sendingRequest || confirmation.state === "loading";
+  const signal = useViewSignal();
   const sending = pending?.action === "send";
   const count = pending?.mails.length ?? 0;
   const trash = pending?.mails.some((mail) => {

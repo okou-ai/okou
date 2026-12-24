@@ -98,8 +98,8 @@ import codex_model_catalog_validation as catalog_validation
 import content_encoding
 import flow_metadata
 import http_header_syntax
+import http_stream
 import response_streaming
-import stream_capture
 from runtime_url_parsing import split_runtime_url
 from thread_pool import start_thread_pool
 
@@ -192,9 +192,9 @@ class _FlowState:
     in_flight: _InFlight = field(repr=False)
     upstream_encoding: str | None = None
     compressed_content_length: int | None = None
-    capture: stream_capture.StreamCapture | None = field(default=None, repr=False)
-    downstream_stream: stream_capture.StreamCallback | None = field(default=None, repr=False)
-    wrapper_stream: stream_capture.StreamCallback | None = field(default=None, repr=False)
+    buffer: http_stream.BoundedBuffer | None = field(default=None, repr=False)
+    downstream_stream: http_stream.StreamCallback | None = field(default=None, repr=False)
+    wrapper_stream: http_stream.StreamCallback | None = field(default=None, repr=False)
     finalized: bool = False
     capacity_reserved: bool = True
 
@@ -247,7 +247,7 @@ def _release_flow_capacity(state: _FlowState) -> None:
     if state.capacity_reserved:
         _active_flow_states -= 1
         state.capacity_reserved = False
-    state.capture = None
+    state.buffer = None
 
 
 def _publish_result(key: _CacheKey, owner: _InFlight, entry: _CacheEntry | None) -> None:
@@ -737,13 +737,11 @@ def wrap_response_stream(flow: http.HTTPFlow, candidate: CaptureCandidate) -> No
         _set_not_stored(flow, state, "response_stream")
         return
 
-    state.capture = stream_capture.StreamCapture()
+    state.buffer = http_stream.BoundedBuffer(catalog_validation.MAX_ENTRY_BYTES)
     state.downstream_stream = downstream
 
     def capture_and_stream(chunk: bytes) -> bytes | Iterable[bytes]:
-        if state.capture is not None and state.capture.append(
-            chunk, limit=catalog_validation.MAX_ENTRY_BYTES
-        ):
+        if state.buffer is not None and not state.buffer.append(chunk):
             _bypass_response(flow, state, "response_size")
         return downstream(chunk)
 
@@ -752,7 +750,7 @@ def wrap_response_stream(flow: http.HTTPFlow, candidate: CaptureCandidate) -> No
 
 
 def _unwrap_response_stream(flow: http.HTTPFlow, state: _FlowState) -> None:
-    stream_capture.replace_owned_stream(
+    http_stream.replace_owned_stream(
         flow.response, state.wrapper_stream, replacement=state.downstream_stream
     )
     state.wrapper_stream = None
@@ -858,12 +856,12 @@ def finalize_response(flow: http.HTTPFlow) -> Awaitable[None] | None:
             _set_not_stored(flow, state, "response_missing")
             _release_flow_capacity(state)
             return None
-        if state.capture is None or state.capture.truncated:
+        body = state.buffer.take() if state.buffer is not None else None
+        state.buffer = None
+        if body is None:
             _set_not_stored(flow, state, "response_size")
             _release_flow_capacity(state)
             return None
-        body = bytes(state.capture.buffer)
-        state.capture = None
         snapshot = catalog_validation.ResponseValidationSnapshot(
             status_code=response.status_code,
             header_fields=tuple(response.headers.fields),

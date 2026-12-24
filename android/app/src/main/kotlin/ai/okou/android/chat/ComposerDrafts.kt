@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -309,48 +310,88 @@ internal fun JsonObject.isMessageSource(): Boolean =
 
 internal fun String.isBlankWebDraft() = all(Char::isWebWhitespace)
 
-internal data class ThreadDraftFlag(
-    val overridesConfirmed: Boolean,
+// Compare reads when they start and writes when they are confirmed.
+internal class SavedDraftMarker(
     val hasContent: Boolean,
+    val order: Long = nextOrder(),
+    val readOnly: Boolean = false,
+) {
+    companion object {
+        private val sequence = AtomicLong()
+
+        fun nextOrder(): Long = sequence.incrementAndGet()
+
+        fun currentOrder(): Long = sequence.get()
+    }
+}
+
+internal data class ThreadDraftFlags(
+    // Per thread, true shows a draft, false hides it, and absence follows the latest confirmation.
+    val overrides: Map<String, Boolean> = emptyMap(),
+    val saved: Map<String, SavedDraftMarker> = emptyMap(),
 )
 
-internal fun ComposerState.listDraftFlags(selectedChatId: String?): Map<String, ThreadDraftFlag> {
-    // A saved draft in the open chat can be ahead of the list, including a saved clear.
-    val savedKey =
-        selectedChatId?.let { "thread:$it" }?.takeIf { synchronization[it] == ComposerSync.Saved }
-    return threadDraftFlags(journal?.drafts.orEmpty(), savedKey)
+private fun String.draftThreadId(): String? =
+    if (startsWith("thread:")) removePrefix("thread:") else null
+
+internal fun ComposerState.listDraftFlags(): ThreadDraftFlags {
+    if (journal != null) return draftFlags
+
+    // The editor accepts input before local restore. The last edit wins, but a queued
+    // quote remains content even if the plain text is cleared.
+    val overrides = mutableMapOf<String, Boolean>()
+    for (action in openingActions.asReversed()) {
+        when (action) {
+            is OpeningComposerAction.Edit -> {
+                val id = action.target.key.draftThreadId() ?: continue
+                overrides.putIfAbsent(id, action.content.hasContent)
+            }
+            is OpeningComposerAction.AddFeedback -> {
+                val id = action.target.key.draftThreadId() ?: continue
+                overrides[id] = true
+            }
+            is OpeningComposerAction.BeginNew -> Unit
+        }
+    }
+    return ThreadDraftFlags(overrides)
 }
 
 internal fun threadDraftFlags(
     localDrafts: Map<String, EditableComposerDraft>,
-    selectedSavedKey: String? = null,
-): Map<String, ThreadDraftFlag> {
-    if (localDrafts.isEmpty()) return emptyMap()
-    return buildMap {
-        for ((key, draft) in localDrafts) {
-            if (!key.startsWith("thread:")) continue
-            put(
-                key.removePrefix("thread:"),
-                ThreadDraftFlag(
-                    overridesConfirmed = draft.needsSave || key == selectedSavedKey,
-                    hasContent = draft.hasContent,
-                ),
-            )
-        }
+    savedMarkers: Map<String, SavedDraftMarker> = emptyMap(),
+    isSubmitting: (String) -> Boolean = { false },
+): ThreadDraftFlags {
+    val overrides = mutableMapOf<String, Boolean>()
+    for ((key, draft) in localDrafts) {
+        if (!draft.needsSave && !isSubmitting(key)) continue
+        val id = key.draftThreadId() ?: continue
+        overrides[id] =
+            when {
+                draft.hasContent -> true
+                // An empty editor cannot clear a separate, read-only draft.
+                savedMarkers[id]?.readOnly == true -> continue
+                else -> false
+            }
     }
+    return ThreadDraftFlags(overrides, savedMarkers)
 }
 
 internal fun List<ConfirmedChat>.confirmedDraftIds(): Set<String> =
     mapNotNullTo(mutableSetOf()) { if (it.hasDraft == true) it.id else null }
 
 internal fun draftThreadIdsFromFlags(
-    confirmedIds: Set<String>?,
-    localThreadDrafts: Map<String, ThreadDraftFlag>,
+    confirmedIds: Set<String>,
+    flags: ThreadDraftFlags,
+    listReadOrder: Long = 0,
 ): Set<String> = buildSet {
-    addAll(confirmedIds.orEmpty())
-    for ((threadId, draft) in localThreadDrafts) {
-        if (!draft.overridesConfirmed && confirmedIds != null) continue
-        if (draft.hasContent) add(threadId) else remove(threadId)
+    addAll(confirmedIds)
+    for ((id, saved) in flags.saved) {
+        if (saved.order <= listReadOrder) continue
+        if (saved.hasContent) add(id) else remove(id)
+    }
+    // Edits and submitted drafts take precedence over both sources of confirmed state.
+    for ((id, hasContent) in flags.overrides) {
+        if (hasContent) add(id) else remove(id)
     }
 }
 

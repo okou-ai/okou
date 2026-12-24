@@ -17,7 +17,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 sealed interface ComposerMentionTarget {
     val title: String
 
-    /** Only these references are offered by the local @ picker. */
+    /** References offered by the @ picker. */
     @Serializable sealed interface Suggestion : ComposerMentionTarget
 
     @Serializable
@@ -51,7 +51,7 @@ sealed interface ComposerMentionTarget {
     @Serializable
     @SerialName("workspace_file")
     data class WorkspaceFile(val workspaceId: String, val path: String, val entryKind: String) :
-        ComposerMentionTarget {
+        Suggestion {
         override val title: String
             get() = path
     }
@@ -132,20 +132,25 @@ internal fun List<ComposerInlineMention>.afterTextEdit(
     }
 }
 
+private fun String.hasValidMentionLength(maxCodePoints: Int) =
+    isNotEmpty() && hasAtMostCodePoints(maxCodePoints)
+
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
         is ComposerMentionTarget.Chat -> isStrictUuid(threadId) && titleSnapshot.isNotEmpty()
-        is ComposerMentionTarget.Computer -> isStrictUuid(deviceId) && nameSnapshot.length in 1..120
-        is ComposerMentionTarget.Project -> isStrictUuid(projectId) && nameSnapshot.length in 1..120
+        is ComposerMentionTarget.Computer ->
+            isStrictUuid(deviceId) && nameSnapshot.hasValidMentionLength(120)
+        is ComposerMentionTarget.Project ->
+            isStrictUuid(projectId) && nameSnapshot.hasValidMentionLength(120)
         is ComposerMentionTarget.Artifact -> isStrictUuid(artifactId) && titleSnapshot.isNotEmpty()
         is ComposerMentionTarget.WorkspaceFile ->
             isStrictUuid(workspaceId) &&
-                path.length in 1..4096 &&
+                path.hasValidMentionLength(4096) &&
                 (entryKind == "file" || entryKind == "directory")
         is ComposerMentionTarget.WorkspaceSkill ->
             isStrictUuid(workspaceId) &&
-                path.length in 1..2048 &&
-                name.length in 1..120 &&
+                path.hasValidMentionLength(2048) &&
+                name.hasValidMentionLength(120) &&
                 name == name.trimWebWhitespace() &&
                 (scope == "workspace" || scope == "personal")
         is ComposerMentionTarget.Template ->

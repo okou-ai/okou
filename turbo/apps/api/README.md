@@ -68,17 +68,6 @@ The API Worker runs the chat queue monitor through its ordinary Cron Trigger.
 The scheduled handler awaits all due jobs and reports failures without
 retrying successful siblings. PR previews install no recurring work.
 
-### Retiring an existing task deployment
-
-Before switching staging or production from a version with a private task
-Worker, quiesce old producers, let in-flight work finish and check outstanding
-receipts. Reconcile uncertain external outcomes before any manual action.
-Suspend the old schedule and detach its service binding before removing the
-named RPC entrypoint. The API deployment does not delete external resources,
-replay pending work or drop historical database tables. Verify the ordinary
-Cron Trigger after deployment. A rollback to a task-producing build requires
-the matching consumer, bindings, schedule and encryption key.
-
 ## FCM authentication on Workers
 
 Workers use a Cloudflare `GCP_MTLS` certificate binding to exchange an X.509

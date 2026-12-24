@@ -47,7 +47,6 @@ internal data class ForYouDirection(val cardId: String, val chat: ChatThreadMeta
 
 internal data class ForYouNotice(
     val message: Int,
-    val inPanel: Boolean = false,
     val isFailure: Boolean = false,
     val cardId: String? = null,
 )
@@ -72,9 +71,6 @@ internal data class ForYouState(
 
     val position: Int
         get() = cards?.indexOfFirst { it.id == selectedId } ?: -1
-
-    val pagingLocked: Boolean
-        get() = busy || feedbackOpen || direction != null
 }
 
 internal sealed interface ForYouAction {
@@ -88,7 +84,6 @@ internal sealed interface ForYouAction {
 
     data class Respond(
         val kind: ForYouFeedbackRequestKind,
-        val inPanel: Boolean,
         val requestId: String = UUID.randomUUID().toString(),
     ) : ForYouAction
 
@@ -317,25 +312,6 @@ internal constructor(
         )
     }
 
-    internal fun browse(cardId: String, offset: Int) {
-        val state = mutable.value
-        val destination = state.cards?.getOrNull(state.position + offset) ?: return
-        selectPage(cardId, destination.id)
-    }
-
-    internal fun selectPage(fromId: String, toId: String) {
-        mutable.update { state ->
-            if (
-                state.selectedId != fromId ||
-                    state.pagingLocked ||
-                    fromId == toId ||
-                    state.cards.orEmpty().none { it.id == toId }
-            )
-                state
-            else state.copy(selectedId = toId, notice = null)
-        }
-    }
-
     internal fun shown(id: String) {
         if (
             !foreground ||
@@ -436,7 +412,7 @@ internal constructor(
         deckDirty = deckDirty || deck?.isActive == true
         deck?.cancel()
         deck = null
-        mutable.value = state.copy(busy = true, notice = null)
+        mutable.value = state.copy(busy = true, feedbackOpen = false, notice = null)
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
@@ -455,7 +431,7 @@ internal constructor(
                             else -> null
                         }
                     if (attempt.suggestionOption != null && attempt.suggestionOption != option) {
-                        announce(R.string.for_you_pending_action, inPanel = state.feedbackOpen)
+                        announce(R.string.for_you_pending_action)
                         return@launch
                     }
                     if (
@@ -563,7 +539,6 @@ internal constructor(
                             }
                         announce(
                             message,
-                            inPanel = action is ForYouAction.Respond && action.inPanel,
                             cardId = card.id,
                         )
                     }
@@ -741,22 +716,13 @@ internal constructor(
         deckDirty = true
     }
 
-    private fun announce(
-        message: Int,
-        inPanel: Boolean = false,
-        cardId: String? = null,
-    ) {
+    private fun announce(message: Int, cardId: String? = null) {
         if (visible)
             mutable.update {
                 it.copy(
                     notice =
                         FeedbackReceipt(
-                            ForYouNotice(
-                                message,
-                                inPanel = inPanel,
-                                isFailure = true,
-                                cardId = cardId,
-                            ),
+                            ForYouNotice(message, isFailure = true, cardId = cardId),
                         ),
                 )
             }

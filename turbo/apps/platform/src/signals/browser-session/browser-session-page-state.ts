@@ -19,10 +19,13 @@ const standaloneViewerRequested$ = computed(() => {
 
 export function createBrowserSessionPageSignals(
   threadId: string,
+  signal: AbortSignal,
 ): BrowserSessionPageSignals {
   const browser = createBrowserSessionSignals(
     threadId,
     standaloneViewerRequested$,
+    undefined,
+    signal,
   );
   const threadAccessible$ = computed(async (get): Promise<boolean> => {
     const session = await get(browser.session$);

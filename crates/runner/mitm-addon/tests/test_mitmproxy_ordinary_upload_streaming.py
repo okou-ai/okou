@@ -18,11 +18,9 @@ import flow_metadata_keys as metadata_keys
 import mitm_addon
 import request_classification
 import request_streaming
-from body_limits import STREAM_BUFFER_LIMIT
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.mitmproxy_http_framing_helpers import start_http_layer
 from tests.request_handler_helpers import _sandbox_without_firewalls, _write_registry
-from tests.stream_buffer_helpers import request_stream_capture
 
 _HOST = "example.com"
 _CHUNK_SIZE = 64 * 1024
@@ -87,17 +85,13 @@ def _request_head(framing: Literal["content-length", "chunked"]) -> bytes:
 
 
 @pytest.mark.parametrize("framing", ["content-length", "chunked"])
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
     tmp_path: Path,
     framing: Literal["content-length", "chunked"],
-    capture_body: bool,
 ) -> None:
     registry_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": capture_body}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     peer = h11.Connection(h11.SERVER)
     forwarded_size = 0
@@ -119,7 +113,6 @@ async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
         flow = headers_hook.flow
         assert callable(flow.request.stream)
         assert flow.metadata[metadata_keys.SANDBOX_RUN_ID] == "run-conn-1"
-        assert flow.metadata[metadata_keys.CAPTURE_BODY] is capture_body
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY in flow.metadata
         assert _receive_upstream(observed, peer) == (b"", False)
 
@@ -140,10 +133,6 @@ async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
             assert any(isinstance(cmd, HttpRequestHook) for cmd in observed) is request_complete
             assert flow.request.raw_content is None
             assert request_streaming.streamed_request_size(flow) == (forwarded_size)
-            if capture_body:
-                assert len(request_stream_capture(flow).buffer) <= STREAM_BUFFER_LIMIT
-            else:
-                assert request_streaming.captured_request_stream_body(flow) is None
 
         if framing == "chunked":
             observed = await _drive_http_event(
@@ -154,9 +143,6 @@ async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
         assert forwarded_size == _UPLOAD_SIZE
         assert flow.metadata[metadata_keys.FIREWALL_ACTION] == "ALLOW"
         assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
-        if capture_body:
-            assert len(request_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-            assert request_stream_capture(flow).truncated is True
 
         response_wire = (
             peer.send(h11.Response(status_code=200, headers=[(b"Content-Length", b"2")]))
@@ -179,16 +165,12 @@ async def test_ordinary_upload_forwards_before_eof_with_bounded_retention(
     assert entry["action"] == "ALLOW"
     assert entry["url"] == f"http://{_HOST}/upload"
     assert entry["status"] == 200
-    if not capture_body:
-        assert "request_body" not in entry
     assert flow.request.stream is False
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
-    assert metadata_keys.REQUEST_STREAM_COMPLETE not in flow.metadata
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata
 
 
-async def test_interrupted_no_capture_upload_logs_partial_size_and_releases_state(
+async def test_interrupted_upload_logs_partial_size_and_releases_state(
     tmp_path: Path,
 ) -> None:
     registry_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
@@ -215,17 +197,14 @@ async def test_interrupted_no_capture_upload_logs_partial_size_and_releases_stat
             addon_context, http_layer, events.DataReceived(client, chunk)
         )
         assert _receive_upstream(observed, peer) == (chunk, False)
-        assert request_streaming.captured_request_stream_body(flow) is None
         client.state = connection.ConnectionState.CLOSED
         await _drive_http_event(addon_context, http_layer, events.ConnectionClosed(client))
 
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == len(chunk)
-    assert "request_body" not in entry
     assert flow.error is not None
     assert flow.request.stream is False
     assert flow.request.raw_content is None
     assert request_streaming.streamed_request_size(flow) is None
-    assert metadata_keys.REQUEST_STREAM_COMPLETE not in flow.metadata
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC not in flow.metadata

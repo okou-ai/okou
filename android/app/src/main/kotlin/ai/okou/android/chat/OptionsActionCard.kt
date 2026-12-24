@@ -1,12 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsChoiceSheet
-import ai.okou.android.SettingsRadioRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardButton
+import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,9 +80,10 @@ internal fun OptionsActionCard(
         modifier = modifier,
         testTag = "options-action-card",
         titleText = request.payload.title,
+        icon = UiR.drawable.okou_ic_description,
     ) {
         if (hasMultipleOptions && pickerFocus != null) {
-            Box(Modifier.padding(top = 8.dp)) {
+            Box(Modifier.padding(top = OkouSpace.md)) {
                 OkouOutlinedSelectionField(
                     label = stringResource(R.string.options_action_select_option),
                     value = state.selectedOption.label,
@@ -90,13 +95,18 @@ internal fun OptionsActionCard(
                 )
             }
         }
+        // The preview sits on iOS's inset content surface (`OkouCodeBlockStyle`): the neutral
+        // neutral `fieldFill` at the small corner, 12 dp inside.
+        val okou = LocalOkouColors.current
         Surface(
             modifier =
-                Modifier.fillMaxWidth().padding(top = 12.dp).testTag("options-action-preview"),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                Modifier.fillMaxWidth()
+                    .padding(top = OkouSpace.md)
+                    .testTag("options-action-preview"),
+            shape = RoundedCornerShape(OkouRadius.small),
+            color = okou.fieldFill,
         ) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(Modifier.fillMaxWidth().padding(OkouSpace.md)) {
                 key(state.selectedOption.id) {
                     Box(
                         Modifier.fillMaxWidth()
@@ -114,7 +124,8 @@ internal fun OptionsActionCard(
                 request.payload.note?.let { note ->
                     Text(
                         note,
-                        modifier = Modifier.padding(top = 8.dp).testTag("options-action-note"),
+                        modifier =
+                            Modifier.padding(top = OkouSpace.sm).testTag("options-action-note"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -125,19 +136,19 @@ internal fun OptionsActionCard(
             if (state.followup == FollowupState.Sent) {
                 Row(
                     modifier =
-                        Modifier.padding(top = 8.dp).testTag("options-action-confirmed").semantics(
-                            mergeDescendants = true,
-                        ) {
-                            liveRegion = LiveRegionMode.Polite
-                        },
+                        Modifier.padding(top = OkouSpace.sm)
+                            .testTag("options-action-confirmed")
+                            .semantics(mergeDescendants = true) {
+                                liveRegion = LiveRegionMode.Polite
+                            },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
                 ) {
                     Icon(
                         painterResource(UiR.drawable.okou_ic_check),
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(OkouIconSize.inline),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
                         state.confirmedLabel ?: stringResource(R.string.options_action_confirmed),
@@ -152,7 +163,7 @@ internal fun OptionsActionCard(
             ConversationActionSkeleton(
                 readScope = request.receiptKey,
                 testTag = "options-action-loading",
-                topPadding = 8.dp,
+                topPadding = OkouSpace.sm,
             )
         } else {
             if (state.followup == FollowupState.Failed) {
@@ -167,16 +178,17 @@ internal fun OptionsActionCard(
             val confirmingLabel = stringResource(UiR.string.okou_action_submitting)
             val onFollowup = LocalConversationFollowup.current
             ConversationActionButtons {
-                OkouActionButton(
+                ChatCardButton(
                     label = if (state.isSubmitting) confirmingLabel else confirmAction.label,
                     onClick = { model.confirm(request) },
                     modifier = Modifier.testTag("options-action-confirm"),
+                    emphasis = ChatCardButtonEmphasis.Primary,
                     enabled = !state.controlsDisabled,
                     layoutLabels = listOf(confirmAction.label, confirmingLabel),
                     pending = state.isSubmitting,
                 )
                 if (prefillAction != null) {
-                    OkouActionButton(
+                    ChatCardButton(
                         label = prefillAction.label,
                         onClick = {
                             val current = model.currentCard(request)
@@ -191,7 +203,6 @@ internal fun OptionsActionCard(
                         },
                         modifier = Modifier.testTag("options-action-prefill"),
                         enabled = !state.controlsDisabled && onFollowup != null,
-                        treatment = OkouActionTreatment.Outline,
                     )
                 }
             }
@@ -214,11 +225,10 @@ internal fun OptionsPickerSheet(
         selectedIndex = options.indexOfFirst { it.id == selectedOptionId }.coerceAtLeast(0),
         optionKey = { it.id },
     ) { option, position ->
-        SettingsRadioRow(
+        OkouCheckRow(
             title = option.label,
             selected = option.id == selectedOptionId,
-            enabled = true,
-            supportingText = option.description,
+            detail = option.description,
             modifier = position,
             onClick = { onSelect(option.id) },
         )

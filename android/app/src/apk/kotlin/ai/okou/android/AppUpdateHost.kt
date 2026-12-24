@@ -10,10 +10,7 @@ import ai.okou.android.updates.InstallAttempt
 import ai.okou.android.updates.UpdateHost
 import ai.okou.android.updates.UpdateInstaller
 import ai.okou.android.updates.UpdateRelease
-import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.updates.UpdateToolbarButton
 import ai.okou.android.updates.UpdateUiState
-import ai.okou.android.updates.updateToolbarAction
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
@@ -61,11 +58,6 @@ internal fun OkouApplication.observeUpdateChecks(lifecycle: Lifecycle) {
     )
 }
 
-@Composable
-internal fun UpdateToolbarAction.toolbarContent(): UpdateToolbarContent = { height ->
-    UpdateToolbarButton(this, height)
-}
-
 internal class AppUpdateHost(private val activity: MainActivity) {
     private val updates
         get() = (activity.application as OkouApplication).updates
@@ -106,7 +98,7 @@ internal class AppUpdateHost(private val activity: MainActivity) {
         UpdateHost(
             updateState.copy(required = updateRequired),
             { updates.check() },
-            { updateInstall.download(it, advanceRetry = true) },
+            { updateInstall.download(it, advanceRetry = true, installWhenReady = updateRequired) },
             updateInstall::install,
             installProgress,
             detailsOpen = updateDetails,
@@ -114,18 +106,16 @@ internal class AppUpdateHost(private val activity: MainActivity) {
             content(
                 AppUpdateControls(
                     settings = {
-                        AppUpdateSettings(updateState, openUpdates, updateDetails.value)
+                        AppUpdateSettings(
+                            updateState,
+                            openUpdates,
+                            updateDetails.value,
+                            snackbar = it,
+                            install = updateInstall::install,
+                            installProgress = installProgress,
+                        )
                     },
-                    toolbar =
-                        updateToolbarAction(
-                                updateState,
-                                { updateInstall.download(it) },
-                                updateInstall::install,
-                                installProgress,
-                                openUpdates,
-                            )
-                            ?.copy(detailsOpen = updateDetails.value)
-                            ?.toolbarContent(),
+                    updateAvailable = updateState.available,
                     dismiss = {
                         updateDetails.value = false
                         if (attempt is InstallAttempt.Explain)

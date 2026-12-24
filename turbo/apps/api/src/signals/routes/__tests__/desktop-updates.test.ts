@@ -17,7 +17,15 @@ test("desktop-updates-001 exposes the Desktop version floor without signing in a
     desktopUpdatesContract,
   );
   const readFloor = () => {
-    return accept(updates.compatibility(), [200]);
+    return accept(
+      updates.compatibility({
+        extraHeaders: {
+          "X-Client-Type": "Desktop",
+          "X-Client-Version": "1.49.0",
+        },
+      }),
+      [200],
+    );
   };
 
   desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;

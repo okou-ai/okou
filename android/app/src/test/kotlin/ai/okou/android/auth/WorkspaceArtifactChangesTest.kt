@@ -20,6 +20,7 @@ import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.rowEventTail
+import ai.okou.android.runStep
 import ai.okou.android.setChatHistory
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -59,13 +60,11 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             source.invalidate(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
             directory.first { it.page?.items?.isEmpty() == true }
 
-            session.chooseWorkspace("org-b", session.uiState.value.generation)
-            runCurrent()
+            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val next = openDirectory(session.readyWorkspace())
             assertTrue(checkNotNull(next.value.page).items.isEmpty())
             fixture.removedCatalogIds = emptySet()
-            source.invalidate(targeted)
-            runCurrent()
+            runStep { source.invalidate(targeted) }
             assertNull(next.value.reading)
             sources.last().invalidate()
             next.first { it.page?.items?.singleOrNull()?.id == fixture.summary.id }
@@ -92,15 +91,13 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             first.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
             assertEquals(2, fixture.catalogScopes.size)
 
-            session.chooseWorkspace("org-b", session.uiState.value.generation)
-            runCurrent()
+            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val next = session.readyWorkspace()
             assertEquals("org-b", next.identity.workspaceId)
             val second = openCatalog(next)
             val reads = fixture.catalogScopes.size
             fixture.removedCatalogIds = emptySet()
-            source.invalidate()
-            runCurrent()
+            runStep { source.invalidate() }
             assertNull(second.value.reading)
             sources.last().invalidate()
             second.first { it.page?.items?.any { item -> item.id == fixture.summary.id } == true }
@@ -157,13 +154,11 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             previous.invalidate(ChatChanges(connectorAccountAccess = true))
             first.first { it.connections?.isEmpty() == true }
 
-            session.chooseWorkspace("org-b", session.uiState.value.generation)
-            runCurrent()
+            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val current = openDirectory()
             server.releaseInCatalog = false
             val created = ChatChanges(workflowThreads = setOf(CHAT_PERSONAL))
-            previous.invalidate(created)
-            runCurrent()
+            runStep { previous.invalidate(created) }
             assertFalse(current.value.catalogRefreshing)
             sources.last().invalidate(created)
             current.first { it.catalog?.none { item -> item.id == WORKFLOW_RELEASE } == true }
@@ -210,7 +205,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 }
                 api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
-                chats.history.uiState.first { it.confirmation?.cursor?.seqId == 42L }
+                ready.history.uiState.first { it.confirmation?.cursor?.seqId == 42L }
                 catalog.first { it.relatedChats.confirmed?.rows()?.isEmpty() == true }
                 assertNotNull(catalog.value.reading)
             }
@@ -246,8 +241,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             visit.create()
             visit.state.first { it.link != null }
             catalog.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
-            owner.close(visit)
-            runCurrent()
+            runStep { owner.close(visit) }
             assertEquals(1, sharing.creates.size)
             assertEquals(
                 listOf(CHAT_PERSONAL, CHAT_PERSONAL),
@@ -273,8 +267,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             }
             visit.create()
             gate.awaitEntered()
-            session.chooseWorkspace("org-b", session.uiState.value.generation)
-            runCurrent()
+            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             assertFalse(owner.available)
             assertNull(owner.visit.value)
             assertFalse(owner.open(CHAT_PERSONAL))
@@ -287,19 +280,19 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
 
     private fun TestScope.startRealtime(ready: ReadyWorkspace) = ready.run {
         jobs += chats.viewModelScope.coroutineContext.job
+        jobs += history.viewModelScope.coroutineContext.job
         jobs += sharing.viewModelScope.coroutineContext.job
         jobs += chatArtifacts.viewModelScope.coroutineContext.job
         jobs += artifacts.viewModelScope.coroutineContext.job
         chats.activityForegroundChanged(true)
-        updates.foreground(true)
-        runCurrent()
+        runStep { updates.foreground(true) }
     }
 
     private suspend fun TestScope.openCatalog(ready: ReadyWorkspace) = ready.run {
         startRealtime(ready)
         val list = chats.uiState.first { it.listPhase == ChatReadPhase.Ready }
-        chats.history.open(list.threads.single { it.id == CHAT_PERSONAL })
-        chats.history.uiState.first { it.phase == HistoryPhase.Ready }
+        history.open(list.threads.single { it.id == CHAT_PERSONAL })
+        history.uiState.first { it.phase == HistoryPhase.Ready }
         chatArtifacts.setActive(true, query)
         chatArtifacts.observeCatalog(query).also { catalog ->
             catalog.first {

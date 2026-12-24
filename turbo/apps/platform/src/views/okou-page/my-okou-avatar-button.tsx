@@ -25,7 +25,7 @@ function ModelAvatar({
 }) {
   const models = useLastResolved(userModels$);
   const type = userModelIconType(models, model);
-  return type ? (
+  return type && type !== "built-in" ? (
     <span
       role="img"
       aria-label={userModelDisplayName(models, model)}

@@ -1,36 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="updates_current">Anda menggunakan versi terbaru</string>
-    <string name="updates_preparing">Menyiapkan…</string>
-    <string name="updates_installing">Menginstal…</string>
-    <string name="updates_check">Periksa pembaruan</string>
     <string name="updates_download">Unduh pembaruan</string>
-    <string name="updates_download_failed">Pengunduhan gagal</string>
     <string name="updates_check_compatible">Periksa versi</string>
     <string name="updates_required_incompatible">Perangkat ini tidak dapat memperbarui Okou</string>
     <string name="updates_newer_android_required">Pembaruan ini memerlukan versi Android yang lebih baru.</string>
     <string name="updates_required_incompatible_description">Versi Okou ini sudah tidak didukung. Perbarui Android, lalu periksa versi yang tersedia.</string>
-    <string name="updates_required_incompatible_short">Tidak dapat memperbarui</string>
     <string name="updates_ready">Lanjutkan instalasi</string>
-    <string name="updates_downloading">Mengunduh · %1$s</string>
-    <string name="updates_needed">Versi baru tersedia</string>
-    <string name="updates_not_needed">Versi terbaru</string>
-    <string name="updates_status_check_failed">Pemeriksaan gagal</string>
-    <string name="updates_package_size">Paket: %1$s</string>
-    <string name="updates_version">Versi baru: %1$s</string>
-    <string name="updates_error_check">Tidak dapat memeriksa pembaruan.</string>
-    <string name="updates_error_download">Unduhan belum selesai.</string>
     <string name="updates_error_integrity">Paket tidak dapat diverifikasi.</string>
     <string name="updates_error_identity">Paket ini tidak dapat memperbarui Okou yang terpasang.</string>
     <string name="updates_error_storage">Tidak dapat menyimpan pembaruan.</string>
     <string name="updates_error_interrupted">Unduhan terputus.</string>
     <string name="updates_error_install">Android tidak dapat menginstal pembaruan.</string>
-    <string name="updates_unavailable">Pembaruan yang sesuai belum tersedia.</string>
     <string name="updates_android_unsupported">Perbarui Android ke versi yang lebih baru, lalu periksa lagi.</string>
     <string name="updates_waiting_to_install">Menunggu pemasangan</string>
-    <string name="updates_retry_download">Coba unduh lagi</string>
-    <string name="updates_retry_check">Periksa lagi</string>
     <string name="updates_later">Nanti</string>
     <string name="updates_allow_install">Izinkan pemasangan pembaruan</string>
     <string name="updates_permission">Android memerlukan izin untuk menginstal pembaruan ini. Izinkan Okou sebagai sumber pemasangan di Setelan, lalu kembali untuk menginstal.</string>
+    <string name="updates_fact_available">Tersedia</string>
+    <string name="updates_fact_size">Ukuran</string>
 </resources>

@@ -12,7 +12,6 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.WorkspaceSearchHeader
 import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorDetailHost
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
@@ -38,6 +37,7 @@ import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberWorkflowsRoute
 import ai.okou.android.state.rememberWorkspacePageState
 import ai.okou.android.workflows.WorkflowDetailHost
+import ai.okou.android.workflows.WorkflowModel
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -88,6 +88,7 @@ internal fun WorkspaceHubStandalone(
     artifacts: ArtifactCatalogModel? = null,
     connectors: ConnectorModel? = null,
     computers: RemoteDeviceDirectoryModel? = null,
+    workflows: WorkflowModel? = null,
     initialArtifactId: String? = null,
     initialWorkflowId: String? = null,
     initialComputerId: String? = null,
@@ -113,7 +114,6 @@ internal fun WorkspaceHubStandalone(
         rememberArtifactSaveLauncher(it, artifactPage)
     }
 
-    // The workflow fixture only restores the loading and recovery UI before a model is available.
     val workflowPageState = rememberWorkspacePageState()
     var workflowRoute by rememberWorkflowsRoute(initialId = initialWorkflowId)
     val workflowPosition = rememberLazyListState()
@@ -130,21 +130,13 @@ internal fun WorkspaceHubStandalone(
     val connectorDirectory = rememberConnectorDirectory()
     val connectorPosition = rememberLazyListState()
     val connectorBrowseFilter =
-        when (searchState.type) {
-            WorkspaceSearchType.Connectors ->
-                when (connectorDirectory.scope) {
-                    ConnectorDirectoryScope.Custom -> null
-                    ConnectorDirectoryScope.Connected ->
-                        ConnectorBrowseFilter.of("", connectorDirectory.category)
-                    ConnectorDirectoryScope.All ->
-                        ConnectorBrowseFilter.of(searchState.keyword, connectorDirectory.category)
-                }
-            WorkspaceSearchType.All ->
-                if (searchState.keyword.isNotEmpty()) {
-                    ConnectorBrowseFilter.of(searchState.keyword, null)
-                } else null
-            else -> null
-        }
+        resolveConnectorBrowseFilter(
+            workspaceSearchOpen = true,
+            searchState.type,
+            searchState.keyword,
+            connectorDirectory.scope,
+            connectorDirectory.category,
+        )
     val connectorReturnFocus =
         rememberDirectoryReturnFocus(
             connectorDirectory.scope,
@@ -275,6 +267,12 @@ internal fun WorkspaceHubStandalone(
         remember(connectors) {
             mutableStateOf(connectorDirectory.scope)
         }
+    fun enterConnectorDirectory() {
+        enteredConnectorDirectory = true
+        enteredConnectorScope = connectorDirectory.scope
+        connectors?.enterDirectoryTab(connectorDirectory.scope)
+    }
+
     val connectorDirectoryVisible =
         connectorsLoadBrowse &&
             (wide || (effectiveConnectorTarget == null && !creatingCustomConnector))
@@ -284,9 +282,7 @@ internal fun WorkspaceHubStandalone(
         } else if (
             !enteredConnectorDirectory || enteredConnectorScope != connectorDirectory.scope
         ) {
-            enteredConnectorDirectory = true
-            enteredConnectorScope = connectorDirectory.scope
-            connectors?.enterDirectoryTab(connectorDirectory.scope)
+            enterConnectorDirectory()
         }
     }
 
@@ -318,9 +314,20 @@ internal fun WorkspaceHubStandalone(
         return true
     }
 
-    fun closeArtifactDetail() {
-        focus.clearFocus()
+    fun leaveSearchField(keepKeyboardFocus: Boolean = false) {
+        if (!keepKeyboardFocus || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
         keyboard?.hide()
+    }
+
+    fun clearOtherDetails(next: WorkspaceSearchType) {
+        if (next != WorkspaceSearchType.Artifacts) artifactPage.selectedId = null
+        if (next != WorkspaceSearchType.Workflows) workflowRoute = workflowRoute.copy(id = null)
+        if (next != WorkspaceSearchType.Connectors) connectorDirectory.target = null
+        if (next != WorkspaceSearchType.Computers) computersDirectory.deviceId = null
+    }
+
+    fun closeArtifactDetail() {
+        leaveSearchField()
         if (initialArtifactId != null) return
         val current = artifactPage.selectedId ?: return
         val gallery = artifacts?.previewVisit?.takeIf { it.initialLink == current }
@@ -354,8 +361,7 @@ internal fun WorkspaceHubStandalone(
     }
 
     fun closeWorkflowDetail() {
-        focus.clearFocus()
-        keyboard?.hide()
+        leaveSearchField()
         val id = workflowRoute.id
         if (id != null && (!wide || searchState.type == WorkspaceSearchType.All)) {
             if (!wide && searchState.type == WorkspaceSearchType.Workflows) {
@@ -372,18 +378,26 @@ internal fun WorkspaceHubStandalone(
         }
     }
 
+    fun restoreConnectorRow(target: ConnectorTarget) {
+        connectorReturnFocus.returningFrom(
+            target.rowKey,
+            inputMode.inputMode,
+            keyboardOnly = false,
+            previousIndex = connectorOpeningRow?.index,
+            rowOffset = connectorOpeningRow?.offset,
+        )
+        if (!wide) enterConnectorDirectory()
+    }
+
     fun closeConnectorDetail() {
-        focus.clearFocus()
-        keyboard?.hide()
+        leaveSearchField()
         if (connectorModelState?.value?.customEditor?.session?.isCreate == true) {
             pendingConnectorEditorExit = null
             connectors.closeCustomEditor()
             if (searchState.type == WorkspaceSearchType.Connectors) {
                 restoreCreateCustomFocus = true
                 if (!wide) {
-                    enteredConnectorDirectory = true
-                    enteredConnectorScope = connectorDirectory.scope
-                    connectors.enterDirectoryTab(connectorDirectory.scope)
+                    enterConnectorDirectory()
                 }
             }
             return
@@ -391,16 +405,7 @@ internal fun WorkspaceHubStandalone(
         val target = connectorDirectory.target
         if (target != null && (!wide || searchState.type == WorkspaceSearchType.All)) {
             if (!wide && searchState.type == WorkspaceSearchType.Connectors) {
-                connectorReturnFocus.returningFrom(
-                    target.rowKey,
-                    inputMode.inputMode,
-                    keyboardOnly = false,
-                    previousIndex = connectorOpeningRow?.index,
-                    rowOffset = connectorOpeningRow?.offset,
-                )
-                enteredConnectorDirectory = true
-                enteredConnectorScope = connectorDirectory.scope
-                connectors?.enterDirectoryTab(connectorDirectory.scope)
+                restoreConnectorRow(target)
             }
             connectorDirectory.target = null
         }
@@ -419,8 +424,7 @@ internal fun WorkspaceHubStandalone(
             connectorReturnFocus.cancel()
             pendingConnectorEditorExit = null
             connectorOpeningRow = null
-            if (!wide || inputMode.inputMode != InputMode.Keyboard) focus.clearFocus()
-            keyboard?.hide()
+            leaveSearchField(keepKeyboardFocus = wide)
             connectorDirectory.target = null
             model.select(null)
             model.openCustomCreate()
@@ -444,22 +448,10 @@ internal fun WorkspaceHubStandalone(
     }
 
     fun clearDeletedConnectorDetail() {
-        focus.clearFocus()
-        keyboard?.hide()
+        leaveSearchField()
         val target = connectorDirectory.target ?: return
         if (searchState.type == WorkspaceSearchType.Connectors) {
-            connectorReturnFocus.returningFrom(
-                target.rowKey,
-                inputMode.inputMode,
-                keyboardOnly = false,
-                previousIndex = connectorOpeningRow?.index,
-                rowOffset = connectorOpeningRow?.offset,
-            )
-            if (!wide) {
-                enteredConnectorDirectory = true
-                enteredConnectorScope = connectorDirectory.scope
-                connectors?.enterDirectoryTab(connectorDirectory.scope)
-            }
+            restoreConnectorRow(target)
         }
         connectorOpeningRow = null
         connectorDirectory.target = null
@@ -467,8 +459,7 @@ internal fun WorkspaceHubStandalone(
     }
 
     fun closeComputerDetail() {
-        focus.clearFocus()
-        keyboard?.hide()
+        leaveSearchField()
         val deviceId = computersDirectory.deviceId
         if (
             deviceId != null &&
@@ -490,25 +481,22 @@ internal fun WorkspaceHubStandalone(
         computers?.select(null)
     }
 
-    val activeDetail: HubDetailKind? =
-        when {
-            workflowRoute.id != null -> HubDetailKind.Workflow
-            effectiveConnectorTarget != null || creatingCustomConnector -> HubDetailKind.Connector
-            artifactPage.selectedId != null -> HubDetailKind.Artifact
-            computersDirectory.deviceId != null -> HubDetailKind.Computer
-            wide && searchState.type == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
-            wide && searchState.type == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
-            wide && searchState.type == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
-            wide && searchState.type == WorkspaceSearchType.Computers -> HubDetailKind.Computer
-            else -> null
-        }
-    val phoneDetailVisible =
-        !wide &&
-            (workflowRoute.id != null ||
-                effectiveConnectorTarget != null ||
-                creatingCustomConnector ||
-                artifactPage.selectedId != null ||
-                computersDirectory.deviceId != null)
+    val selectedDetail =
+        resolveSelectedHubDetail(
+            workflowRoute.id,
+            effectiveConnectorTarget,
+            artifactPage.selectedId,
+            creatingCustomConnector,
+            computersDirectory.deviceId,
+        )
+    val activeDetail =
+        resolveActiveHubDetailKind(
+            selectedDetail,
+            workspaceSearchOpen = true,
+            wide,
+            searchState.type,
+        )
+    val phoneDetailVisible = !wide && selectedDetail != null
     val connectorEditorOwnsBack =
         connectorState.customEditor?.let { editor ->
             when {
@@ -546,12 +534,7 @@ internal fun WorkspaceHubStandalone(
                 listModifier
                     .observeReturnFocus(
                         searchState.returnFocus,
-                        active =
-                            artifactPage.selectedId == null &&
-                                workflowRoute.id == null &&
-                                effectiveConnectorTarget == null &&
-                                !creatingCustomConnector &&
-                                computersDirectory.deviceId == null,
+                        active = selectedDetail == null,
                     )
                     .testTag("chat_search"),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -575,7 +558,7 @@ internal fun WorkspaceHubStandalone(
                     artifactReturnFocus = artifactReturnFocus,
                     artifactRefreshAnnouncements = artifactRefreshAnnouncements,
                     artifactSelectedId = artifactPage.selectedId,
-                    workflows = null,
+                    workflows = workflows,
                     workflowRoute = workflowRoute,
                     workflowPosition = workflowPosition,
                     workflowReturnFocus = workflowReturnFocus,
@@ -600,7 +583,7 @@ internal fun WorkspaceHubStandalone(
                     wide = wide,
                     workspaceReady = actionsEnabled,
                     startupRecovery = startupRecovery,
-                    searchWorkflowsAvailable = false,
+                    searchWorkflowsAvailable = workflows != null,
                     searchArtifactsAvailable = artifacts != null,
                     searchConnectorsAvailable = connectors != null,
                     searchComputersAvailable = computers != null,
@@ -608,17 +591,7 @@ internal fun WorkspaceHubStandalone(
                     createError = null,
                     onSelectType = { next ->
                         guardConnectorEdit {
-                            if (next != WorkspaceSearchType.Artifacts)
-                                artifactPage.selectedId = null
-                            if (next != WorkspaceSearchType.Workflows) {
-                                workflowRoute = workflowRoute.copy(id = null)
-                            }
-                            if (next != WorkspaceSearchType.Connectors) {
-                                connectorDirectory.target = null
-                            }
-                            if (next != WorkspaceSearchType.Computers) {
-                                computersDirectory.deviceId = null
-                            }
+                            clearOtherDetails(next)
                             searchState.selectType(next)
                         }
                     },
@@ -627,23 +600,17 @@ internal fun WorkspaceHubStandalone(
                     onOpenMessage = {},
                     onOpenSearchWorkflow = {},
                     onOpenSearchArtifact = { id, visit ->
-                        workflowRoute = workflowRoute.copy(id = null)
-                        connectorDirectory.target = null
-                        computersDirectory.deviceId = null
+                        clearOtherDetails(WorkspaceSearchType.Artifacts)
                         artifacts?.showArtifactVisit(visit)
                         artifactPage.selectedId = id
                     },
                     onOpenSearchConnector = { hit ->
-                        workflowRoute = workflowRoute.copy(id = null)
-                        artifactPage.selectedId = null
-                        computersDirectory.deviceId = null
+                        clearOtherDetails(WorkspaceSearchType.Connectors)
                         connectorDirectory.target = hit.target
                         connectors?.select(hit.target, hit.entry)
                     },
                     onOpenSearchComputer = { hit ->
-                        workflowRoute = workflowRoute.copy(id = null)
-                        artifactPage.selectedId = null
-                        connectorDirectory.target = null
+                        clearOtherDetails(WorkspaceSearchType.Computers)
                         computersDirectory.deviceId = hit.id
                         computers?.select(hit.id)
                     },
@@ -669,9 +636,7 @@ internal fun WorkspaceHubStandalone(
                             artifactPage.openingRow = artifactPosition.openingRow(item.id)
                             artifactPage.catalogOpening =
                                 ArtifactCatalogOpening(artifactsQuery, item.kind.previewMode())
-                            if (!wide || inputMode.inputMode != InputMode.Keyboard)
-                                focus.clearFocus()
-                            keyboard?.hide()
+                            leaveSearchField(keepKeyboardFocus = wide)
                             artifacts?.showArtifactVisit(visit)
                             artifactPage.selectedId = item.id
                             artifactPage.restoreSourceArtifactId = null
@@ -710,9 +675,7 @@ internal fun WorkspaceHubStandalone(
                             searchState.cancelComposition()
                             connectorReturnFocus.cancel()
                             connectorOpeningRow = connectorPosition.openingRow(entry.target.rowKey)
-                            if (!wide || inputMode.inputMode != InputMode.Keyboard)
-                                focus.clearFocus()
-                            keyboard?.hide()
+                            leaveSearchField(keepKeyboardFocus = wide)
                             connectorDirectory.target = entry.target
                             connectors?.select(entry.target, entry)
                         }
@@ -733,9 +696,7 @@ internal fun WorkspaceHubStandalone(
                             computersReturnFocus.cancel()
                             val rowKey = computerRowKey(device.id)
                             computersOpeningRow = computersPosition.openingRow(rowKey)
-                            if (!wide || inputMode.inputMode != InputMode.Keyboard)
-                                focus.clearFocus()
-                            keyboard?.hide()
+                            leaveSearchField(keepKeyboardFocus = wide)
                             computersDirectory.deviceId = device.id
                             computers?.select(device.id)
                         }

@@ -33,8 +33,9 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -58,33 +59,43 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     private val motion = TestMotionDurationScale()
     @get:Rule
     override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+
     private val input = DirectNavigationEventInput()
+
     private var searching by mutableStateOf(false)
+
     private var covered by mutableStateOf(false)
+
     private var viewport by mutableStateOf(IntSize(400, 320))
+
     private var closes = 0
+
     private var homePresses = 0
+
     private var otherBacks = 0
+
     private var latestTransition: Transition<Boolean>? = null
+
     private val query
         get() = tag("query")
 
     @Test
     fun cancelKeepsSelectionFocusAndScrollWhileHomeFadesInAsPixels() {
         render(open = false)
-        val collapsed = tag("entry").bounds()
+        // Home draws no field; its empty slot is where the search field grows from.
+        val collapsed = fieldSlotBounds()
         open()
         query.performTextReplacement("launch agenda")
         query.performTextInputSelection(TextRange(2, 6))
         tag("results").performScrollToIndex(18)
         val row = tag("item-18")
-        val rowTop = row.bounds().top
+        val rowTop = row.getUnclippedBoundsInRoot().top
         val expanded = queryBounds()
         assertEquals(Color.Blue, bodyPixel())
 
@@ -103,7 +114,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             back { backCancelled() }
             step(320)
             assertEquals(expanded, queryBounds())
-            assertEquals(rowTop, row.bounds().top)
+            assertEquals(rowTop, row.getUnclippedBoundsInRoot().top)
             assertQueryState("launch agenda", TextRange(2, 6))
             assertEquals(0, closes)
         }
@@ -117,7 +128,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             drag(0.26f)
             back { backCancelled() }
             step()
-            tag("entry", useUnmergedTree = true).assertExists()
+            unmergedTag("avatar").assertExists()
             query.performTouchInput { click() }
         }
         query.assertIsFocused()
@@ -133,7 +144,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             val home = awaitHomeAfterRelease()
             assertTrue("Release $release moved to $home", home.width <= release.width + 1.dp)
             assertEquals(1, closes)
-            tag("entry").performTouchInput { click() }
+            tag("avatar").performTouchInput { click() }
             compose.runOnIdle { assertEquals(1, homePresses) }
             step(280)
             assertEquals(Color.Red, bodyPixel())
@@ -221,8 +232,7 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
         drag(0.55f)
         assertTrue(queryBounds().width < expanded.width)
 
-        compose.runOnIdle { covered = true }
-        compose.waitForIdle()
+        updateAndSettle { covered = true }
         back { backCompleted() }
         compose.runOnIdle { covered = false }
         query.assertIsDisplayed()
@@ -313,13 +323,16 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
 
     private fun queryBounds() = query.bounds()
 
+    private fun fieldSlotBounds() = tag("workspace_search_field").getUnclippedBoundsInRoot()
+
     private fun back(action: DirectNavigationEventInput.() -> Unit) = compose.runOnIdle {
         input.action()
     }
 
     private fun completeAndAssertClosed() {
         back { backCompleted() }
-        tag("entry").assertIsDisplayed()
+        tag("avatar").assertIsDisplayed()
+        query.assertDoesNotExist()
         assertEquals(1, closes)
     }
 
@@ -382,20 +395,20 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
                                 widthDp = viewport.width,
                                 listWidth = null,
                                 transition = it,
-                                avatar = null,
+                                avatar = {
+                                    Box(
+                                        Modifier.size(24.dp)
+                                            .clickable { homePresses++ }
+                                            .testTag("avatar"),
+                                    )
+                                },
                                 searchBack = {},
-                                field = { mod, live ->
-                                    if (live)
-                                        BasicTextField(
-                                            remember { TextFieldState() },
-                                            mod.testTag("query"),
-                                        )
-                                    else
-                                        Box(
-                                            mod.height(24.dp)
-                                                .clickable { homePresses++ }
-                                                .testTag("entry"),
-                                        )
+                                // The toolbar composes the field only for the search state.
+                                field = { mod, _ ->
+                                    BasicTextField(
+                                        remember { TextFieldState() },
+                                        mod.testTag("query"),
+                                    )
                                 },
                                 actions = {},
                                 liveSearch = searching,
@@ -446,7 +459,9 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
     private fun awaitHomeAfterRelease(): DpRect {
         repeat(5) {
             step()
-            if (hasAny(hasTestTag("entry"))) return tag("entry").bounds()
+            if (compose.onAllNodesWithTag("avatar").fetchSemanticsNodes().isNotEmpty()) {
+                return fieldSlotBounds()
+            }
         }
         error("Home did not become live after Back")
     }

@@ -13,6 +13,7 @@ import android.text.format.Formatter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -114,12 +115,11 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
         val totalLabel =
             Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())
-
         mountZipArtifact(zipBytes, title = title, downloadAllowed = downloadAllowed) { _, _ ->
             openEntry("server.log")
             waitTag("artifact_text_truncation_notice", 5_000)
             text(str(noticeRes, previewLabel, totalLabel)).assertIsDisplayed()
-            if (verifyBody) text("zip-log-header-line", substring = true).assertIsDisplayed()
+            if (verifyBody) partialText("zip-log-header-line").assertIsDisplayed()
         }
     }
 
@@ -182,7 +182,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             )
         mountZipArtifact(zipBytes, title = "locked.zip") { _, _ ->
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
-            assertDisplayed(text("secret-a.txt"), text("secret-b.pdf"))
+            assertDisplayed("secret-a.txt", "secret-b.pdf")
             tag("artifact_zip_dir_").assertDoesNotExist()
         }
     }
@@ -199,15 +199,11 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             )
         mountZipArtifact(zipBytes, title = "mixed.zip") { _, _ ->
             openEntry("a-note.txt")
-
-            // First page shows text body and scope title = archive name.
             waitText("First note body")
-            text("mixed.zip").assertIsDisplayed()
-
+            tag("artifact_preview_title").assertTextEquals("a-note.txt")
             // Swipe left to encrypted entry.
             swipePreview()
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
-
             // Swipe left to unsupported binary entry.
             swipePreview()
             waitText(str(MediaR.string.artifact_preview_unsupported))
@@ -245,18 +241,15 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         val level2 = textZip("deep.txt" to "Deepest content!")
         val level1 = buildZipBytes("inner2.zip" to level2, "mid.txt" to "Mid body".toByteArray())
         val level0 = buildZipBytes("inner1.zip" to level1, "top.txt" to "Top body".toByteArray())
-
         mountZipArtifact(level0, title = "outer.zip") { model, zipId ->
             openEntry("inner1.zip")
             // Depth 0 settled on inner1.zip -> shows nested listing with inner2.zip.
             openEntry("inner2.zip")
             // Depth 1 settled on inner2.zip -> shows nested listing with deep.txt.
             openEntry("deep.txt")
-
             // Depth 2 settled on deep.txt -> shows deepest text body.
             waitText("Deepest content!")
             assertEquals(3, model.previewStore.overlays.zipEntryStack.size)
-
             val backToArchive = str(ArtifactsR.string.artifact_zip_back)
             for ((depth, label) in listOf(2 to "deep.txt", 1 to "inner2.zip", 0 to "top.txt")) {
                 desc(backToArchive).performClick()
@@ -270,7 +263,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun hidesExportWhenPreviewOnlyOrEncryptedAndNeverExposesParentLinks() {
         // previewOnly archive: open entry still exposes Find while hiding Save/Share/Open/Link;
-        // encrypted entry hides the overflow menu entirely.
+        // an encrypted entry has no menu at all.
         mountZipArtifact(openAndLockedZip(), title = "restricted.zip", downloadAllowed = false) {
             _,
             _ ->
@@ -279,32 +272,29 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_find))
             assertMissing(
-                text(str(MediaR.string.artifact_open_with)),
-                text(str(MediaR.string.artifact_share_file)),
-                text(str(MediaR.string.artifact_save)),
-                text(str(UiR.string.okou_copy_link)),
+                str(MediaR.string.artifact_open_with),
+                str(MediaR.string.artifact_share_file),
+                str(MediaR.string.artifact_save),
+                str(UiR.string.okou_copy_link),
             )
         }
     }
 
     @Test
     fun downloadableArchiveAllowsEntryExportForPlainEntryAndHidesForEncryptedEntry() {
-        mountZipArtifact(openAndLockedZip(), title = "exportable.zip", downloadAllowed = true) {
-            _,
-            _ ->
-            // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> More/Export
-            // hidden.
+        mountZipArtifact(openAndLockedZip(), title = "exportable.zip") { _, _ ->
+            // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> export hidden.
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
-
-            // Swipe left to plain entry ("open.txt") -> More menu exposes Save & Share, never Copy
-            // link.
+            // Swipe left to plain entry ("open.txt") -> Share in the bar, Save in the menu, never
+            // Copy link.
             swipePreview()
             waitText("Readable")
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_save))
-            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             text(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
@@ -317,7 +307,9 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
             openEntry("locked.docx")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
-            assertMissing(toolbarMore(), tag("artifact_open_with_button"))
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
+            toolbarMore().assertDoesNotExist()
+            tag("artifact_open_with_button").assertDoesNotExist()
         }
     }
 
@@ -330,6 +322,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             indexed.file.writeBytes(archive)
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            desc(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             toolbarMore().assertDoesNotExist()
         }
     }
@@ -379,7 +372,6 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             }
             return output
         }
-
         val old =
             pick("old") {
                 swipePreview()
@@ -397,7 +389,6 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         val outerZipFile = writeFile("draft-bundle.zip", buildZipBytes("sub/inner.zip" to innerZip))
         val corruptZipFile =
             temporary.newFile("broken-local.zip").apply { writeText("corrupt bytes") }
-
         mountLocalViewer(
             listOf(
                 localItem("local-zip-1", LocalFilePreviewKind.Zip, outerZipFile, "application/zip"),
@@ -409,20 +400,16 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                 ),
             ),
         )
-
         waitTag("artifact_zip_dir_sub", 5_000)
         text("inner.zip").performClick()
         openEntry("inside.txt")
         waitText("Local nested text")
-
         val backToArchive = str(ArtifactsR.string.artifact_zip_back)
-
         // Both directories must be present on the first frame with their heading.
         backToDirectory(backToArchive, "inner.zip", "artifact_zip_entry_0")
         waitText("inside.txt")
         backToDirectory(backToArchive, "draft-bundle.zip", "artifact_zip_dir_sub")
         waitTag("artifact_zip_dir_sub", 5_000)
-
         // Swipe to the second local item (corrupt ZIP) -> shows invalid status and inline Open
         // with.
         swipePreview()
@@ -453,14 +440,12 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             )
         mountZipArtifact(zipBytes, title = "sources.zip") { _, _ ->
             openEntry("index.html")
-
             waitTag("artifact_code_preview", 5_000)
-            assertDisplayed(text("HTML"), text("<h1>Hello</h1>", substring = true))
-
+            assertDisplayed(text("HTML"), partialText("<h1>Hello</h1>"))
             // Swipe left to src/Main.kt -> renders Kotlin code card.
             swipePreview()
             waitText("Kotlin")
-            text("fun main()", substring = true).assertIsDisplayed()
+            partialText("fun main()").assertIsDisplayed()
         }
     }
 
@@ -474,38 +459,33 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         val packageConfirm = str(MediaR.string.artifact_open_package_confirm)
         val cancelLabel = str(UiR.string.settings_cancel)
 
-        mountZipArtifact(zipBytes, title = "deliverables.zip", downloadAllowed = true) { _, _ ->
+        mountZipArtifact(zipBytes, title = "deliverables.zip") { _, _ ->
             // Open report.docx -> unsupported fallback shows inline Open with and launches
             // ACTION_VIEW directly with concrete Office MIME.
             openEntry("report.docx")
-            waitTag("artifact_open_with_button", 5_000)
-            tag("artifact_open_with_button").performClick()
+            awaitTagNode("artifact_open_with_button", 5_000).performClick()
             awaitViewIntent(
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "report.docx",
                 docxBytes,
             )
-
             // Swipe right to installer.apk -> Open with is shown and prompts before staging/launch.
             swipePreview(right = true)
             waitText("installer.apk")
             tag("artifact_open_with_button").assertIsDisplayed()
             toolbarMore().performClick()
             waitText(str(MediaR.string.artifact_save))
-            text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+            desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             val overflowOpenWith = node(hasText(openWithLabel) and hasAnyAncestor(isPopup()))
             overflowOpenWith.assertIsDisplayed()
-
             val cache = File(compose.activity.cacheDir, "artifact-shares")
             val beforeApkCopies = cache.list()?.toSet().orEmpty()
             overflowOpenWith.performClick()
             waitText(packageTitle)
-            text(cancelLabel).performClick()
-            compose.waitForIdle()
+            text(cancelLabel).clickAndSettle()
             text(packageTitle).assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
             assertEquals(beforeApkCopies, cache.list()?.toSet().orEmpty())
-
             tag("artifact_open_with_button").performClick()
             waitText(packageTitle)
             text(packageConfirm).performClick()
@@ -516,10 +496,9 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     @Test
     fun zipOverlayRefusesOpenWithAfterOverlayPopBeforeRecomposition() {
         val zipBytes = textZip("report.docx" to "PK\u0003\u0004zip-docx-payload")
-        mountZipArtifact(zipBytes, title = "deliverables.zip", downloadAllowed = true) { model, _ ->
+        mountZipArtifact(zipBytes, title = "deliverables.zip") { model, _ ->
             openEntry("report.docx")
             waitTag("artifact_open_with_button", 5_000)
-
             // Simulate system back popping the ZIP overlay before the next recomposition frame.
             compose.runWithManualClock {
                 compose.runOnUiThread {
@@ -564,7 +543,6 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                 "application/octet-stream",
             ),
         )
-
         waitText(str(MediaR.string.artifact_preview_unsupported))
         tag("artifact_open_with_button").assertIsDisplayed().performClick()
         awaitViewIntent("application/octet-stream")
@@ -585,15 +563,10 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         mountLocalViewer(
             localItem("local-zip-sql-1", LocalFilePreviewKind.Zip, zip, "application/zip"),
         )
-
         openEntry("inside.sqlite")
-
-        waitTag("artifact_sqlite_object_notes", 5_000)
-        tag("artifact_sqlite_object_notes").performClick()
-
+        awaitTagNode("artifact_sqlite_object_notes", 5_000).performClick()
         waitTag("artifact_sqlite_table_header", 5_000)
-        text("From archive").assertIsDisplayed()
-
+        assertDisplayed("From archive")
         backToDirectory(
             str(ArtifactsR.string.artifact_sqlite_back),
             "inside.sqlite",

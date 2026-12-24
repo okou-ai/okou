@@ -66,7 +66,8 @@ test("artifact-catalog-pagination-001 closes a later-page deep link back to its 
           error: { code: "NOT_FOUND", message: "Unknown survey" },
         });
   });
-  const page = "/artifacts?tab=image&artifact=" + chosen.id;
+  const page =
+    "/artifacts?tab=image&pnl_type=artifact&pnl_artifactId=" + chosen.id;
   await setupArtifactCatalogPage(context, { path: page });
   const preview = await screen.findByTestId("artifact-sidebar");
   await expect(
@@ -77,7 +78,9 @@ test("artifact-catalog-pagination-001 closes a later-page deep link back to its 
     within(catalog).findByText(chosen.title),
   ).resolves.toBeInTheDocument();
   expect(location.pathname).toBe("/artifacts");
-  expect(new URLSearchParams(location.search).get("artifact")).toBe(chosen.id);
+  expect(new URLSearchParams(location.search).get("pnl_artifactId")).toBe(
+    chosen.id,
+  );
   expect(new URLSearchParams(location.search).get("tab")).toBe("image");
   click(getButtonByName("Close artifact", preview));
   await waitFor(() => {

@@ -5,6 +5,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
@@ -13,6 +14,8 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
+import ai.okou.android.pageBottomInset
+import ai.okou.android.pageGround
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
@@ -37,7 +40,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -170,7 +172,7 @@ internal fun AuthenticatedWebScreen(
     }
 
     Column(
-        modifier.fillMaxSize().background(colors.background).testTag("authenticated-web-screen"),
+        modifier.fillMaxSize().pageGround(colors.background).testTag("authenticated-web-screen"),
     ) {
         WorkspaceDetailTopBar(
             title = pageTitle,
@@ -191,7 +193,7 @@ internal fun AuthenticatedWebScreen(
                             ),
                     ) {
                         Icon(
-                            painterResource(UiR.drawable.okou_ic_more_horiz),
+                            painterResource(UiR.drawable.okou_ic_more_vert),
                             stringResource(UiR.string.chat_more_actions),
                         )
                     }
@@ -224,7 +226,7 @@ internal fun AuthenticatedWebScreen(
                 }
             },
         )
-        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+        Box(Modifier.weight(1f).fillMaxWidth().pageBottomInset().clipToBounds()) {
             key(destinationUrl, retryToken, sessionScope, policy) {
                 val attempt =
                     remember(
@@ -322,6 +324,7 @@ internal fun AuthenticatedWebScreen(
                                 label = stringResource(UiR.string.okou_retry),
                                 onClick = { retryToken++ },
                                 modifier = Modifier.testTag("authenticated-web-retry"),
+                                treatment = OkouActionTreatment.Outline,
                             )
                         },
                     )

@@ -15,13 +15,17 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AndroidNotificationReconcilerTest {
+    private inline fun TestScope.runStep(action: () -> Unit) {
+        action()
+        runCurrent()
+    }
+
     private fun entry(
         tag: String,
         userId: String,
@@ -170,22 +174,18 @@ class AndroidNotificationReconcilerTest {
             harness(
                 initial = listOf(entry("user-a-1", "user-a"), entry("user-b-1", "user-b")),
             )
-        h.reconciler.start()
-        runCurrent()
+        runStep { h.reconciler.start() }
 
         // Starting as user-a clears user-b locally and reconciles only user-a.
         assertEquals(1, h.store.reads)
         assertEquals(listOf("user-b-1"), h.store.cancelledTags)
-        assertEquals(1, h.service.requests.size)
         assertEquals(
             listOf("user-a-1"),
-            h.service.requests[0].second.notifications.map { it.identifier },
+            h.service.requests.single().second.notifications.map { it.identifier },
         )
 
         // Signing out clears remaining tray notifications locally with zero extra HTTP.
-        h.auth.state.value =
-            AuthenticationState(initialized = true, session = null, complete = false)
-        runCurrent()
+        runStep { h.auth.state.value = AuthenticationState(initialized = true) }
         assertTrue(h.store.items.isEmpty())
         assertEquals(1, h.service.requests.size)
 
@@ -205,13 +205,11 @@ class AndroidNotificationReconcilerTest {
             PushNotificationReconcileResponse(emptyList())
         }
         h.store.items += entry(tag = "stale-a", userId = "user-a", sessionId = "sess-a2")
-        h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a")
-        runCurrent()
+        runStep { h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a") }
         assertTrue(inFlightEntered.isCompleted)
 
         h.store.items += entry(tag = "active-b", userId = "user-b")
-        h.auth.state.value = testPushAuthState("user-b", "sess-b", "org-b")
-        runCurrent()
+        runStep { h.auth.state.value = testPushAuthState("user-b", "sess-b", "org-b") }
         assertTrue(cancelledStale)
         assertTrue("stale-a" in h.store.cancelledTags)
         assertEquals("user-b", h.service.requests.last().first.userId)
@@ -228,8 +226,7 @@ class AndroidNotificationReconcilerTest {
             }
             PushNotificationReconcileResponse(emptyList())
         }
-        h.reconciler.requestReconcile(0L)
-        runCurrent()
+        runStep { h.reconciler.requestReconcile(0L) }
         assertTrue(inactiveEntered.isCompleted)
         h.auth.state.value =
             AuthenticationState(
@@ -275,8 +272,7 @@ class AndroidNotificationReconcilerTest {
                     items += newNotification
                 }
             }
-        h.reconciler.start()
-        runCurrent()
+        runStep { h.reconciler.start() }
 
         assertEquals(listOf(oldNotification.tag), h.store.cancelledTags)
         assertEquals(listOf(newNotification), h.store.items)
@@ -364,13 +360,10 @@ class AndroidNotificationReconcilerTest {
         val h = harness(initial = listOf(item))
         val response = CompletableDeferred<PushNotificationReconcileResponse>()
         h.service.reconcileAction = { _, _ -> response.await() }
-        h.reconciler.start()
-        runCurrent()
+        runStep { h.reconciler.start() }
         assertEquals(1, h.service.requests.size)
-        h.auth.state.value = h.auth.state.value.copy(failed = true)
-        runCurrent()
-        response.complete(PushNotificationReconcileResponse(listOf(item.tag)))
-        runCurrent()
+        runStep { h.auth.state.value = h.auth.state.value.copy(failed = true) }
+        runStep { response.complete(PushNotificationReconcileResponse(listOf(item.tag))) }
         assertEquals(listOf(item), h.store.items)
     }
 
@@ -381,18 +374,15 @@ class AndroidNotificationReconcilerTest {
         // Multiple debounced Ably requests collapse into one HTTP call after 350ms.
         h.reconciler.requestReconcile(350L)
         h.reconciler.requestReconcile(350L)
-        advanceTimeBy(349L)
-        runCurrent()
+        runStep { advanceTimeBy(349L) }
         assertEquals(0, h.service.requests.size)
-        advanceTimeBy(1L)
-        runCurrent()
+        runStep { advanceTimeBy(1L) }
         assertEquals(1, h.service.requests.size)
 
         // An immediate request cancels a pending debounce and runs right away.
         h.reconciler.requestReconcile(350L)
         advanceTimeBy(100L)
-        h.reconciler.requestReconcile(0L)
-        runCurrent()
+        runStep { h.reconciler.requestReconcile(0L) }
         assertEquals(2, h.service.requests.size)
 
         // A request arriving while HTTP is in flight triggers exactly one trailing pass.
@@ -407,13 +397,11 @@ class AndroidNotificationReconcilerTest {
             }
             PushNotificationReconcileResponse(emptyList())
         }
-        h.reconciler.requestReconcile(0L)
-        runCurrent()
+        runStep { h.reconciler.requestReconcile(0L) }
         assertTrue(firstEntered.isCompleted)
         h.reconciler.requestReconcile(0L)
         h.reconciler.requestReconcile(350L)
-        releaseFirst.complete(Unit)
-        runCurrent()
+        runStep { releaseFirst.complete(Unit) }
         assertEquals(4, h.service.requests.size)
     }
 
@@ -586,7 +574,6 @@ class AndroidNotificationReconcilerTest {
             AndroidPushPayloadParser.parse(
                 """{"version":1,"userId":"user_1","workspaceId":"org_1","threadId":"thread_1","runId":"run_2","status":"failed","notificationId":"run_2:failed","title":"Okou","body":"Task failed"}""",
             )
-        assertNotNull(failed)
         assertEquals(AndroidPushRunStatus.Failed, failed?.status)
     }
 
@@ -614,14 +601,12 @@ class AndroidNotificationReconcilerTest {
     @Test
     fun resolvesFirebaseConfigOnlyForRegisteredReleaseAndDebugPackages() {
         val release = FirebasePushConfigs.forApplicationId("ai.okou.android")
-        assertNotNull(release)
         assertEquals(PushApplicationId.AI_OKOU_ANDROID, release?.apiApplicationId)
         assertEquals("1:662642595011:android:ebbda5d6953a70cad33e76", release?.firebaseAppId)
         assertEquals("vm0-ai-488909", release?.projectId)
         assertEquals("662642595011", release?.gcmSenderId)
 
         val debug = FirebasePushConfigs.forApplicationId("ai.okou.android.debug")
-        assertNotNull(debug)
         assertEquals(PushApplicationId.AI_OKOU_ANDROID_DEBUG, debug?.apiApplicationId)
         assertEquals("1:662642595011:android:927751588203112cd33e76", debug?.firebaseAppId)
 

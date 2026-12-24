@@ -6,6 +6,7 @@ import ai.okou.android.advanceAndRun
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.runChatApiTest
 import ai.okou.android.runStep
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,7 +14,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +35,7 @@ class EmailSubscriptionSettingsTest {
         )
 
     @Test
-    fun quickDismissAndReentryStillReadsTheSubscription() = withApi { api ->
+    fun quickDismissAndReentryStillReadsTheSubscription() = runChatApiTest { api ->
         val fixture = SettingsApiFixture(api)
         val model = model(api)
         model.visible(true)
@@ -46,7 +46,7 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = withApi { api ->
+    fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = runChatApiTest { api ->
         val fixture = SettingsApiFixture(api)
         val model = model(api)
         runCurrent()
@@ -78,7 +78,7 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun pendingToggleStaysEnabledAndCanFinishAfterThePanelCloses() = withApi { api ->
+    fun pendingToggleStaysEnabledAndCanFinishAfterThePanelCloses() = runChatApiTest { api ->
         val writes = mutableListOf<Boolean>()
         val release = CompletableDeferred<Unit>()
         var server = initial
@@ -104,7 +104,7 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun consecutiveTogglesCoalesceDuringInFlightWriteAndRollBackToLatestConfirmedValue() =
-        withApi { api ->
+        runChatApiTest { api ->
             val writes = mutableListOf<Boolean>()
             var firstRelease = CompletableDeferred<Unit>()
             val secondRelease = CompletableDeferred<Unit>()
@@ -174,7 +174,7 @@ class EmailSubscriptionSettingsTest {
         verifyToggleBackDuringFailedWrite(503, listOf(true, false))
 
     @Test
-    fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = withApi { api ->
+    fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = runChatApiTest { api ->
         var release = CompletableDeferred<Unit>()
         val service =
             stubSession(api) {
@@ -211,7 +211,7 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun writeForbiddenClearsConfirmedStateAndCacheAndReportsOnce() = withApi { api ->
+    fun writeForbiddenClearsConfirmedStateAndCacheAndReportsOnce() = runChatApiTest { api ->
         val cache = seededCache(api)
         var release = CompletableDeferred<Unit>()
         val service =
@@ -233,7 +233,7 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun restoresOnlyTheSameAccountAcrossWorkspacesAndKeepsStaleStateBetweenRetries() =
-        withApi { api ->
+        runChatApiTest { api ->
             val cache = seededCache(api)
             val otherWorkspace =
                 api.identity.copy(workspaceId = "workspace-b", sessionId = "session-b")
@@ -281,7 +281,7 @@ class EmailSubscriptionSettingsTest {
 
     @Test
     fun retiredOwnerCannotPublishALateRecipientAndSuppressedDeliveryCannotBeToggled() =
-        withApi { api ->
+        runChatApiTest { api ->
             val fixture = SettingsApiFixture(api)
             fixture.emailDelivery = "suppressed"
             val entered = CompletableDeferred<Unit>()
@@ -318,7 +318,7 @@ class EmailSubscriptionSettingsTest {
     private fun verifyToggleBackDuringFailedWrite(
         firstWriteStatus: Int,
         expectedWrites: List<Boolean>,
-    ) = withApi { api ->
+    ) = runChatApiTest { api ->
         val writes = mutableListOf<Boolean>()
         val releaseFirst = CompletableDeferred<Unit>()
         val service =
@@ -379,10 +379,6 @@ class EmailSubscriptionSettingsTest {
             assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
         }
         assertNull(cache.loadEmail(identity))
-    }
-
-    private fun withApi(block: suspend TestScope.(ChatListApiFixture) -> Unit) = runTest {
-        ChatListApiFixture().use { block(it) }
     }
 
     private fun stubSession(

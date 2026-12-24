@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.PagerSettlement
+import ai.okou.android.keyboardInputModeManager
 import ai.okou.android.rememberPagerSettlement
 import android.graphics.Bitmap
 import android.view.View
@@ -21,18 +22,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -102,6 +104,7 @@ class ImageViewerPagerContainmentTest {
         pager: PagerState,
         platformScale: MutableFloatState? = null,
         page0PresentationUrl: String? = null,
+        countMode: ViewerCountMode = ViewerCountMode.Visible,
         onRootView: (View) -> Unit = {},
         onSettlement: (PagerSettlement) -> Unit = {},
         imagePage: (Int) -> Pair<Bitmap?, String>,
@@ -118,6 +121,7 @@ class ImageViewerPagerContainmentTest {
                             wide = false,
                             activeUnavailable = page0PresentationUrl != null,
                             mixedTypes = page0PresentationUrl != null,
+                            countMode = countMode,
                             keepNeighbors = true,
                             settlement = settlement,
                             toolbar = { _, _ -> },
@@ -174,12 +178,42 @@ class ImageViewerPagerContainmentTest {
         val page1Bitmap = testBitmap()
         lateinit var latestSettlement: PagerSettlement
 
-        renderImagePager(pager, onSettlement = { latestSettlement = it }) { index ->
-            if (index == 0) page0Bitmap to "First image" else page1Bitmap to "Second image"
+        compose.setContent {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                latestSettlement = settlement
+                Box(Modifier.size(360.dp, 500.dp)) {
+                    ImageViewerGroup(
+                        pager = pager,
+                        wide = false,
+                        activeUnavailable = false,
+                        keepNeighbors = true,
+                        settlement = settlement,
+                        toolbar = { _, _ -> },
+                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                        val active = index == settlement.settledPage
+                        ImageViewerPage(
+                            source =
+                                MediaImageSource(
+                                    fallbackBitmap = if (index == 0) page0Bitmap else page1Bitmap,
+                                ),
+                            description = if (index == 0) "First image" else "Second image",
+                            zoom = zoom,
+                            viewer = viewer,
+                            modifier = modifier,
+                            animationScale = animationScale,
+                            pagingFocus =
+                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active),
+                        )
+                    }
+                }
+            }
         }
 
         compose.waitForIdle()
-        withManualClock {
+        compose.onNodeWithTag("artifact_preview_count").assertTextEquals("1 / 2")
+        compose.mainClock.autoAdvance = false
+        try {
             compose.onNodeWithTag("image_viewer_pager").performTouchInput {
                 swipeLeft(startX = width * 0.85f, endX = width * 0.45f, durationMillis = 60L)
             }
@@ -189,7 +223,7 @@ class ImageViewerPagerContainmentTest {
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
             assertTrue(
                 "Expected non-zero offset mid-fling",
-                abs(pager.currentPageOffsetFraction) > 0.01f,
+                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
             )
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
@@ -202,17 +236,37 @@ class ImageViewerPagerContainmentTest {
             page0Bitmap = testBitmap()
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeBy(16L)
+        } finally {
+            compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
 
         assertEquals(1, pager.currentPage)
         assertEquals(1, pager.settledPage)
+        compose.onNodeWithTag("artifact_preview_count").assertTextEquals("2 / 2")
         compose
             .onNode(
                 hasTestTag("artifact_image_transform") and hasContentDescription("Second image"),
             )
             .assertIsDisplayed()
             .assertIsFocused()
+    }
+
+    @Test
+    fun accessibleCountFollowsTheSettledPageWithoutCoveringTheImage() {
+        val pager = PagerState(currentPage = 0) { 2 }
+        val bitmap = testBitmap()
+        renderImagePager(pager, countMode = ViewerCountMode.AccessibilityOnly) { index ->
+            bitmap to "Photo $index"
+        }
+        val pages = compose.onNodeWithTag("image_viewer_pager")
+        fun checkPosition(label: String) {
+            compose.onNodeWithTag("artifact_preview_count").assertDoesNotExist()
+            pages.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label))
+        }
+        checkPosition("1 / 2")
+        pages.performTouchInput { swipeLeft() }
+        checkPosition("2 / 2")
     }
 
     @Test
@@ -322,13 +376,7 @@ class ImageViewerPagerContainmentTest {
         val speed = mutableFloatStateOf(1f)
         val muted = mutableStateOf(false)
 
-        val keyboardMode =
-            object : InputModeManager {
-                override val inputMode = InputMode.Keyboard
-
-                override fun requestInputMode(inputMode: InputMode) =
-                    inputMode == InputMode.Keyboard
-            }
+        val keyboardMode = keyboardInputModeManager()
 
         compose.setContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardMode) {

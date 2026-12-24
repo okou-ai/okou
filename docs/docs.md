@@ -154,6 +154,9 @@ owning surface.
 
 - [Android development](android/android-development.md): native ownership,
   concurrency, shared design sources, and service/release boundaries.
+- [Android Design System](android/android-design-system.md): the Android counterpart
+  of the Mobile Design System: iOS visuals on Material mechanics, shared Web color
+  roles, tokens, Lucide assets, components, exceptions, and the debug catalog.
 - [Android local storage](android/android-local-storage.md): storage selection,
   workspace identity, backup, and recovery.
 - [CCState principles on Android](android/android-ccstate.md): single-source

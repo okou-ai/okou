@@ -5,6 +5,7 @@ import {
   chatThreadsContract,
   type ChatEvent,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { cronSteerRunTimeBudgetContract } from "@okouai/api-contracts/contracts/cron";
 import { describe, expect, it } from "vitest";
 
@@ -16,6 +17,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
+import { browserRoutes } from "../browser";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { cronSteerRunTimeBudgetRoutes } from "../cron-steer-run-time-budget";
@@ -833,6 +835,71 @@ describe("chat-events-budget-steer", () => {
 });
 
 describe("chat-events-message-queue", () => {
+  it("delivers browser takeover before handback only to the current Run", async () => {
+    const browser = setupApp({ context, routes: browserRoutes })(
+      browserContract,
+    );
+    const { actor, owner } = await prepareLimitedFreeActor({
+      openrouterKey: "bdd-openrouter-key",
+    });
+    const { threadId, runId } = await fixture.sendChatRun(actor, {
+      prompt: "Review invoices",
+      model: null,
+    });
+    const { sandboxToken } = await owner.executionInput(runId);
+    async function takeOver() {
+      await accept(
+        browser.takeOver({
+          headers: fixture.sessionHeaders(actor),
+          params: { threadId },
+          body: {},
+        }),
+        [200],
+      );
+    }
+
+    await takeOver();
+    const handBack = randomUUID();
+    await fixture.chat.requestSendEvent(
+      actor,
+      {
+        threadId,
+        prompt: "Please continue",
+        clientEventId: handBack,
+      },
+      [201],
+    );
+    const { input } = await fixture.api.nextSteerableInput(sandboxToken, runId);
+    expect(input?.prompt).toContain("taken over the browser");
+    if (!input?.innerVoice) {
+      throw new Error("Expected the current Run to receive a browser reminder");
+    }
+    await fixture.api.declareSteeredInput(sandboxToken, runId, input.eventId);
+    const next = await fixture.api.nextSteerableInput(sandboxToken, runId);
+    expect(next.input?.eventId).toBe(handBack);
+    await fixture.api.declareSteeredInput(sandboxToken, runId, handBack);
+
+    // The Run ends without consuming a second takeover.
+    await takeOver();
+    await fixture.completeChatRunOk(runId, {
+      authorization: `Bearer ${sandboxToken}`,
+    });
+    const before = await fixture.chat.listThreadEvents(actor, threadId);
+    await takeOver();
+    const after = await fixture.chat.listThreadEvents(actor, threadId);
+    expect(after.events).toStrictEqual(before.events);
+    const successor = await fixture.sendChatRun(actor, {
+      threadId,
+      prompt: "Resume",
+    });
+    const execution = await owner.executionInput(successor.runId);
+    const pending = await fixture.api.nextSteerableInput(
+      execution.sandboxToken,
+      successor.runId,
+    );
+    expect(pending.input).toBeNull();
+  });
+
   it(
     "chat-events-message-queue-002 steers a message into the running sandbox run by its source event id",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

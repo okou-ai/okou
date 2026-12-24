@@ -2,22 +2,24 @@
 
 package ai.okou.android.auth
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.SuspendGate
 import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestChatBackend
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestChatService
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
@@ -33,6 +35,7 @@ import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ApprovedRemoteDevice
 import ai.okou.android.chat.CachedUnread
@@ -51,6 +54,8 @@ import ai.okou.android.chat.FollowupState
 import ai.okou.android.chat.HistoryBatch
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
+import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RemoteDeviceAccessTarget
@@ -64,6 +69,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.useCache
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
@@ -79,6 +85,7 @@ import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.preferences.MemberTheme
+import ai.okou.android.promptEventWire
 import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.AndroidPushStore
 import ai.okou.android.push.NotificationDestination
@@ -91,6 +98,7 @@ import ai.okou.android.push.PushTokenResult
 import ai.okou.android.push.PushUnregistrationRequest
 import ai.okou.android.releaseLatches
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelPreferenceUpdate
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.EnabledFeatureSwitches
@@ -140,18 +148,10 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-abstract class SessionModelTestFixture {
-    @get:Rule val temporary = TemporaryFolder()
+abstract class SessionModelTestFixture : AppFilesFixture() {
 
     protected class Resource(
         val identity: WorkspaceIdentity,
@@ -289,8 +289,7 @@ abstract class SessionModelTestFixture {
             val drafts = PersonalInstructionsDraftStore(context, temporary.newFolder(), dispatcher)
             try {
                 val cacheDirectory = temporary.newFolder()
-                val cache = ChatCacheStore(context, cacheDirectory, dispatcher)
-                try {
+                ChatCacheStore(context, cacheDirectory, dispatcher).useCache { cache ->
                     val journal =
                         ComposerJournalStore(
                             context,
@@ -358,8 +357,6 @@ abstract class SessionModelTestFixture {
                     } finally {
                         withContext(NonCancellable) { journal.close() }
                     }
-                } finally {
-                    withContext(NonCancellable) { cache.close() }
                 }
             } finally {
                 withContext(NonCancellable) { drafts.close() }
@@ -381,7 +378,6 @@ abstract class SessionModelTestFixture {
         AuthenticationState(
             initialized = true,
             session = NativeSession("user-a", "session-a", null, false, choosingWorkspace),
-            complete = false,
         )
 
     protected fun notificationTap(
@@ -401,7 +397,7 @@ abstract class SessionModelTestFixture {
     protected fun SessionModel.readyWorkspace() = requireNotNull(uiState.value.ready)
 }
 
-class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
+class SessionWorkspaceSendTest : SessionModelTestFixture() {
     private fun failingComposerService(
         onSend: (SendRequestVariant4) -> Unit = {},
         onObserve: (String, String) -> TextDisposition? = { _, _ -> null },
@@ -538,6 +534,71 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         }
     }
 
+    @Test
+    fun sendingToTheSelectedChatRefreshesItsHistoryAndSwitchingCancelsItsDetail() {
+        val refreshing = gate()
+        val cancelled = gate()
+        var accepted: HistoryEvent? = null
+        val composer =
+            object : ChatComposerService by TestChatComposerService() {
+                override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
+                    Unit
+
+                override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
+                    val eventId = checkNotNull(request.clientEventId)
+                    accepted = HistoryEvent.decode(promptEventWire(eventId, 1, "Hello"))
+                    return AcceptedInput(checkNotNull(request.threadId))
+                }
+            }
+        val factory = WorkspaceSessionFactory { identity, tokens ->
+            object : WorkspaceSession by Resource(identity, tokens, composer) {
+                override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                    throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
+
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    val event =
+                        accepted?.takeIf { it.seqId > cursor.seqId }
+                            ?: return HistoryPage(emptyList(), cursor, false)
+                    return HistoryPage(listOf(event), HistoryCursor(event.id, event.seqId), false)
+                }
+
+                override suspend fun threadDetail(threadId: String): ThreadDetail {
+                    if (accepted == null) return ThreadDetail(null)
+                    refreshing.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        }
+        check(workspaceFactory = factory) { session, _ ->
+            runCurrent()
+            val history = session.readyWorkspace().history
+            history.open(testConfirmedChat(id = CHAT_PERSONAL))
+            history.uiState.first {
+                it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
+            }
+            openAndSend(session, ComposerTarget(threadId = CHAT_PERSONAL), "Hello")
+            refreshing.await()
+            val event = checkNotNull(accepted)
+            history.uiState.first { event.id in it.transcript?.persistedIds.orEmpty() }
+
+            step { session.chooseWorkspace("org-b") }
+            assertTrue(cancelled.isCompleted)
+            assertNull(history.uiState.value.thread)
+            assertNull(history.uiState.value.transcript)
+            assertEquals("org-b", session.readyWorkspaceId)
+            assertNull(session.readyWorkspace().history.uiState.value.thread)
+        }
+    }
+}
+
+class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     private val codexResetRequest =
         ConversationWorkspaceRequest.Reset(
             "22222222-2222-4222-8222-222222222222",
@@ -587,8 +648,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
 
-                    original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON)
-                    runCurrent()
+                    runStep { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
                     assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
                     step { model.retry() }
                     val ready = model.readyWorkspace()
@@ -999,15 +1059,87 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun reconnectRefreshesOnlyTheActiveDraftAndMergesExplicitTargets() {
+        val context = CompletableDeferred<Boolean>()
+        val reads = mutableListOf<ServerDraftTarget>()
+        val remote = mutableMapOf<ServerDraftTarget, String>()
+        val service =
+            object : TestChatComposerService() {
+                override suspend fun newChatReady() = context.await()
+
+                override suspend fun composerDraft(target: ServerDraftTarget) =
+                    plainDraftDocument(remote[target].orEmpty()).also { reads += target }
+            }
+        check(composerService = service, immediateMain = true) { session, resources ->
+            runCurrent()
+            val ready = session.readyWorkspace()
+            val composer = ready.composer
+            val realtime = resources.single().realtime
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val workspace = ServerDraftTarget()
+            step {
+                composer.open(project)
+                ready.updates.foreground(true)
+                realtime.invalidate()
+            }
+            assertTrue(reads.isEmpty())
+            remote[workspace] = "Shared draft"
+            step { context.complete(true) }
+            assertEquals(listOf(workspace), reads)
+            assertEquals("Shared draft", composer.uiState.value.entry(project).text)
+
+            reads.clear()
+            remote[workspace] = "Changed on Web"
+            step { realtime.invalidate() }
+            assertEquals(listOf(workspace), reads)
+            assertEquals("Changed on Web", composer.uiState.value.entry(ComposerTarget()).text)
+
+            val chat = ComposerTarget(threadId = CHAT_PERSONAL)
+            val thread = ServerDraftTarget(CHAT_PERSONAL)
+            step {
+                composer.pause(project)
+                composer.open(chat)
+            }
+            reads.clear()
+            remote[thread] = "First remote edit"
+            // An explicit notification alone still needs a saved draft or selected history.
+            step { realtime.invalidate(ChatChanges(draftTargets = setOf(CHAT_PERSONAL))) }
+            assertTrue(reads.isEmpty())
+            assertEquals("", composer.uiState.value.entry(chat).text)
+
+            step { realtime.invalidate() }
+            assertEquals(listOf(thread), reads)
+            assertEquals("First remote edit", composer.uiState.value.entry(chat).text)
+
+            reads.clear()
+            remote[thread] = "Reply"
+            remote[workspace] = "Explicit update"
+            step {
+                realtime.invalidate(
+                    ChatChanges(resync = true, draftTargets = setOf(CHAT_PERSONAL, "new")),
+                )
+            }
+            assertEquals(2, reads.size)
+            assertEquals(setOf(thread, workspace), reads.toSet())
+            assertEquals("Reply", composer.uiState.value.entry(chat).text)
+            assertEquals("Explicit update", composer.uiState.value.entry(project).text)
+        }
+    }
+
+    @Test
     fun realtimeRefreshesOnlyEligibleDraftsOnceInTheCurrentWorkspace() {
         val reads = mutableListOf<ServerDraftTarget>()
         var remoteText = "Original"
+        var holdRead: CompletableDeferred<Unit>? = null
         val service =
             object : TestChatComposerService() {
                 override suspend fun newChatReady() = true
 
                 override suspend fun composerDraft(target: ServerDraftTarget) =
-                    plainDraftDocument(remoteText).also { reads += target }
+                    plainDraftDocument(remoteText).also {
+                        reads += target
+                        holdRead?.let { gate -> withContext(NonCancellable) { gate.await() } }
+                    }
             }
         check(composerService = service) { session, resources ->
             runCurrent()
@@ -1031,9 +1163,25 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(listOf(ServerDraftTarget()), reads)
             assertEquals(remoteText, first.composer.uiState.value.entry(target).text)
 
-            step { session.chooseWorkspace("org-b", session.uiState.value.generation) }
-            assertEquals(1, original.closed.get())
-            val second = openDraft()
+            reads.clear()
+            remoteText = "Late edit"
+            val stale = CompletableDeferred<Unit>()
+            val second =
+                try {
+                    holdRead = stale
+                    step { original.invalidate() }
+                    assertEquals(listOf(ServerDraftTarget()), reads)
+                    step { session.chooseWorkspace("org-b", session.uiState.value.generation) }
+                    assertEquals(1, original.closed.get())
+                    holdRead = null
+                    remoteText = "Another workspace"
+                    openDraft()
+                } finally {
+                    stale.complete(Unit)
+                }
+            runCurrent()
+            assertEquals("Edited elsewhere", first.composer.uiState.value.entry(target).text)
+            assertEquals("Another workspace", second.composer.uiState.value.entry(target).text)
             val replacement = resources.last().realtime
             assertEquals(1, replacement.opened.get())
             remoteText = "Second workspace"
@@ -1066,29 +1214,24 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 }
             },
         ) { model, resources ->
-            model.foregroundChanged(true)
-            runCurrent()
+            runStep { model.foregroundChanged(true) }
             val ready = model.readyWorkspace()
-            ready.updates.foreground(true)
-            runCurrent()
+            runStep { ready.updates.foreground(true) }
             val beforeUsage = organizationReads
             val changes = ChatChanges(usageThreads = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
             val realtime = resources.single().realtime
             val balance = ready.settings.creditBalance.state
-            ready.settings.visible(SettingsDestination.CreditBalance)
-            runCurrent()
+            runStep { ready.settings.visible(SettingsDestination.CreditBalance) }
             assertEquals(50L, balance.value.usagePack.value?.totalCredits)
             assertFalse(balance.value.showWorkspaceCredits)
             credits = 35L
-            realtime.invalidate(changes)
-            runCurrent()
+            runStep { realtime.invalidate(changes) }
             assertEquals(35L, balance.value.usagePack.value?.totalCredits)
             assertEquals(2, packReads)
             assertEquals(beforeUsage, organizationReads)
 
             ready.settings.visible(null)
-            realtime.invalidate(changes)
-            runCurrent()
+            runStep { realtime.invalidate(changes) }
             assertEquals(2, packReads)
         }
     }
@@ -1137,8 +1280,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertEquals(OrganizationRole.MEMBER, model.readyWorkspace().organization.role)
             orgAComputerLimit = 6L
             heldRefresh = null
-            firstRefresh.complete(model.readyWorkspace().organization)
-            runCurrent()
+            runStep { firstRefresh.complete(model.readyWorkspace().organization) }
             assertEquals(3, orgAReads)
             assertEquals(6L, model.readyWorkspace().organization.computerLimit)
 
@@ -1153,8 +1295,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             // billing:changed -> ChatChanges(billing = true) refreshes role/plan metadata
             orgAComputerLimit = 25L
             orgARole = OrganizationRole.ADMIN
-            realtime.invalidate(ChatChanges(billing = true))
-            runCurrent()
+            runStep { realtime.invalidate(ChatChanges(billing = true)) }
             assertEquals(5, orgAReads)
             assertEquals(25L, model.readyWorkspace().organization.computerLimit)
             assertEquals(OrganizationRole.ADMIN, model.readyWorkspace().organization.role)
@@ -1174,8 +1315,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             // In-flight organization refresh is cancelled and ignored when switching workspaces
             val staleRefresh = CompletableDeferred<Organization>()
             heldRefresh = staleRefresh
-            realtime.invalidate(ChatChanges(organization = true))
-            runCurrent()
+            runStep { realtime.invalidate(ChatChanges(organization = true)) }
             assertEquals(7, orgAReads)
 
             step { model.chooseWorkspace("org-b", model.uiState.value.generation) }
@@ -1382,16 +1522,14 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             // Hold Clerk sign-out open after DELETE completes: while signingOut is true,
             // foreground suppression and warmers are detached, and concurrent onForeground /
             // onNewToken calls must not re-register over the sign-out DELETE tombstone.
-            val signOutEntered = CompletableDeferred<Unit>()
-            val releaseSignOut = CompletableDeferred<Unit>()
+            val signOutGate = SuspendGate()
             auth.signOutAction = {
                 events += "auth-signout"
-                signOutEntered.complete(Unit)
-                releaseSignOut.await()
+                signOutGate.hold()
                 auth.state.value = signedOut()
             }
             step { model.signOut() }
-            assertTrue(signOutEntered.isCompleted)
+            assertTrue(signOutGate.started.isCompleted)
             assertTrue(model.uiState.value.signingOut)
             assertFalse(foreground.shouldSuppress("user-a", "org-a"))
             assertNull(foreground.warmerFor("user-a", "org-a"))
@@ -1400,7 +1538,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             step { registrar.onNewToken("tok-during-signout") }
             assertEquals(1, service.registered.size)
 
-            step { releaseSignOut.complete(Unit) }
+            step { signOutGate.release.complete(Unit) }
             assertEquals(SessionStage.SignIn, model.uiState.value.stage)
             assertEquals(listOf("delete:2", "auth-signout"), events)
             assertNull(store.read().confirmed)
@@ -1566,7 +1704,6 @@ class SessionEntryModelTest : SessionModelTestFixture() {
                             true,
                             false,
                         ),
-                    complete = false,
                 )
             val _ = enteredIntermediate.complete(Unit)
             publishComplete.await()
@@ -1641,6 +1778,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
             open(verification)
             assertSame(cached.chats, model.readyWorkspace().chats)
+            assertSame(cached.history, model.readyWorkspace().history)
             assertSame(lease, model.workspaceCache)
             assertNotNull(lease.load())
 
@@ -1963,8 +2101,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth(), updatesRequired = required) { model, resources ->
             runCurrent()
             assertEquals(Stage.Restoring, model.stage)
-            required.value = true
-            runCurrent()
+            runStep { required.value = true }
             assertEquals(Stage.UpdateRequired, model.stage)
             assertTrue(resources.isEmpty())
         }
@@ -1976,11 +2113,9 @@ class SessionEntryModelTest : SessionModelTestFixture() {
         check(memberAuth(), updatesRequired = required) { model, resources ->
             runCurrent()
             assertEquals(Stage.Restoring, model.stage)
-            required.value = false
-            runCurrent()
+            runStep { required.value = false }
             assertEquals(Stage.Ready, model.stage)
-            required.value = true
-            runCurrent()
+            runStep { required.value = true }
             assertEquals(Stage.UpdateRequired, model.stage)
             assertTrue(resources.single().closed)
         }
@@ -2413,6 +2548,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals(1, preferences)
             step { model.foregroundChanged(true) }
             assertSame(opened.chats, model.readyWorkspace().chats)
+            assertSame(opened.history, model.readyWorkspace().history)
             assertSame(lease, model.workspaceCache)
             assertEquals(2, organizations)
             assertEquals(2, preferences)

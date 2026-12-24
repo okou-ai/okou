@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sign_in_welcome">Okou में आपका स्वागत है</string>
+    <string name="sign_in_subtitle">लॉग इन करें या अपना खाता बनाएँ।</string>
+    <string name="sign_in_continue_with">%1$s के साथ जारी रखें</string>
+    <string name="sign_in_or">या</string>
+    <string name="sign_in_email">ईमेल पता</string>
+    <string name="sign_in_continue">जारी रखें</string>
+    <string name="sign_in_wait">कृपया प्रतीक्षा करें…</string>
+    <string name="sign_in_legal">जारी रखकर आप Okou की इन शर्तों से सहमत होते हैं:</string>
+    <string name="sign_in_terms">सेवा की शर्तें</string>
+    <string name="sign_in_and">और</string>
+    <string name="sign_in_privacy">गोपनीयता नीति</string>
+    <string name="sign_in_code_title">अपना ईमेल देखें</string>
+    <string name="sign_in_code_detail">%1$s पर भेजा गया सत्यापन कोड डालें।</string>
+    <string name="sign_in_password_title">अपना पासवर्ड डालें</string>
+    <string name="sign_in_profile_title">आपके बारे में थोड़ा</string>
+    <string name="sign_in_profile_detail">जारी रखने के लिए अपने खाते का विवरण पूरा करें।</string>
+    <string name="sign_in_more_title">एक और चरण</string>
+    <string name="sign_in_more_detail">आपके खाते को एक अतिरिक्त सत्यापन चरण चाहिए। सुरक्षित रूप से पूरा करने के लिए जारी रखें।</string>
+    <string name="sign_in_more_action">सुरक्षित रूप से जारी रखें</string>
+    <string name="sign_in_change_email">ईमेल बदलें</string>
+    <string name="sign_in_code">सत्यापन कोड</string>
+    <string name="sign_in_code_hint">6 अंकों का कोड</string>
+    <string name="sign_in_verify">सत्यापित करें और जारी रखें</string>
+    <string name="sign_in_use_password">इसके बजाय पासवर्ड इस्तेमाल करें</string>
+    <string name="sign_in_resend">कोड फिर से भेजें</string>
+    <string name="sign_in_resend_in">%1$d सेकंड में कोड फिर से भेजें</string>
+    <string name="sign_in_password">पासवर्ड</string>
+    <string name="sign_in_log_in">लॉग इन करें</string>
+    <string name="sign_in_password_help">पासवर्ड भूल गए या कोई और तरीका इस्तेमाल करना है?</string>
+    <string name="sign_in_first_name">पहला नाम</string>
+    <string name="sign_in_last_name">उपनाम</string>
+    <string name="sign_in_username">उपयोगकर्ता नाम</string>
+    <string name="sign_in_create_password">पासवर्ड बनाएँ</string>
+    <string name="sign_in_agree">मैं सेवा की शर्तों और गोपनीयता नीति से सहमत हूँ</string>
+    <string name="sign_in_failed">साइन-इन पूरा नहीं हुआ। फिर से कोशिश करें।</string>
+</resources>

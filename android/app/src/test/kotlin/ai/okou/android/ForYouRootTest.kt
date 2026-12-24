@@ -1,21 +1,21 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatThreadMetadata
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouService
+import android.graphics.Insets
 import android.net.Uri
 import android.os.Looper
 import android.text.format.Formatter
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.toPixelMap
+import android.view.WindowInsets
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -32,35 +33,37 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.IOException
 import java.io.InputStream
+import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -80,17 +83,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSystemClock
 
 class ForYouRootApplication : TestOkouApplication() {
     internal val feed = ForYouApiFixture()
@@ -156,9 +155,48 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun openFeed(expectedTitle: String = FIRST_SUGGESTION_TITLE) {
         application.releaseSummary.countDown()
-        waitTag("for_you_entry")
+        compose.waitUntil(10_000) {
+            tag("for_you_entry").fetchSemanticsNodeOrNull() != null
+        }
         tag("for_you_entry").performClick()
-        awaitText(expectedTitle)
+        awaitCardTitle(expectedTitle)
+    }
+
+    /**
+     * Waits for the front card's [title]. In a very short window at a large text size the source
+     * chip above the title can fill the card's visible part, so the card scrolls to its title.
+     */
+    protected fun awaitCardTitle(title: String) {
+        val node = text(title)
+        compose.waitUntil(10_000) { node.fetchSemanticsNodeOrNull() != null }
+        if (!node.isDisplayed()) node.performScrollTo()
+        node.assertIsDisplayed()
+    }
+
+    /** The dock's capsule under a suggestion, which opens the direction editor. */
+    protected val dockWrite
+        get() = tag("for_you_direction")
+
+    /** The dock's ✕ under a suggestion, which opens Dismiss with its reasons. */
+    protected val dockDismiss
+        get() = tag("for_you_dismiss")
+
+    /** The front card's source chip, read as "View source", with the chat's name once known. */
+    protected val sourceChip
+        get() =
+            compose.onNodeWithContentDescription(label(R.string.for_you_source), substring = true)
+
+    /** Settles the front suggestion with Later from Dismiss, which brings the next card forward. */
+    protected fun handleLater() {
+        dockDismiss.performClick()
+        text(label(R.string.for_you_later)).performScrollTo().performClick()
+    }
+
+    /** Back puts the input away once the keyboard is down, as a tap beside the card does. */
+    protected fun closeDirection() {
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        tag("message_input").assertDoesNotExist()
+        dockWrite.assertIsDisplayed()
     }
 
     protected fun openDirectionEditor(destination: String = "Personal chat") {
@@ -168,8 +206,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun awaitDestination(name: String) {
         val label = str(R.string.composer_project_destination, str(R.string.for_you_note), name)
-        waitDesc(label)
-        desc(label).assertIsDisplayed()
+        awaitDescription(label).assertIsDisplayed()
         tag("composer_destination")
             .assertIsDisplayed()
             .assertHasNoClickAction()
@@ -177,8 +214,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
     }
 
     protected fun awaitText(text: String) {
-        waitExists(hasText(text))
-        text(text).assertIsDisplayed()
+        awaitLabel(text).assertIsDisplayed()
     }
 
     protected fun SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
@@ -189,10 +225,9 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         }
 
     protected fun assertNoSnackbar() {
-        node(
+        unmergedNode(
                 SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
-                useUnmergedTree = true,
             )
             .assertDoesNotExist()
     }
@@ -205,7 +240,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         }
 
     protected fun forYouModelOrNull(): ForYouModel? =
-        ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready?.forYou
+        compose.activity.sessionModel().uiState.value.ready?.forYou
 
     protected fun forYouModel(): ForYouModel = checkNotNull(forYouModelOrNull())
 
@@ -225,6 +260,12 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun JsonObject.parts() =
         getValue("userMessage").jsonObject.getValue("parts").jsonArray.map { it.jsonObject }
+
+    protected fun label(id: Int, vararg args: Any) = str(id, *args)
+
+    protected fun withHardwareKeyboard(run: () -> Unit) {
+        compose.withKeyboardInput(block = run)
+    }
 }
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
@@ -234,53 +275,43 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         get() = desc("notes.txt")
 
     @Test
-    fun switchingFiltersKeepsHeaderHeightAndFirstRowPositionUnchanged() {
+    fun everyFilterLeadsWithForYouAndEndsWithTheWayBack() {
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()
         val inboxProject = awaitProjectBounds()
-        assertEquals(56.dp, forYou.bottom - forYou.top)
+        assertEquals(OkouControl.listRow, forYou.bottom - forYou.top)
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
-
-        selectFilter(R.string.chat_unread)
-        val unreadHeader = filterHeadingRowBounds()
-        val unreadProject = awaitProjectBounds()
-        assertEquals(forYou.top, unreadHeader.top)
-        assertEquals(forYou.bottom, unreadHeader.bottom)
-        assertEquals(inboxProject.top, unreadProject.top)
-        assertEquals(0.dp, unreadProject.top - unreadHeader.bottom)
-
-        for (filter in listOf(R.string.chat_archived, R.string.chat_muted)) {
+        val showAll = text(label(R.string.chat_show_all))
+        showAll.assertDoesNotExist()
+        for (filter in listOf(R.string.chat_unread, R.string.chat_archived, R.string.chat_muted)) {
             selectFilter(filter)
-            val header = filterHeadingRowBounds()
-            assertEquals(forYou.top, header.top)
-            assertEquals(forYou.bottom, header.bottom)
+            assertEquals(forYou, awaitForYouEntry())
+            showAll.assertIsDisplayed()
+            if (filter == R.string.chat_unread)
+                assertEquals(inboxProject.top, awaitProjectBounds().top)
         }
-
-        text(str(R.string.chat_back_to_inbox)).performClick()
+        showAll.performClick()
+        showAll.assertDoesNotExist()
         assertEquals(forYou, awaitForYouEntry())
         assertEquals(inboxProject.top, awaitProjectBounds().top)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w720dp-h800dp")
-    fun singleLineScaledFilterHeaderMatchesForYouHeightAtLargeFontScale() = withLargeText {
+    fun theForYouRowGrowsWithLargeTextAndKeepsItsPlaceInAFilter() = withLargeText {
         application.releaseSummary.countDown()
         val forYou = awaitForYouEntry()
         val inboxProject = awaitProjectBounds()
         assertTrue(
             "Expected a scaled For You row at 2x font scale: $forYou",
-            forYou.bottom - forYou.top > 56.dp,
+            forYou.bottom - forYou.top > OkouControl.listRow,
         )
         assertEquals(0.dp, inboxProject.top - forYou.bottom)
-
         selectFilter(R.string.chat_unread)
-        val unreadHeader = filterHeadingRowBounds()
-        val unreadProject = awaitProjectBounds()
-        val backToInbox = text(str(R.string.chat_back_to_inbox), useUnmergedTree = true)
-        assertEquals(1, backToInbox.textLayoutResult().lineCount)
-        assertEquals(forYou.top, unreadHeader.top)
-        assertEquals(forYou.bottom, unreadHeader.bottom)
-        assertEquals(inboxProject.top, unreadProject.top)
+        assertEquals(forYou, awaitForYouEntry())
+        assertEquals(inboxProject.top, awaitProjectBounds().top)
+        val showAll = unmergedText(label(R.string.chat_show_all))
+        assertEquals(1, showAll.textLayoutResult().lineCount)
     }
 
     @Test
@@ -292,41 +323,39 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         }
         application.releaseSummary.countDown()
         tag("for_you_entry").awaitStateDescription("3 unread cards")
-
         compose.openChatListSettings()
-        text(str(SettingsR.string.settings_proactive_services)).performScrollTo().performClick()
-        val systemUpdates = str(SettingsR.string.settings_system_updates)
-        waitExists(hasText(systemUpdates))
-        text(systemUpdates).performScrollTo().performClick()
-        back.performClick()
-        back.performClick()
+        text(label(SettingsR.string.settings_proactive_services)).performScrollTo().performClick()
+        val systemUpdates = text(label(SettingsR.string.settings_system_updates))
+        compose.waitUntil(10_000) { systemUpdates.fetchSemanticsNodeOrNull() != null }
+        systemUpdates.performScrollTo().performClick()
+        desc(label(UiR.string.okou_back)).performClick()
+        desc(label(UiR.string.okou_back)).performClick()
         tag("for_you_entry").awaitStateDescription("2 unread cards")
-
         openFeed()
-        repeat(2) { desc(str(R.string.for_you_next)).performClick() }
-        awaitText(str(R.string.for_you_automation_paused, "Interview summary"))
+        handleLater()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        handleLater()
+        awaitText(label(R.string.for_you_automation_paused))
     }
 
     @Test
-    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() =
-        compose.withKeyboardInput {
-            openFeed()
-            val source = text(str(R.string.for_you_source), substring = true)
-            source.performScrollTo().focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-            val conversation = tag("conversation")
-            waitTag("conversation")
-
-            val backGesture = PredictiveBackGesture(compose)
-            backGesture.start()
-            backGesture.cancel()
-            conversation.assertIsDisplayed()
-
-            backGesture.assertSlides(conversation)
-            backGesture.commit()
-            awaitText(FIRST_SUGGESTION_TITLE)
-            conversation.assertDoesNotExist()
-            text(str(R.string.for_you_source), substring = true).assertIsFocused()
-        }
+    fun sourceReturnRestoresSourceButtonFocusAfterPredictiveBackCommit() = withHardwareKeyboard {
+        openFeed()
+        val source = sourceChip
+        source.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        source.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        val conversation = tag("conversation")
+        compose.waitUntil(10_000) { conversation.fetchSemanticsNodeOrNull() != null }
+        val back = PredictiveBackGesture(compose)
+        back.start()
+        back.cancel()
+        conversation.assertIsDisplayed()
+        back.assertSlides(conversation)
+        back.commit()
+        awaitText(FIRST_SUGGESTION_TITLE)
+        conversation.assertDoesNotExist()
+        sourceChip.assertIsFocused()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
@@ -343,46 +372,29 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun keyboardSwipeToNextCardSettlesWithoutSnappingBackAndKeepsInactiveCardUnfocusable() =
-        compose.withKeyboardInput {
+    fun onlyTheFrontCardIsShownAndKeyboardFocusMovesToTheNextCardOnceHandled() =
+        withHardwareKeyboard {
             openFeed()
             val firstTitle = text(FIRST_SUGGESTION_TITLE)
             firstTitle.assertIsFocused()
-            // Focus can arrive before the test server receives the first read.
-            compose.waitUntil("first card read", 10_000) { feed.reads.isNotEmpty() }
-            assertEquals(listOf(FIRST_SUGGESTION), feed.reads)
-
-            // Partial drag exposes card 1 alongside card 0; inactive card 1 stays hidden and
-            // rejects focus entry even on its enabled buttons while card 0 remains active.
-            val cards = tag("for_you_card_pager")
-            cards.performTouchInput {
-                down(center)
-                moveBy(Offset(-width * 0.35f, 0f))
-            }
-            text(NEXT_SUGGESTION_TITLE, useUnmergedTree = true).assertIsDisplayed()
-            text(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
-            val card1Feedback =
-                compose
-                    .onAllNodes(
-                        hasClickAction() and
-                            hasAnyDescendant(hasText(str(R.string.for_you_feedback))),
-                        useUnmergedTree = true,
-                    )[1]
-            card1Feedback.performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertFalse(it())
-            }
-            card1Feedback.assertIsNotFocused()
+            // One card stands in front: the next card is not composed behind it, and a
+            // sideways swipe leaves the front card and its focus in place without reading on.
+            unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
+            tag("for_you_card_title").performTouchInput { swipeLeft() }
             firstTitle.assertIsDisplayed().assertIsFocused()
-
-            // Completing the swipe settles cleanly on card 1 and moves keyboard focus there.
-            cards.performTouchInput {
-                moveBy(Offset(-width * 0.40f, 0f))
-                up()
-            }
+            compose.waitUntil(10_000) { feed.reads == listOf(FIRST_SUGGESTION) }
+            unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
+            // Handling the card from the keyboard brings the next one to the front and moves
+            // keyboard focus to its title.
+            dockDismiss.performSemanticsAction(SemanticsActions.RequestFocus)
+            dockDismiss.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            val later = text(label(R.string.for_you_later)).performScrollTo()
+            later.performSemanticsAction(SemanticsActions.RequestFocus)
+            later.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
             awaitText(NEXT_SUGGESTION_TITLE)
-            compose.waitUntil("second card read", 10_000) { feed.reads.size >= 2 }
-            assertEquals(listOf(FIRST_SUGGESTION, NEXT_SUGGESTION), feed.reads)
-
+            compose.waitUntil(10_000) {
+                feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION)
+            }
             text(NEXT_SUGGESTION_TITLE).assertIsFocused()
             firstTitle.assertDoesNotExist()
         }
@@ -395,12 +407,10 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 jsonResponse("{}").setResponseCode(503)
             } else null
         }
-
         sendAndFail()
         awaitDestination("Personal chat")
         assertTrue(sentRequests().isEmpty())
         assertTrue(feed.composer.created.isEmpty())
-
         restore()
         input.performTextReplacement("Use the existing chat for this direction")
         send.performClick()
@@ -414,7 +424,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     fun failedChatCreationReleasesTheUnsentDirection() {
         startRejectedNewDirection()
         assertTrue(sentRequests().isEmpty())
-
         feed.composer.rejectCreate = false
         send.performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -426,11 +435,10 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     fun directionFailureMovesIntoOptionsAndBackWithOneSnackbar() {
         startRejectedNewDirection()
         val failure = hasText(str(R.string.composer_first_send_rejected))
-        val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+        val sheet = inTag("connector-sheet")
         optionsButton.performClick()
         node(failure and sheet).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
-
         desc("Drag handle").performSemanticsAction(SemanticsActions.Dismiss)
         waitGone(hasTestTag("connector-sheet"), 8_000)
         node(failure and !sheet).assertIsDisplayed()
@@ -448,12 +456,11 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             fixture.firstSuggestionTitle = revisedTitle
             fixture.firstDirectionThread = CHAT_PERSONAL
         }
-        startDirectionDraft(str(UiR.string.composer_new), withAttachment = true)
+        startDirectionDraft(destination = null, withAttachment = true)
         sendAndFail()
         awaitText(revisedTitle)
         notesAttachment.assertIsDisplayed()
         assertTrue(fixture.composer.inputs.isEmpty())
-
         fixture.composer.rejectSend = false
         val edited = "Prioritize the onboarding problems and include the notes"
         input.performTextReplacement(edited)
@@ -488,24 +495,23 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         }
         releaseLatches(*releases.toTypedArray()) {
             startDirectionDraft(withAttachment = true)
-            desc(str(R.string.for_you_hide_editor)).performClick()
-            openDirectionEditor()
+            closeDirection()
+            openDirection("Personal chat")
             input.assertTextContains(SUGGESTION_NOTE)
             val options = optionsButton.assertIsEnabled()
-            val optionsBounds = options.bounds()
-            val inputBounds = input.bounds()
+            val optionsBounds = options.getUnclippedBoundsInRoot()
+            val inputBounds = input.getUnclippedBoundsInRoot()
             val originalTap =
                 checkNotNull(send.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             send.performClick()
             waitUntilMainIdle(200) { readLatches[0].count == 0L }
             assertChecking()
-            assertEquals(optionsBounds, options.bounds())
-            assertEquals(inputBounds, input.bounds())
+            assertEquals(optionsBounds, options.getUnclippedBoundsInRoot())
+            assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
             compose.runOnIdle {
                 val _ = originalTap()
             }
             assertEquals(1, sentRequests().size)
-
             fixture.rejectSend = true
             releases[0].countDown()
             waitUntilMainIdle(200) { readLatches[1].count == 0L }
@@ -514,7 +520,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             fixture.disconnectSend = false
             fixture.inputDisposition = "queued"
         }
-
         awaitText(NEXT_SUGGESTION_TITLE)
         input.assertDoesNotExist()
         assertNoSnackbar()
@@ -560,7 +565,11 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         send.performClick()
         awaitIdlingText(refreshedNext)
         awaitText(refreshedNext)
-        desc(str(R.string.for_you_previous)).assertIsNotEnabled()
+        // The handled card leaves the deck for good, though the feed still offers it.
+        unmergedText(FIRST_SUGGESTION_TITLE).assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(forYouModel().state.value.cards.orEmpty().none { it.id == FIRST_SUGGESTION })
+        }
         input.assertDoesNotExist()
         assertNoSnackbar()
         assertEquals(1, fixture.inputs.size)
@@ -593,7 +602,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             assertTrue(local.delete())
             assertFalse(local.exists())
         }
-
         notesAttachment.performClick()
         awaitText("Interview notes")
         returnAndAssertDraft(selection)
@@ -604,7 +612,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         startDirectionDraft(withAttachment = true, checkFocus = true)
         val caret = TextRange(12, 12)
         input.performTextInputSelection(caret)
-
         notesAttachment.performClick()
         waitTag("artifact_preview_title")
         awaitText("Interview notes")
@@ -617,7 +624,6 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             assertFalse(visit.inModal)
             assertFalse(visit.restoreKeyboard)
         }
-
         returnAndAssertDraft(caret, expectUnfocused = true)
         withComposer { composer ->
             assertNull(composer.draftPreviewVisit)
@@ -626,13 +632,12 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     private fun awaitForYouEntry(): DpRect {
-        waitTag("for_you_entry")
-        return tag("for_you_entry").assertIsDisplayed().bounds()
+        return awaitTagNode("for_you_entry").displayedBounds()
     }
 
     private fun awaitProjectBounds(): DpRect {
         awaitText("Research")
-        return text("Research").assertIsDisplayed().bounds()
+        return text("Research").displayedBounds()
     }
 
     private fun selectFilter(labelId: Int) {
@@ -640,16 +645,13 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         text(str(labelId)).performClick()
     }
 
-    private fun filterHeadingRowBounds(): DpRect =
-        tag("chat_filter_heading_row").assertIsDisplayed().bounds()
-
     private fun startDirectionDraft(
-        destination: String = "Personal chat",
+        destination: String? = "Personal chat",
         withAttachment: Boolean = false,
         checkFocus: Boolean = false,
     ) {
         openFeed()
-        openDirectionEditor(destination)
+        openDirection(destination)
         if (checkFocus) input.assertIsFocused()
         input.performTextInput(SUGGESTION_NOTE)
         if (withAttachment) addUploadedAttachment()
@@ -658,7 +660,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     private fun startRejectedNewDirection() {
         feed.firstDirectionThread = null
         feed.composer.rejectCreate = true
-        startDirectionDraft(str(UiR.string.composer_new))
+        startDirectionDraft(destination = null)
         sendAndFail()
     }
 
@@ -686,7 +688,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     private fun withComposer(block: (ChatComposerModel) -> Unit) = compose.runOnIdle {
-        val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+        val session = compose.activity.sessionModel()
         block(checkNotNull(session.uiState.value.ready?.composer))
     }
 
@@ -748,14 +750,23 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val target = ComposerTarget(suggestionId = FIRST_SUGGESTION)
         withComposer { it.addAttachments(DraftInput(target.key), listOf(uri)) }
         val size = Formatter.formatShortFileSize(compose.activity, content.size.toLong())
-        val ready = str(UiR.string.okou_metadata, str(R.string.chat_attachment_type_text), size)
         compose.waitUntil(10_000) {
             notesAttachment
                 .fetchSemanticsNodeOrNull()
                 ?.config
-                ?.getOrNull(SemanticsProperties.StateDescription) == ready
+                ?.getOrNull(SemanticsProperties.StateDescription) == size
         }
         notesAttachment.assertIsDisplayed()
+    }
+
+    /** A direction for an existing chat names it; one that starts a new chat says nothing. */
+    private fun openDirection(destination: String?) {
+        dockWrite.performClick()
+        if (destination != null) awaitDestination(destination)
+        else {
+            compose.waitUntil(10_000) { input.fetchSemanticsNodeOrNull() != null }
+            tag("composer_destination").assertDoesNotExist()
+        }
     }
 }
 
@@ -768,75 +779,55 @@ internal class ForYouRootTest : ForYouRootFixture() {
         compose.waitUntil(10_000) { application.summaryRequested.count == 0L }
         awaitText("Personal chat")
         awaitText("Research")
-        val entryNode = tag("for_you_entry")
-        assertEquals(0.dp, text("Research").bounds().top - entryNode.bounds().bottom)
-        entryNode
+        val entry = tag("for_you_entry").getUnclippedBoundsInRoot()
+        val project = text("Research").getUnclippedBoundsInRoot()
+        assertEquals(0.dp, project.top - entry.bottom)
+        tag("for_you_entry")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         assertEquals(0, fixture.listVisits)
         assertTrue(fixture.reads.isEmpty())
         application.releaseSummary.countDown()
+        val entryNode = tag("for_you_entry")
         entryNode.awaitStateDescription("3 unread cards")
-        val entryBounds = entryNode.bounds()
+        val entryBounds = entryNode.getUnclippedBoundsInRoot()
         entryNode.performClick()
         awaitText(FIRST_SUGGESTION_TITLE)
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val pager = tag("for_you_pager").assertIsDisplayed()
-        pager.assertHeightIsAtLeast(57.dp)
-        val pagerPixels = pager.captureToImage().toPixelMap()
-        val topDivider = pagerPixels[pagerPixels.width / 2, 0]
-        assertColorClose(
-            topDivider,
-            colors.outlineVariant,
-            tolerance = 1.5f / 255,
-            message =
-                "Expected outlineVariant ${colors.outlineVariant} top divider, got $topDivider",
+        // One card stands in front with the dock under it: no pager, no position, no Previous
+        // or Next, and the next card is not composed behind the front one.
+        assertMissing(tag("for_you_pager"), tag("for_you_card_pager"))
+        unmergedText(NEXT_SUGGESTION_TITLE).assertDoesNotExist()
+        val write = dockWrite.assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        assertEquals(
+            label(R.string.for_you_write),
+            write.fetchSemanticsNode().config[SemanticsActions.OnClick].label,
         )
-        val position = tag("for_you_pager_position", useUnmergedTree = true).assertIsDisplayed()
-        val positionStyle = position.textLayoutResult().layoutInput.style
-        assertEquals(OkouTypography.labelLarge.fontSize, positionStyle.fontSize)
-        assertEquals(OkouTypography.labelLarge.lineHeight, positionStyle.lineHeight)
-        assertEquals(OkouTypography.labelLarge.fontWeight, positionStyle.fontWeight)
-        assertEquals(colors.onSurfaceVariant, positionStyle.color)
-        val positionEdge = position.captureToImage().toPixelMap()[0, 0]
-        assertColorClose(
-            positionEdge,
-            colors.surface,
-            tolerance = 1.5f / 255,
-            message =
-                "Expected surface ${colors.surface} behind pager position text, got $positionEdge",
-        )
-        desc(str(R.string.for_you_position_description, 1, 3)).assertIsDisplayed()
-        val previous = desc(str(R.string.for_you_previous)).assertIsNotEnabled()
-        val next = desc(str(R.string.for_you_next)).assertIsEnabled()
+        dockDismiss
+            .assertIsDisplayed()
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+            .assertContentDescriptionEquals(label(R.string.for_you_dismiss))
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION) }
-        val cards = tag("for_you_card_pager")
-        cards.performTouchInput {
-            swipe(center, center - Offset(width * .15f, 0f), durationMillis = 500)
-        }
-        text(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        val title = text(FIRST_SUGGESTION_TITLE)
+        val rationale = partialText("Two interviews mentioned first-time setup.")
+        // A sideways swipe neither pages nor reads the next card.
+        rationale.performTouchInput { swipeLeft() }
+        title.assertIsDisplayed()
         assertEquals(listOf(FIRST_SUGGESTION), fixture.reads)
-        val feedback = text(str(R.string.for_you_feedback))
-        val titleBefore = text(FIRST_SUGGESTION_TITLE).bounds().top
-        cards.performTouchInput { swipeUp() }
-        feedback.assertIsDisplayed()
-        val feedbackTop = feedback.bounds().top
-        assertTrue(text(FIRST_SUGGESTION_TITLE).bounds().top < titleBefore)
-        cards.performTouchInput { swipeLeft() }
+        // A card taller than the room scrolls inside the front card.
+        val titleBefore = title.getUnclippedBoundsInRoot().top
+        rationale.performTouchInput { swipeUp() }
+        assertTrue(title.getUnclippedBoundsInRoot().top < titleBefore)
+        handleLater()
         awaitText(NEXT_SUGGESTION_TITLE)
         compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
-        previous.assertIsEnabled().performClick()
-        feedback.assertIsDisplayed()
-        assertEquals(feedbackTop, feedback.bounds().top)
-        next.performClick()
-        awaitText(NEXT_SUGGESTION_TITLE)
-        compose.waitUntil(10_000) { fixture.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
-        back.performClick()
+        assertEquals("later", fixture.feedback.single().getValue("kind").jsonPrimitive.content)
+        desc(label(UiR.string.okou_back)).performClick()
         entryNode.awaitStateDescription("1 unread card")
-        assertEquals(entryBounds, entryNode.bounds())
+        assertEquals(entryBounds, entryNode.getUnclippedBoundsInRoot())
         entryNode
             .assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "1 unread card"),
+                stateDesc("1 unread card"),
             )
             .performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -848,64 +839,78 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun purchasedCreditReminderKeepsItsDeckPositionAndCanBeAcknowledged() {
         feed.creditReminderDays = 1
         openFeed()
-        val next = desc(str(R.string.for_you_next))
-        next.performClick()
-        awaitText(str(R.string.for_you_credit_expiry_last_day))
-        text(str(R.string.for_you_enable)).assertDoesNotExist()
+        // The reminder keeps its place in the deck, right after the first suggestion.
+        handleLater()
+        awaitText(label(R.string.for_you_credit_expiry_last_day))
+        text(label(R.string.for_you_enable)).assertDoesNotExist()
+        // A reminder is settled on its own card, so no dock stands under it.
+        dockWrite.assertDoesNotExist()
+        dockDismiss.assertDoesNotExist()
         compose.waitUntil(10_000) { EXPIRING_CREDITS in feed.reads }
-        val pagerBounds = next.bounds()
-        val acknowledge = text(str(R.string.for_you_credit_expiry_acknowledge))
+        // The refreshed deck still holds the reminder second, and it stays in front.
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { forYouModel().state.value.cards?.map { it.id } } ==
+                listOf(NEXT_SUGGESTION, EXPIRING_CREDITS, PAUSED_AUTOMATION)
+        }
+        val acknowledge = text(label(R.string.for_you_credit_expiry_acknowledge))
         acknowledge.performScrollTo().assertIsDisplayed()
         val tap = acknowledge.fetchSemanticsNode().boundsInRoot.center
         val root = compose.onRoot()
         root.performTouchInput { click(tap) }
-        awaitText(NEXT_SUGGESTION_TITLE)
+        // The card after it comes forward; the one before it waits its turn.
+        val paused = label(R.string.for_you_automation_paused)
+        awaitText(paused)
         assertEquals(listOf(EXPIRING_CREDITS), feed.dismissals)
         assertNoSnackbar()
-        assertEquals(pagerBounds, next.bounds())
+        val dismissReminder = text(label(R.string.for_you_dismiss))
         compose.waitUntil(10_000) {
-            next.fetchSemanticsNodeOrNull()?.config?.contains(SemanticsProperties.Disabled) == false
+            val config = dismissReminder.fetchSemanticsNodeOrNull()?.config
+            config != null && !config.contains(SemanticsProperties.Disabled)
         }
+        // A second tap where the acknowledgement stood never acts on the next card.
         root.performTouchInput { click(tap) }
-        tag("for_you_card_title").assertTextContains(NEXT_SUGGESTION_TITLE)
-        text(str(R.string.for_you_feedback)).performScrollTo()
-        assertActionSpacing(
-            R.string.for_you_write,
-            R.string.for_you_later,
-            R.string.for_you_feedback,
-        )
-        next.performClick()
-        awaitText(str(R.string.for_you_automation_paused, "Interview summary"))
-        assertActionSpacing(R.string.for_you_enable, R.string.for_you_dismiss_reminder)
+        tag("for_you_card_title").assertTextContains(paused)
+        assertEquals(listOf(EXPIRING_CREDITS), feed.dismissals)
+        // The automation is named in its own box, and the page says when it stopped.
+        assertExists(text("Interview summary"), partialText("Paused on"))
+        // A 260 dp window has no room for both buttons at their own width: Dismiss wraps below.
+        val enable = text(label(R.string.for_you_enable)).fetchSemanticsNode().boundsInRoot
+        val dismiss = dismissReminder.fetchSemanticsNode().boundsInRoot
+        assertEquals(enable.left, dismiss.left)
+        assertTrue(dismiss.top >= enable.bottom)
+        // Dismiss stands where the acknowledgement stood, so its own tap comes after that guard.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(1))
+        advance(1_000)
         feed.failDismiss = true
-        val dismissReminder = text(str(R.string.for_you_dismiss_reminder))
         dismissReminder.performClick()
-        awaitText(str(R.string.for_you_action_failed))
-        text(str(UiR.string.okou_retry)).assertDoesNotExist()
+        awaitText(label(R.string.for_you_action_failed))
+        text(label(UiR.string.okou_retry)).assertDoesNotExist()
         feed.failDismiss = false
         dismissReminder.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
+        assertActionRow(dockWrite, dockDismiss)
         assertEquals(
             listOf(EXPIRING_CREDITS, PAUSED_AUTOMATION, PAUSED_AUTOMATION),
             feed.dismissals,
         )
         assertTrue(feed.consumes.isEmpty())
-        assertTrue(feed.feedback.isEmpty())
+        assertEquals(
+            listOf(FIRST_SUGGESTION to "later"),
+            feed.feedback.map { request ->
+                request.getValue("snapshot").jsonObject.getValue("id").jsonPrimitive.content to
+                    request.getValue("kind").jsonPrimitive.content
+            },
+        )
         assertTrue(feed.composer.inputs.isEmpty())
     }
 
-    private fun assertActionSpacing(vararg actions: Int) {
-        val bounds = actions.map { id ->
-            text(str(id)).assertIsDisplayed().fetchSemanticsNode().touchBoundsInRoot
-        }
-        val rows = bounds.groupBy { it.top }.values.toList()
-        assertTrue(rows.size > 1)
+    /** Actions side by side on one line, 8 dp apart, as the iOS card and dock lay them out. */
+    private fun assertActionRow(vararg actions: SemanticsNodeInteraction) {
+        val bounds = actions.map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         val gap = with(compose.density) { 8.dp.toPx() }
-        for ((upper, lower) in rows.zipWithNext()) {
-            assertEquals(gap, lower.first().top - upper.maxOf { it.bottom })
-        }
-        rows.forEach { row ->
-            for ((left, right) in row.zipWithNext()) assertEquals(gap, right.left - left.right)
+        for ((left, right) in bounds.zipWithNext()) {
+            assertEquals(left.center.y, right.center.y, 1f)
+            assertEquals(gap, right.left - left.right, 1f)
         }
     }
 
@@ -913,25 +918,22 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun reopeningForYouUsesThePendingReadDeadline() {
         application.releaseSummary.countDown()
         val fixture = feed
-        val requested = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val requestGate = LatchGate()
         fixture.beforeCards = {
-            requested.countDown()
-            release.await()
+            requestGate.hold()
         }
         val entry = tag("for_you_entry")
         val skeleton = desc(str(R.string.for_you_loading))
-        releaseLatches(release) {
+        releaseLatches(requestGate.release) {
             waitTag("for_you_entry")
             entry.performClick()
-            compose.waitUntil(10_000) { requested.count == 0L }
+            compose.waitUntil(10_000) { requestGate.started.count == 0L }
             val startedAt = compose.runOnIdle {
                 checkNotNull(forYouModel().state.value.initialReadStartedAt)
             }
             back.performClick()
             entry.assertIsDisplayed()
             skeleton.assertDoesNotExist()
-
             // The read's monotonic clock advances independently of the test clocks.
             val deadline = startedAt + ContentReadFeedbackDelayMillis.milliseconds
             compose.waitUntil(10_000) { deadline.hasPassedNow() }
@@ -950,37 +952,42 @@ internal class ForYouRootTest : ForYouRootFixture() {
     @Test
     fun aClickRetainedFromThePreviousCardCannotSubmitFeedbackForTheCurrentCard() {
         openFeed()
-        val later = text(str(R.string.for_you_later)).performScrollTo()
-        val staleClick =
+        val model = compose.runOnIdle { forYouModel() }
+        dockDismiss.performClick()
+        val later = text(label(R.string.for_you_later)).performScrollTo()
+        val laterClick =
             checkNotNull(later.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-        val nextClick =
-            checkNotNull(
-                desc(str(R.string.for_you_next))
-                    .fetchSemanticsNode()
-                    .config[SemanticsActions.OnClick]
-                    .action,
-            )
-        // Both actions arrive before recomposition can update the click targets.
-        compose.runOnIdle {
-            assertTrue(nextClick())
-            assertTrue(staleClick())
+        // Later settles the first card; a second Later from the same panel arrives once the next
+        // card is in front, before recomposition can update the click targets.
+        compose.runWithManualClock {
+            compose.runOnIdle { assertTrue(laterClick()) }
+            waitUntilMainIdle {
+                val state = model.state.value
+                state.current?.id == NEXT_SUGGESTION && !state.busy
+            }
+            compose.runOnIdle { assertTrue(laterClick()) }
         }
         awaitText(NEXT_SUGGESTION_TITLE)
-
-        text(str(R.string.for_you_feedback)).performScrollTo().performClick()
-        text(str(R.string.for_you_feedback_done)).performScrollTo().performClick()
-        awaitText(str(R.string.for_you_automation_paused, "Interview summary"))
+        dockDismiss.performClick()
+        text(label(R.string.for_you_feedback_done)).performScrollTo().performClick()
+        awaitText(label(R.string.for_you_automation_paused))
         assertNoSnackbar()
-        val feedback = feed.feedback.single()
-        assertEquals("already_done", feedback.string("kind"))
-        assertEquals(NEXT_SUGGESTION, feedback.getValue("snapshot").jsonObject.string("id"))
+        assertEquals(
+            listOf(FIRST_SUGGESTION to "later", NEXT_SUGGESTION to "already_done"),
+            feed.feedback.map { request ->
+                request.getValue("snapshot").jsonObject.getValue("id").jsonPrimitive.content to
+                    request.getValue("kind").jsonPrimitive.content
+            },
+        )
     }
 
     @Test
     fun switchFailureConsumesTheInterruptedConfirmationAndKeepsANewerNotice() {
         openFeed()
-        repeat(2) { desc(str(R.string.for_you_next)).performClick() }
-        awaitText(str(R.string.for_you_automation_paused, "Interview summary"))
+        for (next in listOf(NEXT_SUGGESTION_TITLE, str(R.string.for_you_automation_paused))) {
+            handleLater()
+            awaitText(next)
+        }
         val chats = feed.composer.chats
         val automation =
             WorkflowApiFixture(chats = chats).schedule(PAUSED_AUTOMATION, enabled = true)
@@ -991,7 +998,6 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val confirmation = str(R.string.for_you_automation_enabled)
         awaitText(confirmation)
         val interrupted = compose.runOnIdle { checkNotNull(forYouModel().state.value.notice) }
-
         tapUnavailableWorkspaceNotification()
         awaitText(str(R.string.auth_switch_workspace_failed))
         text(confirmation).assertDoesNotExist()
@@ -1012,34 +1018,30 @@ internal class ForYouRootTest : ForYouRootFixture() {
     fun failedFeedbackRestartsTheRefreshInterruptedByTheAction() {
         openFeed()
         val fixture = feed
-        val refreshFailure = str(R.string.for_you_read_failed)
+        val refreshFailure = label(R.string.for_you_read_failed)
         fixture.cardsFailureStatus = 400
         reloadFeed()
         awaitText(refreshFailure)
         text(FIRST_SUGGESTION_TITLE).assertExists()
-
         val refreshedTitle = "Updated interview next steps"
         fixture.firstSuggestionTitle = refreshedTitle
         fixture.cardsFailureStatus = null
         reloadFeed()
         awaitText(refreshedTitle)
         text(refreshFailure).assertDoesNotExist()
-
-        val refreshStarted = CountDownLatch(1)
-        val releaseRefresh = CountDownLatch(1)
+        val refreshGate = LatchGate()
         fixture.beforeCards = {
-            refreshStarted.countDown()
-            releaseRefresh.await()
+            refreshGate.hold()
         }
-        releaseLatches(releaseRefresh) {
+        releaseLatches(refreshGate.release) {
             compose.runOnIdle { forYouModel().load() }
-            compose.waitUntil(10_000) { refreshStarted.count == 0L }
+            compose.waitUntil(10_000) { refreshGate.started.count == 0L }
             fixture.empty = true
             fixture.failFeedback = true
-            text(str(R.string.for_you_later)).performScrollTo().performClick()
+            handleLater()
             compose.waitUntil(10_000) { fixture.feedback.isNotEmpty() }
         }
-        awaitText(str(R.string.for_you_empty))
+        awaitText(label(R.string.for_you_empty))
     }
 
     @Test
@@ -1051,20 +1053,17 @@ internal class ForYouRootTest : ForYouRootFixture() {
                 releaseEarlierLookup.await()
             }
         }
-        val source = text(str(R.string.for_you_source), substring = true)
+        val source = sourceChip
         completeOnExit(releaseEarlierLookup) {
             openFeed()
             waitUntilMainIdle { earlierLookup.isCompleted }
             feed.missingSource = true
             source.performScrollTo().performClick()
-            awaitText(str(R.string.for_you_chat_failed))
-            assertMissing(
-                text(str(UiR.string.okou_retry)),
-                source,
-                text("Continue in the original chat"),
-            )
+            awaitText(label(R.string.for_you_chat_failed))
+            text(label(UiR.string.okou_retry)).assertDoesNotExist()
+            source.assertDoesNotExist()
+            text("Continue in the original chat").assertDoesNotExist()
         }
-
         val earlierJob = runBlocking { earlierLookup.await() }
         waitUntilMainIdle { earlierJob.isCompleted }
         source.assertDoesNotExist()
@@ -1078,10 +1077,11 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val workspaceDraft = ai.okou.android.chat.plainDraftDocument("Keep these notes")
         fixture.composer.drafts[path] = workspaceDraft
         openFeed()
-        openDirectionEditor()
-        input.performTextInput(SUGGESTION_NOTE)
+        dockWrite.performClick()
+        awaitDestination("Personal chat")
+        tag("message_input").performTextInput(SUGGESTION_NOTE)
         fixture.missingSource = true
-        send.performClick()
+        desc(label(UiR.string.composer_send)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val thread = fixture.composer.created.single().getValue("clientThreadId")
         assertEquals(thread, fixture.composer.inputs.values.single()["threadId"])
@@ -1089,30 +1089,31 @@ internal class ForYouRootTest : ForYouRootFixture() {
     }
 
     @Test
-    fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() = compose.withKeyboardInput {
+    fun feedbackRestoresFocusAndReusesReceiptIdAfterFailure() = withHardwareKeyboard {
         val fixture = feed
         fixture.failFeedback = true
         openFeed()
-        val feedback = text(str(R.string.for_you_feedback))
-        feedback.performScrollTo().pressEnter()
-        awaitText(str(R.string.for_you_feedback_title))
-        val cancelButton = text(str(UiR.string.settings_cancel))
-        cancelButton.assertIsDisplayed().pressEnter()
+        val feedback = dockDismiss
+        val menu = tag("workspace_popup")
+        feedback.pressEnter()
+        awaitText(label(R.string.for_you_feedback_title))
+        menu.performKeyInput { pressKey(Key.Escape) }
+        menu.assertDoesNotExist()
         feedback.assertIsFocused()
         // The title can remain above the viewport when the trigger was scrolled into view.
         text(FIRST_SUGGESTION_TITLE).assertExists()
         assertTrue(fixture.feedback.isEmpty())
-        feedback.press(Key.Enter)
-        val cancelBounds = cancelButton.assertIsDisplayed().bounds()
-        val doneReason = text(str(R.string.for_you_feedback_done))
-        doneReason.performScrollTo().performClick()
-        awaitText(str(R.string.for_you_action_failed))
-        assertEquals(cancelBounds, cancelButton.bounds())
+        feedback.pressEnter()
+        text(label(R.string.for_you_feedback_done)).performScrollTo().performClick()
+        // The menu is gone with the choice; what went wrong is said on the page, over the card.
+        awaitText(label(R.string.for_you_action_failed))
+        menu.assertDoesNotExist()
+        text(FIRST_SUGGESTION_TITLE).assertExists()
         fixture.cardsFailureStatus = 400
         reloadFeed()
-        waitIdle { forYouModelOrNull()?.state?.value?.refreshFailure != null }
-        text(str(R.string.for_you_action_failed)).assertIsDisplayed()
-
+        compose.waitUntil(10_000) {
+            compose.runOnIdle { forYouModelOrNull()?.state?.value?.refreshFailure != null }
+        }
         val refreshedTitle = "Prepare the updated research plan"
         val releaseRefresh = CountDownLatch(1)
         fixture.beforeCards = { releaseRefresh.await() }
@@ -1120,11 +1121,14 @@ internal class ForYouRootTest : ForYouRootFixture() {
         fixture.cardsFailureStatus = null
         fixture.failFeedback = false
         releaseLatches(releaseRefresh) {
-            text(str(UiR.string.okou_retry)).assertDoesNotExist()
-            doneReason.performScrollTo().assertIsDisplayed().pressEnter()
+            text(label(UiR.string.okou_retry)).assertDoesNotExist()
+            feedback.assertIsEnabled().pressEnter()
+            text(label(R.string.for_you_feedback_done))
+                .performScrollTo()
+                .assertIsDisplayed()
+                .pressEnter()
             awaitText(NEXT_SUGGESTION_TITLE)
         }
-
         // The cached next card can appear before the recovery refresh clears its failure.
         awaitText(refreshedTitle)
         assertNoSnackbar()
@@ -1159,63 +1163,74 @@ internal class ForYouRootTest : ForYouRootFixture() {
         withAttachment: Boolean = false,
     ) {
         openFeed()
-        openDirectionEditor()
-        val close = desc(str(R.string.for_you_hide_editor))
-        back.assertIsDisplayed()
+        dockWrite.performClick()
+        awaitDestination("Personal chat")
+        val toolbar = desc(label(UiR.string.okou_back))
+        val input = tag("message_input")
+        toolbar.assertIsDisplayed()
         val attachment =
             if (withAttachment) {
                 input.performTextInput(SUGGESTION_NOTE)
                 addUnreadableDirectionAttachment()
             } else null
-
         val statusHeight = with(compose.density) { 24.dp.roundToPx() }
-        fun setImeHeight(height: Dp) = compose.runOnIdle {
-            dispatchImeInsets(
-                compose.activity.window.decorView,
-                with(compose.density) { height.roundToPx() },
-                statusBarHeightPx = statusHeight,
-            )
+        fun setImeHeight(height: Dp) {
+            val statusBars = WindowInsets.Type.statusBars()
+            val ime = WindowInsets.Type.ime()
+            val keyboardHeight = with(compose.density) { height.roundToPx() }
+            compose.runOnIdle {
+                val insets =
+                    WindowInsets.Builder()
+                        .setInsets(statusBars, Insets.of(0, statusHeight, 0, 0))
+                        .setVisible(statusBars, true)
+                        .setInsets(ime, Insets.of(0, 0, 0, keyboardHeight))
+                        .setVisible(ime, keyboardHeight > 0)
+                        .build()
+                compose.activity.window.decorView.dispatchApplyWindowInsets(insets)
+            }
         }
-
         setImeHeight(344.dp)
         input.assertIsDisplayed()
-        back.assertDoesNotExist()
+        toolbar.assertDoesNotExist()
         awaitDestination("Personal chat")
-        val destination = tag("composer_destination", useUnmergedTree = true)
-        val destinationBounds = destination.bounds()
-        val inputCard = tag("chat_input_card").bounds()
+        val destination = unmergedTag("composer_destination")
+        val destinationBounds = destination.getUnclippedBoundsInRoot()
+        val inputCard = tag("chat_input_card").getUnclippedBoundsInRoot()
         assertTrue(
             "Destination crosses the status bar: $destinationBounds",
             destinationBounds.top >= 24.dp,
         )
         assertEquals(6f, (inputCard.top - destinationBounds.bottom).value, 1f)
-        close.assertIsDisplayed()
-        if (keepListPane) tag("workspace_search_entry").assertIsDisplayed()
-
+        if (keepListPane) tag("for_you_entry").assertIsDisplayed()
         if (attachment != null) {
-            desc(str(R.string.chat_attachment_count, 1)).assertIsDisplayed().performClick()
+            compose
+                .onNodeWithContentDescription(label(R.string.chat_attachment_count, 1))
+                .assertIsDisplayed()
+                .performClick()
             attachment.assertIsDisplayed()
         }
         setImeHeight(0.dp)
         if (attachment != null) {
             attachment.assertIsDisplayed()
-            text(str(R.string.chat_attachment_done)).performClick()
+            text(label(R.string.chat_attachment_done)).performClick()
+            // A failed file's chip is as tall as on iOS; in a short window its top scrolls in.
+            tag("chat-draft-attachments").performScrollTo()
             attachment.assertIsDisplayed()
             input.assertTextContains(SUGGESTION_NOTE)
         }
-        assertDisplayed(back, input)
+        toolbar.assertIsDisplayed()
+        input.assertIsDisplayed()
         if (attachment != null) {
             setImeHeight(250.dp)
-            back.assertIsDisplayed()
+            toolbar.assertIsDisplayed()
             awaitDestination("Personal chat")
-            val visibleDestination = destination.bounds()
-            val visibleCardTop =
-                with(compose.density) {
-                    tag("chat_input_card").fetchSemanticsNode().boundsInRoot.top.toDp()
-                }
+            val visibleDestination = destination.getUnclippedBoundsInRoot()
+            // The attachment row stands above the card, and the destination above both.
+            val visibleCard = tag("chat_composer").fetchSemanticsNode().boundsInRoot
+            val visibleCardTop = with(compose.density) { visibleCard.top.toDp() }
             assertTrue(
                 "Destination overlaps the visible toolbar: $visibleDestination",
-                visibleDestination.top >= back.bounds().bottom,
+                visibleDestination.top >= toolbar.getUnclippedBoundsInRoot().bottom,
             )
             assertEquals(6f, (visibleCardTop - visibleDestination.bottom).value, 1f)
         }
@@ -1225,68 +1240,60 @@ internal class ForYouRootTest : ForYouRootFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun skippedDirectionAttachmentStaysRemovedAfterRejectionAndResend() {
         openFeed()
-        openDirectionEditor()
-        input.performTextInput(SUGGESTION_NOTE)
-
+        dockWrite.performClick()
+        awaitDestination("Personal chat")
+        tag("message_input").performTextInput(SUGGESTION_NOTE)
         val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
-        val submitted = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val submissionGate = LatchGate()
         feed.composer.rejectSend = true
         feed.composer.beforeSendReturn = {
-            submitted.countDown()
-            release.await()
+            submissionGate.hold()
         }
-        releaseLatches(release) {
-            send.performClick()
-            awaitText(str(R.string.composer_skip_attachments_title))
-            text(str(R.string.composer_skip_attachments_send)).performClick()
-            waitUntilMainIdle { submitted.count == 0L }
+        releaseLatches(submissionGate.release) {
+            desc(label(UiR.string.composer_send)).performClick()
+            awaitText(label(R.string.composer_skip_attachments_title))
+            text(label(R.string.composer_skip_attachments_send)).performClick()
+            waitUntilMainIdle { submissionGate.started.count == 0L }
             attachment.assertDoesNotExist()
         }
-
-        awaitText(str(R.string.composer_first_send_rejected))
-        input.assertTextContains(SUGGESTION_NOTE)
+        awaitText(label(R.string.composer_first_send_rejected))
+        tag("message_input").assertTextContains(SUGGESTION_NOTE)
         attachment.assertDoesNotExist()
         assertTrue(feed.composer.inputs.isEmpty())
-
         feed.composer.rejectSend = false
-        send.performClick()
+        desc(label(UiR.string.composer_send)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(2, feed.composer.requests.count { it.path == "/api/chat/events" })
-        val accepted = feed.composer.inputs.values.single()
-        assertEquals(CHAT_PERSONAL, accepted.string("threadId"))
-        val parts = accepted.parts()
-        assertTrue(parts.none { it.string("type") == "file" })
-        val note = parts[1].getValue("note").jsonArray.single().jsonObject
-        assertEquals(SUGGESTION_NOTE, note.string("text"))
+        val send = feed.composer.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, send.getValue("threadId").jsonPrimitive.content)
+        val parts = send.getValue("userMessage").jsonObject.getValue("parts").jsonArray
+        assertTrue(parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "file" })
+        val note = parts[1].jsonObject.getValue("note").jsonArray.single().jsonObject
+        assertEquals(SUGGESTION_NOTE, note.getValue("text").jsonPrimitive.content)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     fun retryingAPreparedDraftUsesItsOriginalChatAfterThePresetChanges() {
         val fixture = feed
-        val draftWriteStarted = CountDownLatch(1)
-        val releaseDraftWrite = CountDownLatch(1)
+        val draftWriteGate = LatchGate()
         fixture.composer.beforeDraftWrite = {
-            draftWriteStarted.countDown()
-            releaseDraftWrite.await()
+            draftWriteGate.hold()
         }
         fixture.failConsume = true
-        releaseLatches(releaseDraftWrite) {
+        releaseLatches(draftWriteGate.release) {
             openFeed()
             val option = text("Continue in the original chat")
             option.performScrollTo().performClick()
             awaitText(str(R.string.for_you_action_failed))
             assertEquals(1, fixture.consumes.size)
-            waitUntilMainIdle(idleMillis = 500) { draftWriteStarted.count == 0L }
-
+            waitUntilMainIdle(idleMillis = 500) { draftWriteGate.started.count == 0L }
             fixture.firstPresetThread = null
             fixture.firstSuggestionTitle = "Updated interview follow-up"
             fixture.failConsume = false
             reloadFeed()
             awaitText("Updated interview follow-up")
             option.performScrollTo().performClick()
-
             waitUntilMainIdle {
                 fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty()
             }
@@ -1307,7 +1314,6 @@ internal class ForYouRootTest : ForYouRootFixture() {
         option.performScrollTo().performClick()
         awaitText(str(R.string.for_you_action_failed))
         assertEquals(1, fixture.consumes.size)
-
         fixture.missingSource = true
         fixture.failConsume = false
         back.performClick()
@@ -1315,7 +1321,6 @@ internal class ForYouRootTest : ForYouRootFixture() {
         awaitUnavailableSource(CHAT_PERSONAL)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         option.performScrollTo().performClick()
-
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(2, fixture.consumes.size)
         assertTrue(fixture.composer.created.isEmpty())
@@ -1353,13 +1358,11 @@ internal class ForYouRootTest : ForYouRootFixture() {
         awaitText(str(R.string.for_you_action_failed))
         assertEquals(1, fixture.consumes.size)
         val sentInput = fixture.composer.inputs.values.single()
-
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
         fixture.failConsume = false
         beforeRetry(fixture)
         option.performScrollTo().performClick()
-
         awaitText(NEXT_SUGGESTION_TITLE)
         assertNoSnackbar()
         assertEquals(listOf(sentInput), fixture.composer.inputs.values.toList())
@@ -1378,7 +1381,6 @@ internal class ForYouRootTest : ForYouRootFixture() {
         option.performScrollTo()
         val outdatedClick =
             checkNotNull(option.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-
         fixture.firstPresetThread = CHAT_PERSONAL
         fixture.firstSuggestionTitle = "Updated interview follow-up"
         // Deliver the old click after the model refreshes but before recomposition rebinds it.
@@ -1391,12 +1393,10 @@ internal class ForYouRootTest : ForYouRootFixture() {
             text(FIRST_SUGGESTION_TITLE).assertExists()
             compose.runOnIdle { assertTrue(outdatedClick()) }
         }
-
         awaitText(fixture.firstSuggestionTitle)
         compose.waitUntil(10_000) { option.fetchSemanticsNodeOrNull() != null }
         assertTrue(fixture.consumes.isEmpty())
         option.performScrollTo().performClick()
-
         waitUntilMainIdle {
             fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty()
         }
@@ -1428,7 +1428,13 @@ internal class ForYouRootTest : ForYouRootFixture() {
                 .jsonObject
         openFeed()
         text("Continue in the original chat").performScrollTo().performClick()
-        awaitText("Personal chat")
+        // The card's source chip names the same chat while the conversation takes its place.
+        compose.waitUntil(10_000) {
+            val named = compose.onAllNodesWithText("Personal chat")
+            (0 until named.fetchSemanticsNodes().size).any { named[it].isDisplayed() } &&
+                tag("conversation").fetchSemanticsNodeOrNull() != null
+        }
+        val input = tag("message_input")
         val original = "Sort the interview notes into next steps.\n\nMy next step after the call"
         val firstEdit = original.replace("My next step", "My revised next step")
         input.assertTextContains(original)
@@ -1438,19 +1444,28 @@ internal class ForYouRootTest : ForYouRootFixture() {
             fixture.composer.drafts[path].toString().contains("after the call this week")
         }
         fun assertReferencedText(parts: JsonArray) {
-            val objects = parts.map { it.jsonObject }
-            val suggestionContext = objects.single { it.string("type") == "additional_info" }
+            val suggestionContext =
+                parts
+                    .map { it.jsonObject }
+                    .single {
+                        it.getValue("type").jsonPrimitive.content == "additional_info"
+                    }
             assertEquals(
                 "Suggested action source context: $presetSource",
-                suggestionContext.string("text"),
+                suggestionContext.getValue("text").jsonPrimitive.content,
             )
-            assertTrue(objects.none { it.string("type") == "source" })
-            val tail = objects.takeLast(4)
-            assertEquals("My revised next step", tail[0].string("text"))
-            assertEquals(CHAT_IN_PROJECT, tail[1].string("threadId"))
-            assertEquals(HISTORY_RUN, tail[1].string("runId"))
-            assertEquals(" after the call this week", tail[2].string("text"))
-            assertEquals(CHAT_EVENT, tail[3].string("fileId"))
+            assertTrue(
+                parts.none { it.jsonObject.getValue("type").jsonPrimitive.content == "source" },
+            )
+            val tail = parts.takeLast(4).map { it.jsonObject }
+            assertEquals("My revised next step", tail[0].getValue("text").jsonPrimitive.content)
+            assertEquals(CHAT_IN_PROJECT, tail[1].getValue("threadId").jsonPrimitive.content)
+            assertEquals(HISTORY_RUN, tail[1].getValue("runId").jsonPrimitive.content)
+            assertEquals(
+                " after the call this week",
+                tail[2].getValue("text").jsonPrimitive.content,
+            )
+            assertEquals(CHAT_EVENT, tail[3].getValue("fileId").jsonPrimitive.content)
         }
         val merged = checkNotNull(fixture.composer.drafts[path])
         assertReferencedText(
@@ -1458,7 +1473,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         )
         assertEquals(1, fixture.consumes.size)
         assertTrue(fixture.composer.inputs.isEmpty())
-        send.performClick()
+        desc(label(UiR.string.composer_send)).performClick()
         compose.waitUntil(10_000) { fixture.composer.inputs.isNotEmpty() }
         val sent = fixture.composer.inputs.values.single()
         assertReferencedText(sent.getValue("userMessage").jsonObject.getValue("parts").jsonArray)
@@ -1480,12 +1495,12 @@ internal class ForYouRootTest : ForYouRootFixture() {
             )
         val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
         compose.runOnIdle {
-            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val session = compose.activity.sessionModel()
             checkNotNull(session.uiState.value.ready?.composer)
                 .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = desc("unavailable.txt")
-        attachment.awaitStateDescription(str(R.string.chat_attachment_reselect))
+        attachment.awaitStateDescription(label(R.string.chat_attachment_failed))
         return attachment
     }
 }

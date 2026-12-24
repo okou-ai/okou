@@ -1180,12 +1180,10 @@
       "starting": "शुरू हो रहा है…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} काम कर रहा है",
       "handBack": "वापस सौंपें",
       "handBackMessage": "मैंने ब्राउज़र में काम पूरा कर लिया है। कृपया जारी रखें।",
       "memberInControl": "नियंत्रण आपके पास है",
-      "takeOver": "नियंत्रण लें",
-      "takeOverMessage": "मैंने ब्राउज़र का नियंत्रण ले लिया है। जब तक मैं इसे वापस न सौंपूँ, कृपया इसका उपयोग न करें।"
+      "takeOver": "नियंत्रण लें"
     },
     "reclaimHint_one": "पैनल खुला रहने तक सुरक्षित; {{formattedCount}} मिनट निष्क्रिय रहने पर मुक्त।",
     "reclaimHint_other": "पैनल खुला रहने तक सुरक्षित; {{formattedCount}} मिनट निष्क्रिय रहने पर मुक्त।",
@@ -1979,6 +1977,7 @@
         "sample": "शादी के लिए फ़ोटो बूथ बनाएँ। मेहमान नवविवाहितों के लिए संदेश छोड़ सकें और शादी की तारीख वाली फ़ोटो स्ट्रिप डाउनलोड कर सकें।",
         "title": "क्रिसमस फ़ोटो बूथ"
       },
+      "cardPrompt": "इस क्रिसमस डिज़ाइन को मेरी पसंद के मुताबिक बनाएँ। शुरू करने से पहले पूछें कि मुझे क्या बदलना है। {{url}}",
       "cards": "कार्ड बनाएँ",
       "fill": "उदाहरण भरें",
       "fireworks": {
@@ -2383,15 +2382,15 @@
       "collapseWorkHistory": "कार्य इतिहास संक्षिप्त करें",
       "creditUsage": "क्रेडिट उपयोग",
       "done": {
-        "allDone": "सब हो गया - {{time}}",
+        "allDone": "सब हो गया — {{time}}",
         "default": "हो गया",
-        "delivered": "{{time}} पर वितरित किया गया",
-        "doneAndDusted": "हो गया और झाड़ दिया गया - {{time}}",
-        "finished": "आपकी सेवा में, {{time}} पर समाप्त",
+        "delivered": "नतीजा भेज दिया गया — {{time}}",
+        "doneAndDusted": "सब निपट गया — {{time}}",
+        "finished": "काम पूरा, आगे बताइए — {{time}}",
         "missionComplete": "मिशन पूरा, {{time}}",
-        "signedOff": "{{time}} पर हस्ताक्षर किया गया",
-        "wrap": "वह एक आवरण था - {{time}}",
-        "wrappedUp": "{{time}} पर समाप्त हुआ"
+        "signedOff": "काम खत्म हुआ — {{time}}",
+        "wrap": "बस, हो गया — {{time}}",
+        "wrappedUp": "काम पूरा हुआ — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} घं॰ {{minutes}} मि॰",
@@ -2413,23 +2412,24 @@
       "fastModeOn": "तेज़ मोड चालू",
       "fastModeWillBeOff": "तेज़ मोड बंद होगा",
       "fastModeWillBeOn": "तेज़ मोड चालू होगा",
-      "justNow": "बस अब",
+      "justNow": "अभी-अभी",
       "keepGoing": "जारी रखें",
-      "keepGoingAt": "चलते रहें · {{timestamp}}",
+      "keepGoingAt": "जारी रखें · {{timestamp}}",
       "modelChangedTo": "मॉडल को {{model}} में बदल दिया गया है",
-      "modelWorkedFor": "{{model}} ने {{duration}} तक काम किया",
+      "modelWorkedFor": "{{model}} · कुल समय {{duration}}",
+      "modelWorkingFor": "{{model}} · {{duration}} से काम जारी है",
       "relatedArtifactCount_one": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifactCount_other": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifacts": "संबंधित आर्टिफ़ैक्ट",
-      "selectedModelAppliesAfterCurrentRun": "आपका चुना हुआ {{model}} मॉडल इस रन के बाद लागू होगा",
+      "selectedModelAppliesAfterCurrentRun": "अगली बार {{model}} का इस्तेमाल होगा",
       "speedChangedTo": "गति बदलकर {{speed}} की गई",
       "thinking": {
         "default": "सोच रहा हूँ..."
       },
       "ultrafastModelName": "{{model}} · बेहद तेज़",
       "viewLogs": "रन लॉग देखें",
-      "workedFor": "{{duration}} के लिए काम किया",
-      "workingFor": "{{duration}} से काम जारी"
+      "workedFor": "कुल समय {{duration}}",
+      "workingFor": "{{duration}} से काम जारी है"
     },
     "sharing": {
       "accessNote": "केवल आप ही पहुँच बदल सकते हैं।",
@@ -5221,6 +5221,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "कोई बदलाव नहीं",
+    "cleanHint": "इस फ़ोल्डर में किए गए बदलाव यहाँ दिखेंगे।",
+    "closePreview": "प्रीव्यू बंद करें",
+    "count": "फ़ाइलें · {{n}}",
+    "diff": "अंतर",
+    "empty": "टेक्स्ट में कोई बदलाव नहीं",
+    "emptyFile": "खाली फ़ाइल",
+    "failed": "बदलाव पढ़ नहीं सके",
+    "failedHint": "दोबारा कोशिश करने के लिए पैनल बंद करके फिर से खोलें।",
+    "file": "फ़ाइल",
+    "folderHint": "इस प्रोजेक्ट के लिए कोई जुड़ा हुआ फ़ोल्डर उपलब्ध नहीं है।",
+    "largeHint": "अपने कंप्यूटर पर बदलाव देखें।",
+    "noCommits": "अभी कोई कमिट नहीं है",
+    "noPreview": "पूर्वावलोकन उपलब्ध नहीं है",
+    "notRepository": "Git रिपॉज़िटरी नहीं है",
+    "offline": "कंप्यूटर उपलब्ध नहीं है",
+    "offlineHint": "अपने कंप्यूटर को फिर से कनेक्ट करें या फ़ोल्डर की अनुमति जाँचें।",
+    "repositoryHint": "Git रिपॉज़िटरी में कोई फ़ोल्डर चुनें।",
+    "resize": "फ़ाइल सूची की ऊँचाई बदलें",
+    "review": "{{name}} के बदलाव देखें",
+    "staged": "स्टेज किया गया",
+    "title": "{{name}} में बदलाव",
+    "tooLarge": "बहुत ज़्यादा बदलाव",
+    "unstaged": "स्टेज नहीं किया गया",
+    "unsupported": "Okou Node अपडेट करें",
+    "untracked": "ट्रैक नहीं किया गया"
+  },
   "projects": {
     "back": "वापस",
     "clearLocalFolder": "फ़ोल्डर हटाएँ",
@@ -5545,7 +5573,7 @@
         "limitReached": "सीमा पूरी हो गई",
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
         "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
-        "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
+        "resetTimeUnavailable": "रीसेट का समय उपलब्ध नहीं है",
         "updated": "{{date}} को अपडेट किया गया",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
@@ -5780,12 +5808,12 @@
         "ownPlan": "अपने प्लान से चलाएं",
         "reconnectAccount": "फिर से कनेक्ट करें",
         "status": {
-          "connected": "जुड़े हुए",
+          "connected": "कनेक्ट है",
           "fiveHour": "5 घंटे",
           "fiveHourShort": "5h",
-          "left": "{{percent}} बायां",
-          "modelWeekly": "{{model}} साप्ताहिक",
-          "stale": "ध्यान",
+          "left": "{{percent}} बाकी",
+          "modelWeekly": "{{model}} की साप्ताहिक सीमा",
+          "stale": "फिर से कनेक्ट करना होगा",
           "week": "सप्ताह",
           "weekShort": "स"
         },
@@ -5825,14 +5853,14 @@
         "ultrafastUsage": "आपके Codex कोटे का अधिक उपयोग होता है।"
       },
       "reset": {
-        "confirmDescription": "अपनी वर्तमान उपयोग विंडो को रीसेट करने के लिए एक Codex रीसेट का उपयोग करें। आपके पास {{remaining}} है।",
+        "confirmDescription": "मौजूदा सभी अवधियों का उपयोग रीसेट हो जाएगा। इसके लिए एक Codex रीसेट खर्च होगा। {{remaining}}।",
         "progress": "रीसेट किया जा रहा है...",
-        "remaining_one": "{{value}} रीसेट बचे हैं",
+        "remaining_one": "{{value}} रीसेट बचा है",
         "remaining_other": "{{value}} रीसेट बचे हैं",
-        "remainingUnavailable": "रीसेट उपलब्ध नहीं हैं",
+        "remainingUnavailable": "बचे हुए रीसेट की संख्या पता नहीं चल सकी",
         "remainingUnknown": "रीसेट —",
-        "remainingWithExpiry_one": "{{value}} रीसेट बचा है · {{expiry}} समाप्त",
-        "remainingWithExpiry_other": "{{value}} रीसेट बचे हैं · {{expiry}} समाप्त",
+        "remainingWithExpiry_one": "{{value}} रीसेट बचा है · {{expiry}} खत्म होगा",
+        "remainingWithExpiry_other": "{{value}} रीसेट बचे हैं · {{expiry}} खत्म होंगे",
         "title": "Codex उपयोग रीसेट करें?"
       },
       "toasts": {
@@ -5843,15 +5871,15 @@
         "resetUnneeded": "Codex उपयोग को अभी रीसेट की आवश्यकता नहीं है"
       },
       "usage": {
-        "inDays": "{{days}}d में",
-        "inDaysHours": "{{days}}d {{hours}}h में",
-        "inHours": "{{hours}}h में",
-        "inHoursMinutes": "{{hours}}h {{minutes}}m में",
-        "inLessThanMinute": "<1 मी में",
-        "inMinutes": "{{minutes}}m में",
-        "resetsAt": "{{date}} को रीसेट करता है",
-        "resetsRaw": "{{value}} को रीसेट करता है",
-        "resetsRelative": "{{relative}} रीसेट करता है",
+        "inDays": "{{days}} दिन में",
+        "inDaysHours": "{{days}} दिन {{hours}} घंटे में",
+        "inHours": "{{hours}} घंटे में",
+        "inHoursMinutes": "{{hours}} घंटे {{minutes}} मिनट में",
+        "inLessThanMinute": "एक मिनट से कम में",
+        "inMinutes": "{{minutes}} मिनट में",
+        "resetsAt": "{{date}} को रीसेट होगा",
+        "resetsRaw": "रीसेट का समय {{value}}",
+        "resetsRelative": "{{relative}} रीसेट होगा",
         "resetTimePassed": "रीसेट का समय बीत गया",
         "resetTimePassedTitle": "रीसेट का समय बीत गया"
       }
@@ -5921,12 +5949,6 @@
         "sectionTitle": "चैट"
       },
       "debug": {
-        "capture": {
-          "disabled": "अक्षम",
-          "enabled_one": "अगले {{count}} रन के लिए सक्षम",
-          "enabled_other": "अगले {{count}} रन के लिए सक्षम",
-          "title": "नेटवर्क बॉडीज़ को कैप्चर करें"
-        },
         "indexedDb": {
           "countExplanation": "गिनती के लिए रीड-ओनली ट्रांज़ैक्शन का उपयोग होता है और रिकॉर्ड का डेटा नहीं पढ़ा जाता।",
           "description": "स्थानीय IndexedDB चैट कैश में रिकॉर्ड की संख्या देखें।",
@@ -6218,7 +6240,7 @@
         "computerDescription": "यह साझा कंप्यूटरों सहित सभी कंप्यूटरों पर लागू होती है। सीमा घटाने पर मौजूदा ऐक्सेस की बची हुई अवधि भी सीमित हो जाती है।",
         "computerLimit": "कंप्यूटर ऐक्सेस की अधिकतम अवधि",
         "computerUpgradeDescription": "शेयर किए गए कंप्यूटरों समेत सभी कंप्यूटरों के लिए ऐक्सेस की अधिकतम अवधि तय करें।",
-        "description": "10 मिनट बाद सदस्यों को अनुमति देने या टर्मिनल या रिमोट डेस्कटॉप खोलने से पहले फिर से पहचान सत्यापित करनी होगी।",
+        "description": "60 मिनट बाद सदस्यों को अनुमति देने या टर्मिनल या रिमोट डेस्कटॉप खोलने से पहले फिर से पहचान सत्यापित करनी होगी।",
         "limitFailed": "कंप्यूटर ऐक्सेस की सीमा सेव नहीं हो सकी।",
         "noLimit": "कोई सीमा नहीं",
         "sectionTitle": "सुरक्षा",

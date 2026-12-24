@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.44.0](https://github.com/okou-ai/okou/compare/okou-node-v1.43.0...okou-node-v1.44.0) (2026-12-23)
+
+
+### Features
+
+* show git line changes in project sidebar rows ([#59081](https://github.com/okou-ai/okou/issues/59081)) ([b2ffcd1](https://github.com/okou-ai/okou/commit/b2ffcd10dd4400a6ee4534e1aff9a763f1f9e403))
+
+## [1.43.0](https://github.com/okou-ai/okou/compare/okou-node-v1.42.1...okou-node-v1.43.0) (2026-12-23)
+
+
+### Features
+
+* review local project git changes over the node filesystem ([#58816](https://github.com/okou-ai/okou/issues/58816)) ([b3c9e6a](https://github.com/okou-ai/okou/commit/b3c9e6a4d6cef3a53cfcd215710d1a8f9fc3bbf3))
+
+
+### Bug Fixes
+
+* **okou-node:** check login guidance in the signed launch agent smoke test ([#58994](https://github.com/okou-ai/okou/issues/58994)) ([ca2ef15](https://github.com/okou-ai/okou/commit/ca2ef15944705b2484eccf371f3c9db4be19c7a1))
+
 ## [1.42.1](https://github.com/okou-ai/okou/compare/okou-node-v1.42.0...okou-node-v1.42.1) (2026-12-23)
 
 

@@ -1,18 +1,14 @@
+import { sideChatId$ } from "./panel-location.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
-import { pathParams$, searchParams$ } from "../route.ts";
+import { pathParams$ } from "../route.ts";
 import { setPendingDeleteThreadId$ } from "../okou-page/sidebar-state.ts";
 import { threadMeta } from "./chat-thread-event-sourcing.ts";
 import { sidebarActiveThreadIds$ } from "./chat-thread-indicators.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
-import {
-  currentLeftThread$,
-  currentRightThread$,
-  unloadRightThread$,
-} from "./chat-thread-panes.ts";
+import { currentLeftThread$, unloadRightThread$ } from "./chat-thread-panes.ts";
 import {
   loadLeftThread$,
   loadRightThread$,
-  SIDEBAR_PARAM,
 } from "./chat-thread-pane-navigation.ts";
 import {
   openRenameChatThreadDialogForThreadId$,
@@ -28,8 +24,8 @@ import { detach, onRef, Reason } from "../utils.ts";
 export type SidebarChatThreadIndicatorState =
   "running" | "muted" | "unread" | "draft";
 
-export type SidebarChatThreadPaneIndicator = "main" | "sidebar";
-export type SidebarChatThreadTargetPane = "main" | "sidebar";
+export type SidebarChatThreadPaneIndicator = "main" | "panel";
+export type SidebarChatThreadTargetPane = "main" | "panel";
 
 export interface SidebarChatThreadItemSignals {
   readonly threadId: string;
@@ -141,9 +137,9 @@ function createThreadSelectionCommand(threadId: string) {
       return false;
     }
 
-    if (pane === "sidebar") {
+    if (pane === "panel") {
       const currentLeftId = get(currentLeftThread$)?.threadId ?? null;
-      const currentRightId = get(currentRightThread$)?.threadId ?? null;
+      const currentRightId = get(sideChatId$);
       if (threadId === currentLeftId) {
         return true;
       }
@@ -176,15 +172,15 @@ function createSidebarChatThreadItemSignals(
   const currentPage$ = computed((get): boolean => {
     return get(pathParams$)?.threadId === threadId;
   });
-  const sidebarThreadId$ = computed((get): string | null => {
+  const panelThreadId$ = computed((get): string | null => {
     const mainThreadId = get(pathParams$)?.threadId;
-    const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);
-    return sidebarThreadId && sidebarThreadId !== mainThreadId
-      ? sidebarThreadId
+    const panelThreadId = get(sideChatId$);
+    return panelThreadId && panelThreadId !== mainThreadId
+      ? panelThreadId
       : null;
   });
   const highlighted$ = computed((get): boolean => {
-    return get(currentPage$) || get(sidebarThreadId$) === threadId;
+    return get(currentPage$) || get(panelThreadId$) === threadId;
   });
   const unread$ = computed(async (get): Promise<boolean> => {
     return (
@@ -205,14 +201,14 @@ function createSidebarChatThreadItemSignals(
     highlighted$,
     unread$,
     paneIndicator$: computed((get): SidebarChatThreadPaneIndicator | null => {
-      const sidebarThreadId = get(sidebarThreadId$);
-      if (!sidebarThreadId) {
+      const panelThreadId = get(panelThreadId$);
+      if (!panelThreadId) {
         return null;
       }
       if (get(currentPage$)) {
         return "main";
       }
-      return sidebarThreadId === threadId ? "sidebar" : null;
+      return panelThreadId === threadId ? "panel" : null;
     }),
     indicatorState$: computed(
       async (get): Promise<SidebarChatThreadIndicatorState | null> => {

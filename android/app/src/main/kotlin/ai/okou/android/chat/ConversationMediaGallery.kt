@@ -1,25 +1,30 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LiveTransitionVisibility
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouMotion
+import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.InlineImageRequest
-import ai.okou.android.artifacts.VideoPlayBadge
+import ai.okou.android.artifacts.InlineImageState
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.artifacts.parseMessageArtifact
-import ai.okou.android.okouAnimateContentSize
+import ai.okou.android.designsystem.components.content.OkouPlayMark
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -32,15 +37,20 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -123,60 +133,23 @@ internal fun List<MarkdownBlock>.replyMediaSpans(
     return result
 }
 
-internal data class MediaRow(val items: List<MarkdownMediaItem>, val ratio: Float?)
-
-/** Track the whole range, not just the previous item. Pending previews keep their place. */
-internal fun List<MarkdownMediaItem>.mediaRows(ratios: Map<String, Float>): List<MediaRow> {
-    val rows = mutableListOf<MediaRow>()
-    var start = 0
-    var anchor: Float? = null
-    var narrowest = Float.POSITIVE_INFINITY
-    var widest = 0f
-    forEachIndexed { index, item ->
-        val ratio = ratios[item.source] ?: return@forEachIndexed
-        narrowest = minOf(narrowest, ratio)
-        widest = maxOf(widest, ratio)
-        if (widest * 10 > narrowest * 11) {
-            rows.add(MediaRow(subList(start, index), anchor))
-            start = index
-            narrowest = ratio
-            widest = ratio
-            anchor = ratio
-        }
-        if (anchor == null) anchor = ratio
-    }
-    if (start < size) rows.add(MediaRow(subList(start, size), anchor))
-    return rows
-}
-
 @Composable
 internal fun ConversationMediaGallery(
     items: List<MarkdownMediaItem>,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
 ) {
-    // Row boundaries affect the inline layout only. The viewer uses the original focus keys.
-    val ratios =
-        remember(artifacts.threadId, items.first().focusKey) { mutableStateMapOf<String, Float>() }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (row in items.mediaRows(ratios)) {
-            key(row.items.first().focusKey) {
-                GalleryRow(row, artifacts, links) { source, ratio ->
-                    if (ratios[source] == null) ratios[source] = ratio
-                }
-            }
-        }
+    key(artifacts.threadId, items.first().focusKey) {
+        GalleryPager(items, artifacts, links)
     }
 }
 
 @Composable
-private fun GalleryRow(
-    row: MediaRow,
+private fun GalleryPager(
+    items: List<MarkdownMediaItem>,
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
-    measured: (String, Float) -> Unit,
 ) {
-    val items = row.items
     val restore = artifacts.restoreKey ?: links?.restoreKey
     val restored = items.indexOfFirst { it.focusKey == restore }
     val pager = rememberPagerState(initialPage = restored.coerceAtLeast(0)) { items.size }
@@ -184,142 +157,151 @@ private fun GalleryRow(
         if (restored >= 0 && restored != pager.settledPage) pager.scrollToPage(restored)
     }
     val current = pager.settledPage.coerceIn(items.indices)
-    val item = items[current]
     val interactive = LocalDestinationInteractive.current
-    val images = checkNotNull(artifacts.images)
-    val reducedMotion = rememberReducedMotion()
-    val scope = rememberCoroutineScope()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Neighbours use strip previews until the gesture settles. Only a standalone
-        // image needs to measure its display request to size the frame.
-        BoxWithConstraints(Modifier.widthIn(max = 480.dp)) {
-            val standalone =
-                if (items.size == 1 && row.ratio == null) {
-                    val width = constraints.maxWidth.coerceIn(1, 2048)
-                    images
-                        .visibleImageState(
-                            galleryFrameRequest(artifacts.threadId, item.source, width),
-                            fetch = false,
-                        )
-                        ?.bitmap
-                } else null
-            val small =
-                images.visibleImageState(
-                    galleryStripRequest(artifacts.threadId, item.source),
-                    fetch = false,
+    Column(Modifier.widthIn(max = 480.dp)) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.aspectRatio(1f),
+            userScrollEnabled = interactive && items.size > 1,
+            key = { items[it].focusKey },
+        ) { index ->
+            val entry = items[index]
+            if (current == index) {
+                val small = galleryThumbnailState(entry, artifacts, fetch = false)
+                ConversationInlineImage(
+                    entry.label,
+                    entry.source,
+                    null,
+                    entry.focusKey,
+                    artifacts,
+                    links,
+                    null,
+                    gallery = true,
+                    placeholder = small?.bitmap,
                 )
-            val ratio =
-                (row.ratio ?: standalone?.let { it.width.toFloat() / it.height } ?: (16f / 9))
-                    .coerceAtLeast(9f / 16)
-            HorizontalPager(
-                state = pager,
-                modifier = Modifier.okouAnimateContentSize().aspectRatio(ratio),
-                userScrollEnabled = interactive && items.size > 1,
-                key = { items[it].focusKey },
-                verticalAlignment = Alignment.Top,
-            ) { index ->
-                val entry = items[index]
-                if (current == index) {
-                    ConversationInlineImage(
-                        entry.label,
-                        entry.source,
-                        null,
-                        entry.focusKey,
-                        artifacts,
-                        links,
-                        null,
-                        gallery = true,
-                        placeholder = small?.bitmap,
-                    )
-                } else {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        GalleryThumbnail(entry, artifacts)
-                    }
+            } else {
+                Box(
+                    Modifier.fillMaxSize()
+                        .clip(RoundedCornerShape(OkouRadius.chat))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    GalleryThumbnail(galleryThumbnailState(entry, artifacts))
                 }
             }
         }
-        if (items.size > 1) {
-            val strip = rememberLazyListState()
-            LaunchedWhenInteractive(current, strip) {
-                if (strip.layoutInfo.visibleItemsInfo.none { it.index == current })
-                    if (reducedMotion) strip.scrollToItem(current)
-                    else strip.animateScrollToItem(current)
-            }
-            LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                itemsIndexed(items, key = { _, entry -> entry.focusKey }) { index, entry ->
-                    val border =
-                        if (current == index)
-                            Modifier.border(
-                                2.dp,
-                                MaterialTheme.colorScheme.primary,
-                                RoundedCornerShape(12.dp),
-                            )
-                        else Modifier
-                    Box(
-                        Modifier.size(56.dp)
-                            .then(border)
-                            .padding(4.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .semantics { contentDescription = entry.label }
-                            .selectable(
-                                current == index,
-                                enabled = interactive,
-                                role = Role.Button,
-                            ) {
-                                scope.launch {
-                                    if (reducedMotion) pager.scrollToPage(index)
-                                    else
-                                        pager.animateScrollToPage(
-                                            index,
-                                            animationSpec =
-                                                tween(
-                                                    OkouMotion.Medium1,
-                                                    easing = OkouMotion.Standard,
-                                                ),
-                                        )
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        GalleryThumbnail(entry, artifacts, measured)
-                    }
+        val showStrip = items.size > 1
+        LiveTransitionVisibility(
+            transition = updateTransition(!showStrip, label = "Gallery strip hidden"),
+            enterMillis = OkouMotion.pressMillis,
+            enterDelayMillis = 0,
+            exitMillis = OkouMotion.pressMillis,
+            modifier = Modifier,
+            liveVisible = showStrip,
+        ) {
+            val (entries, selected) = retainLivePageContent(showStrip, items to current)
+            val scope = rememberCoroutineScope()
+            val reducedMotion = rememberReducedMotion()
+            GalleryStrip(entries, selected, artifacts, reducedMotion) { index ->
+                scope.launch {
+                    if (reducedMotion) pager.scrollToPage(index)
+                    else
+                        pager.animateScrollToPage(
+                            index,
+                            animationSpec =
+                                tween(OkouMotion.transitionMillis, easing = OkouMotion.standard),
+                        )
                 }
             }
         }
     }
 }
 
-private fun galleryStripRequest(threadId: String, source: String) =
-    InlineImageRequest(threadId, source, 128, height = 128)
-
-internal fun galleryFrameRequest(threadId: String, source: String, width: Int) =
-    InlineImageRequest(threadId, source, width, height = (width * 2).coerceAtMost(2048))
-
 @Composable
-private fun GalleryThumbnail(
-    entry: MarkdownMediaItem,
+private fun GalleryStrip(
+    items: List<MarkdownMediaItem>,
+    current: Int,
     artifacts: ChatArtifactActions,
-    measured: ((String, Float) -> Unit)? = null,
+    reducedMotion: Boolean,
+    select: (Int) -> Unit,
 ) {
-    val request =
-        remember(artifacts.threadId, entry.source) {
-            galleryStripRequest(artifacts.threadId, entry.source)
+    val strip = rememberLazyListState(initialFirstVisibleItemIndex = current)
+    val viewportWidth by remember(strip) { derivedStateOf { strip.layoutInfo.viewportSize.width } }
+    LaunchedWhenInteractive(current, strip, viewportWidth, enabled = viewportWidth > 0) {
+        val layout = strip.layoutInfo
+        val visible =
+            layout.visibleItemsInfo.any {
+                it.index == current &&
+                    it.offset >= layout.viewportStartOffset &&
+                    it.offset + it.size <= layout.viewportEndOffset
+            }
+        if (!visible) {
+            if (reducedMotion) strip.scrollToItem(current) else strip.animateScrollToItem(current)
         }
-    val state = checkNotNull(artifacts.images).visibleImageState(request)
-    val bitmap = state?.bitmap
-    if (bitmap != null) {
-        if (measured != null) {
-            LaunchedWhenInteractive(entry.source, bitmap) {
-                measured(entry.source, bitmap.width.toFloat() / bitmap.height)
+    }
+    val description = stringResource(R.string.inline_media_thumbnails, current + 1, items.size)
+    LazyRow(
+        state = strip,
+        modifier =
+            Modifier.fillMaxWidth().padding(top = 8.dp).semantics {
+                contentDescription = description
+            },
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        itemsIndexed(items, key = { _, entry -> entry.focusKey }) { index, entry ->
+            var visible by remember { mutableStateOf(false) }
+            val state = galleryThumbnailState(entry, artifacts, fetch = visible)
+            val label = inlineMediaDescription(entry.label, entry.source, state?.grant)
+            val shape = RoundedCornerShape(OkouRadius.control)
+            val border =
+                if (current == index)
+                    Modifier.border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary,
+                        shape,
+                    )
+                else Modifier
+            Box(
+                Modifier.size(56.dp)
+                    .onVisibilityChanged(minFractionVisible = 0.01f) { visible = it }
+                    .clip(shape)
+                    .then(border)
+                    .semantics { contentDescription = label }
+                    .selectable(
+                        current == index,
+                        enabled = LocalDestinationInteractive.current,
+                        role = Role.Button,
+                    ) {
+                        select(index)
+                    }
+                    .padding(4.dp)
+                    .clip(RoundedCornerShape(OkouRadius.small))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                GalleryThumbnail(state, crop = true)
             }
         }
-        val crop = measured != null || bitmap.width * 16 < bitmap.height * 9
+    }
+}
+
+@Composable
+private fun galleryThumbnailState(
+    entry: MarkdownMediaItem,
+    artifacts: ChatArtifactActions,
+    fetch: Boolean = true,
+): InlineImageState? {
+    val request =
+        remember(artifacts.threadId, entry.source) {
+            InlineImageRequest(artifacts.threadId, entry.source, 128, height = 128)
+        }
+    return checkNotNull(artifacts.images).visibleImageState(request, fetch)
+}
+
+@Composable
+private fun GalleryThumbnail(state: InlineImageState?, crop: Boolean = false) {
+    val bitmap = state?.bitmap
+    if (bitmap != null) {
         Image(
             remember(bitmap) { bitmap.asImageBitmap() },
             null,
@@ -328,5 +310,5 @@ private fun GalleryThumbnail(
             alignment = if (crop) Alignment.TopCenter else Alignment.Center,
         )
     }
-    if (state?.grant?.isVideo == true) VideoPlayBadge(size = 28.dp, iconSize = 16.dp)
+    if (state?.grant?.isVideo == true) OkouPlayMark(diameter = 28.dp)
 }

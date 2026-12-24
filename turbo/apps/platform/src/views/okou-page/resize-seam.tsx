@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import type { Ref, KeyboardEventHandler, PointerEventHandler } from "react";
 import { cn } from "@okouai/ui";
 
 /**
@@ -16,6 +16,9 @@ import { cn } from "@okouai/ui";
  */
 export function ResizeSeam({
   ref,
+  orientation = "vertical",
+  onPointerDown,
+  onKeyDown,
   label,
   valueMin,
   valueMax,
@@ -24,7 +27,10 @@ export function ResizeSeam({
   widthKey,
   className,
 }: {
-  readonly ref: Ref<HTMLDivElement>;
+  readonly orientation?: "horizontal" | "vertical";
+  readonly onPointerDown?: PointerEventHandler<HTMLDivElement>;
+  readonly onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
+  readonly ref?: Ref<HTMLDivElement>;
   readonly label: string;
   readonly valueMin: number;
   readonly valueMax?: number;
@@ -38,7 +44,9 @@ export function ResizeSeam({
       ref={ref}
       role="separator"
       tabIndex={0}
-      aria-orientation="vertical"
+      aria-orientation={orientation}
+      onPointerDown={onPointerDown}
+      onKeyDown={onKeyDown}
       aria-label={label}
       aria-valuemin={valueMin}
       aria-valuemax={valueMax}
@@ -46,9 +54,10 @@ export function ResizeSeam({
       data-width-key={widthKey}
       data-resizing={resizing ? "" : undefined}
       className={cn(
-        "relative w-0 shrink-0 cursor-col-resize touch-none outline-none",
-        "after:absolute after:inset-y-0 after:left-1/2 after:w-3 after:-translate-x-1/2",
-        "before:pointer-events-none before:absolute before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2 before:transition-colors before:delay-0 before:duration-150",
+        "relative shrink-0 touch-none outline-none before:pointer-events-none before:absolute before:transition-colors before:delay-0 before:duration-150 after:absolute",
+        orientation === "vertical"
+          ? "w-0 cursor-col-resize after:inset-y-0 after:left-1/2 after:w-3 after:-translate-x-1/2 before:inset-y-0 before:left-1/2 before:w-0.5 before:-translate-x-1/2"
+          : "h-0 cursor-row-resize after:inset-x-0 after:top-1/2 after:h-3 after:-translate-y-1/2 before:inset-x-0 before:top-1/2 before:h-0.5 before:-translate-y-1/2",
         "hover:before:bg-primary hover:before:delay-150",
         "focus-visible:before:bg-primary focus-visible:before:delay-0",
         "data-[resizing]:before:bg-primary data-[resizing]:before:delay-0",

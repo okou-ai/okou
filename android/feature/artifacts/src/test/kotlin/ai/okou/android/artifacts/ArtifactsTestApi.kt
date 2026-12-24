@@ -26,9 +26,12 @@ import java.io.File
 import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.job
@@ -96,6 +99,9 @@ internal fun withArtifactCatalogModel(
     authorized: () -> Boolean = { true },
     configureApi: (ArtifactsTestApi) -> Unit = {},
     webOrigin: String = TEST_WEB_ORIGIN,
+    sessionFailure: (Exception) -> Unit = {
+        throw AssertionError("Unexpected session failure", it)
+    },
     block:
         suspend TestScope.(ArtifactsTestApi, ArtifactCatalogModel, ArtifactCatalogOwners) -> Unit,
 ) =
@@ -114,7 +120,7 @@ internal fun withArtifactCatalogModel(
                         snapshotClock = snapshotClock,
                         cache = cache,
                         authorized = authorized,
-                        sessionFailure = { throw AssertionError("Unexpected session failure", it) },
+                        sessionFailure = sessionFailure,
                     )
                 owners.put("artifactCatalog", model)
                 try {
@@ -225,6 +231,7 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
 
     val workspaceId = "workspace-personal"
     @Volatile var commandResponse: (RecordedRequest) -> MockResponse? = { null }
+    val cancelledRequests = Channel<Unit>(Channel.UNLIMITED)
 
     init {
         server.dispatcher =
@@ -252,7 +259,13 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
     private val transport =
         ApiTransport(
             server.url("/"),
-            WorkspaceTokenProvider { "fixture-token" },
+            WorkspaceTokenProvider {
+                // A held server response alone cannot tell whether the client cancelled the read.
+                currentCoroutineContext().job.invokeOnCompletion { cause ->
+                    if (cause is CancellationException) cancelledRequests.trySend(Unit)
+                }
+                "fixture-token"
+            },
             version = "1.2.3",
             onUpdateRequired = {},
             allowLoopbackCleartext = true,

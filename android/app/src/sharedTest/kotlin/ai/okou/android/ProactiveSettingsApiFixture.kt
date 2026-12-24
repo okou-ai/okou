@@ -6,7 +6,6 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 
 internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
@@ -24,7 +23,6 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var morningWriteStatus = 200
     @Volatile var suggestionsWriteStatus = 200
     @Volatile var sourceWriteStatus = 200
-    @Volatile var loseSourceWriteResponse = false
     @Volatile var commitBeforeError = false
     @Volatile var scheduleError = false
     @Volatile var beforeMorningRead: () -> Unit = {}
@@ -93,10 +91,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
         writes += setting to enabled
         val code = sourceWriteStatus
         if (code == 200 || commitBeforeError) save()
-        val response =
-            if (loseSourceWriteResponse)
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-            else sources(code)
+        val response = sources(code)
         beforeSourceWriteResponse(setting)
         return response
     }
@@ -107,9 +102,9 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
                 """{"suggestions":$cardsEnabled,"whatsNew":$whatsNew,"offers":$offers,"systemUpdates":$systemUpdates}""",
             )
         else
-            jsonResponse("""{"error":{"code":"FIXTURE","message":"Unavailable"}}""")
-                .setResponseCode(code)
-                .apply { if (code == 429) setHeader("Retry-After", "0") }
+            errorResponse("FIXTURE", "Unavailable", code).apply {
+                if (code == 429) setHeader("Retry-After", "0")
+            }
 
     private fun verifyRead(request: RecordedRequest, resource: String) {
         assertEquals("GET", request.method)
@@ -126,10 +121,11 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
 
     private fun morning(code: Int): MockResponse =
         if (code == 409)
-            jsonResponse(
-                    """{"error":{"code":"MORNING_BRIEF_STATE_CONFLICT","message":"Morning Brief changed concurrently"}}""",
-                )
-                .setResponseCode(code)
+            errorResponse(
+                "MORNING_BRIEF_STATE_CONFLICT",
+                "Morning Brief changed concurrently",
+                code,
+            )
         else preference(code, morningEnabled, morningNeedsTimezone, scheduleError)
 
     private fun suggestions(code: Int): MockResponse =
@@ -142,8 +138,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
         scheduleError: Boolean = false,
     ): MockResponse {
         if (code != 200) {
-            return jsonResponse("""{"error":{"code":"FIXTURE","message":"Unavailable"}}""")
-                .setResponseCode(code)
+            return errorResponse("FIXTURE", "Unavailable", code)
         }
         val status =
             when {

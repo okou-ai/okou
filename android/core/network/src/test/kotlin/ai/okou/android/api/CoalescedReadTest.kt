@@ -663,7 +663,6 @@ class CoalescedReadTest {
 
         assertFalse(slot.running)
         assertEquals(false, runningWhenCaught)
-        assertEquals(1, caught.size)
         assertEquals("callback boom", caught.single().message)
         assertEquals(1, slot.attempts)
         assertEquals(1, slot.finishes)

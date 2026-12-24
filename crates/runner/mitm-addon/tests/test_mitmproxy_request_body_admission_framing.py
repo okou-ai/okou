@@ -206,6 +206,7 @@ def _start_http1_request(
 @pytest.mark.parametrize(
     ("content_length", "firewall_kind", "mismatched_authority"),
     [
+        pytest.param("private-length", "aws", False, id="invalid-short-header"),
         pytest.param("9" * 5000, "aws", False, id="long-positive"),
         pytest.param("0" * 5000, "aws", False, id="long-zero"),
         pytest.param("0" * 5000 + "1", "aws", False, id="long-leading-zero-positive"),
@@ -334,11 +335,7 @@ async def test_http1_rejected_content_length_skips_addon_body_work(
     [network_entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert network_entry["status"] == 0
     assert flow.error.msg == original_error_msg
-    expected_log_error = (
-        f"[connection error omitted: {len(original_error_msg)} characters]"
-        if len(original_error_msg) > 4096
-        else original_error_msg
-    )
+    expected_log_error = f"[connection error omitted: {len(original_error_msg)} characters]"
     assert network_entry["error"] == expected_log_error
     assert network_entry["url"] == f"https://{host}/"
     assert network_entry["host"] == host

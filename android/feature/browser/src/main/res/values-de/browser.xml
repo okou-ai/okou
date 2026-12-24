@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">Der Cloud-Browser-Zugriff konnte nicht erlaubt werden.</string>
     <string name="conversation_browser_allowed">Cloud-Browser-Zugriff erlaubt</string>
     <string name="conversation_browser_session_title">Cloud-Browser</string>
-    <string name="conversation_browser_session_live">Aktiv</string>
     <string name="conversation_browser_session_stopped">Gestoppt</string>
     <string name="conversation_browser_session_authorization">Autorisierung erforderlich</string>
     <string name="conversation_browser_session_read_failed">Browserdetails konnten nicht geladen werden.</string>
     <string name="conversation_browser_session_loading">Browserdetails werden geladen…</string>
     <string name="browser_input_title">Browser-Eingabeanfrage</string>
-    <string name="browser_input_enter">Eingaben machen</string>
     <string name="browser_input_apply">Eingaben übernehmen</string>
     <string name="browser_input_expired">Diese Browser-Eingabeanfrage ist abgelaufen.</string>
     <string name="browser_input_write_failed">Die Anfrage konnte nicht aktualisiert werden. Versuche es erneut.</string>
@@ -45,4 +43,8 @@
     <string name="browser_input_choose_date">Datum auswählen</string>
     <string name="browser_input_choose_time">Uhrzeit auswählen</string>
     <string name="browser_input_picker_confirm">Auswählen</string>
+    <string name="browser_input_website">Website</string>
+    <string name="browser_input_private_note">Die Werte werden direkt in das Browserformular eingetragen und nie an den Chat gesendet.</string>
+    <string name="browser_input_requested">Angeforderte Eingaben</string>
+    <string name="conversation_browser_session_open">Live · Ansicht öffnen</string>
 </resources>

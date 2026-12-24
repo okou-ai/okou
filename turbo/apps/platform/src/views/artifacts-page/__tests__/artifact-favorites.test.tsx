@@ -789,6 +789,10 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
     };
     return respond(200, detail);
   });
+  context.mocks.api(artifactFavoritesContract.status, ({ query, respond }) => {
+    expect(query.artifactIds).toBe(SHARED_ID);
+    return respond(200, { favorites: { [SHARED_ID]: true } });
+  });
   await setupPage({
     context,
     path: "/artifacts?collection=favorites",
@@ -817,6 +821,45 @@ test("A shared favorite uses viewer-authorized detail without Delete, Share, or 
       return item.textContent?.trim();
     }),
   ).toStrictEqual(["Download"]);
+});
+
+test("A copied favorite preview in the regular library checks current access and favorite status", async () => {
+  const site = artifact({
+    id: SHARED_ID,
+    kind: "hosted-site",
+    title: "Shared dashboard",
+  });
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [], nextCursor: null });
+  });
+  context.mocks.api(artifactFavoritesContract.get, ({ respond }) => {
+    return respond(200, {
+      ...hostedSiteArtifactDetail(site, {
+        siteId: site.id,
+        slug: "dashboard",
+        url: "https://pv-dashboard.okou.app/",
+      }),
+      isOwner: false,
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.status, ({ respond }) => {
+    return respond(200, { favorites: { [SHARED_ID]: false } });
+  });
+  await setupPage({
+    context,
+    path:
+      "/artifacts?pnl_type=artifact&pnl_artifactSource=favorite&pnl_artifactId=" +
+      site.id,
+  });
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  expect(queryButtonByName("Share artifact", sidebar)).toBeUndefined();
+  await waitFor(() => {
+    expect(getButtonByName("More artifact actions", sidebar)).toBeEnabled();
+  });
+  click(getButtonByName("More artifact actions", sidebar));
+  expect(
+    menuItem("Add to favorites", await screen.findByRole("menu")),
+  ).toBeInTheDocument();
 });
 
 test("Favorites preserves category and search filters and lets an empty filtered page continue with its cursor", async () => {
@@ -912,3 +955,128 @@ test("Switching collections shows the loading skeleton until the new collection 
     getButtonByName("Created Sort ascending", getCatalogMain()),
   ).toBeEnabled();
 });
+
+test("Replacing a session retires the old Library prefetch and its visible entries", async () => {
+  const user = { id: "library-owner", fullName: "Library owner" };
+  let replaced = false;
+  const prefetch = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const replacementRead = context.mocks.deferred<void>();
+  const showReplacement = context.mocks.deferred<void>();
+  context.mocks.api(artifactCatalogContract.list, async ({ respond }) => {
+    if (replaced) {
+      replacementRead.resolve();
+      await showReplacement.promise;
+    }
+    return respond(200, {
+      artifacts: [
+        artifact({
+          id: replaced ? SHARED_ID : OWN_ID,
+          title: replaced ? "New workspace.txt" : "Old workspace.txt",
+        }),
+      ],
+      nextCursor: null,
+    });
+  });
+  context.mocks.api(
+    artifactFavoritesContract.list,
+    async ({ request, respond }) => {
+      if (!replaced) {
+        prefetch.resolve(request.signal);
+        await release.promise;
+      }
+      return respond(200, { favorites: [], nextCursor: null });
+    },
+  );
+  await setupPage({
+    context,
+    path: "/artifacts",
+    auth: { user, session: { id: "library-session", token: "original" } },
+  });
+  await findArtifactAction("Old workspace.txt");
+  const signal = await prefetch.promise;
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(user, { id: "library-session", token: "renewed" });
+    clerk.stateChanged();
+  });
+  expect(signal.aborted).toBeFalsy();
+  replaced = true;
+  act(() => {
+    clerk.user(user, { id: "library-session-replaced", token: "new" });
+    clerk.stateChanged();
+  });
+  release.resolve();
+  await replacementRead.promise;
+  expect(signal.aborted).toBeTruthy();
+  expect(
+    screen.queryByRole("article", { name: "Old workspace.txt" }),
+  ).toBeNull();
+  showReplacement.resolve();
+  await findArtifactAction("New workspace.txt");
+  expect(
+    screen.queryByRole("article", { name: "Old workspace.txt" }),
+  ).toBeNull();
+});
+
+test.each(["same member", "different member"])(
+  "A pending Library deletion cannot be confirmed again after a session switch (%s)",
+  async (replacement) => {
+    const user = { id: "library-owner", fullName: "Library owner" };
+    const previous = artifact({ id: OWN_ID, title: "Old file.txt" });
+    const pending = context.mocks.deferred<AbortSignal>();
+    const finish = context.mocks.deferred<void>();
+    let replaced = false;
+    context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+      return respond(200, {
+        artifacts: [
+          replaced
+            ? artifact({ id: SHARED_ID, title: "New file.txt" })
+            : previous,
+        ],
+        nextCursor: null,
+      });
+    });
+    context.mocks.api(
+      artifactCatalogContract.delete,
+      async ({ request, respond }) => {
+        pending.resolve(request.signal);
+        await finish.promise;
+        return respond(200, { deleted: true });
+      },
+    );
+    await setupPage({
+      context,
+      path: "/artifacts",
+      auth: { user, session: { id: "original-session", token: "original" } },
+    });
+    await findArtifactAction(previous.title);
+    const row = screen.getByRole("article", { name: previous.title });
+    click(getButtonByName("More artifact actions", row));
+    click(menuItem("Delete", await screen.findByRole("menu")));
+    const name = `Delete ${previous.title}?`;
+    const dialog = await screen.findByRole("dialog", { name });
+    click(getButtonByName("Delete", dialog));
+    const signal = await pending.promise;
+    expect(getButtonByName("Deleting…", dialog)).toBeDisabled();
+
+    const clerk = context.mocks.clerk();
+    replaced = true;
+    act(() => {
+      clerk.user(
+        replacement === "same member"
+          ? user
+          : { id: "other", fullName: "Other" },
+        { id: "new-session", token: "new" },
+      );
+      clerk.stateChanged();
+    });
+    if (replacement === "same member") {
+      await findArtifactAction("New file.txt");
+    }
+    finish.resolve();
+    expect(signal.aborted).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name })).toBeNull();
+    expect(row).not.toBeInTheDocument();
+  },
+);

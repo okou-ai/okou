@@ -216,6 +216,17 @@ final class ComputerDashboardTests: XCTestCase {
     } catch ComputerFailure.denied {}
   }
 
+  func testRouteUsesRegionOnlyForRecognizedRelaysWithLiveLatency() throws {
+    func network(_ data: String) throws -> ComputerNetwork {
+      try JSONDecoder().decode(ComputerNetwork.self, from: Data(data.utf8))
+    }
+    let relay = try network(#"{"direct":false,"pathRelay":"test","rttMs":7}"#)
+    XCTAssertEqual(relay.localized(regions: ["test": "cn-beijing"]).route, "Beijing")
+    XCTAssertEqual(relay.localized(regions: ["test": "unknown"]).route, "Relay")
+    XCTAssertEqual(try network(#"{"direct":true,"rttMs":8}"#).route, "Direct")
+    XCTAssertEqual(try network(#"{"direct":false}"#).route, "—")
+  }
+
   func testIncompleteUnavailableAndInvalidDataNeverBecomeZeroReadings() async throws {
     var events = ResourceStream()
     let body = sample.replacingOccurrences(of: #""memoryTotal":1024"#, with: #""memoryTotal":0"#)
@@ -268,12 +279,6 @@ final class ComputerDashboardTests: XCTestCase {
             echoed.fulfill()
           default: break
           }
-        }
-        terminal.synchronize = { [weak terminal] in
-          guard let terminal, terminal.ready, !terminal.busy, terminal.current == nil else {
-            return
-          }
-          terminal.create()
         }
       }
     }
@@ -357,7 +362,7 @@ final class ComputerDashboardTests: XCTestCase {
       try await client.monitor(
         device,
         network: { sample in
-          XCTAssertEqual(sample.route, "Relay · Asia Pacific")
+          XCTAssertEqual(sample.route, "Asia Pacific")
           XCTAssertEqual(sample.rttMs, 42)
           route.fulfill()
         },

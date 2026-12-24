@@ -47,7 +47,11 @@ internal fun NativeAccountProfile(onDismiss: () -> Unit) {
         val overviewScroll = rememberScrollState()
         val scroll = if (nested) rememberScrollState() else overviewScroll
         Box(Modifier.fillMaxWidth().verticalScroll(scroll).height(height)) {
-            UserProfileView(clerkTheme = okouClerkTheme(muted = background), onDismiss = onDismiss)
+            UserProfileView(
+                clerkTheme =
+                    okouClerkTheme(muted = background, line = MaterialTheme.colorScheme.onSurface),
+                onDismiss = onDismiss,
+            )
         }
     }
 }
@@ -75,11 +79,9 @@ private fun accountProfileHeight(widthPx: Int): Dp {
     // ClerkTypography has no titleLarge override.
     val title = remember { Typography().titleLarge.copy(fontWeight = FontWeight.Medium) }
     val label = type.bodyLarge.copy(fontWeight = FontWeight.Medium)
-
     // Compose rounds each spacer, padding edge and divider separately. Rounding their sum
     // moves the difference into Clerk's weighted gap and can change where labels wrap.
     fun px(size: Dp) = with(density) { size.roundToPx() }
-
     fun textHeight(text: String, style: TextStyle, reservedPx: Int = 0): Int {
         val width = (widthPx - reservedPx).coerceAtLeast(1)
         return measurer
@@ -87,7 +89,6 @@ private fun accountProfileHeight(widthPx: Int): Dp {
             .size
             .height
     }
-
     // Clerk splits the trailing slot into the action and a separate spacer.
     val titleInsets = px(80.dp) + px(74.dp) + px(6.dp)
     val toolbar =
@@ -102,7 +103,6 @@ private fun accountProfileHeight(widthPx: Int): Dp {
         if (name != null && username != null) px(4.dp) + textHeight(username, type.bodyMedium)
         else 0
     val edit = px(8.dp) + px(48.dp)
-
     val icon = px(18.dp)
     val labelInsets = 2 * px(24.dp) + icon + px(16.dp)
     fun row(text: String) =
@@ -115,7 +115,6 @@ private fun accountProfileHeight(widthPx: Int): Dp {
         accounts += row(stringResource(ClerkR.string.add_account))
         if (sessions.size > 1) accounts += row(stringResource(ClerkR.string.switch_account))
     }
-
     val footer =
         when {
             Clerk.shouldShowDevelopmentModeWarning -> {

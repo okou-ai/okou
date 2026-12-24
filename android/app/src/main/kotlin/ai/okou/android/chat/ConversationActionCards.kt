@@ -41,7 +41,7 @@ internal sealed interface ConversationCardOverlay {
     data object MailAuthorization : ConversationCardOverlay
 
     // The inline card reserves the shared connector without presenting a review sheet.
-    data object GmailAttachmentAuthorization : ConversationCardOverlay
+    data object GmailAuthorization : ConversationCardOverlay
 
     sealed class Review : ConversationCardOverlay
 
@@ -104,8 +104,7 @@ internal class ConversationCardOverlaySlot : ConnectorCardOverlays {
                     ConversationCardOverlay.ConnectorAuthorization
                 ConversationAuthorizationOwner.MailDraft ->
                     ConversationCardOverlay.MailAuthorization
-                ConversationAuthorizationOwner.GmailAttachment ->
-                    ConversationCardOverlay.GmailAttachmentAuthorization
+                ConversationAuthorizationOwner.Gmail -> ConversationCardOverlay.GmailAuthorization
             }
 
     override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
@@ -180,6 +179,7 @@ internal data class ConversationActionCardStores(
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
     val gmailAttachments: ConversationGmailAttachments? = null,
+    val gmailTriggers: GmailTriggerModel? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -222,6 +222,9 @@ private constructor(
 
     internal val gmailAttachments
         get() = stores.gmailAttachments
+
+    internal val gmailTriggers
+        get() = stores.gmailTriggers
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -452,6 +455,7 @@ private constructor(
 
     internal fun dismissOverlays() {
         gmailAttachments?.model?.clear()
+        gmailTriggers?.onNavigation()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -481,6 +485,7 @@ private constructor(
         browserUserActions?.clear()
         elicitationActions?.clear()
         gmailAttachments?.model?.clear()
+        gmailTriggers?.clear()
         optionsActions?.clear()
     }
 
@@ -488,6 +493,8 @@ private constructor(
         fun workspace(
             owner: WorkspaceSession,
             chats: ChatListModel,
+            history: StateFlow<ConversationUiState>,
+            refreshAfterSend: (String) -> Unit,
             changes: Flow<ChatChanges>,
             featureSwitches: WorkspaceFeatureSwitches,
             connectorAuthorization: ConnectorModel?,
@@ -506,7 +513,6 @@ private constructor(
                 ConversationConnectorAuthorization(it, overlays)
             }
             return ConversationActionCards(changes, overlays) { scope ->
-                val history = chats.history.uiState
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(
                     remoteDeviceActions =
@@ -515,7 +521,7 @@ private constructor(
                                 service,
                                 ChatActionContinuation(owner, history),
                                 scope,
-                                onContinuationAccepted = chats::refreshAfterSend,
+                                onContinuationAccepted = refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
                                 clock = clock,
                                 onDirectoryChanged = onRemoteDeviceChanged,
@@ -527,7 +533,7 @@ private constructor(
                                 service,
                                 ChatActionContinuation(owner, history),
                                 checkNotNull(overlayAuthorization),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 permissionInvalidations = permissionInvalidations,
@@ -540,7 +546,7 @@ private constructor(
                             BrowserAuthorizationModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                             )
@@ -554,7 +560,7 @@ private constructor(
                             ConversationHandoffModel(
                                 service::handoff,
                                 owner,
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 onPlanChanged = onPlanChanged,
                                 scope = scope,
@@ -565,10 +571,26 @@ private constructor(
                         owner.gmailAttachments?.let { service ->
                             ConversationGmailAttachments(
                                 service,
+                                history,
                                 featureSwitches.snapshot,
                                 overlayAuthorization,
                                 scope,
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
+                            )
+                        },
+                    gmailTriggers =
+                        owner.gmailTriggers?.let { service ->
+                            GmailTriggerModel(
+                                service,
+                                owner,
+                                history,
+                                scope,
+                                featureSwitches.snapshot,
+                                { overlayAuthorization.authorizeGmailWithTimeout(it) },
+                                refreshAfterSend,
                                 { error ->
                                     if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
                                 },
@@ -608,7 +630,7 @@ private constructor(
                             BankingActionModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 clock = clock,
@@ -620,7 +642,7 @@ private constructor(
                             BrowserUserActionModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                             )
@@ -629,7 +651,7 @@ private constructor(
                         ElicitationActionModel(
                             owner,
                             history,
-                            chats::refreshAfterSend,
+                            refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
                             memberConfirmations = owner.memberConfirmations,
@@ -639,7 +661,7 @@ private constructor(
                         OptionsActionModel(
                             owner,
                             history,
-                            chats::refreshAfterSend,
+                            refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
                         ),

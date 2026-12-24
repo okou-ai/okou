@@ -10,11 +10,9 @@ import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -62,7 +60,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
         waitExists(hasTestTag("inline_video_play_badge"), useUnmergedTree = true)
-        text("No thumbnail", useUnmergedTree = true).assertDoesNotExist()
+        unmergedText("No thumbnail").assertDoesNotExist()
         assertEquals(0, videoDownloads.get())
         assertNull(players.current)
         desc("Demo walkthrough").performClick()
@@ -94,8 +92,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> null
             }
         }
-        awaitPlayBadges(2)
-        text("No thumbnail", useUnmergedTree = true).assertDoesNotExist()
+        awaitPosterlessVideos(2)
+        unmergedText("No thumbnail").assertDoesNotExist()
         assertEquals(0, videoDownloads.get())
         desc("Clip without poster").performClick()
         val firstPlayer = awaitPlaying(players)
@@ -141,7 +139,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(fixture.sourceTitle)
         openArtifactsHub()
         clickAfter(fixture.summary.title)
-        awaitPlayBadges(2)
+        awaitPosterlessVideos(1)
+        waitExists(hasTestTag("inline_video_play_badge"), useUnmergedTree = true)
         desc("second-doc.mp4").assertIsDisplayed()
         desc("Doc walkthrough").performClick()
         assertEquals(docVideoUrl, awaitPlaying(players).currentUriString)
@@ -163,7 +162,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 referenceJson(videoUrl, "launch-demo.mp4", "card-vid-1")
             else null
         }
-        clickAfter("Launch demo")
+        val card = hasContentDescription("Preview Launch demo")
+        waitExists(card)
+        node(card).performClick()
         waitExists(hasContentDescription("Play"))
         assertNull(players.current)
         desc("Play").performClick()
@@ -192,7 +193,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> null
             }
         }
-        awaitPlayBadges(1)
+        // The clip and the chart, neither of which has a thumbnail of its own.
+        awaitPosterlessVideos(2)
         desc("First clip").performClick()
         val firstPlayer = awaitPlaying(players)
         compose.runOnIdle { firstPlayer.seekTo(4_200L) }
@@ -498,10 +500,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             desc(app.getString(UiR.string.composer_send)).performClick()
             waitMainIdle(10_000) { pendingApp.pending.count == 0L }
             val videoTile =
-                hasContentDescription("Demo clip.mp4") and
-                    hasAnyAncestor(hasTestTag("chat-message-attachments"))
+                hasContentDescription("Demo clip.mp4") and inTag("chat-message-attachments")
             waitExists(videoTile)
-            tag("chat_attachment_video_play_badge", useUnmergedTree = true).assertIsDisplayed()
+            node(videoTile).assertIsDisplayed()
             text("Voice memo.mp3").assertIsDisplayed()
             compose.waitForIdle()
             assertEquals(0, pendingApp.remoteMediaRequests.get())
@@ -598,7 +599,9 @@ internal inline fun <reified A : PendingChatAttachmentApplication> ArtifactCatal
 
 class ChatPendingMediaApplication : PendingChatAttachmentApplication("pending-media-") {
     internal lateinit var videoFile: File
+
     internal lateinit var audioFile: File
+
     internal val remoteMediaRequests = AtomicInteger()
 
     override fun seedPendingAttachments() {
@@ -675,12 +678,10 @@ private fun ArtifactCatalogRootTestFixture.swipePager(
     if (awaitReleased != null) waitIdle { awaitReleased.released }
 }
 
-private fun ArtifactCatalogRootTestFixture.awaitPlayBadges(count: Int) =
+/** A video without a poster shows the video glyph; the play mark lies over a picture only. */
+private fun ArtifactCatalogRootTestFixture.awaitPosterlessVideos(count: Int) =
     compose.waitUntil(10_000) {
-        compose
-            .onAllNodesWithTag("inline_video_play_badge", useUnmergedTree = true)
-            .fetchSemanticsNodes()
-            .size == count
+        nodeCount(hasTestTag("inline_image_placeholder"), useUnmergedTree = true) == count
     }
 
 private fun ArtifactCatalogRootTestFixture.assertPausedAt(

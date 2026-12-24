@@ -104,6 +104,7 @@ impl NetworkLogDrainCoordinator {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NetworkLogDrainOutcome {
     Acknowledged,
+    AcknowledgedWithReadError,
     ProducerUnavailable,
     RequestTimeout,
     AckDropped,
@@ -113,7 +114,9 @@ pub enum NetworkLogDrainOutcome {
 impl NetworkLogDrainOutcome {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Acknowledged => "acknowledged",
+            // The drain status reports the handshake. DNS readiness also needs
+            // to know whether the reader consumed all visible lines.
+            Self::Acknowledged | Self::AcknowledgedWithReadError => "acknowledged",
             Self::ProducerUnavailable => "producer_unavailable",
             Self::RequestTimeout => "request_timeout",
             Self::AckDropped => "ack_dropped",
@@ -129,10 +132,14 @@ pub struct NetworkLogDrainReport {
 
 impl NetworkLogDrainReport {
     pub fn status(&self, producer: &str) -> &'static str {
+        self.outcome(producer)
+            .map_or(DRAIN_STATUS_NOT_CONFIGURED, NetworkLogDrainOutcome::as_str)
+    }
+
+    pub(crate) fn outcome(&self, producer: &str) -> Option<NetworkLogDrainOutcome> {
         self.producers
             .iter()
-            .find_map(|(name, outcome)| (*name == producer).then_some(outcome.as_str()))
-            .unwrap_or(DRAIN_STATUS_NOT_CONFIGURED)
+            .find_map(|(name, outcome)| (*name == producer).then_some(*outcome))
     }
 }
 
@@ -172,7 +179,7 @@ impl NetworkLogDrainProducer {
         }
 
         match timeout(wait, ack_rx).await {
-            Ok(Ok(())) => NetworkLogDrainOutcome::Acknowledged,
+            Ok(Ok(outcome)) => outcome,
             Ok(Err(_)) => {
                 warn_drain!(context, self.name, "network log drain producer dropped ack");
                 NetworkLogDrainOutcome::AckDropped
@@ -191,12 +198,12 @@ impl NetworkLogDrainProducer {
 }
 
 pub(crate) struct NetworkLogDrainRequest {
-    ack: oneshot::Sender<()>,
+    ack: oneshot::Sender<NetworkLogDrainOutcome>,
 }
 
 impl NetworkLogDrainRequest {
     pub(crate) fn ack(self) {
-        let _ = self.ack.send(());
+        let _ = self.ack.send(NetworkLogDrainOutcome::Acknowledged);
     }
 
     fn is_abandoned(&self) -> bool {
@@ -323,7 +330,10 @@ where
                 });
             }
             Err(e) => {
-                break DrainReadyLinesOutcome::Stop(DrainableLineReaderExit::ReadError {
+                let _ = request
+                    .ack
+                    .send(NetworkLogDrainOutcome::AcknowledgedWithReadError);
+                return DrainReadyLinesOutcome::Stop(DrainableLineReaderExit::ReadError {
                     during_drain: true,
                     error: e,
                 });

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_store">Google Play を開く</string>
+    <string name="play_update_restart">インストールして再起動</string>
+    <string name="play_update_waiting">Google Play を待機中…</string>
+    <string name="play_update_manage_storage">空き容量を増やす</string>
+    <string name="play_update_storage">アップデートに必要な空き容量がありません。</string>
+    <string name="play_update_install_failed">Google Play でアップデートをインストールできませんでした。</string>
+    <string name="play_update_storage_unavailable">ストレージ設定を開けませんでした。</string>
+    <string name="play_update_available">Google Play にアップデートがあります</string>
+    <string name="play_update_store_required">Google Play で Okou のアップデートをご確認ください。</string>
+</resources>

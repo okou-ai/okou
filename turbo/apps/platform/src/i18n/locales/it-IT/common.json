@@ -1188,12 +1188,10 @@
       "starting": "Avvio…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sta lavorando",
       "handBack": "Restituisci",
       "handBackMessage": "Ho finito nel browser. Continua pure.",
       "memberInControl": "Hai il controllo",
-      "takeOver": "Prendi il controllo",
-      "takeOverMessage": "Ho preso il controllo del browser. Non usarlo finché non te lo restituisco."
+      "takeOver": "Prendi il controllo"
     },
     "reclaimHint_one": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuto di inattività.",
     "reclaimHint_many": "Mantenuto con il pannello aperto; rilasciato dopo {{formattedCount}} minuti di inattività.",
@@ -1892,7 +1890,7 @@
         "continue": "Continua",
         "filesystemFullDescription": "Questa esecuzione non ha potuto salvare altri file. Riprova per continuare.",
         "filesystemFullTitle": "Questa esecuzione ha esaurito lo spazio",
-        "fiveHourReset": "Il limite di 5 ore si reimposta {{time}}",
+        "fiveHourReset": "Ripristino del limite di 5 ore · {{time}}",
         "googleAccountVerificationDescription": "Apri Antigravity con lo stesso account Google, completa la verifica e riprova.",
         "googleAccountVerificationTitle": "Verifica dell’account Google richiesta",
         "inputTooLargeDescription": "Accorcia il messaggio e invialo di nuovo.",
@@ -1934,7 +1932,7 @@
         "usageDescription": "Puoi continuare quando il limite di utilizzo viene reimpostato oppure cambiare modello ora.",
         "usageFallbackTitle": "Limite del provider di modelli raggiunto",
         "usageTitle": "Limite di {{framework}} raggiunto",
-        "weeklyReset": "Il limite settimanale si reimposta {{time}}"
+        "weeklyReset": "Ripristino del limite settimanale · {{time}}"
       },
       "runCancelled": "Esecuzione in pausa — riprendi."
     },
@@ -1996,6 +1994,7 @@
         "sample": "Crea una cabina per le nozze dove lasciare messaggi agli sposi e scaricare foto con la data del matrimonio.",
         "title": "Cabina fotografica di Natale"
       },
+      "cardPrompt": "Aiutami a personalizzare questo modello natalizio. Prima chiedimi cosa voglio cambiare. {{url}}",
       "cards": "Crea un biglietto",
       "fill": "Usa esempio",
       "fireworks": {
@@ -2416,13 +2415,13 @@
       "done": {
         "allDone": "Tutto fatto: {{time}}",
         "default": "Fatto",
-        "delivered": "Consegnato a {{time}}",
-        "doneAndDusted": "Tutto fatto — {{time}}",
-        "finished": "Terminato alle {{time}}, al tuo servizio",
+        "delivered": "Consegnato — {{time}}",
+        "doneAndDusted": "Tutto a posto — {{time}}",
+        "finished": "Fatto, sono a tua disposizione — {{time}}",
         "missionComplete": "Missione completata, {{time}}",
-        "signedOff": "Concluso alle {{time}}",
+        "signedOff": "Lavoro terminato — {{time}}",
         "wrap": "Concluso — {{time}}",
-        "wrappedUp": "Concluso alle {{time}}"
+        "wrappedUp": "Completato — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2448,22 +2447,23 @@
       "fastModeWillBeOff": "La modalità veloce verrà disattivata",
       "fastModeWillBeOn": "La modalità veloce verrà attivata",
       "justNow": "proprio adesso",
-      "keepGoing": "Continua così",
+      "keepGoing": "Continua",
       "keepGoingAt": "Continua · {{timestamp}}",
       "modelChangedTo": "Modello cambiato in {{model}}",
       "modelWorkedFor": "{{model}} ha lavorato per {{duration}}",
+      "modelWorkingFor": "{{model}} è al lavoro da {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefatto",
       "relatedArtifactCount_many": "{{formattedCount}} artefatti",
       "relatedArtifactCount_other": "{{formattedCount}} artefatti",
       "relatedArtifacts": "Artefatti correlati",
-      "selectedModelAppliesAfterCurrentRun": "Il modello {{model}} selezionato entrerà in vigore dopo questa esecuzione",
+      "selectedModelAppliesAfterCurrentRun": "Prossima esecuzione con {{model}}",
       "speedChangedTo": "Velocità impostata su {{speed}}",
       "thinking": {
         "default": "Sto pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultraveloce",
       "viewLogs": "Visualizza i registri di esecuzione",
-      "workedFor": "Ha lavorato per {{duration}}",
+      "workedFor": "Durata · {{duration}}",
       "workingFor": "In lavorazione da {{duration}}"
     },
     "sharing": {
@@ -5271,6 +5271,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Nessuna modifica",
+    "cleanHint": "Le modifiche in questa cartella appariranno qui.",
+    "closePreview": "Chiudi anteprima",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Nessuna modifica al testo",
+    "emptyFile": "File vuoto",
+    "failed": "Lettura non riuscita",
+    "failedHint": "Chiudi e riapri questo pannello per riprovare.",
+    "file": "File",
+    "folderHint": "Nessuna cartella collegata disponibile per questo progetto.",
+    "largeHint": "Controlla le modifiche sul computer.",
+    "noCommits": "Nessun commit",
+    "noPreview": "Anteprima non disponibile",
+    "notRepository": "Nessun repository Git",
+    "offline": "Computer non disponibile",
+    "offlineHint": "Ricollega il computer o verifica l’accesso alla cartella.",
+    "repositoryHint": "Scegli una cartella in un repository Git.",
+    "resize": "Regola altezza dell’elenco dei file",
+    "review": "Vedi modifiche in {{name}}",
+    "staged": "In stage",
+    "title": "Modifiche in {{name}}",
+    "tooLarge": "Troppe modifiche",
+    "unstaged": "Non in stage",
+    "unsupported": "Aggiorna Okou Node",
+    "untracked": "Non tracciati"
+  },
   "projects": {
     "back": "Indietro",
     "clearLocalFolder": "Rimuovi cartella",
@@ -5599,7 +5627,7 @@
         "limitReached": "Limite raggiunto",
         "lowUsage": "Utilizzo degli abbonamenti: meno del 20% rimanente",
         "modelWeeklyLimit": "Limite settimanale {{model}}",
-        "resetTimeUnavailable": "Reimposta ora non disponibile",
+        "resetTimeUnavailable": "Orario del ripristino non disponibile",
         "updated": "Aggiornato {{date}}",
         "usage": "{{provider}} utilizzo",
         "usageRemaining": "{{provider}} {{window}} rimanente",
@@ -5838,8 +5866,8 @@
           "fiveHour": "5 ore",
           "fiveHourShort": "5h",
           "left": "{{percent}} rimanente",
-          "modelWeekly": "{{model}} settimanale",
-          "stale": "Attenzione",
+          "modelWeekly": "Limite settimanale di {{model}}",
+          "stale": "Da ricollegare",
           "week": "Settimana",
           "weekShort": "S"
         },
@@ -5879,12 +5907,12 @@
         "ultrafastUsage": "Consuma una quota maggiore del tuo piano Codex."
       },
       "reset": {
-        "confirmDescription": "Usa un ripristino Codex per reimpostare le finestre di utilizzo correnti. Te ne restano {{remaining}}.",
+        "confirmDescription": "Per azzerare il consumo dei periodi in corso userai un ripristino di Codex. {{remaining}}.",
         "progress": "Reimpostazione...",
         "remaining_one": "{{value}} ripristino rimasto",
         "remaining_many": "{{value}} ripristini rimasti",
         "remaining_other": "{{value}} ripristini rimasti",
-        "remainingUnavailable": "Ripristini rimasti non disponibili",
+        "remainingUnavailable": "Non è possibile verificare quanti ripristini restano",
         "remainingUnknown": "Ripristini —",
         "remainingWithExpiry_one": "{{value}} ripristino rimasto · scade {{expiry}}",
         "remainingWithExpiry_many": "{{value}} ripristini rimasti · scadono {{expiry}}",
@@ -5899,17 +5927,17 @@
         "resetUnneeded": "L'utilizzo di Codex non necessita di un ripristino in questo momento"
       },
       "usage": {
-        "inDays": "tra {{days}}g",
-        "inDaysHours": "tra {{days}}d {{hours}}h",
-        "inHours": "tra {{hours}}h",
-        "inHoursMinutes": "tra {{hours}}h {{minutes}}m",
-        "inLessThanMinute": "tra <1m",
-        "inMinutes": "tra {{minutes}}m",
-        "resetsAt": "ripristina {{date}}",
-        "resetsRaw": "ripristina {{value}}",
-        "resetsRelative": "Ripristina {{relative}}",
-        "resetTimePassed": "è trascorso il tempo di ripristino",
-        "resetTimePassedTitle": "È trascorso il tempo di ripristino"
+        "inDays": "tra {{days}} g",
+        "inDaysHours": "tra {{days}} g {{hours}} h",
+        "inHours": "tra {{hours}} h",
+        "inHoursMinutes": "tra {{hours}} h {{minutes}} min",
+        "inLessThanMinute": "tra meno di 1 min",
+        "inMinutes": "tra {{minutes}} min",
+        "resetsAt": "Ripristino · {{date}}",
+        "resetsRaw": "Ripristino · {{value}}",
+        "resetsRelative": "Ripristino {{relative}}",
+        "resetTimePassed": "Orario del ripristino già trascorso",
+        "resetTimePassedTitle": "Orario del ripristino già trascorso"
       }
     },
     "paidTools": {
@@ -5977,13 +6005,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Disabilitato",
-          "enabled_one": "Abilitato per la prossima esecuzione {{count}}",
-          "enabled_many": "Abilitato per le prossime {{count}} esecuzioni",
-          "enabled_other": "Abilitato per le prossime {{count}} esecuzioni",
-          "title": "Acquisisci i contenuti di rete"
-        },
         "indexedDb": {
           "countExplanation": "Il conteggio usa transazioni di sola lettura e non legge il contenuto dei record.",
           "description": "Controlla il numero di record nella cache chat locale IndexedDB.",
@@ -6275,7 +6296,7 @@
         "computerDescription": "Si applica a tutti i computer, compresi quelli condivisi. Ridurre il limite accorcia anche gli accessi in corso.",
         "computerLimit": "Durata massima dell’accesso ai computer",
         "computerUpgradeDescription": "Imposta la durata massima di accesso a tutti i computer, inclusi quelli condivisi.",
-        "description": "Dopo 10 minuti, i membri devono verificare di nuovo la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto.",
+        "description": "Dopo 60 minuti, i membri devono verificare di nuovo la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto.",
         "limitFailed": "Impossibile salvare il limite di accesso.",
         "noLimit": "Nessun limite",
         "sectionTitle": "Sicurezza",

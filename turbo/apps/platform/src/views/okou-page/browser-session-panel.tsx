@@ -19,7 +19,7 @@ import {
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Browser, BrowserLoadingStatus } from "../browser/browser.tsx";
 
@@ -330,7 +330,7 @@ function BrowserSessionPanelContent({
   const keepAliveRef = useSet(signals.keepAliveRef$);
   const [startOperation, start] = useLoadableSet(signals.start$);
   const starting = startOperation.state === "loading";
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   if (
     connection.state === "hasData" &&
@@ -347,7 +347,7 @@ function BrowserSessionPanelContent({
         signals={signals}
         starting={starting}
         onStart={() => {
-          detach(start(pageSignal), Reason.DomCallback);
+          detach(start(viewSignal), Reason.DomCallback);
         }}
         refined={refined}
         actions={actions}

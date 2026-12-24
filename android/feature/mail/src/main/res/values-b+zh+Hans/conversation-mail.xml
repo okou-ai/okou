@@ -15,7 +15,7 @@
     <string name="mail_review_batch">批量邮件</string>
     <string name="mail_review_no_subject">（无主题）</string>
     <string name="mail_review_loading">正在加载邮件草稿…</string>
-    <string name="mail_review_draft_status">草稿</string>
+    <string name="mail_review_draft_status">草稿 · 未发送</string>
     <string name="mail_review_queued">排队中</string>
     <string name="mail_review_queued_detail">已加入发送队列，稍后会自动发送并更新状态。</string>
     <string name="mail_review_sent">已发送</string>
@@ -37,14 +37,13 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">另外 %d 个地址退信</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">请在 Gmail 中查看或下载附件。</string>
     <string name="mail_review_gmail_read">查看授权请求</string>
     <string name="mail_review_gmail_read_required">Google 需要你的授权才能显示这封邮件。</string>
     <string name="mail_review_gmail_trash">移入回收站</string>
     <string name="mail_review_gmail_trash_description">Google 会在每封 Gmail 草稿移入回收站前单独请求确认。其他选中的草稿将被删除。</string>
     <string name="mail_review_gmail_trash_unknown">请前往 Gmail 核实这封草稿是否已移入回收站。请勿重试。</string>
     <string name="mail_review_gmail_trashed">已移入回收站</string>
-    <string name="mail_review_deleted">已删除</string>
+    <string name="mail_review_deleted">已放弃</string>
     <string name="mail_review_unavailable">邮件草稿不可用</string>
     <string name="mail_review_read_failed">无法加载此草稿。</string>
     <string name="mail_review_load_failed">草稿加载失败</string>
@@ -72,7 +71,7 @@
     <plurals name="mail_review_drafts_action">
         <item quantity="other">审阅 %d 封草稿</item>
     </plurals>
-    <string name="mail_review_delete_title">删除邮件草稿？</string>
+    <string name="mail_review_delete_title">要放弃此草稿吗？</string>
     <string name="mail_review_delete_description">这会从你的邮箱账号中删除该草稿。</string>
     <string name="mail_review_detail_unavailable">草稿详情不可用。</string>
     <string name="mail_review_inline_image">邮件图片</string>
@@ -145,4 +144,6 @@
     <plurals name="mail_review_result_skipped">
         <item quantity="other">已跳过 %d 封</item>
     </plurals>
+    <string name="mail_review_status">状态</string>
+    <string name="mail_review_message">邮件内容</string>
 </resources>

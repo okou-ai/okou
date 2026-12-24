@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="conversation_share_snapshot_hint">分享选中消息的快照，包含全部选项、附件和关联成果，不含后续消息。</string>
-    <string name="conversation_share_title">分享对话</string>
     <string name="conversation_share_all">全选</string>
     <string name="conversation_share_clear">取消全选</string>
     <string name="conversation_share_preview">预览</string>
@@ -20,4 +19,6 @@
     <string name="conversation_share_failed">无法创建链接。已保留你的选择。</string>
     <string name="conversation_share_unconfirmed">无法确认链接是否已创建。请选择「创建链接」核对原请求。</string>
     <string name="conversation_share_access_changed">访问范围已更改，请检查谁可以查看此链接。</string>
+    <string name="conversation_share_action">分享</string>
+    <string name="conversation_share_only_selected">仅包含所选消息</string>
 </resources>

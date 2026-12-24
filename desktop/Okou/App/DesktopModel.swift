@@ -108,7 +108,7 @@ final class DesktopModel: ObservableObject {
   private var permissionEvents: PermissionEvents?
   private var permissionRevision = 0
   private var subscriptionSyncTask: Task<Void, Never>?
-  private var lastSessionIdentity: DesktopSessionIdentity?
+  private(set) var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
   var didChange: (() -> Void)?
   var permissionsReady: Bool {

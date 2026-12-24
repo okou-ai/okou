@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_reset_title">Reset Codex usage</string>
-    <string name="conversation_reset_reconnect">Reconnect this Codex account to reset usage.</string>
-    <string name="conversation_reset_unsupported">Usage resets are unavailable for this account.</string>
+    <string name="conversation_reset_title">Reset subscription usage</string>
+    <string name="conversation_reset_reconnect">Reconnect this subscription in Settings before resetting usage.</string>
+    <string name="conversation_reset_unsupported">This subscription does not support usage resets.</string>
     <string name="conversation_reset_credits_unknown">Reset credit balance is unavailable.</string>
-    <string name="conversation_reset_no_credit">There are no reset credits available.</string>
-    <string name="conversation_reset_applying">Resetting Codex usage…</string>
-    <string name="conversation_reset_done">Codex usage reset</string>
-    <string name="conversation_reset_nothing">There was no usage to reset.</string>
-    <string name="conversation_reset_already_redeemed">This reset request has already been redeemed.</string>
+    <string name="conversation_reset_no_credit">No reset credits remaining.</string>
+    <string name="conversation_reset_applying">Resetting usage…</string>
+    <string name="conversation_reset_done">Subscription usage window reset.</string>
+    <string name="conversation_reset_nothing">Nothing to reset right now.</string>
+    <string name="conversation_reset_already_redeemed">This reset link was already redeemed.</string>
     <string name="options_action_select_option">Option</string>
     <string name="options_action_confirmed">Selection submitted</string>
     <string name="options_action_read_failed">Couldn’t check this request. You can still submit.</string>
@@ -22,6 +22,21 @@
     <string name="gmail_run_attachment_review">Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.</string>
     <string name="gmail_run_attachment_submitted">Files submitted for one run.</string>
     <string name="gmail_run_attachment_title">Read Gmail attachments?</string>
+    <string name="gmail_run_attachment_scope">This run only</string>
     <string name="gmail_run_attachment_unavailable">Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total).</string>
     <string name="gmail_run_attachment_from">From: %1$s</string>
+    <string name="gmail_trigger_title">Gmail trigger</string>
+    <string name="gmail_trigger_create">Create trigger</string>
+    <string name="gmail_trigger_authorize">Connect and create trigger</string>
+    <string name="gmail_trigger_created">Gmail trigger created</string>
+    <string name="gmail_trigger_followup">The Gmail trigger is set up. Check that it’s enabled and continue.</string>
+    <string name="gmail_trigger_mailbox">Which inbox should I watch?</string>
+    <string name="gmail_trigger_connect">I need access to Gmail to watch for matching messages. This account will stay connected to Okou.</string>
+    <string name="gmail_trigger_reconnect">Please reconnect this Gmail account so I can watch for matching messages.</string>
+    <string name="gmail_trigger_unconfirmed">Couldn’t confirm whether the trigger was created. Check its status before trying again.</string>
+    <string name="gmail_trigger_sign_in_failed">Couldn’t connect Gmail. Try again.</string>
+    <string name="gmail_trigger_wrong_mailbox">Choose the Gmail account requested for this trigger.</string>
+    <string name="gmail_trigger_missing_label">Gmail label not found. Check the label name and account.</string>
+    <string name="gmail_trigger_review_required">Couldn’t approve this request. Review the latest details.</string>
+    <string name="gmail_trigger_review_again">Review again</string>
 </resources>

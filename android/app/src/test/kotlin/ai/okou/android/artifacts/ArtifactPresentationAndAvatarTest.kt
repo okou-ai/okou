@@ -4,6 +4,7 @@ import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ContentReadFeedbackDelayMillis
+import ai.okou.android.LatchGate
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
@@ -15,9 +16,11 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.focus
 import ai.okou.android.httpStatusResponse
+import ai.okou.android.inTag
 import ai.okou.android.jsonResponse
 import ai.okou.android.own
 import ai.okou.android.politeLiveRegion
+import ai.okou.android.pressSystemBack
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
@@ -39,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -49,6 +53,7 @@ import androidx.compose.runtime.currentComposer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.tooling.*
 import androidx.compose.runtime.tooling.CompositionObserver
 import androidx.compose.runtime.tooling.ObservableComposition
 import androidx.compose.runtime.tooling.setObserver
@@ -57,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -64,9 +70,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
@@ -87,20 +93,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.pdf.PdfPasswordException
 import androidx.pdf.view.PdfView
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.TimeSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -124,7 +123,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
         val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
         assertTrue(preview.isVideo)
-
         withFakeMediaPlayers(compose.activity.application as TestOkouApplication) {
             compose.setOkouContent {
                 val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
@@ -139,9 +137,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     )
                 }
             }
-
             tag("artifact_preview_surface").assertIsDisplayed()
-            tag("artifact_video_play_overlay", useUnmergedTree = true).assertIsDisplayed()
+            unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
             desc("Play").assertIsDisplayed().performClick()
             waitAny(hasContentDescription("Pause"), 5_000)
         }
@@ -162,7 +159,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                         """{"id":"$pptxId","kind":"file","title":"Board slides.pptx","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pptx-1","filename":"board-slides.pptx","contentType":"$pptxType","size":4096,"url":"$fileUrl","previewImageUrl":null}}""",
                     )
             }
-
             val info = runBlocking { api.service.artifacts.info(pptxId) }
             assertEquals(ArtifactKind.PresentationFile, info.item.kind)
             assertEquals(MediaR.string.artifact_presentation, info.item.kind.label())
@@ -176,7 +172,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 ArtifactPreviewEntry(pptxId, info.item.title, item = info.item)
                     .isHostedPresentation,
             )
-
             compose.withViewModelStore { viewModels ->
                 val model =
                     createCatalogModel(viewModels, api) {
@@ -202,14 +197,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                         actions = rememberArtifactPreviewActions(),
                     )
                 }
-
                 val loaded =
                     waitForPreview(model, pptxId) { it.content == ArtifactContent.Unsupported }
                 assertEquals(ArtifactKind.PresentationFile, loaded.item?.kind)
                 assertFalse(loaded.isHosted)
                 assertEquals(ArtifactKind.PresentationFile, model.knownArtifactKind(pptxId))
                 tag("artifact_preview_title").assertIsDisplayed()
-
                 revokeDetail = true
                 compose.runOnIdle(model::pauseAndResume)
                 val revoked = waitForPreview(model, pptxId) { it.problem == ArtifactProblem.Denied }
@@ -227,17 +220,14 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
             val restoration = StateRestorationTester(compose)
             restoration.setContent { SlidesSequenceHost(env, backLabel = UiR.string.okou_back) }
-
-            val moreActions = waitForMoreActions()
+            waitForMoreActions()
             desc(env.slides.title).assertIsFocused()
-
-            clickOpenInBrowser(moreActions)
+            clickOpenInBrowser()
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             restoration.emulateSavedInstanceStateRestore()
             desc(env.slides.title).assertIsNotFocused()
-
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
-            moreActions.assertIsFocused()
+            browserAction().assertIsFocused()
         }
 
     @Test
@@ -265,14 +255,11 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             advanceFrame()
             val skeleton = tag("artifact_preview_loading")
             skeleton.assertIsDisplayed().assert(noLiveRegion)
-
             compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
             advanceFrame()
             skeleton.assertIsDisplayed().assert(noLiveRegion)
-
             advance(ContentReadFeedbackDelayMillis + 48)
             skeleton.assertIsDisplayed().assert(politeLiveRegion)
-
             compose.runOnIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
             advanceFrame()
             skeleton.assertIsDisplayed().assert(noLiveRegion)
@@ -294,10 +281,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 compose.setContent {
                     SlidesSequenceHost(model, visit, page, backLabel = UiR.string.okou_back)
                 }
-
                 waitAny(hasText("Source unavailable"), 5_000)
                 assertNull(model.observePreview(slidesId).value?.item)
-                tag("artifact_preview_title").assertDoesNotExist()
+                tag("artifact_preview_title").assertTextEquals(slides.title)
                 assertPresentationFillsViewport()
             }
         }
@@ -317,7 +303,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 pagingFocus = ViewerPagingFocus(focusForPaging = true),
             )
         }
-
         desc("Avatar").assertExists()
         desc("Video").assertDoesNotExist()
     }
@@ -327,10 +312,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
             val restoration = StateRestorationTester(compose)
             restoration.setContent { SlidesSequenceHost(env) }
-
             val moreActions = waitForMoreActions()
-            clickOpenInBrowser(moreActions)
-
+            clickOpenInBrowser()
             denySlidesDetail(env.api, env.slides.id)
             compose.runOnIdle {
                 env.lifecycle.currentState = Lifecycle.State.STARTED
@@ -339,7 +322,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             waitForPreview(env.model, env.slides.id) { it.problem == ArtifactProblem.Denied }
             restoration.emulateSavedInstanceStateRestore()
             desc(env.slides.title).assertIsNotFocused()
-
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
             assertDeniedState(moreActions)
             desc("Back to artifacts").requestFocusAndAssert()
@@ -355,30 +337,25 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     private fun verifySequencePresentationInFlightAccessLoss(moveFocus: Boolean) =
         withSlidesFixture(nonTouchMode = true, includeImage = true) { env ->
-            val refreshStarted = CountDownLatch(1)
-            val releaseRefresh = CountDownLatch(1)
-            releaseLatches(releaseRefresh) {
+            val refreshGate = LatchGate()
+            releaseLatches(refreshGate.release) {
                 compose.setContent { SlidesSequenceHost(env) }
-
                 val moreActions = waitForMoreActions()
-                clickOpenInBrowser(moreActions)
-
+                clickOpenInBrowser()
                 denySlidesDetail(env.api, env.slides.id) {
-                    refreshStarted.countDown()
-                    check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                    refreshGate.hold(10)
                 }
                 env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
                 compose.runOnIdle {
                     env.lifecycle.currentState = Lifecycle.State.RESUMED
                     env.model.pauseAndResume()
                 }
-                waitIdle(5_000) { refreshStarted.count == 0L }
-                moreActions.assertIsFocused()
-
+                waitIdle(5_000) { refreshGate.started.count == 0L }
+                browserAction().assertIsFocused()
                 val back = desc("Back to artifacts")
                 if (moveFocus) back.requestFocusAndAssert()
 
-                releaseRefresh.countDown()
+                refreshGate.release.countDown()
                 waitForPreview(env.model, env.slides.id) { it.problem == ArtifactProblem.Denied }
                 assertDeniedState(moreActions)
                 if (moveFocus) {
@@ -394,7 +371,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun standalonePresentationFillsViewportRestoresBrowserFocusAndHandlesAccessLoss() =
         withSlidesFixture(nonTouchMode = true) { env ->
             compose.setContent { SlidesSequenceHost(env, standalone = true) }
-
             val moreActions = waitForMoreActions()
             compose.waitUntil(5_000) { activeWebView() != null }
             val loaded = checkNotNull(env.model.observePreview(env.slides.id).value)
@@ -406,16 +382,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
             assertPresentationFillsViewport()
-
-            val intent = clickOpenInBrowser(moreActions)
+            val intent = clickOpenInBrowser()
             assertEquals(loaded.info?.browserUrl?.toString(), intent.dataString)
             assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-
             env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
-            moreActions.assertIsFocused()
+            browserAction().assertIsFocused()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
-
             denySlidesDetail(env.api, env.slides.id)
             compose.runOnIdle(env.model::pauseAndResume)
             waitForPreview(env.model, env.slides.id) { it.problem == ArtifactProblem.Denied }
@@ -457,7 +430,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         compose.runOnIdle { view.finishPageLoad(url.toString()) }
         val loaded = compose.runOnIdle { counter.passes }
         assertTrue(loaded > beforeLoad)
-
         for (offset in listOf(24, 48, 72)) {
             compose.runOnIdle { view.scrollTo(0, offset) }
             advanceFrame()
@@ -466,7 +438,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 assertEquals("offset=$offset", loaded, counter.passes)
             }
         }
-
         restoration.emulateSavedInstanceStateRestore()
         val restored = checkNotNull(activeWebView())
         assertNotSame(view, restored)
@@ -531,7 +502,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     }
                 SlidesSequenceHost(env, visit = visit, standalone = true)
             }
-
             val initialView = awaitLoadedWebView(scrollY = 120)
             restoration.emulateSavedInstanceStateRestore()
             compose.waitUntil(5_000) { activeWebView()?.let { it !== initialView } == true }
@@ -553,7 +523,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         var observedMoves = 0
         var settledPage = 1
         var scrollInProgress = false
-
         class ControllablePresentationWebView(context: Context) : PresentationWebView(context) {
             private var moveCount = 0
 
@@ -592,7 +561,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 return super.dispatchTouchEvent(event)
             }
         }
-
         compose.setOkouContent {
             val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
             settledPage = pagerState.settledPage
@@ -612,7 +580,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
             }
         }
-
         val pager = tag("presentation_touch_pager")
         val webView = tag("presentation_webview")
         fun awaitSettled(target: Int) {
@@ -630,11 +597,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             pager.performTouchInput { if (returnRight) swipeRight() else swipeLeft() }
             awaitSettled(1)
         }
-
         // Non-overflowing presentation hands off both horizontal directions to HorizontalPager.
         swipeOutAndReturn(0.8f, 0.2f, target = 2, returnRight = true)
         swipeOutAndReturn(0.2f, 0.8f, target = 0, returnRight = false)
-
         // Overflowing at left edge: inward swipeLeft stays with WebView even if reaching the edge
         // mid-drag; vertical swipe stays with WebView; fresh swipeRight hands off to Page 0.
         canScrollLeft = false
@@ -646,15 +611,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         assertEquals(1, settledPage)
         assertTrue(observedMoves > 0)
         dropRightMidDrag = false
-
         canScrollLeft = false
         canScrollRight = true
         webView.performTouchInput { swipeUp() }
         compose.waitForIdle()
         assertEquals(1, settledPage)
-
         swipeOutAndReturn(0.2f, 0.8f, target = 0, returnRight = false)
-
         // Overflowing at right edge: inward swipeRight stays with WebView; fresh swipeLeft hands
         // off to Page 2.
         canScrollLeft = true
@@ -664,7 +626,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         compose.waitForIdle()
         assertEquals(1, settledPage)
         assertTrue(observedMoves > 0)
-
         swipeWebView(0.8f, 0.2f)
         awaitSettled(2)
     }
@@ -688,27 +649,23 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             waitExists(hasText("Paragraph 01", substring = true), 5_000)
             val preview = tag("artifact_preview")
             val paneWidth = preview.bounds().width
-            text("Workspace list item").assertIsDisplayed()
-
+            assertDisplayed("Workspace list item")
             val verticalScroll =
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
-            val scrollable = node(verticalScroll and hasAnyAncestor(hasTestTag("artifact_preview")))
+            val scrollable = node(verticalScroll and inTag("artifact_preview"))
             fun scrollOffset(): Float =
                 scrollable
                     .fetchSemanticsNode()
                     .config[SemanticsProperties.VerticalScrollAxisRange]
                     .value()
-
             scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
                 assertTrue(it(0f, 300f))
             }
             val beforeExpand = scrollOffset()
             assertTrue("Expected document to scroll before expand", beforeExpand > 0f)
-
             expandPreview(preview, paneWidth)
-            text("Workspace list item").assertDoesNotExist()
+            assertMissing("Workspace list item")
             assertEquals(beforeExpand, scrollOffset(), 1f)
-
             scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
                 assertTrue(it(0f, 300f))
             }
@@ -717,9 +674,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 "Expected document to scroll further while expanded",
                 expandedOffset > beforeExpand,
             )
-
             collapsePreview(preview, paneWidth)
-            text("Workspace list item").assertIsDisplayed()
+            assertDisplayed("Workspace list item")
             assertEquals(expandedOffset, scrollOffset(), 1f)
         }
 
@@ -767,13 +723,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             tag("artifact_pdf_password_input").performTextInput("open-sesame")
             text("Unlock").performClick()
             waitTag("artifact_pdf_surface", 5_000)
-            text("Password required").assertDoesNotExist()
-
+            assertMissing("Password required")
             val preview = tag("artifact_preview")
             val paneWidth = preview.bounds().width
             val initialPdfView = checkNotNull(activePdfView())
             fun assertPdfIntact() {
-                text("Password required").assertDoesNotExist()
+                assertMissing("Password required")
                 assertEquals(1, openCount.get())
                 assertEquals(0, handle.closeCount.get())
                 assertSame(initialPdfView, activePdfView())
@@ -813,22 +768,19 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     initialPlayer.pause()
                     initialPlayer.seekTo(3_750L)
                 }
-
                 fun assertPlayerIntact() {
                     assertSame(initialPlayer, compose.runOnIdle { players.current })
                     assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
                     assertEquals(1, players.maxActiveCount)
                 }
-
                 expandPreview(preview, paneWidth)
                 assertPlayerIntact()
 
-                pressBack()
+                compose.pressSystemBack()
                 desc("Expand preview").assertIsDisplayed()
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
                 assertPlayerIntact()
-
                 val actions =
                     node(
                             hasContentDescription(fixture.video.title) and
@@ -841,7 +793,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
                 waitDesc(fixture.slides.title, 5_000)
                 val initialWebView = awaitLoadedWebView(scrollY = 120)
-
                 expandPreview(preview, paneWidth)
                 compose.runOnIdle {
                     assertSame(initialWebView, activeWebView())
@@ -849,7 +800,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     initialWebView.scrollTo(0, 240)
                 }
 
-                pressBack()
+                compose.pressSystemBack()
                 desc("Expand preview").assertIsDisplayed()
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
@@ -858,7 +809,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     assertEquals(240, initialWebView.scrollY)
                 }
 
-                pressBack()
+                compose.pressSystemBack()
                 assertEquals(1, onBackCount)
             }
         }
@@ -1015,16 +966,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
 
     private fun assertDeniedState(moreActions: SemanticsNodeInteraction) {
         moreActions.assertDoesNotExist()
-        text("You don’t have access to this artifact").assertIsDisplayed()
+        assertDisplayed("You don’t have access to this artifact")
     }
 
     private fun SemanticsNodeInteraction.requestFocusAndAssert() {
         focus()
         assertIsFocused()
-    }
-
-    private fun pressBack() = compose.runOnIdle {
-        compose.activity.onBackPressedDispatcher.onBackPressed()
     }
 
     private fun WebView.finishPageLoad(url: String, commitVisible: Boolean = true) {
@@ -1047,17 +994,21 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     }
 
     private fun waitForMoreActions(): SemanticsNodeInteraction {
-        val matcher =
-            hasContentDescription("More actions") and
-                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
-        waitAny(matcher, 5_000)
-        return node(matcher)
+        val matcher = hasContentDescription("More actions") and inTag("artifact_image_toolbar")
+        return awaitAnyMatch(matcher, 5_000)
     }
 
-    private fun clickOpenInBrowser(moreActions: SemanticsNodeInteraction): Intent {
-        moreActions.performClick()
-        // More actions can appear for sharing before the preview grant supplies the browser URL.
-        val action = hasText("Open in browser") and hasAnyAncestor(hasTestTag("workspace_popup"))
+    private fun browserAction() =
+        compose.onNode(
+            hasContentDescription("Open in browser") and
+                hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+        )
+
+    private fun clickOpenInBrowser(): Intent {
+        // The bar can appear for sharing before the preview grant supplies the browser URL.
+        val action =
+            hasContentDescription("Open in browser") and
+                hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
         waitAny(action, 5_000)
         node(action).assertIsEnabled().performClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
@@ -1157,7 +1108,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             expandedView.scrollTo(0, 240)
             assertEquals(240, expandedView.scrollY)
         }
-
         collapsePreview(preview, paneWidth)
         compose.runOnIdle {
             val collapsedView = checkNotNull(activeWebView())

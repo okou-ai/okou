@@ -1,3 +1,4 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { LoadingSkeleton } from "../../components/loading-skeleton.tsx";
 import {
   isAutoSelectedModel,
@@ -20,7 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@okouai/ui";
-import { useGet, useLastLoadable, useLastResolved } from "ccstate-react";
+import { useLastLoadable, useLastResolved } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Check, Cpu } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
@@ -38,7 +39,6 @@ import {
   commitExplicitModelSelection$,
   type ModelSelectionTarget,
 } from "../../../signals/okou-page/model-default-selection";
-import { pageSignal$ } from "../../../signals/page-signal";
 import { detach, Reason } from "../../../signals/utils";
 import { ProviderIcon } from "./settings/provider-icons";
 
@@ -312,13 +312,13 @@ export function resolveModelFirstModelPickerState({
 
 export function useExplicitModelSelectionChange(target: ModelSelectionTarget) {
   const [result, commit] = useLoadableSet(commitExplicitModelSelection$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return {
     selecting: result.state === "loading",
     select: (selection: ModelProviderSelection | null) => {
       if (selection) {
         detach(
-          commit(target, selection.selectedModel, pageSignal),
+          commit(target, selection.selectedModel, viewSignal),
           Reason.DomCallback,
         );
       }

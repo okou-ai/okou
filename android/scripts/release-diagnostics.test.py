@@ -121,16 +121,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
 .end method
 """
         mapping_lines = [
-            "ai.okou.android.api.generated.CanonicalApi -> a.a:",
-            "ai.okou.android.api.generated.artifacts.ArtifactsApi -> a.b:",
-            "ai.okou.android.api.generated.banking.BankingApi -> a.c:",
-            "ai.okou.android.api.generated.browser.BrowserApi -> a.d:",
-            "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.e:",
-            "ai.okou.android.api.generated.mail.MailApi -> a.f:",
-            "ai.okou.android.api.generated.push.PushApi -> a.g:",
-            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.h:",
-            "ai.okou.android.api.generated.settings.SettingsApi -> a.i:",
-            "ai.okou.android.api.generated.workflows.WorkflowsApi -> a.j:",
+            *(f"{service} -> a.{letter}:" for service, letter in zip(services, "abcdefghij", strict=True)),
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -240,8 +231,10 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         component = "ai.okou.android/.MainActivity"
         hierarchy = """<hierarchy>
           <node package="ai.okou.android" text="Update Okou to continue"/>
-          <node package="ai.okou.android" text="Current version: 0.36.0"/>
-          <node package="ai.okou.android" text="New version: 0.40.0"/>
+          <node package="ai.okou.android" text="Installed"/>
+          <node package="ai.okou.android" text="0.36.0"/>
+          <node package="ai.okou.android" text="Available"/>
+          <node package="ai.okou.android" text="0.40.0"/>
         </hierarchy>"""
         screenshot = b"\x89PNG\r\n\x1a\nfixture"
 

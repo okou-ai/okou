@@ -1025,33 +1025,3 @@ describe("CHAT-02: Okou Mail link delivery", () => {
     },
   );
 });
-
-describe("CHAT-02: network body capture", () => {
-  it(
-    "chat-events-admission-012 carries a send's network body capture into the run the pick launches",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const fixture = createChatEventsFixture(context);
-      const { actor } = await setupEntitledClaudeActor(fixture);
-
-      const [capturedRun, standardRun] = await Promise.all([
-        fixture.sendChatRun(actor, {
-          prompt: "Prompt with network body capture enabled",
-          model: "claude-fable-5-1",
-          captureNetworkBodies: true,
-        }),
-        fixture.sendChatRun(actor, {
-          prompt: "Prompt with network body capture omitted",
-          model: "claude-fable-5-1",
-        }),
-      ]);
-
-      const [capturedExecution, standardExecution] = await Promise.all([
-        fixture.api.executionInput(capturedRun.runId),
-        fixture.api.executionInput(standardRun.runId),
-      ]);
-      expect(capturedExecution.captureNetworkBodies).toBeTruthy();
-      expect(standardExecution.captureNetworkBodies).toBeUndefined();
-    },
-  );
-});

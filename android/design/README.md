@@ -26,22 +26,22 @@ WebView isolation, manifest security, and testing conventions, see the
 
 ### 2. Shared design specifications
 
-| Chapter                                                  | Scope                                                                                     |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons   |
+| Chapter                                                  | Scope                                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Foundations](shared/foundations.md)                     | Value sources, typography, spacing, accessibility, color roles & exceptions, core icons    |
 | [Layout and navigation](shared/layout-and-navigation.md) | Panes, insets, app bars, full-screen entry screens, external/in-app links, Back, stability |
-| [Components](shared/components.md)                       | Material 3 component selections and Okou overrides for lists, search, forms, and panels     |
-| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion |
-| [State and feedback](shared/state-and-feedback.md)       | Data patterns, caches, retries, loading/empty/error states, saving, Snackbar, and copy    |
+| [Components](shared/components.md)                       | Material 3 component selections and Okou overrides for lists, search, forms, and panels    |
+| [Motion](shared/motion.md)                               | Timing curves, page slide-over, predictive Back, in-place transitions, and reduced motion  |
+| [State and feedback](shared/state-and-feedback.md)       | Data patterns, caches, retries, loading/empty/error states, saving, Snackbar, and copy     |
 
 ### 3. Feature specifications
 
 | Chapter                                                  | Scope                                                                                     |
 | -------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | [Workspace](features/workspace.md)                       | Sign-in, cold start, workspace selection/switching, sensitive actions, and sign-out       |
-| [Inbox](features/inbox.md)                               | Home toolbar, filters, chat & Project rows, running pulse, gestures, status, and Undo     |
-| [Workspace search](features/workspace-search.md)         | Unified omnibox hub, Home-to-Search transition, blank directories, and search             |
-| [For You](features/for-you.md)                           | Inbox entry, unread badge, card paging, custom directions, feedback, and reminders        |
+| [Inbox](features/inbox.md)                               | Header, bottom bar, filters, chat & Project rows, working spinner, gestures, Undo         |
+| [Workspace search](features/workspace-search.md)         | Unified omnibox hub, Home-to-Search transition, blank search, and results                 |
+| [For You](features/for-you.md)                           | Inbox entry, unread dot, card deck and dock, custom directions, dismissal, reminders      |
 | [Conversation](features/conversation.md)                 | Transcript, app bar, triggers, reading/auto-read, runs, recovery, Find, Resources, rules  |
 | [Conversation content](features/conversation-content.md) | Markdown/GFM, inline HTML, math, tables, inline media, code, diagrams, HTML preview       |
 | [Conversation cards](features/conversation-cards.md)     | Trusted links, resource & action cards, Browser, Device, Connector, Banking, MCP, Options |
@@ -56,28 +56,28 @@ WebView isolation, manifest security, and testing conventions, see the
 | [Document viewers](features/document-viewers.md)         | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
 | [Media viewers](features/media-viewers.md)               | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
 | [Sharing](features/sharing.md)                           | Shared link-visibility contract, conversation snapshots, artifact export & access         |
-| [Settings](features/settings.md)                         | Overview, preferences & sync, Personal Instructions, time zone, tools, licenses           |
-| [Models](features/models.md)                             | Model picker, model accounts & quota, and subscription token usage                        |
-| [Credits](features/credits.md)                           | Read-only credit balance, administrator member balances, and credit usage                 |
+| [Settings](features/settings.md)                         | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
+| [Models](features/models.md)                             | Model picker, subscriptions & limits, and subscription token usage                        |
+| [Credits](features/credits.md)                           | Read-only credit balance, member balances, and credit usage                               |
 | [Notifications](features/notifications.md)               | Notification setting, permission timing, tray appearance, tap routing, and sync           |
-| [Developer options](features/developer-options.md)       | Debug-gated build commit, push diagnostics, recent push records, and feature switches     |
+| [Developer options](features/developer-options.md)       | Build commit, feature switches, run debug logs, push diagnostics and recent push records  |
 | [Home screen](features/home-screen.md)                   | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets         |
-| [App updates](features/app-updates.md)                   | Check timing, toolbar & Settings entry, update detail, downloads, and forced update       |
+| [App updates](features/app-updates.md)                   | Check timing, Settings indicator and entry, downloads, and required updates               |
 
 ## What belongs in `android/design/`
 
 Keep this directory strictly focused on **user-observable product design and
 interaction contracts** that guide designers, engineers, and reviewers.
 
-| Belongs in `android/design/`                                                    | Belongs elsewhere                                                                                          | Authoritative home                                                                    |
-| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Durable product and Android UX principles                                       | Engineering architecture, state-graph ownership, module layering, and concurrency rules                    | [`docs/android/`](../../docs/docs.md#android)                                         |
-| Visual foundations, Material 3 component choices, and deliberate Okou overrides | Verbatim recitations of unmodified Material 3 library default dimensions, alphas, or internal tokens       | Material 3 library defaults and source                                                |
-| User-facing flows, layout rules, copy, states, recovery, and accessibility      | HTTP endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes      | API contracts, server schemas, and source code                                        |
-| Semantic component roles and product-level motion/timing intent                 | App-private Kotlin/Compose class, composable, modifier, drawable-file, or Android API/SDK symbol names     | Self-explanatory Kotlin source and comments                                           |
-| Disposable-cache user effects (e.g., offline reuse, revocation clearing)        | Low-level storage paths, byte/LRU caps, parser internals, and third-party media/PDF/WebView APIs           | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md) and source |
-| High-level behavioral verification criteria for key flows                       | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math          | Automated tests and [`docs/android/android-testing.md`](../../docs/android/android-testing.md) |
-| Current shipped product design (or active design in the same PR)                | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs  | Git history or the owning GitHub issue/PR                                             |
+| Belongs in `android/design/`                                                    | Belongs elsewhere                                                                                         | Authoritative home                                                                                |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Durable product and Android UX principles                                       | Engineering architecture, state-graph ownership, module layering, and concurrency rules                   | [`docs/android/`](../../docs/docs.md#android)                                                     |
+| Visual foundations, Material 3 component choices, and deliberate Okou overrides | Verbatim recitations of unmodified Material 3 library default dimensions, alphas, or internal tokens      | Material 3 library defaults and source                                                            |
+| User-facing flows, layout rules, copy, states, recovery, and accessibility      | HTTP endpoints, URL schemes, internal feature-switch keys, raw API JSON field names, and host regexes     | API contracts, server schemas, and source code                                                    |
+| Semantic component roles and product-level motion/timing intent                 | App-private Kotlin/Compose class, composable, modifier, drawable-file, or Android API/SDK symbol names    | Self-explanatory Kotlin source and comments                                                       |
+| Disposable-cache user effects (e.g., offline reuse, revocation clearing)        | Low-level storage paths, byte/LRU caps, parser internals, and third-party media/PDF/WebView APIs          | [`docs/android/android-local-storage.md`](../../docs/android/android-local-storage.md) and source |
+| High-level behavioral verification criteria for key flows                       | PR-level regression test scripts, synthetic screenshot recipes, and trigonometric/frame-race math         | Automated tests and [`docs/android/android-testing.md`](../../docs/android/android-testing.md)    |
+| Current shipped product design (or active design in the same PR)                | Unimplemented future research, phased rollout roadmaps, historical baseline versions, and task changelogs | Git history or the owning GitHub issue/PR                                                         |
 
 ## Maintaining the specification
 
@@ -104,10 +104,11 @@ Design and implementation may share one PR.
   - Name standard Material 3 components (such as `TopAppBar`, `ListItem`,
     `FilterChip`, `OutlinedTextField`, `ModalBottomSheet`), Material theme
     roles (`SurfaceContainerLow`, `Primary`, `OnSurfaceVariant`, `Error`), and
-    Material Symbols Outlined glyph names where they define the design.
-  - Use plain semantic names for app composites (such as *shared adaptive
-    panel*, *shared confirmation dialog*, *shared action menu*, *shared
-    composer*) instead of internal Kotlin class or function names.
+    Lucide glyph names (such as `list-filter`, `ellipsis-vertical`) where they
+    define the design.
+  - Use plain semantic names for app composites (such as _shared adaptive
+    panel_, _shared confirmation dialog_, _shared action menu_, _shared
+    composer_) instead of internal Kotlin class or function names.
   - Describe server capabilities and workspace gates in user terms ("when model
     usage is enabled for the workspace", "when the account has no visible name
     or email") rather than HTTP routes, feature-switch keys, or JSON fields.

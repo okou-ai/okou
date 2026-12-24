@@ -13,6 +13,7 @@ import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVa
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1MatchSubject
 import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant2EventConfigVariant1MatchTo
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfigMatch
 import ai.okou.android.feature.workflows.R
 
 internal enum class MailField(val label: Int) {
@@ -50,7 +51,12 @@ internal val mailOptions =
     }
 
 internal fun WorkflowAutomationVariant3EventConfig.mailConditions():
-    Map<MailCondition, List<String>> {
+    Map<MailCondition, List<String>> = mailConditions(threadId, match)
+
+internal fun mailConditions(
+    threadId: String?,
+    match: WorkflowAutomationVariant3EventConfigMatch?,
+): Map<MailCondition, List<String>> {
     val conditions = mutableMapOf<MailCondition, List<String>>()
     fun add(
         field: MailField,

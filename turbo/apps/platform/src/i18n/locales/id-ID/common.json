@@ -1177,12 +1177,10 @@
       "starting": "Memulai…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sedang bekerja",
       "handBack": "Serahkan kembali",
       "handBackMessage": "Saya sudah selesai di browser. Silakan lanjutkan.",
       "memberInControl": "Anda yang mengendalikan",
-      "takeOver": "Ambil alih",
-      "takeOverMessage": "Saya mengambil alih browser. Jangan gunakan sampai saya menyerahkannya kembali."
+      "takeOver": "Ambil alih"
     },
     "reclaimHint_one": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
     "reclaimHint_other": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
@@ -1974,6 +1972,7 @@
         "sample": "Buat bilik foto pernikahan agar tamu bisa menulis pesan untuk pengantin dan mengunduh setrip foto bertanggal.",
         "title": "Bilik foto Natal"
       },
+      "cardPrompt": "Bantu saya menyesuaikan desain Natal ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
       "cards": "Buat kartu",
       "fill": "Isi contoh",
       "fireworks": {
@@ -2369,13 +2368,13 @@
       "done": {
         "allDone": "Selesai — {{time}}",
         "default": "Selesai",
-        "delivered": "Dikirim pada {{time}}",
-        "doneAndDusted": "Selesai tuntas — {{time}}",
-        "finished": "Selesai pada {{time}}, siap melayani",
+        "delivered": "Sudah dikirim — {{time}}",
+        "doneAndDusted": "Semuanya beres — {{time}}",
+        "finished": "Selesai, siap membantu lagi — {{time}}",
         "missionComplete": "Misi selesai, {{time}}",
-        "signedOff": "Ditutup pada {{time}}",
+        "signedOff": "Pekerjaan selesai — {{time}}",
         "wrap": "Tuntas — {{time}}",
-        "wrappedUp": "Diselesaikan pada {{time}}"
+        "wrappedUp": "Sudah selesai — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} jam {{minutes}} menit",
@@ -2402,18 +2401,19 @@
       "keepGoingAt": "Lanjutkan · {{timestamp}}",
       "modelChangedTo": "Model diganti menjadi {{model}}",
       "modelWorkedFor": "{{model}} bekerja selama {{duration}}",
+      "modelWorkingFor": "{{model}} sedang bekerja · {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefak",
       "relatedArtifactCount_other": "{{formattedCount}} artefak",
       "relatedArtifacts": "Artefak terkait",
-      "selectedModelAppliesAfterCurrentRun": "Model {{model}} yang Anda pilih akan berlaku setelah eksekusi ini",
+      "selectedModelAppliesAfterCurrentRun": "Proses berikutnya memakai {{model}}",
       "speedChangedTo": "Kecepatan diubah ke {{speed}}",
       "thinking": {
         "default": "Sedang berpikir..."
       },
       "ultrafastModelName": "{{model}} · Supercepat",
       "viewLogs": "Lihat log eksekusi",
-      "workedFor": "Dikerjakan selama {{duration}}",
-      "workingFor": "Bekerja selama {{duration}}"
+      "workedFor": "Waktu pengerjaan · {{duration}}",
+      "workingFor": "Sedang bekerja · {{duration}}"
     },
     "sharing": {
       "accessNote": "Hanya Anda yang dapat mengubah akses.",
@@ -5196,6 +5196,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Tidak ada perubahan",
+    "cleanHint": "Perubahan di folder ini akan muncul di sini.",
+    "closePreview": "Tutup pratinjau",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Tidak ada perubahan teks",
+    "emptyFile": "File kosong",
+    "failed": "Gagal membaca perubahan",
+    "failedHint": "Tutup dan buka kembali panel ini untuk mencoba lagi.",
+    "file": "File",
+    "folderHint": "Tidak ada folder terhubung yang tersedia untuk proyek ini.",
+    "largeHint": "Tinjau perubahan di komputer Anda.",
+    "noCommits": "Belum ada commit",
+    "noPreview": "Pratinjau tidak tersedia",
+    "notRepository": "Bukan repositori Git",
+    "offline": "Komputer tidak tersedia",
+    "offlineHint": "Hubungkan kembali komputer Anda atau periksa akses folder.",
+    "repositoryHint": "Pilih folder di repositori Git.",
+    "resize": "Sesuaikan tinggi daftar file",
+    "review": "Tinjau perubahan di {{name}}",
+    "staged": "Sudah di-stage",
+    "title": "Perubahan di {{name}}",
+    "tooLarge": "Terlalu banyak perubahan",
+    "unstaged": "Belum di-stage",
+    "unsupported": "Perbarui Okou Node",
+    "untracked": "Tidak terlacak"
+  },
   "projects": {
     "back": "Kembali",
     "clearLocalFolder": "Hapus folder",
@@ -5741,10 +5769,10 @@
         "creditsBalance": "{{value}} kredit {{provider}}",
         "creditsLabel": "Kredit {{provider}}",
         "creditsUnlimited": "Tanpa batas",
-        "disconnectAccount": "Putuskan akun",
-        "disconnectDescription": "Ini menghapus akun dari Okou. Langganan Anda dengan penyedia tidak akan dibatalkan.",
+        "disconnectAccount": "Putuskan koneksi akun",
+        "disconnectDescription": "Akun ini akan dihapus dari Okou. Langganan Anda dengan penyedia layanan tidak akan dibatalkan.",
         "disconnecting": "Memutuskan…",
-        "disconnectTitle": "Putuskan {{account}}?",
+        "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "managePlans": "Kelola paket",
@@ -5756,8 +5784,8 @@
           "fiveHour": "5 jam",
           "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
-          "modelWeekly": "{{model}} mingguan",
-          "stale": "Perhatian",
+          "modelWeekly": "Kuota mingguan {{model}}",
+          "stale": "Perlu dihubungkan ulang",
           "week": "Minggu",
           "weekShort": "M"
         },
@@ -5797,11 +5825,11 @@
         "ultrafastUsage": "Menggunakan lebih banyak kuota Codex Anda."
       },
       "reset": {
-        "confirmDescription": "Gunakan satu reset Codex untuk mereset jendela penggunaan saat ini. Anda memiliki {{remaining}}.",
+        "confirmDescription": "Untuk mereset penggunaan pada setiap periode berjalan, Anda akan memakai satu reset Codex. {{remaining}}.",
         "progress": "Mereset...",
-        "remaining_one": "{{value}} reset tersisa",
-        "remaining_other": "{{value}} reset tersisa",
-        "remainingUnavailable": "Sisa reset tidak tersedia",
+        "remaining_one": "Tersisa {{value}} reset",
+        "remaining_other": "Tersisa {{value}} reset",
+        "remainingUnavailable": "Jumlah reset yang tersisa tidak diketahui",
         "remainingUnknown": "Reset —",
         "remainingWithExpiry_other": "{{value}} reset tersisa · kedaluwarsa {{expiry}}",
         "title": "Reset penggunaan Codex?"
@@ -5814,15 +5842,15 @@
         "resetUnneeded": "Penggunaan Codex tidak perlu direset saat ini"
       },
       "usage": {
-        "inDays": "dalam {{days}}d",
-        "inDaysHours": "dalam {{days}}d {{hours}}j",
-        "inHours": "dalam {{hours}}j",
-        "inHoursMinutes": "dalam {{hours}}j {{minutes}}m",
-        "inLessThanMinute": "dalam <1m",
-        "inMinutes": "dalam {{minutes}}m",
-        "resetsAt": "direset {{date}}",
-        "resetsRaw": "direset {{value}}",
-        "resetsRelative": "Reset {{relative}}",
+        "inDays": "dalam {{days}} hari",
+        "inDaysHours": "dalam {{days}} hari {{hours}} jam",
+        "inHours": "dalam {{hours}} jam",
+        "inHoursMinutes": "dalam {{hours}} jam {{minutes}} menit",
+        "inLessThanMinute": "dalam kurang dari 1 menit",
+        "inMinutes": "dalam {{minutes}} menit",
+        "resetsAt": "Direset pada {{date}}",
+        "resetsRaw": "Waktu reset {{value}}",
+        "resetsRelative": "Direset {{relative}}",
         "resetTimePassed": "waktu reset telah lewat",
         "resetTimePassedTitle": "Waktu reset telah lewat"
       }
@@ -5892,12 +5920,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Dinonaktifkan",
-          "enabled_one": "Diaktifkan untuk {{count}} eksekusi berikutnya",
-          "enabled_other": "Diaktifkan untuk {{count}} eksekusi berikutnya",
-          "title": "Tangkap body jaringan"
-        },
         "indexedDb": {
           "countExplanation": "Penghitungan menggunakan transaksi hanya-baca dan tidak membaca isi rekaman.",
           "description": "Periksa jumlah rekaman dalam cache chat lokal IndexedDB.",
@@ -6189,7 +6211,7 @@
         "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
         "computerLimit": "Durasi maksimum akses komputer",
         "computerUpgradeDescription": "Batasi durasi akses untuk semua komputer, termasuk komputer bersama.",
-        "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "description": "Setelah 60 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
         "limitFailed": "Gagal menyimpan batas akses komputer.",
         "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",

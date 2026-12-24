@@ -9,6 +9,7 @@ import ai.okou.android.assertDisplayed
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.inTag
 import ai.okou.android.releaseLatches
 import ai.okou.android.withKeyboardInput
 import android.os.Looper
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -59,7 +61,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
     }
 
     private val batchRow = hasTestTag("mail-review-batch-row")
-    private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
+    private val inPanel = inTag("mail-review-panel")
     private val connectorSheet = hasTestTag("connector-sheet")
     private val inSheet = hasAnyAncestor(connectorSheet)
 
@@ -75,17 +77,14 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             compose.waitUntilNodeCount(mailCard, 2, 10_000)
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(2)
-
             text("Read the inline draft here.").performFirstLinkClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
-            desc("Back").performClick()
+            clickBack()
             tag("mail-review-panel").assertDoesNotExist()
-
             text("In a list").performFirstLinkClick()
             assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
-            desc("Back").performClick()
+            clickBack()
             tag("mail-review-panel").assertDoesNotExist()
-
             openBatch()
             tag("mail-review-panel").assertIsDisplayed()
             waitNode(hasText("Quarterly follow-up"))
@@ -165,14 +164,16 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 waitDisplayed(mailCard and hasText("Reconnect required"))
                 openBatch()
                 node(batchRow and hasText("Reconnect required")).assertIsDisplayed().performClick()
-                node(hasText("Reconnect required") and inPanel).assertIsDisplayed()
-                text("Reconnect").assertIsDisplayed()
-                text("Check status").assertIsDisplayed()
+                compose
+                    .onAllNodes(hasText("Reconnect required") and inPanel)
+                    .onFirst()
+                    .assertIsDisplayed()
+                assertDisplayed("Reconnect", "Check status")
                 text("Draft details are unavailable.").performScrollTo().assertIsDisplayed()
                 assertMissing(
                     "Queued to send shortly. Status updates automatically once sent.",
                     "Send",
-                    "Delete",
+                    "Discard",
                 )
             }
         }
@@ -192,20 +193,20 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 val row = batchRow and hasText("Reconnect required")
                 waitNode(row)
                 node(row).performClick()
-                text("Reconnect").assertIsDisplayed()
+                assertDisplayed("Reconnect")
                 compose.runOnIdle {
                     fixture.firstDraftReadGate = release
                     fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
                     fixture.invalidateFirstDraft()
                 }
-                waitNode(hasText("Queued") and inPanel)
+                waitNode(hasText("Queued to send") and inPanel)
                 text("Queued to send shortly. Status updates automatically once sent.")
                     .assertIsDisplayed()
-                text("Check status").assertIsDisplayed()
+                assertDisplayed("Check status")
                 assertMissing("Reconnect", "Send")
                 release.complete(Unit)
                 waitNode(hasText("Review this email before sending."))
-                node(hasText("Queued") and inPanel).assertIsDisplayed()
+                node(hasText("Queued to send") and hasText("Status") and inPanel).assertExists()
                 assertMissing("Send")
             }
         }
@@ -229,8 +230,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                     openReconnectDraft()
                     text("Reconnect").performClick()
                     val submit = hasText("Continue to provider") and inSheet and isEnabled()
-                    waitExists(submit, 5_000)
-                    node(submit).performClick()
+                    awaitMatch(submit, 5_000).performClick()
                     waitIdle(5_000) {
                         val action = authorization.uiState.value.action
                         action?.authorization is ConnectorAuthorization.Browser && !action.busy
@@ -283,49 +283,35 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             }
         }
 
-    @Test
-    fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() = compose.withKeyboardInput {
+    private fun checkReconnectFocus(deleteDraft: Boolean) = compose.withKeyboardInput {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
         }) { _, authorization ->
-            withMailFixture(reconnectDraft(), authorization, keyboard = true) {
+            withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
                 openReconnectDraft()
                 val reconnectButton = node(hasText("Reconnect") and hasClickAction() and inPanel)
                 reconnectButton.assertIsDisplayed().performClick()
                 waitNode(hasText("Draft mailbox") and inSheet)
+                if (deleteDraft)
+                    compose.runOnIdle {
+                        fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
+                        fixture.invalidateFirstDraft()
+                    }
                 node(hasText("Cancel") and inSheet).performClick()
-                compose.waitUntil(5_000) {
-                    compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
-                }
-                reconnectButton.assertIsFocused()
+                compose.waitUntil(5_000) { !hasAny(inSheet) }
+                if (deleteDraft) {
+                    waitNode(hasText("Discarded") and inPanel)
+                    node(hasText("Reconnect") and hasClickAction() and inPanel).assertDoesNotExist()
+                } else reconnectButton.assertIsFocused()
             }
         }
     }
 
     @Test
-    fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() =
-        compose.withKeyboardInput {
-            withConnectorAuthorization({
-                it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
-            }) { _, authorization ->
-                withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
-                    openReconnectDraft()
-                    val reconnectButton =
-                        node(hasText("Reconnect") and hasClickAction() and inPanel)
-                    reconnectButton.assertIsDisplayed().performClick()
-                    waitNode(hasText("Draft mailbox") and inSheet)
+    fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() =
+        checkReconnectFocus(deleteDraft = false)
 
-                    compose.runOnIdle {
-                        fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
-                        fixture.invalidateFirstDraft()
-                    }
-                    node(hasText("Cancel") and inSheet).performClick()
-                    compose.waitUntil(5_000) {
-                        compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
-                    }
-                    waitNode(hasText("Deleted") and inPanel)
-                    node(hasText("Reconnect") and hasClickAction() and inPanel).assertDoesNotExist()
-                }
-            }
-        }
+    @Test
+    fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() =
+        checkReconnectFocus(deleteDraft = true)
 }

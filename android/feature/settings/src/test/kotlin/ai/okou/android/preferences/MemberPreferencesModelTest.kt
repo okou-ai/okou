@@ -13,6 +13,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.IOException
 import java.net.ConnectException
 import java.util.Locale
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -285,6 +287,316 @@ class PreferencesMappingTest {
         assertEquals(target.size, source.size)
         assertEquals(target.toSet(), mapped.toSet())
         assertEquals(source.map { it.name }, mapped.map { it.name })
+    }
+}
+
+class MemberPreferencesDebugRunTest {
+    @Test
+    fun debugLoggingUsesEachConfirmedDeadlineAndNeverQueuesASecondTap() = check {
+        val duration = DebugRunDuration.FiveMinutes
+        val first = Instant.parse("2030-01-02T12:05:00Z")
+        val second = first + 1.minutes
+        val original = state.confirmed
+        api.write = { api.stored.copy(theme = MemberTheme.DARK, debugRunUntil = first) }
+        runStep { model.enableDebugRun(duration) }
+        assertEquals(original.copy(debugRunUntil = first), state.confirmed)
+
+        val gate = api.holdWrite { api.stored.copy(debugRunUntil = second) }
+        runStep { model.enableDebugRun(duration) }
+        assertEquals(duration, state.savingDebugRun)
+        assertTrue(state.busy)
+        assertEquals(first, state.confirmed.debugRunUntil)
+        assertNull(model.pendingForWorkspaceRestore())
+        model.enableDebugRun(DebugRunDuration.SevenDays)
+        complete(gate)
+        assertFalse(state.busy)
+        assertEquals(second, state.confirmed.debugRunUntil)
+        assertEquals(List(2) { MemberPreferencesUpdate(debugRunDuration = duration) }, api.requests)
+    }
+
+    @Test
+    fun returningDuringADebugWriteReadsTheLatestCutoffAfterTheReply() = check {
+        openForegroundSettings()
+        val first = Instant.parse("2030-01-02T12:05:00Z")
+        val latest = first + 5.minutes
+        val reply = api.stored.copy(debugRunUntil = first)
+        val gate = api.holdWrite { reply }
+        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        model.stopDebugRunRefresh()
+        model.foreground(false)
+        api.updateStored { copy(debugRunUntil = latest) }
+        model.foreground(true)
+        runStep { model.refreshDebugRun() }
+        assertEquals(0, api.reads)
+        assertTrue(state.busy)
+
+        complete(gate)
+        assertEquals(latest, state.confirmed.debugRunUntil)
+        assertEquals(1, api.reads)
+        assertEquals(DebugRunDuration.FiveMinutes, api.requests.single().debugRunDuration)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun lostDebugResponseReadsBackWithoutReplayingOrLosingLaterEdits() = check {
+        openForegroundSettings()
+        val until = Instant.parse("2030-01-02T12:05:00Z")
+        val gate =
+            api.holdWrite(predicate = { it.debugRunDuration != null }) {
+                api.updateStored { copy(debugRunUntil = until) }
+                throw IOException("lost response")
+            }
+        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        runStep { model.refreshDebugRun() }
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        complete(gate)
+        assertEquals(1, api.reads)
+        assertEquals(until, state.confirmed.debugRunUntil)
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertEquals(
+            listOf(DebugRunDuration.OneHour, null),
+            api.requests.map { it.debugRunDuration },
+        )
+        assertTrue(model.notices.value.single().debugRunUnconfirmed)
+    }
+
+    @Test
+    fun debugCutoffReadsWaitForEditsAndPreserveLocalAppearance() = check {
+        openForegroundSettings()
+        val before = state.confirmed
+        val until = Instant.parse("2030-01-02T12:05:00Z")
+        val gate = api.holdWrite { throw IOException("unsynced theme") }
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        api.updateStored { copy(locale = MemberLocale.JA_JP, debugRunUntil = until) }
+        runStep { model.refreshDebugRun() }
+        assertEquals(0, api.reads)
+        complete(gate)
+        assertEquals(before.copy(debugRunUntil = until), state.confirmed)
+        assertEquals(MemberTheme.DARK, state.theme)
+
+        api.write = { throw IOException("lost response") }
+        api.updateStored { copy(debugRunUntil = until + 1.minutes) }
+        runStep { model.enableDebugRun(DebugRunDuration.OneMinute) }
+        assertEquals(before.copy(debugRunUntil = until + 1.minutes), state.confirmed)
+        assertEquals(MemberTheme.DARK, state.theme)
+        assertEquals(2, api.reads)
+    }
+
+    @Test
+    fun missingDebugCutoffKeepsThePreviousValueUntilReadbackFinishes() = check {
+        val previous = Instant.parse("2030-01-02T12:05:00Z")
+        api.updateStored { copy(debugRunUntil = previous) }
+        runStep { model.refreshDebugRun() }
+        val read = api.holdLoad()
+        api.write = { api.stored.copy(debugRunUntil = null) }
+        runStep { model.enableDebugRun(DebugRunDuration.OneMinute) }
+        assertEquals(previous, state.confirmed.debugRunUntil)
+        assertTrue(model.notices.value.single().debugRunUnconfirmed)
+        assertTrue(state.busy)
+        runStep { model.stopDebugRunRefresh() }
+        model.enableDebugRun(DebugRunDuration.SevenDays)
+        api.updateStored { copy(debugRunUntil = previous + 1.minutes) }
+        complete(read)
+        assertEquals(previous + 1.minutes, state.confirmed.debugRunUntil)
+        assertFalse(state.busy)
+        assertEquals(DebugRunDuration.OneMinute, api.requests.single().debugRunDuration)
+    }
+
+    @Test
+    fun failedReadbackDoesNotRepeatADismissedDebugRunNotice() = check {
+        openForegroundSettings()
+        val before = state.confirmed
+        val read = CompletableDeferred<Unit>()
+        api.write = { throw IOException("lost response") }
+        api.load = {
+            read.await()
+            throw offlineError()
+        }
+        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        val notice = model.notices.value.single()
+        assertTrue(notice.debugRunUnconfirmed)
+        assertTrue(state.busy)
+        model.dismissNotice(notice.order)
+        complete(read)
+        assertTrue(model.notices.value.isEmpty())
+        assertFalse(state.busy)
+        assertEquals(before, state.confirmed)
+        assertEquals(1, api.reads)
+        assertEquals(DebugRunDuration.FiveMinutes, api.requests.single().debugRunDuration)
+        assertNull(state.debugRunRefreshFailure)
+    }
+
+    @Test
+    fun automaticDebugFailuresStayOnDeveloperOptionsAndClearOnSuccessOrExit() = check {
+        openForegroundSettings()
+        val before = state.confirmed
+        api.load = { throw offlineError() }
+        runStep { model.refreshDebugRun() }
+        val failure = checkNotNull(state.debugRunRefreshFailure)
+        assertTrue(model.notices.value.isEmpty())
+        assertEquals(before, state.confirmed)
+
+        api.load = { api.stored }
+        runStep { model.refreshDebugRun() }
+        assertNull(state.debugRunRefreshFailure)
+        api.load = { throw offlineError() }
+        runStep { model.refreshDebugRun() }
+        model.dismissDebugRunRefreshFailure(failure)
+        assertNotNull(state.debugRunRefreshFailure)
+        model.stopDebugRunRefresh()
+        assertNull(state.debugRunRefreshFailure)
+        assertTrue(model.notices.value.isEmpty())
+    }
+
+    @Test
+    fun leavingDeveloperOptionsReleasesABlockedReadForTheNextEdit() = check {
+        openForegroundSettings()
+        val gate = CompletableDeferred<Unit>()
+        api.load = {
+            gate.await()
+            throw offlineError()
+        }
+        runStep { model.refreshDebugRun() }
+        assertTrue(state.busy)
+        runStep {
+            model.stopDebugRunRefresh()
+            model.selectTheme(MemberTheme.DARK)
+        }
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertFalse(state.busy)
+        complete(gate)
+        assertNull(state.debugRunRefreshFailure)
+        assertTrue(model.notices.value.isEmpty())
+    }
+
+    @Test
+    fun leavingDeveloperOptionsDropsQueuedAndNotYetStartedReads() = check {
+        openForegroundSettings()
+        val gate = api.holdWrite()
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        runStep { model.refreshDebugRun() }
+        model.stopDebugRunRefresh()
+        complete(gate)
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        runStep {
+            model.refreshDebugRun()
+            model.stopDebugRunRefresh()
+        }
+        assertEquals(0, api.reads)
+        assertFalse(state.busy)
+
+        runStep { model.refreshDebugRun() }
+        assertEquals(1, api.reads)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun aDebugTapDoesNotDropAnExplicitTimezoneScheduleRepair() = check {
+        openForegroundSettings()
+        triggerTimezoneConflict("Asia/Tokyo")
+        val gate =
+            api.holdWrite(predicate = { it.debugRunDuration != null }) {
+                api.stored.copy(debugRunUntil = Instant.parse("2030-01-02T12:05:00Z"))
+            }
+        runStep { model.enableDebugRun(DebugRunDuration.FiveMinutes) }
+        model.stopDebugRunRefresh()
+        pickTimezone(state.timezone)
+        assertEquals(2, api.requests.size)
+
+        complete(gate)
+        assertEquals(patch(timezone = "Asia/Tokyo"), api.requests.last())
+        assertReadyTimezone("Asia/Tokyo")
+        assertEquals(1, api.reads)
+    }
+
+    @Test
+    fun editsDuringLoggingAndTimezoneVerificationKeepTheRequestedScheduleRepair() = check {
+        openForegroundSettings()
+        triggerTimezoneConflict("Asia/Tokyo")
+        val logging =
+            api.holdWrite(predicate = { it.debugRunDuration != null }) {
+                api.stored.copy(debugRunUntil = Instant.parse("2030-01-02T12:05:00Z"))
+            }
+        val verification = api.holdLoad()
+        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        model.stopDebugRunRefresh()
+        pickTimezone(state.timezone)
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        complete(logging)
+        assertEquals(1, api.reads)
+
+        pickLocale(MemberLocale.JA_JP)
+        complete(verification)
+        assertReadyTimezone("Asia/Tokyo")
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertEquals(MemberLocale.JA_JP, state.confirmed.locale)
+        assertEquals(
+            listOf(
+                patch(timezone = "Asia/Tokyo"),
+                MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.OneHour),
+                patch(
+                    timezone = "Asia/Tokyo",
+                    theme = MemberTheme.DARK,
+                    locale = MemberLocale.JA_JP,
+                ),
+            ),
+            api.requests,
+        )
+    }
+
+    @Test
+    fun queuedCutoffReadWaitsForTheDuePreferenceRetry() = check {
+        openForegroundSettings()
+        api.write = { update ->
+            if (api.requests.size == 1) throw httpError(429, retryAfter = 10)
+            api.persist(update)
+        }
+        runStep { model.selectTheme(MemberTheme.DARK) }
+        val gate = api.holdLoad()
+        runStep { model.refreshDebugRun() }
+        advance(10_000)
+        assertWriteTimes(0L, 10_000L)
+        assertEquals(MemberTheme.DARK, state.confirmed.theme)
+        assertEquals(1, api.reads)
+        complete(gate)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun pausingDuringAnUnconfirmedTapKeepsTheConfirmationRead() = check {
+        openForegroundSettings()
+        val until = Instant.parse("2030-01-02T12:05:00Z")
+        api.write = {
+            api.updateStored { copy(debugRunUntil = until) }
+            throw IOException("lost response")
+        }
+        val gate = api.holdLoad()
+        runStep { model.enableDebugRun(DebugRunDuration.OneHour) }
+        runStep {
+            model.foreground(false)
+            model.stopDebugRunRefresh()
+        }
+        assertEquals(DebugRunDuration.OneHour, state.savingDebugRun)
+        complete(gate)
+        assertEquals(until, state.confirmed.debugRunUntil)
+        assertEquals(DebugRunDuration.OneHour, api.requests.single().debugRunDuration)
+        assertEquals(1, api.reads)
+        assertFalse(state.busy)
+    }
+
+    @Test
+    fun clearedOwnerCannotPublishALateDebugDeadline() = check {
+        val gate = CompletableDeferred<Unit>()
+        api.write = {
+            withContext(NonCancellable) { gate.await() }
+            api.stored.copy(debugRunUntil = Instant.parse("2030-01-02T12:05:00Z"))
+        }
+        runStep { model.enableDebugRun(DebugRunDuration.OneDay) }
+        store.clear()
+        complete(gate)
+        assertNull(state.confirmed.debugRunUntil)
+        assertNull(model.pendingForWorkspaceRestore())
+        assertTrue(model.notices.value.isEmpty())
     }
 }
 

@@ -15,7 +15,7 @@
     <string name="mail_review_batch">Lote de e-mails</string>
     <string name="mail_review_no_subject">(Sem assunto)</string>
     <string name="mail_review_loading">Carregando rascunho…</string>
-    <string name="mail_review_draft_status">Rascunho</string>
+    <string name="mail_review_draft_status">Rascunho · não enviado</string>
     <string name="mail_review_queued">Na fila</string>
     <string name="mail_review_queued_detail">Na fila para envio em breve. O status será atualizado automaticamente após o envio.</string>
     <string name="mail_review_sent">Enviado</string>
@@ -43,14 +43,13 @@
         <item quantity="many">Mais %d endereços devolvidos</item>
         <item quantity="other">Mais %d endereços devolvidos</item>
     </plurals>
-    <string name="mail_review_gmail_attachments">Abra o Gmail para conferir ou baixar os anexos.</string>
     <string name="mail_review_gmail_read">Revisar acesso</string>
     <string name="mail_review_gmail_read_required">O Google precisa da sua aprovação para mostrar este e-mail.</string>
     <string name="mail_review_gmail_trash">Mover para a lixeira</string>
     <string name="mail_review_gmail_trash_description">O Google pedirá confirmação antes de mover cada rascunho do Gmail para a lixeira. Os demais rascunhos selecionados serão excluídos.</string>
     <string name="mail_review_gmail_trash_unknown">Confira no Gmail se o rascunho está na lixeira. Não tente novamente.</string>
     <string name="mail_review_gmail_trashed">Movido para a lixeira</string>
-    <string name="mail_review_deleted">Excluído</string>
+    <string name="mail_review_deleted">Descartado</string>
     <string name="mail_review_unavailable">Rascunho indisponível</string>
     <string name="mail_review_read_failed">Não foi possível carregar este rascunho.</string>
     <string name="mail_review_load_failed">Não foi possível carregar o rascunho</string>
@@ -74,7 +73,7 @@
         <item quantity="many">%1$d de %2$d enviados</item>
         <item quantity="other">%1$d de %2$d enviados</item>
     </plurals>
-    <string name="mail_review_delete_title">Excluir o rascunho de e-mail?</string>
+    <string name="mail_review_delete_title">Descartar este rascunho?</string>
     <string name="mail_review_delete_description">O rascunho será removido da sua conta de e-mail.</string>
     <string name="mail_review_detail_unavailable">Os detalhes do rascunho não estão disponíveis.</string>
     <string name="mail_review_inline_image">Imagem do e-mail</string>
@@ -185,4 +184,6 @@
         <item quantity="many">%d ignorados</item>
         <item quantity="other">%d ignorados</item>
     </plurals>
+    <string name="mail_review_status">Status</string>
+    <string name="mail_review_message">Mensagem</string>
 </resources>

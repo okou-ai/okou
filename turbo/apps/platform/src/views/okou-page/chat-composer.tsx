@@ -1,8 +1,10 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
@@ -27,6 +29,8 @@ import {
   type ComposerAddMenuGroup,
 } from "./composer-add-menu.tsx";
 
+import type { HomeExploreKind } from "../../signals/okou-page/composer-home.ts";
+import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
@@ -126,7 +130,6 @@ import {
 
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
@@ -151,6 +154,7 @@ import {
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
 import {
+  TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
@@ -344,7 +348,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (pendingEvents.length === 0) {
     return null;
   }
@@ -376,7 +380,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
             }
             onRemove={() => {
               detach(
-                removeAutomationEvent(item.id, pageSignal),
+                removeAutomationEvent(item.id, viewSignal),
                 Reason.DomCallback,
               );
             }}
@@ -1734,7 +1738,7 @@ function usePresentationTemplatePanels() {
   ].filter((panel) => {
     return panel.value === "all" || panel.items.length > 0;
   });
-  return { isLoading, panels };
+  return { isLoading, catalogReady: catalog !== null, panels };
 }
 
 export function ComposerPresentationRecommendations({
@@ -1752,17 +1756,18 @@ export function ComposerPresentationRecommendations({
   ).filter((template) => {
     return matchesTemplateQuery(query, template.title);
   });
-  const { isLoading, panels } = usePresentationTemplatePanels();
+  const { isLoading, catalogReady, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
   return (
     <div
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
       role="group"
       aria-label={label}
       aria-busy={isLoading || undefined}
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         label={t(($) => {
@@ -1780,12 +1785,15 @@ export function ComposerPresentationRecommendations({
             <TabsContent
               key={panel.value}
               value={panel.value}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className={cn(
+                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+                page && TEMPLATE_PAGE_FILL,
+              )}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalogReady}
                   count={items.length + (all ? custom.length : 0)}
                 >
                   <PresentationRail
@@ -1987,7 +1995,7 @@ function BuiltInTemplatePreviewDialog({
   const confirmImagePreview = useSet(
     signals.template.confirmImageTemplatePreview$,
   );
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
     <Dialog
@@ -2165,7 +2173,7 @@ function MountedComposerTemplatePreviewSlot({
   const confirmTemplatePreview = useSet(
     signals.template.confirmTemplatePreviewSelection$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   const select = (value: GenerationTemplateRequest) => {
     // The dialog restores focus after its exit animation, later than insertion.
@@ -2173,7 +2181,7 @@ function MountedComposerTemplatePreviewSlot({
       confirmTemplatePreview(
         value,
         selectedComposerTemplateAttachment(value, builtinCatalog),
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -2239,7 +2247,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const starting = operation.state === "loading";
 
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draftLoading = voiceDraftStatus === undefined;
 
   if (!available) {
@@ -2665,7 +2673,7 @@ function VoiceDraftFooter({
   const status = operation.state === "loading" ? "transcribing" : draftStatus;
 
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
 
   if (status === undefined || status === "idle") {
     return children;
@@ -2766,7 +2774,7 @@ function useComposerAddMenuGroups(
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <>
       <ComposerAddMenu
@@ -2775,7 +2783,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         onOpen={() => {
           // Load Drive accounts and Google SDKs once the menu can show them,
           // so the item click can still open authorization.
-          detach(openPicker(pageSignal), Reason.DomCallback);
+          detach(openPicker(viewSignal), Reason.DomCallback);
         }}
       />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
@@ -2839,9 +2847,9 @@ function chatClipboardPayload(event: ComposerPasteEvent) {
 
 function useComposerDraftChange(signals: ComposerSignals): () => void {
   const saveDraft = useSet(signals.draft.save$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
-    detach(saveDraft(pageSignal), Reason.DomCallback);
+    detach(saveDraft(viewSignal), Reason.DomCallback);
   };
 }
 
@@ -2849,7 +2857,7 @@ function useComposerTemplateSelection(
   signals: ComposerSignals,
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
@@ -2859,7 +2867,7 @@ function useComposerTemplateSelection(
         selectTemplateAndSave(
           value,
           selectedComposerTemplateAttachment(value, builtinCatalog),
-          pageSignal,
+          viewSignal,
         ),
         Reason.DomCallback,
       );
@@ -2936,12 +2944,12 @@ function ComposerInputSlot({
   const notifyDraftChanged = useComposerDraftChange(signals);
   const pasteMessage = useSet(signals.draft.pasteMessage$);
   const transferFiles = useSet(signals.draft.transferFiles$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const focusEditor = useSet(signals.editor.focus$);
   const handlePaste = (event: ComposerPasteEvent) => {
     const payload = chatClipboardPayload(event);
     if (payload) {
-      detach(pasteMessage(payload, pageSignal), Reason.DomCallback);
+      detach(pasteMessage(payload, viewSignal), Reason.DomCallback);
       return;
     }
     const clipboard = event.clipboardData;
@@ -2954,7 +2962,7 @@ function ComposerInputSlot({
       return;
     }
     const text = clipboard.getData("text/plain") || clipboard.getData("text");
-    const transfer = transferFiles({ kind: "paste", files, text }, pageSignal);
+    const transfer = transferFiles({ kind: "paste", files, text }, viewSignal);
     if (transfer || files.length) {
       event.preventDefault();
     }
@@ -3104,7 +3112,7 @@ function ComposerModelConfigurationWarning({
 }) {
   const { t } = useTranslation();
   const configureSelectedModel = useSet(signals.model.configureSelectedModel$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (selection === null || oauthAvailable) {
     return null;
   }
@@ -3118,7 +3126,7 @@ function ComposerModelConfigurationWarning({
           return $.chat.composer.configureModel;
         }),
         onAction: () => {
-          detach(configureSelectedModel(pageSignal), Reason.DomCallback);
+          detach(configureSelectedModel(viewSignal), Reason.DomCallback);
         },
       }}
     />
@@ -3209,7 +3217,7 @@ function ComposerModelPickerSlot({
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   const setModelSelection = useSet(signals.model.setModelSelection$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const models = useLastResolved(userModels$);
   const value =
     modelSelection.state === "hasData"
@@ -3217,7 +3225,7 @@ function ComposerModelPickerSlot({
       : (lastModelSelection ?? null);
   const modelPickerLoading = modelSelection.state === "loading";
   const onModelPickerChange = (selection: ModelProviderSelection | null) => {
-    detach(setModelSelection(selection, pageSignal), Reason.DomCallback);
+    detach(setModelSelection(selection, viewSignal), Reason.DomCallback);
   };
   // Auto offers a choice only once a personal subscription adds models.
   const autoOnly =
@@ -3375,7 +3383,7 @@ function ComposerTemporaryModelNotice({
   const [updateLoadable, updatePreference] = useLoadableSet(
     updateUserModelPreference$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const defaultSelection = resolveDefaultModelSelection(models);
   const selectionServiceTier = runServiceTier(selection);
   const defaultServiceTier = runServiceTier(defaultSelection);
@@ -3431,7 +3439,7 @@ function ComposerTemporaryModelNotice({
                 },
               }),
         },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -3459,7 +3467,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
   const setFileInput = useSet(signals.draft.setComposerFileInput$);
   const transferFiles = useSet(signals.draft.transferFiles$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   return (
     <input
@@ -3476,7 +3484,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
           detach(
             transferFiles(
               { kind: "select", files: Array.from(files) },
-              pageSignal,
+              viewSignal,
             ),
             Reason.DomCallback,
           );
@@ -3491,7 +3499,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
   const voicePlayer = useGet(signals.draft.voicePlayer$);
   const voiceClipIds = useGet(signals.draft.voiceClipIds$);
   const clearVoiceClips = useSet(signals.draft.clearVoiceClips$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
 
   if (!voicePlayer) {
@@ -3515,7 +3523,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
             <IconTooltipButton
               type="button"
               onClick={() => {
-                detach(clearVoiceClips(pageSignal), Reason.DomCallback);
+                detach(clearVoiceClips(viewSignal), Reason.DomCallback);
               }}
               className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(($) => {
@@ -3534,7 +3542,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   if (attachments.length === 0) {
     return null;
@@ -3543,7 +3551,7 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
     <AttachmentChips
       attachments={attachments}
       onRemove={(attachment) => {
-        detach(removeAttachment(attachment, pageSignal), Reason.DomCallback);
+        detach(removeAttachment(attachment, viewSignal), Reason.DomCallback);
       }}
     />
   );
@@ -3564,59 +3572,66 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
 function ComposerIdleControls({
   signals,
   actions,
-  imageOptions,
+  task,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
-  imageOptions: boolean;
+  task: ComposerTask | HomeExploreKind | null;
 }) {
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
-  const task = (
-    <ComposerTaskControls signals={signals} imageOptions={imageOptions}>
-      <ComposerTools signals={signals} />
-    </ComposerTaskControls>
-  );
+  const switches = useLastResolved(featureSwitches$);
+  const imageOptions =
+    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
-    <>
-      <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
-        {/* Keep the image controls and Add together on phones. On wide
-            composers the task follows the other icons and project as usual. */}
-        <div
-          className={
-            imageOptions
-              ? "flex min-w-0 flex-1 items-center gap-1 @max-[22rem]/composer:gap-0 composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerAddMenuSlot signals={signals} />
-          {imageOptions && task}
-        </div>
-        <ComposerTemplatePreviewSlot signals={signals} />
-
-        <ComposerComputerDialog signals={signals} />
-        <div
-          className={
-            imageOptions
-              ? "order-first flex min-w-0 basis-full items-center gap-1 empty:hidden composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerProjectRow project={active} signals={signals} />
-        </div>
-        {!imageOptions && task}
-      </div>
+    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
       <div
         className={cn(
-          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-          imageOptions && "@max-[22rem]/composer:gap-0",
+          "text-muted-foreground",
+          task
+            ? "flex min-w-0 items-center composer-wide:contents"
+            : "contents",
         )}
       >
-        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-        <MicButton signals={signals} />
-        <ComposerSendControl signals={signals} actions={actions} />
+        <ComposerAddMenuSlot signals={signals} />
+        <ComposerTemplatePreviewSlot signals={signals} />
+        <ComposerComputerDialog signals={signals} />
+        <ComposerProjectRow
+          project={active}
+          signals={signals}
+          compact={task !== null}
+        />
       </div>
-    </>
+      {/* Wrap Add and Project together before the model picker can crowd the
+          task controls. Keep the tag and Send in one flex item on phones. */}
+      <div
+        className={
+          task
+            ? "flex flex-auto items-center composer-wide:contents"
+            : "contents"
+        }
+      >
+        {task && (
+          <ComposerTaskControls
+            task={task}
+            signals={signals}
+            imageOptions={imageOptions}
+          >
+            <ComposerTools signals={signals} />
+          </ComposerTaskControls>
+        )}
+        <div
+          className={cn(
+            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+            task && "@max-[22rem]/composer:gap-0",
+          )}
+        >
+          <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
+          <MicButton signals={signals} />
+          <ComposerSendControl signals={signals} actions={actions} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -3627,10 +3642,9 @@ function ComposerFooter({
   signals: ComposerSignals;
   actions: ComposerActions;
 }) {
-  const imageMode = useGet(signals.create.mode$) === "image";
-  const switches = useLastResolved(featureSwitches$);
-  const imageOptions =
-    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
+  const selectedTask = useGet(signals.taskChips.task$);
+  const homeTask = useGet(signals.taskChips.home.task$);
+  const task = homeTask ?? selectedTask;
   const { t } = useTranslation();
   const voiceDraftLoadable = useLastLoadable(signals.voice.state$);
   const voiceDraft =
@@ -3656,14 +3670,12 @@ function ComposerFooter({
   return (
     <div
       className={cn(
-        // The Image controls share a line with Add and shrink to icons before
-        // the other actions would wrap. Projects keep a separate line.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
         activeVoiceDraftStatus
           ? "p-3"
-          : imageOptions
+          : task
             ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
             : "px-4 pb-4 pt-1",
       )}
@@ -3685,11 +3697,7 @@ function ComposerFooter({
             : voiceDraft?.message
         }
       >
-        <ComposerIdleControls
-          signals={signals}
-          actions={actions}
-          imageOptions={imageOptions}
-        />
+        <ComposerIdleControls signals={signals} actions={actions} task={task} />
       </VoiceDraftFooter>
     </div>
   );
@@ -3747,7 +3755,7 @@ function ComposerCard({
   const dragOver = useGet(signals.draft.dragOver$);
   const setDragOver = useSet(signals.draft.setDragOver$);
   const transferFiles = useSet(signals.draft.transferFiles$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const layoutHeightClassNames = composerLayoutHeightClassNames(
     signals.editor,
     hasTemplateAttachment,
@@ -3773,7 +3781,7 @@ function ComposerCard({
         event.preventDefault();
         const { files } = readComposerTransfer(event.dataTransfer);
         detach(
-          transferFiles({ kind: "drop", files }, pageSignal),
+          transferFiles({ kind: "drop", files }, viewSignal),
           Reason.DomCallback,
         );
       }}

@@ -22,7 +22,6 @@ async def await_requestheaders_result(result: object) -> None:
 def _assert_no_request_stream(flow: http.HTTPFlow) -> None:
     """Assert that requestheaders left no stream or classification state."""
     assert flow.request.stream is False
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
 

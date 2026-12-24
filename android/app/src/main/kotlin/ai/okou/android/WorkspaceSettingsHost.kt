@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ChatManagement
 import ai.okou.android.chat.ChatManagementPanel
@@ -19,6 +18,7 @@ import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
@@ -26,16 +26,21 @@ import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
+import android.annotation.SuppressLint
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -98,6 +103,8 @@ internal fun WorkspaceSettingsTopBar(
             onBack()
         },
         noBackTitleStartInset = if (state.listWidth == 344) 40.dp else 32.dp,
+        showDivider = false,
+        containerColor = LocalOkouColors.current.groupedBackground,
         actions = { settingsActions(destination) },
     )
 }
@@ -134,7 +141,8 @@ internal fun WorkspaceSettingsScreenHost(
             SettingsDestination.DeveloperOptions -> state.chrome.developerOptionsPosition
             else -> rememberScrollState()
         }
-    Column(Modifier.fillMaxSize()) {
+    // Settings is a grouped page, as the iOS settings sheet: white cards on the grouped ground.
+    Column(Modifier.fillMaxSize().pageGround(LocalOkouColors.current.groupedBackground)) {
         WorkspaceSettingsTopBar(
             destination = destination,
             licenseName = selectedLicense?.name,
@@ -224,17 +232,31 @@ internal fun WorkspaceTwoPaneHost(
     val listWidth = frame.listWidth
     val codeVisit = frame.codeVisit
     val showingWorkspaceChatList = showList && !hub.workspaceSearchOpen
-    Column(Modifier.fillMaxSize()) {
-        if (
+    val recoveryAbovePanes =
+        startupRecovery != null &&
             !showingWorkspaceChatList &&
-                !(hub.workspaceSearchOpen && (showList || hub.phoneHubDetailVisible)) &&
-                startupRecovery != null
-        ) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { startupRecovery() }
+            !(hub.workspaceSearchOpen && (showList || hub.phoneHubDetailVisible))
+    Column(Modifier.fillMaxSize()) {
+        if (recoveryAbovePanes) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .windowInsetsPadding(PageBarInsets)
+                    .padding(horizontal = 16.dp),
+            ) {
+                startupRecovery()
+            }
         }
         WorkspaceTwoPaneLayout(
             listWidth = listWidth,
             showList = showList,
+            // The recovery banner already stands below the status bar.
+            modifier =
+                if (recoveryAbovePanes) {
+                    Modifier.consumeWindowInsets(
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
+                    )
+                } else Modifier,
             showDetail =
                 hub.hubShowingDirectoryDetail ||
                     session.wideWelcome ||
@@ -242,22 +264,20 @@ internal fun WorkspaceTwoPaneHost(
                     (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
                     (models.chats != null && listWidth != null),
             hubDetail = hub.phoneHubDetailVisible,
-            hubImagePreview =
-                hub.activeHubDetailKind == HubDetailKind.Artifact &&
-                    frame.openingHubMode == ArtifactPreviewMode.Image,
+            hubPreview = hub.activeHubDetailKind == HubDetailKind.Artifact,
             composerKey = session.activeComposerKey,
             showingFullCode = codeVisit != null,
             animateNavigation = frame.animateNavigation,
             predictiveBack = backNavigation.panePredictiveBack,
             expandedCodeContent = { modifier ->
                 val retainedCodeVisit = frame.retainedCodeVisit
-                val listOwner = models.listOwner
+                val history = models.history
                 // Check live paneCodeVisit so collapsing expanded code hands off ownership on the
                 // same frame the detail pane mounts FullCode.
-                if (retainedCodeVisit != null && state.paneCodeVisit == null && listOwner != null) {
+                if (retainedCodeVisit != null && state.paneCodeVisit == null && history != null) {
                     Box(modifier) {
                         fullCodeReader(
-                            listOwner.history,
+                            history,
                             session.runPresentation(models.composer)?.presentation,
                             retainedCodeVisit,
                             true,
@@ -319,6 +339,8 @@ internal fun WorkspaceTwoPaneHost(
     }
 }
 
+// Every page fills the window with its own ground and insets only its content.
+@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 internal fun WorkspaceScaffoldHost(
     state: WorkspaceState,
@@ -349,7 +371,6 @@ internal fun WorkspaceScaffoldHost(
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),
-            containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = {
                 val screen = backNavigation.screen
@@ -371,10 +392,10 @@ internal fun WorkspaceScaffoldHost(
                     }
                 }
             },
-        ) { insets ->
+        ) {
             WorkspaceOuterHost(
                 backStack = backNavigation.outerBackStack,
-                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets),
+                modifier = Modifier.fillMaxSize(),
                 animate = state.animateNavigation,
                 onBack = backNavigation.outerBackAction,
                 content = pageContent,
@@ -483,6 +504,7 @@ internal fun WorkspaceOverlayHost(
             }
         WorkspaceChatFeedback(
             chats,
+            checkNotNull(models.history),
             models.listState,
             models.snackbar,
             session.conversationSnackbar,

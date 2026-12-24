@@ -72,9 +72,9 @@ from .openai_responses import (
     merge_openai_responses_usage_result,
 )
 from .providers.connectors import (
+    create_connector_request_inspection,
     create_connector_response_parser,
     has_connector_response_parser,
-    needs_connector_request_body_inspection,
     needs_connector_response_buffer_fallback,
     report_connector_usage,
 )
@@ -99,6 +99,7 @@ __all__ = [
     "buffer_usage_events",
     "configure_usage_buffer",
     "create_anthropic_messages_sse_usage_extractor",
+    "create_connector_request_inspection",
     "create_connector_response_parser",
     "create_google_generate_content_sse_usage_extractor",
     "create_model_json_response_inspector",
@@ -117,7 +118,6 @@ __all__ = [
     "is_model_provider_usage_billable",
     "log_ignored_model_provider_usage_source",
     "merge_openai_responses_usage_result",
-    "needs_connector_request_body_inspection",
     "needs_connector_response_buffer_fallback",
     "release_model_provider_usage_tiers",
     "report_connector_usage",

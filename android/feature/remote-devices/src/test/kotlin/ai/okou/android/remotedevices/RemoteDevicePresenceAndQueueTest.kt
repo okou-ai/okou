@@ -240,8 +240,6 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         runHarness { h ->
             val device =
                 ownedDevice(
-                    id = "dev-1",
-                    hostIds = listOf("host-1"),
                     software =
                         RemoteDeviceSoftwareInfo(
                             product = RemoteDeviceSoftwareProduct.DESKTOP,

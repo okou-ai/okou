@@ -18,11 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -417,7 +413,6 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         siblingCloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
         runCurrent()
 
-        assertEquals(1, h.sessionFailures.size)
         assertEquals(401, (h.sessionFailures.single() as? ApiFailure.Http)?.status)
         assertEquals(RemoteDeviceDirectoryUiState(), h.ui)
     }

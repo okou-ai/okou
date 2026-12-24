@@ -6,7 +6,6 @@ import ai.okou.android.auth.SessionUiState
 import ai.okou.android.auth.WorkspaceInvitation
 import androidx.annotation.StringRes
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -62,10 +61,10 @@ internal class SessionRootTest : MainActivityComposeFixture {
 
     @Test
     fun pendingAuthenticationShowsBrandWithoutWorkspaceContentAcrossRecreation() {
-        text("Okou").assertExists()
+        desc("Restoring your session…").assertExists()
         assertMissing(tag("chat_list"), desc("Settings"))
-        recreate()
-        text("Okou").assertExists()
+        compose.activityRule.scenario.recreate()
+        desc("Restoring your session…").assertExists()
         tag("chat_list").assertDoesNotExist()
     }
 
@@ -78,13 +77,10 @@ internal class SessionRootTest : MainActivityComposeFixture {
             canCreateWorkspaceValue = true
             state.value = testAuthenticationState(workspace = null)
         }
-        waitText("Invited Team")
-        assertDisplayed(
-            text(R.string.auth_invitations_section),
-            text(R.string.auth_create_workspace),
-        )
+        waitText("Join Invited Team")
+        text(R.string.auth_create_workspace).assertIsDisplayed()
 
-        text("Invited Team").performClick()
+        text("Join Invited Team").performClick()
         waitWorkspaceReady("Invited Team")
     }
 
@@ -216,23 +212,9 @@ internal class SessionRootTest : MainActivityComposeFixture {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 internal class SessionEntryProgressTest : ComposeRuleFixture {
-    private val motion =
-        object : MotionDurationScale {
-            private val scale = mutableFloatStateOf(1f)
-            private var observing = false
-
-            override val scaleFactor: Float
-                get() {
-                    if (!observing) {
-                        // The Android recomposer publishes the system value on first access.
-                        scale.floatValue = 0f
-                        observing = true
-                    }
-                    return scale.floatValue
-                }
-        }
+    private val motion = InitialSystemScale(mutableFloatStateOf(1f), 0f)
 
     @get:Rule override val compose = createComposeRule(ComposeUiTestConfig(motion))
 
@@ -254,7 +236,7 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
             }
             advanceFrame()
             val title = text(app.getString(R.string.auth_preparing_workspace))
-            val bounds = title.assertIsDisplayed().bounds()
+            val bounds = title.displayedBounds()
 
             advance(250)
             title.assertIsDisplayed()

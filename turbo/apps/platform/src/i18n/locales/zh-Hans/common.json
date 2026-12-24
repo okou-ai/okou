@@ -1177,12 +1177,10 @@
       "starting": "正在启动…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交还",
       "handBackMessage": "我在浏览器里操作完了，请继续。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管浏览器，在我交还之前请不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板打开时保留，闲置 {{formattedCount}} 分钟后回收。",
     "reclaimHint_other": "面板打开时保留，闲置 {{formattedCount}} 分钟后回收。",
@@ -1974,6 +1972,7 @@
         "sample": "做一个婚礼拍照亭，让宾客拍完照后给新人留言，再下载印有婚礼日期的照片条。",
         "title": "圣诞拍照亭"
       },
+      "cardPrompt": "请帮我定制这款圣诞设计，先问我想改哪些地方，再开始制作。{{url}}",
       "cards": "制作贺卡",
       "fill": "填入示例",
       "fireworks": {
@@ -2369,13 +2368,13 @@
       "done": {
         "allDone": "全部搞定 — {{time}}",
         "default": "完成",
-        "delivered": "{{time}}交付完成",
+        "delivered": "已交付 — {{time}}",
         "doneAndDusted": "大功告成 — {{time}}",
-        "finished": "{{time}}已完工，随时待命",
-        "missionComplete": "任务完成，{{time}}",
-        "signedOff": "{{time}}收工",
-        "wrap": "顺利收官 — {{time}}",
-        "wrappedUp": "{{time}}已收尾"
+        "finished": "已完成，随时可以继续 — {{time}}",
+        "missionComplete": "任务完成 — {{time}}",
+        "signedOff": "收工啦 — {{time}}",
+        "wrap": "顺利完成 — {{time}}",
+        "wrappedUp": "处理完毕 — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} 小时 {{minutes}} 分钟",
@@ -2400,20 +2399,21 @@
       "justNow": "刚刚",
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
-      "modelChangedTo": "模型已切换为{{model}}",
+      "modelChangedTo": "已切换到 {{model}}",
       "modelWorkedFor": "{{model}} 用时 {{duration}}",
+      "modelWorkingFor": "{{model}} 已运行 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",
-      "selectedModelAppliesAfterCurrentRun": "下次运行将使用{{model}}",
+      "selectedModelAppliesAfterCurrentRun": "下次运行将使用 {{model}}",
       "speedChangedTo": "速度已切换至 {{speed}}",
       "thinking": {
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · 极速",
       "viewLogs": "查看运行日志",
-      "workedFor": "共工作 {{duration}}",
-      "workingFor": "已工作 {{duration}}"
+      "workedFor": "用时 {{duration}}",
+      "workingFor": "已运行 {{duration}}"
     },
     "sharing": {
       "accessNote": "只有你能修改权限。",
@@ -5196,6 +5196,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "无改动",
+    "cleanHint": "这个文件夹里的改动会显示在这里。",
+    "closePreview": "关闭预览",
+    "count": "{{n}} 个文件",
+    "diff": "Diff",
+    "empty": "没有文本改动",
+    "emptyFile": "空文件",
+    "failed": "无法读取改动",
+    "failedHint": "请关闭面板后重新打开。",
+    "file": "文件",
+    "folderHint": "这个项目没有可用的关联文件夹。",
+    "largeHint": "请在电脑上查看改动。",
+    "noCommits": "尚无提交",
+    "noPreview": "文件不可用、过大或为二进制文件",
+    "notRepository": "非 Git 目录",
+    "offline": "电脑未连接或无权访问",
+    "offlineHint": "请重新连接电脑或检查文件夹访问权限。",
+    "repositoryHint": "请选择 Git 仓库中的文件夹。",
+    "resize": "调整变更文件列表高度",
+    "review": "查看 {{name}} 的改动",
+    "staged": "已暂存",
+    "title": "{{name}} · 项目改动",
+    "tooLarge": "改动过多，无法预览",
+    "unstaged": "未暂存",
+    "unsupported": "请更新 Okou Node 后查看改动",
+    "untracked": "未跟踪"
+  },
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除文件夹",
@@ -5517,7 +5545,7 @@
         "limitReached": "额度已用尽",
         "lowUsage": "订阅用量：剩余额度低于 20%",
         "modelWeeklyLimit": "{{model}} 每周额度",
-        "resetTimeUnavailable": "重置时间不可用",
+        "resetTimeUnavailable": "暂时无法获取重置时间",
         "updated": "更新于 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
@@ -5742,9 +5770,9 @@
         "creditsLabel": "{{provider}} 积分",
         "creditsUnlimited": "不限量",
         "disconnectAccount": "断开账号连接",
-        "disconnectDescription": "这会把账号从 Okou 中移除，但不会取消你在该服务商处的订阅。",
+        "disconnectDescription": "断开连接后，Okou 会移除这个账号。你在服务商处的订阅不会被取消。",
         "disconnecting": "正在断开…",
-        "disconnectTitle": "断开{{account}}？",
+        "disconnectTitle": "要断开与 {{account}} 的连接吗？",
         "loadError": "无法加载你的账号。",
         "loadingAccounts": "正在加载账号…",
         "managePlans": "管理套餐",
@@ -5756,8 +5784,8 @@
           "fiveHour": "5 小时",
           "fiveHourShort": "5h",
           "left": "剩余 {{percent}}",
-          "modelWeekly": "{{model}} 每周",
-          "stale": "需处理",
+          "modelWeekly": "{{model}} 每周额度",
+          "stale": "需要重新连接",
           "week": "本周",
           "weekShort": "周"
         },
@@ -5797,11 +5825,11 @@
         "ultrafastUsage": "会消耗更多 Codex 额度。"
       },
       "reset": {
-        "confirmDescription": "消耗一次 Codex 重置额度，重置当前的用量周期。你还有{{remaining}}。",
+        "confirmDescription": "本次操作会重置当前各周期的用量，并扣除一次 Codex 重置额度。{{remaining}}。",
         "progress": "正在重置…",
         "remaining_one": "还剩 {{value}} 次重置",
         "remaining_other": "还剩 {{value}} 次重置",
-        "remainingUnavailable": "剩余重置次数不可用",
+        "remainingUnavailable": "无法获取剩余重置次数",
         "remainingUnknown": "重置 —",
         "remainingWithExpiry_other": "还剩 {{value}} 次重置 · {{expiry}}过期",
         "title": "重置 Codex 用量？"
@@ -5820,8 +5848,8 @@
         "inHoursMinutes": "{{hours}} 小时 {{minutes}} 分钟后",
         "inLessThanMinute": "1 分钟内",
         "inMinutes": "{{minutes}} 分钟后",
-        "resetsAt": "{{date}}重置",
-        "resetsRaw": "{{value}}重置",
+        "resetsAt": "将于 {{date}} 重置",
+        "resetsRaw": "重置时间为 {{value}}",
         "resetsRelative": "{{relative}}重置",
         "resetTimePassed": "重置时间已过",
         "resetTimePassedTitle": "重置时间已过"
@@ -5892,12 +5920,6 @@
         "sectionTitle": "聊天"
       },
       "debug": {
-        "capture": {
-          "disabled": "已关闭",
-          "enabled_one": "已对接下来 {{count}} 次运行启用",
-          "enabled_other": "已对接下来 {{count}} 次运行启用",
-          "title": "抓取网络请求内容"
-        },
         "indexedDb": {
           "countExplanation": "计数使用只读事务，不会读取记录内容。",
           "description": "查看本地 IndexedDB 聊天缓存中的记录数量。",
@@ -6189,7 +6211,7 @@
         "computerDescription": "适用于工作区内的所有电脑，包括共享电脑。缩短上限后，现有授权的剩余时间也会受限。",
         "computerLimit": "电脑最长授权时间",
         "computerUpgradeDescription": "统一设置工作区内所有电脑的授权时长上限，包括共享电脑。",
-        "description": "授权、打开终端或远程桌面时，若距上次验证已满 10 分钟，成员需要重新验证身份。",
+        "description": "授权、打开终端或远程桌面时，若距上次验证已满 60 分钟，成员需要重新验证身份。",
         "limitFailed": "无法保存电脑授权时间上限。",
         "noLimit": "不限制",
         "sectionTitle": "安全",

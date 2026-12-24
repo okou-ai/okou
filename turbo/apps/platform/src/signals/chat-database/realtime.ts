@@ -1,4 +1,5 @@
 import { command, computed } from "ccstate";
+import { object, uuid } from "zod";
 
 import { syncActiveChatEvents$ } from "../chat-page/chat-event-signal-registry.ts";
 import {
@@ -12,6 +13,7 @@ import {
   startChatThreadIndicatorsRefresh$,
 } from "../chat-page/chat-thread-indicators.ts";
 import { logger } from "../log.ts";
+import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { syncProjects$ } from "../projects/projects.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import {
@@ -179,6 +181,21 @@ const handleChatDatabaseRealtimeMessage$ = command(
   },
 );
 
+const chatRunFinishedSchema = object({ threadId: uuid() });
+
+const handleChatRunFinished$ = command(
+  async ({ set }, payload: unknown, signal: AbortSignal): Promise<boolean> => {
+    signal.throwIfAborted();
+    const { threadId } = chatRunFinishedSchema.parse(payload);
+    await Promise.all([
+      set(reloadThreadGit$, threadId, signal),
+      set(catchUpChatEventsInDatabase$, [threadId], signal),
+    ]);
+    signal.throwIfAborted();
+    return false;
+  },
+);
+
 const startChatThreadIndicatorsRefreshFromRealtime$ = command(
   ({ set }, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
@@ -285,6 +302,16 @@ export const setupChatDatabaseRealtime$ = command(
         topic: null,
         loopCommand$: handleChatDatabaseRealtimeMessage$,
         includeMessage: true,
+        options: { onError },
+      },
+      signal,
+    );
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "credential",
+        topic: "chatRunFinished",
+        loopCommand$: handleChatRunFinished$,
         options: { onError },
       },
       signal,

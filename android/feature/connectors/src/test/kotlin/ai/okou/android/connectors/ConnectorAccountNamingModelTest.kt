@@ -12,11 +12,7 @@ import androidx.compose.ui.text.TextRange
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private const val NAMING_CUSTOM_HTTP_ID = "77777777-7777-4777-8777-777777777771"
@@ -175,7 +171,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
                 it.target == httpTarget && it.detail.data != null && it.accounts.data != null
             }
 
-            model.openCustomAuthorization(connectionId = null, addingAccount = false)
+            model.openCustomAuthorization(connectionId = null)
             model.customAuthorization.submitValues(mapOf("api_key" to "secret-1"))
             val addedHttp = model.awaitAuthorized()
             assertTrue(addedHttp.action?.addedAccount == true)
@@ -193,7 +189,6 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             // Proactive reconnect on the saved account must not mark addedAccount.
             model.openCustomAuthorization(
                 connectionId = httpAccountId,
-                addingAccount = false,
                 proactiveReconnect = true,
             )
             model.customAuthorization.submitValues(mapOf("api_key" to "secret-2"))
@@ -207,7 +202,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.await {
                 it.target == mcpTarget && it.detail.data != null && it.accounts.data != null
             }
-            model.openCustomAuthorization(connectionId = null, addingAccount = false)
+            model.openCustomAuthorization(connectionId = null)
             model.customAuthorization.startOAuth()
             val addedMcp = model.awaitAuthorized()
             assertTrue(addedMcp.action?.addedAccount == true)

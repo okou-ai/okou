@@ -1,6 +1,8 @@
 package ai.okou.android.auth
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.completeOnExit
+import ai.okou.android.runStep
 import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -34,7 +36,7 @@ class WorkspaceFeatureSwitchesUnitTest {
                 when (reads.incrementAndGet()) {
                     1 -> {
                         gate.await()
-                        setOf("_debug", "markdownHtmlPreview")
+                        setOf("_debug")
                     }
                     else -> setOf("futureFeature")
                 }
@@ -44,11 +46,16 @@ class WorkspaceFeatureSwitchesUnitTest {
             val second = async { switches.read() }
             runCurrent()
             assertEquals(1, reads.get())
+            switches.applyEffective(mapOf("markdownHtmlPreview" to true))
             gate.complete(Unit)
 
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
-            assertEquals(setOf("_debug", "markdownHtmlPreview"), switches.snapshot.value.full)
+            val merged = setOf("_debug", "markdownHtmlPreview")
+            assertEquals(merged, first.await())
+            assertEquals(merged, second.await())
+            assertEquals(merged, switches.snapshot.value.full)
+            assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
+            switches.markDisabled("_debug")
+            assertEquals(false, switches.snapshot.value["_debug"])
 
             assertEquals(setOf("futureFeature"), switches.read())
             assertEquals(2, reads.get())
@@ -58,8 +65,7 @@ class WorkspaceFeatureSwitchesUnitTest {
 
     @Test
     fun cancellingOneWaiterKeepsReadAliveAndCancellingLastWaiterCancelsRead() {
-        val firstStarted = CompletableDeferred<Unit>()
-        val firstGate = CompletableDeferred<Unit>()
+        val firstBarrier = SuspendGate()
         val secondStarted = CompletableDeferred<Unit>()
         val secondCancelled = CompletableDeferred<Unit>()
         val calls = AtomicInteger()
@@ -67,8 +73,7 @@ class WorkspaceFeatureSwitchesUnitTest {
             readEnabled = {
                 when (calls.incrementAndGet()) {
                     1 -> {
-                        firstStarted.complete(Unit)
-                        firstGate.await()
+                        firstBarrier.hold()
                         setOf("_debug")
                     }
                     else -> {
@@ -86,11 +91,10 @@ class WorkspaceFeatureSwitchesUnitTest {
         ) { switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
-            firstStarted.await()
-            first.cancel()
-            runCurrent()
-            assertFalse(firstGate.isCompleted)
-            firstGate.complete(Unit)
+            firstBarrier.started.await()
+            runStep { first.cancel() }
+            assertFalse(firstBarrier.release.isCompleted)
+            firstBarrier.release.complete(Unit)
             assertEquals(setOf("_debug"), second.await())
 
             val sole = launch { switches.read() }
@@ -102,23 +106,19 @@ class WorkspaceFeatureSwitchesUnitTest {
 
     @Test
     fun applyEffectiveAndMarkDisabledBeatOlderInFlightReadAndPreserveUnmentionedKeys() {
-        val entered = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        val thirdEntered = CompletableDeferred<Unit>()
-        val thirdRelease = CompletableDeferred<Unit>()
+        val requestGate = SuspendGate()
+        val thirdGate = SuspendGate()
         val calls = AtomicInteger()
         withSwitchStore(
             readEnabled = {
                 when (calls.incrementAndGet()) {
                     1 -> {
-                        entered.complete(Unit)
-                        release.await()
+                        requestGate.hold()
                         setOf("markdownHtmlPreview", "usageSubscriptionTokens", "futureFeature")
                     }
                     2 -> setOf("markdownHtmlPreview")
                     else -> {
-                        thirdEntered.complete(Unit)
-                        thirdRelease.await()
+                        thirdGate.hold()
                         setOf("markdownHtmlPreview")
                     }
                 }
@@ -129,10 +129,10 @@ class WorkspaceFeatureSwitchesUnitTest {
             assertNull(switches.snapshot.value["markdownHtmlPreview"])
 
             val stale = async { switches.read() }
-            entered.await()
+            requestGate.started.await()
             switches.applyEffective(mapOf("markdownHtmlPreview" to false))
             switches.markDisabled("usageSubscriptionTokens")
-            release.complete(Unit)
+            requestGate.release.complete(Unit)
 
             val resolved = stale.await()
             assertFalse("markdownHtmlPreview" in resolved)
@@ -152,9 +152,9 @@ class WorkspaceFeatureSwitchesUnitTest {
             switches.applyEffective(mapOf("_debug" to true))
             assertEquals(true, switches.snapshot.value["_debug"])
             val later = async { switches.read() }
-            thirdEntered.await()
+            thirdGate.started.await()
             switches.markDisabled("markdownHtmlPreview")
-            thirdRelease.complete(Unit)
+            thirdGate.release.complete(Unit)
             assertEquals(emptySet<String>(), later.await())
             assertEquals(false, switches.snapshot.value["_debug"])
             assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
@@ -163,44 +163,38 @@ class WorkspaceFeatureSwitchesUnitTest {
 
     @Test
     fun supersededCancelledReadCannotOverwriteSnapshotOrStealNewerPendingMutations() {
-        val firstEntered = CompletableDeferred<Unit>()
-        val firstRelease = CompletableDeferred<Unit>()
-        val secondEntered = CompletableDeferred<Unit>()
-        val secondRelease = CompletableDeferred<Unit>()
+        val firstGate = SuspendGate()
+        val secondGate = SuspendGate()
         val calls = AtomicInteger()
         withSwitchStore(
             readEnabled = {
                 when (calls.incrementAndGet()) {
                     1 ->
                         withContext(NonCancellable) {
-                            firstEntered.complete(Unit)
-                            firstRelease.await()
+                            firstGate.hold()
                             setOf("_debug", "markdownHtmlPreview")
                         }
                     else -> {
-                        secondEntered.complete(Unit)
-                        secondRelease.await()
+                        secondGate.hold()
                         setOf("markdownHtmlPreview", "futureFeature")
                     }
                 }
             },
         ) { switches ->
-            completeOnExit(firstRelease, secondRelease) {
+            completeOnExit(firstGate.release, secondGate.release) {
                 val cancelledCaller = launch { switches.read() }
-                firstEntered.await()
-                cancelledCaller.cancel()
-                runCurrent()
+                firstGate.started.await()
+                runStep { cancelledCaller.cancel() }
 
                 val replacement = async { switches.read() }
-                secondEntered.await()
+                secondGate.started.await()
                 switches.markDisabled("markdownHtmlPreview")
-                firstRelease.complete(Unit)
-                runCurrent()
+                runStep { firstGate.release.complete(Unit) }
 
                 assertNull(switches.snapshot.value.full)
                 assertEquals(false, switches.snapshot.value["markdownHtmlPreview"])
 
-                secondRelease.complete(Unit)
+                secondGate.release.complete(Unit)
                 assertEquals(setOf("futureFeature"), replacement.await())
                 assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
             }

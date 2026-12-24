@@ -1,18 +1,25 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.OkouMotion
+import ai.okou.android.OkouHaptic
 import ai.okou.android.R
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -66,6 +73,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -75,8 +83,11 @@ private const val RUN_DEBUG_BASE_URL = "https://debug.okou.ai/runs"
 internal fun runDebugUrl(runId: String): HttpUrl =
     RUN_DEBUG_BASE_URL.toHttpUrl().newBuilder().addPathSegment(runId).build()
 
+// iOS `MessageActionBar`: 16dp glyphs in gray-600, 32dp apart, the first glyph on the reply's text
+// edge.
+private val ReplyActionIconSize = OkouIconSize.inline
 private val ReplyActionStartInset =
-    (IconButtonDefaults.extraSmallContainerSize().width - IconButtonDefaults.extraSmallIconSize) / 2
+    (IconButtonDefaults.extraSmallContainerSize().width - ReplyActionIconSize) / 2
 private val UsageEndPadding = 10.dp
 private val UsageVerticalPadding = ButtonDefaults.ExtraSmallContentPadding.calculateTopPadding()
 private val UsageContentPadding =
@@ -87,7 +98,7 @@ private val UsageContentPadding =
         bottom = UsageVerticalPadding,
     )
 private val UsageSlotWidth = 72.dp
-internal val ReplyActionTopGap = 4.dp
+internal val ReplyActionTopGap = OkouSpace.sm
 private val ReplyActionWrappedRowGap = 4.dp
 
 // 6dp lower inset inside the 32dp Extra Small container plus ~2dp optical glyph margin.
@@ -217,7 +228,7 @@ internal fun ConversationReplyActions(
                 val opacity by
                     animateFloatAsState(
                         if (credits == null) 0f else 1f,
-                        tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                        OkouMotion.press(),
                         label = "reply-credit-usage",
                     )
                 Modifier.graphicsLayer { alpha = opacity }
@@ -225,7 +236,7 @@ internal fun ConversationReplyActions(
         }
     if (!actions.isVisible) return
 
-    val forkFocus = remember { FocusRequester() }
+    val moreFocus = remember { FocusRequester() }
     val shareFocus = remember { FocusRequester() }
     val usageFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<ReplyPanel?>(null) }
@@ -239,7 +250,7 @@ internal fun ConversationReplyActions(
         }
         if (shareOpened || forkOpened || usageOpened) return@LaunchedEffect
         when (returnFocus) {
-            ReplyPanel.Fork -> if (forkTarget != null) forkFocus.requestFocus()
+            ReplyPanel.Fork -> if (forkTarget != null) moreFocus.requestFocus()
             ReplyPanel.Share -> if (shareId != null) shareFocus.requestFocus()
             ReplyPanel.Usage -> if (credits != null) usageFocus.requestFocus()
             null -> Unit
@@ -251,7 +262,7 @@ internal fun ConversationReplyActions(
     // vertical pointer expansion.
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
         FlowRow(
-            Modifier.padding(top = topGap)
+            Modifier.padding(start = ReplyBodyInset, top = topGap)
                 .testTag("conversation_reply_actions")
                 .layout { measurable, constraints ->
                     // Use the timeline's side inset to align the glyph without clipping its
@@ -266,30 +277,25 @@ internal fun ConversationReplyActions(
             verticalArrangement = Arrangement.spacedBy(ReplyActionWrappedRowGap),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            if (debugRun != null) {
-                val context = LocalContext.current
-                val currentDebugRunId by rememberUpdatedState(debugRun)
-                val currentBrowserUnavailable by
-                    rememberUpdatedState(LocalConversationBrowserUnavailable.current)
-                ReplyIconButton(
-                    UiR.drawable.okou_ic_monitoring,
-                    R.string.conversation_view_run_logs,
-                    canInvoke,
-                ) {
-                    if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
-                        currentBrowserUnavailable?.invoke()
-                    }
-                }
-            }
             if (copy != null) {
                 val scope = rememberCoroutineScope()
                 val copyJob = rememberConversationCopyJob()
                 val clipboard = LocalClipboard.current
+                val haptics = rememberOkouHaptics()
                 val imageLabel = stringResource(ArtifactsR.string.artifact_image)
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
+                // As on iOS, a copied reply confirms in place: the glyph is a check for a moment.
+                var copiedAt by remember { mutableStateOf<Long?>(null) }
+                copiedAt?.let { stamp ->
+                    LaunchedEffect(stamp) {
+                        delay(OkouMotion.confirmationMillis.toLong())
+                        copiedAt = null
+                    }
+                }
                 ReplyIconButton(
-                    UiR.drawable.okou_ic_content_copy,
+                    if (copiedAt != null) UiR.drawable.okou_ic_check
+                    else UiR.drawable.okou_ic_content_copy,
                     R.string.conversation_copy_reply,
                     canInvoke,
                 ) {
@@ -311,13 +317,17 @@ internal fun ConversationReplyActions(
                             )
                             return@launch
                         }
-                        clipboard
-                            .copyPlainTextWithFeedback(
+                        val notice =
+                            clipboard.copyPlainTextWithFeedback(
                                 text,
                                 R.string.conversation_reply_copied,
                                 R.string.conversation_reply_copy_failed,
                             )
-                            ?.let(currentOnCopyFeedback)
+                        if (notice?.isError != true) {
+                            copiedAt = System.nanoTime()
+                            haptics(OkouHaptic.Success)
+                        }
+                        notice?.let(currentOnCopyFeedback)
                     }
                 }
             }
@@ -336,24 +346,27 @@ internal fun ConversationReplyActions(
                     if (onShare(shareId) && restore) returnFocus = ReplyPanel.Share
                 }
             }
-            if (forkTarget != null) {
-                ReplyIconButton(
-                    R.drawable.ic_fork_right,
-                    R.string.conversation_fork_here,
+            actions.feedback?.let { ReplyFeedbackButtons(it, active, canInvoke) }
+            if (debugRun != null || forkTarget != null) {
+                ReplyMoreMenu(
+                    debugRun,
                     canInvoke,
-                    Modifier.focusRequester(forkFocus).onFocusChanged {
+                    active,
+                    Modifier.focusRequester(moreFocus).onFocusChanged {
                         if (it.isFocused) focused = ReplyPanel.Fork
                         else if (focused == ReplyPanel.Fork) focused = null
                     },
-                ) {
-                    val restore =
-                        focused == ReplyPanel.Fork && inputMode.inputMode == InputMode.Keyboard
-                    if (onFork(forkTarget) && restore) returnFocus = ReplyPanel.Fork
-                }
+                    onFork =
+                        forkTarget?.let { target ->
+                            {
+                                val keyboard = inputMode.inputMode == InputMode.Keyboard
+                                if (onFork(target) && keyboard) returnFocus = ReplyPanel.Fork
+                            }
+                        },
+                )
             }
-            actions.feedback?.let { ReplyFeedbackButtons(it, active, canInvoke) }
             val usageTextStyle =
-                MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
             if (credits != null) {
                 val label = stringResource(UiR.string.okou_credit_usage)
                 val total = formatRunCredits(credits)
@@ -380,9 +393,10 @@ internal fun ConversationReplyActions(
                                 contentDescription = label
                                 stateDescription = total
                             },
+                    // `coins` and tabular digits, in the same grey as the actions beside them.
                     colors =
                         ButtonDefaults.textButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            contentColor = LocalOkouColors.current.placeholder,
                         ),
                     contentPadding = UsageContentPadding,
                 ) {
@@ -397,7 +411,7 @@ internal fun ConversationReplyActions(
                         Icon(
                             painterResource(R.drawable.ic_paid),
                             null,
-                            Modifier.size(ButtonDefaults.ExtraSmallIconSize),
+                            Modifier.size(ReplyActionIconSize),
                         )
                         Text(total, style = usageTextStyle)
                     }
@@ -412,10 +426,64 @@ internal fun ConversationReplyActions(
                     Modifier.width(if (waiting) UsageSlotWidth else 0.dp)
                         .heightIn(min = ButtonDefaults.ExtraSmallContainerHeight)
                         .padding(vertical = UsageVerticalPadding)
-                        .height(maxOf(ButtonDefaults.ExtraSmallIconSize, lineHeight)),
+                        .height(maxOf(ReplyActionIconSize, lineHeight)),
                 )
             }
         }
+    }
+}
+
+/** The occasional actions of a turn, kept out of the row the reader uses on every reply. */
+@Composable
+private fun ReplyMoreMenu(
+    debugRunId: String?,
+    canInvoke: () -> Boolean,
+    active: Boolean,
+    modifier: Modifier,
+    onFork: (() -> Unit)?,
+) {
+    var open by remember(LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
+    Box {
+        ReplyIconButton(
+            UiR.drawable.okou_ic_more_vert,
+            R.string.conversation_reply_more,
+            canInvoke,
+            modifier,
+        ) {
+            open = true
+        }
+        val context = LocalContext.current
+        val browserUnavailable = LocalConversationBrowserUnavailable.current
+        val items =
+            if (!open || !active) emptyList()
+            else
+                listOfNotNull(
+                    onFork?.let { fork ->
+                        WorkspaceMenuItem(
+                            stringResource(R.string.conversation_fork_here),
+                            R.drawable.ic_fork_right,
+                        ) {
+                            open = false
+                            if (canInvoke()) fork()
+                        }
+                    },
+                    debugRunId?.let { run ->
+                        WorkspaceMenuItem(
+                            stringResource(R.string.conversation_view_run_logs),
+                            UiR.drawable.okou_ic_monitoring,
+                        ) {
+                            open = false
+                            if (canInvoke() && !openWebLink(context, runDebugUrl(run)))
+                                browserUnavailable?.invoke()
+                        }
+                    },
+                )
+        WorkspaceMenu(
+            open,
+            items,
+            close = { open = false },
+            alignment = Alignment.Start,
+        )
     }
 }
 
@@ -431,15 +499,9 @@ private fun ReplyIconButton(
         onClick = { if (canInvoke()) onClick() },
         modifier = modifier.size(IconButtonDefaults.extraSmallContainerSize()),
         colors =
-            IconButtonDefaults.iconButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
+            IconButtonDefaults.iconButtonColors(contentColor = LocalOkouColors.current.placeholder),
     ) {
-        Icon(
-            painterResource(icon),
-            stringResource(label),
-            Modifier.size(IconButtonDefaults.extraSmallIconSize),
-        )
+        Icon(painterResource(icon), stringResource(label), Modifier.size(ReplyActionIconSize))
     }
 }
 

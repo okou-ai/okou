@@ -15,13 +15,13 @@ import {
   presentationSlideCountRequiresPaidPlan,
 } from "../../signals/okou-page/composer-create.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ProBadge } from "./components/model-provider-picker.tsx";
 
 const TRIGGER_CLASS =
-  "h-8 w-auto shrink-0 gap-1 border-transparent bg-transparent px-2 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3";
+  "h-8 w-auto min-w-8 gap-0.5 border-transparent bg-transparent px-1 text-xs composer-wide:gap-1 composer-wide:px-2 @max-[8rem]/task:[&>[data-slot=select-icon]]:hidden text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3";
 
 export function ComposerPresentationOptions({
   signals,
@@ -65,14 +65,14 @@ function PresentationFormatSelect({
             }),
     };
   });
+  const format =
+    selected ??
+    (preference.state === "hasData" ? preference.data : null) ??
+    "html";
   return (
     <Select
       items={items}
-      value={
-        selected ??
-        (preference.state === "hasData" ? preference.data : null) ??
-        "html"
-      }
+      value={format}
       onValueChange={(format) => {
         if (format !== null) {
           detach(selectFormat(format, rootSignal), Reason.DomCallback);
@@ -85,7 +85,10 @@ function PresentationFormatSelect({
         })}
         className={TRIGGER_CLASS}
       >
-        <SelectValue />
+        <SelectValue className="@max-[12rem]/task:sr-only" />
+        <span aria-hidden className="hidden truncate @max-[12rem]/task:block">
+          {format.toUpperCase()}
+        </span>
       </SelectTrigger>
       <SelectContent
         side="top"
@@ -129,7 +132,7 @@ function PresentationSlideCountSelect({
   const { t } = useTranslation();
   const slideCount = useGet(signals.create.presentationSlideCount$);
   const selectSlideCount = useSet(signals.create.selectPresentationSlideCount$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   const freePlan = useLoadable(isFreeBillingPlan$);
   const isFreePlan = freePlan.state === "hasData" && freePlan.data;
@@ -158,7 +161,7 @@ function PresentationSlideCountSelect({
       items={items}
       value={slideCount}
       onValueChange={(value) => {
-        detach(selectSlideCount(value, pageSignal), Reason.DomCallback);
+        detach(selectSlideCount(value, viewSignal), Reason.DomCallback);
       }}
     >
       <SelectTrigger
@@ -168,6 +171,9 @@ function PresentationSlideCountSelect({
         className={TRIGGER_CLASS}
       >
         <SelectValue
+          className={
+            slideCount !== "auto" ? "@max-[10rem]/task:sr-only" : undefined
+          }
           placeholder={t(
             ($) => {
               return $.chat.composer.create.slideCountRange;
@@ -175,6 +181,11 @@ function PresentationSlideCountSelect({
             { range: "8" },
           )}
         />
+        {slideCount !== "auto" && (
+          <span aria-hidden className="hidden truncate @max-[10rem]/task:block">
+            {slideCount?.replace("-", "–") ?? "8"}
+          </span>
+        )}
       </SelectTrigger>
       <SelectContent side="top" align="start">
         {items.map((item) => {

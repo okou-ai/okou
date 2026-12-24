@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="conversation_share_snapshot_hint">Teilt die ausgewählten Nachrichten mit allen Optionen, Anhängen und verlinkten Artefakten als Schnappschuss. Spätere Nachrichten sind ausgeschlossen.</string>
-    <string name="conversation_share_title">Unterhaltung teilen</string>
     <string name="conversation_share_all">Alle auswählen</string>
     <string name="conversation_share_clear">Auswahl aufheben</string>
     <string name="conversation_share_preview">Vorschau</string>
@@ -20,4 +19,6 @@
     <string name="conversation_share_failed">Der Link konnte nicht erstellt werden. Deine Auswahl bleibt erhalten.</string>
     <string name="conversation_share_unconfirmed">Die Linkerstellung konnte nicht bestätigt werden. Wähle „Link erstellen“, um die ursprüngliche Anfrage zu prüfen.</string>
     <string name="conversation_share_access_changed">Der Zugriff wurde geändert. Prüfe, wer diesen Link öffnen kann.</string>
+    <string name="conversation_share_action">Teilen</string>
+    <string name="conversation_share_only_selected">Nur ausgewählte Nachrichten sind enthalten</string>
 </resources>

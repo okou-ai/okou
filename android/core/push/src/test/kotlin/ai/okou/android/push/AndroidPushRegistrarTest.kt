@@ -26,11 +26,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -133,13 +129,11 @@ class AndroidPushRegistrarTest {
             createRegistrar(
                 auth = auth,
                 service = service,
-                installId = "install-1",
                 ensureChannel = { channelCalls++ },
             )
 
         registrar.syncNow()
-        assertEquals(1, service.registered.size)
-        assertEquals(1L, service.registered[0].second.revision)
+        assertEquals(1L, service.registered.single().second.revision)
         assertEquals("token-1", service.registered[0].second.fcmToken)
         assertEquals(PushRegistrationState.Registered("install-1", 1L), registrar.state.value)
         assertEquals(1, channelCalls)
@@ -193,15 +187,13 @@ class AndroidPushRegistrarTest {
         // Enable notifications -> registers at revision 1.
         enabled = true
         registrar.syncNow()
-        assertEquals(1, service.registered.size)
-        assertEquals(1L, service.registered[0].second.revision)
+        assertEquals(1L, service.registered.single().second.revision)
 
         // Revocation still unregisters the existing binding if Play Services is now unavailable.
         enabled = false
         available = false
         registrar.syncNow()
-        assertEquals(1, service.unregistered.size)
-        assertEquals("install-2", service.unregistered[0].second.installationId)
+        assertEquals("install-2", service.unregistered.single().second.installationId)
         assertEquals(2L, service.unregistered[0].second.revision)
         assertEquals(PushRegistrationState.Unavailable, registrar.state.value)
         assertNull(store.read().confirmed)
@@ -272,8 +264,7 @@ class AndroidPushRegistrarTest {
         enabled = false
         service.unregisterAction = { _, _ -> throw ApiFailure.Http(409, "CONFLICT", null, null) }
         registrar.syncNow()
-        assertEquals(1, service.unregistered.size)
-        assertEquals(2L, service.unregistered[0].second.revision)
+        assertEquals(2L, service.unregistered.single().second.revision)
         assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
         assertNull(store.read().attempted)
 
@@ -345,7 +336,7 @@ class AndroidPushRegistrarTest {
         val job = launch { registrar.syncNow() }
         registerStarted.await()
         // Session signs out while POST is in flight.
-        auth.state.value = AuthenticationState(initialized = true, session = null, complete = false)
+        auth.state.value = AuthenticationState(initialized = true)
         releaseRegister.complete(Unit)
         job.join()
 
@@ -373,8 +364,7 @@ class AndroidPushRegistrarTest {
         releasePost.complete(Unit)
         runCurrent()
 
-        assertEquals(1, service.registered.size)
-        assertEquals(1L, service.registered[0].second.revision)
+        assertEquals(1L, service.registered.single().second.revision)
         assertEquals(
             PushRegistrationState.Registered("install-coalesce", 1L),
             registrar.state.value,
@@ -392,8 +382,7 @@ class AndroidPushRegistrarTest {
         runCurrent()
 
         assertEquals(2, service.registered.size)
-        assertEquals(1, service.unregistered.size)
-        assertEquals(3L, service.unregistered[0].second.revision)
+        assertEquals(3L, service.unregistered.single().second.revision)
         assertEquals(PushRegistrationState.PermissionDenied, registrar.state.value)
     }
 

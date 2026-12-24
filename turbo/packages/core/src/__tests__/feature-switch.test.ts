@@ -28,10 +28,13 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ProjectGitStatus,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
+    FeatureSwitchKey.ChatReplyModelAvatar,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
@@ -55,10 +58,8 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    FeatureSwitchKey.SessionRestore,
-    FeatureSwitchKey.ChatReplyModelAvatar,
-  ])("keeps %s opt-in even for staff", (key) => {
+  it("keeps SessionRestore opt-in even for staff", () => {
+    const key = FeatureSwitchKey.SessionRestore;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
     expect(isFeatureEnabled(key, {})).toBe(false);
@@ -296,6 +297,12 @@ describe("getFeatureSwitchMetadata", () => {
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
+      "beta",
+    );
+    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+      "beta",
+    );
+    expect(metadata[FeatureSwitchKey.ChatReplyModelAvatar].rolloutStage).toBe(
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");

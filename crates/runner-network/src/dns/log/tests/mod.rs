@@ -1,6 +1,9 @@
 use super::*;
 
-use crate::network_log_drain::{NetworkLogDrainContext, NetworkLogDrainProducer};
+use crate::network_log_drain::{
+    NetworkLogDrainContext, NetworkLogDrainCoordinator, NetworkLogDrainProducer,
+};
+use crate::network_log_manager::DnsReadinessCounts;
 use runner_types::ids::RunId;
 use tokio::io::AsyncWriteExt;
 
@@ -20,158 +23,86 @@ fn assert_result_event(entry: &DnsLogEntry<'_>, expected_kind: &str, expected_re
     }
 }
 
-fn readiness_log_row(host: &str, event: &str) -> String {
-    serde_json::json!({
-        "type": "dns",
-        "host": host,
-        "dns_event": event,
-    })
-    .to_string()
-}
-
 #[tokio::test]
-async fn readiness_log_inspection_counts_only_current_attempt_queries_and_results() {
+async fn readiness_counts_cover_one_attempt_through_the_drain_even_if_writes_fail() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("network.jsonl");
-    let old_row = readiness_log_row(DNS_READINESS_HOSTNAME, "query");
-    tokio::fs::write(&path, format!("{old_row}\n"))
-        .await
-        .unwrap();
-    let start_offset = tokio::fs::metadata(&path).await.unwrap().len();
-    let mut file = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    let current_rows = [
-        readiness_log_row("unrelated.example", "query"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "query"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "cached"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "reply"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "forwarded"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "query"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "config"),
-    ]
-    .join("\n");
-    file.write_all(format!("{current_rows}\n").as_bytes())
-        .await
-        .unwrap();
-    file.flush().await.unwrap();
-
-    let observation = inspect_readiness_log_segment(&path, start_offset).await;
-
-    assert_eq!(observation.query_count, 2);
-    assert_eq!(observation.result_count, 3);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
-}
-
-#[tokio::test]
-async fn readiness_log_inspection_ignores_previous_attempt_rows() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("network.jsonl");
-    let old_rows = [
-        readiness_log_row(DNS_READINESS_HOSTNAME, "query"),
-        readiness_log_row(DNS_READINESS_HOSTNAME, "config"),
-    ]
-    .join("\n");
-    tokio::fs::write(&path, format!("{old_rows}\n"))
-        .await
-        .unwrap();
-    let start_offset = tokio::fs::metadata(&path).await.unwrap().len();
-    let mut file = tokio::fs::OpenOptions::new()
-        .append(true)
-        .open(&path)
-        .await
-        .unwrap();
-    file.write_all(b"{}\n").await.unwrap();
-    file.flush().await.unwrap();
-
-    let observation = inspect_readiness_log_segment(&path, start_offset).await;
-
-    assert_eq!(observation.query_count, 0);
-    assert_eq!(observation.result_count, 0);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
-}
-
-#[tokio::test]
-async fn readiness_log_inspection_ignores_unrelated_hostname_rows() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("network.jsonl");
-    let rows = [
-        readiness_log_row("unrelated.example", "query"),
-        readiness_log_row("unrelated.example", "config"),
-    ]
-    .join("\n");
-    tokio::fs::write(&path, format!("{rows}\n")).await.unwrap();
-
-    let observation = inspect_readiness_log_segment(&path, 0).await;
-
-    assert_eq!(observation.query_count, 0);
-    assert_eq!(observation.result_count, 0);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
-}
-
-#[tokio::test]
-async fn readiness_log_inspection_ignores_non_dns_rows() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("network.jsonl");
-    let rows = ["query", "config"].map(|event| {
-        serde_json::json!({
-            "type": "http",
-            "host": DNS_READINESS_HOSTNAME,
-            "dns_event": event,
+    let manager = NetworkLogManager::new();
+    let ip = "10.200.0.2";
+    let query = format!("42 {ip}/54321 query[A] {DNS_READINESS_HOSTNAME} from {ip}");
+    // A directory cannot receive JSONL appends.
+    let session = manager.register_source_ip(ip, dir.path().into()).await;
+    handle_dns_line(&manager, &query).await;
+    session.begin_dns_readiness();
+    handle_dns_line(&manager, &query).await;
+    handle_dns_line(
+        &manager,
+        "43 10.200.0.2/123 query[A] other.test from 10.200.0.2",
+    )
+    .await;
+    handle_dns_line(&manager, &query.replace(ip, "10.200.0.3")).await;
+    let (producer, mut requests) = NetworkLogDrainProducer::channel("dns");
+    let drain = NetworkLogDrainCoordinator::new(vec![producer]);
+    let (observation, ()) =
+        tokio::join!(session.close_for_upload(RunId::new_v4(), &drain), async {
+            let request = requests.recv().await.unwrap();
+            for kind in ["reply", "cached", "config"] {
+                handle_dns_line(
+                    &manager,
+                    &format!("42 {ip}/54321 {kind} {DNS_READINESS_HOSTNAME} is 192.0.2.1"),
+                )
+                .await;
+            }
+            request.ack();
+        });
+    assert!(observation.writer_failed());
+    assert_eq!(observation.dns_readiness_status(), "complete");
+    assert_eq!(
+        observation.dns_readiness,
+        Some(DnsReadinessCounts {
+            query_count: 1,
+            result_count: 3
         })
-        .to_string()
+    );
+
+    let retry = manager.register_source_ip(ip, dir.path().into()).await;
+    retry.begin_dns_readiness();
+    let (observation, ()) = tokio::join!(retry.close_for_upload(RunId::new_v4(), &drain), async {
+        requests.recv().await.unwrap().ack();
     });
-    tokio::fs::write(&path, format!("{}\n", rows.join("\n")))
-        .await
-        .unwrap();
-
-    let observation = inspect_readiness_log_segment(&path, 0).await;
-
-    assert_eq!(observation.query_count, 0);
-    assert_eq!(observation.result_count, 0);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
+    assert_eq!(observation.dns_readiness_status(), "complete");
+    assert_eq!(
+        observation.dns_readiness,
+        Some(DnsReadinessCounts::default())
+    );
 }
 
 #[tokio::test]
-async fn readiness_log_inspection_reports_missing_file_as_complete() {
+async fn readiness_keeps_partial_counts_and_rejects_stale_sessions() {
     let dir = tempfile::tempdir().unwrap();
-    let observation = inspect_readiness_log_segment(&dir.path().join("missing.jsonl"), 0).await;
-
-    assert_eq!(observation.query_count, 0);
-    assert_eq!(observation.result_count, 0);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::Complete);
-}
-
-#[tokio::test]
-async fn readiness_log_inspection_reports_invalid_offset() {
-    let dir = tempfile::tempdir().unwrap();
+    let manager = NetworkLogManager::new();
+    let ip = "10.200.0.2";
     let path = dir.path().join("network.jsonl");
-    tokio::fs::write(&path, b"{}\n").await.unwrap();
-
-    let observation = inspect_readiness_log_segment(&path, 4).await;
-
-    assert_eq!(observation.query_count, 0);
-    assert_eq!(observation.result_count, 0);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::InvalidOffset);
-}
-
-#[tokio::test]
-async fn readiness_log_inspection_bounds_large_attempt_segment() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("network.jsonl");
-    let query = readiness_log_row(DNS_READINESS_HOSTNAME, "query");
-    let padding_len = usize::try_from(DNS_READINESS_LOG_SCAN_MAX_BYTES).unwrap() + 1;
-    let mut content = format!("{query}\n").into_bytes();
-    content.extend(std::iter::repeat_n(b' ', padding_len));
-    tokio::fs::write(&path, content).await.unwrap();
-
-    let observation = inspect_readiness_log_segment(&path, 0).await;
-
-    assert_eq!(observation.query_count, 1);
-    assert_eq!(observation.result_count, 0);
-    assert_eq!(observation.status, DnsReadinessLogScanStatus::Truncated);
+    let stale = manager.register_source_ip(ip, path.clone()).await;
+    let current = manager.register_source_ip(ip, path).await;
+    current.begin_dns_readiness();
+    handle_dns_line(
+        &manager,
+        &format!("42 {ip}/54321 query[A] {DNS_READINESS_HOSTNAME} from {ip}"),
+    )
+    .await;
+    stale.begin_dns_readiness();
+    let (producer, mut requests) = NetworkLogDrainProducer::channel("dns");
+    let drain = NetworkLogDrainCoordinator::new(vec![producer]);
+    let observation = stale.close_for_upload(RunId::new_v4(), &drain).await;
+    assert_eq!(observation.dns_readiness_status(), "unavailable");
+    assert!(observation.dns_readiness.is_none());
+    let (observation, ()) =
+        tokio::join!(current.close_for_upload(RunId::new_v4(), &drain), async {
+            drop(requests.recv().await.unwrap());
+        });
+    assert_eq!(observation.drain_status("dns"), "ack_dropped");
+    assert_eq!(observation.dns_readiness_status(), "partial");
+    assert_eq!(observation.dns_readiness.unwrap().query_count, 1);
 }
 
 #[test]

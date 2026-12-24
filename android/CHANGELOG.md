@@ -1,5 +1,111 @@
 # Changelog
 
+## [0.209.0](https://github.com/okou-ai/okou/compare/android-v0.208.0...android-v0.209.0) (2026-12-24)
+
+
+### Features
+
+* **android:** mention workspace files and folders in project chats ([#59075](https://github.com/okou-ai/okou/issues/59075)) ([b1372aa](https://github.com/okou-ai/okou/commit/b1372aaa9289a4760b4ba85c41ff1d970696cd4c))
+* **android:** open bound references and links in user messages ([#59078](https://github.com/okou-ai/okou/issues/59078)) ([97855db](https://github.com/okou-ai/okou/commit/97855db6ada1aca5ced9634b8355ea9de00ca56a))
+* **android:** show reply thumbnails below the preview ([#59082](https://github.com/okou-ai/okou/issues/59082)) ([1dcc1c8](https://github.com/okou-ai/okou/commit/1dcc1c86615f64e95ebcfa065430cb0a04304d2e))
+* **android:** unify app updates for google play and website installs ([#58995](https://github.com/okou-ai/okou/issues/58995)) ([d7ac819](https://github.com/okou-ai/okou/commit/d7ac819203eb3e697d22397fdcc02b821e313747))
+
+
+### Performance Improvements
+
+* **android:** reuse conversation day labels while streaming replies ([#59128](https://github.com/okou-ai/okou/issues/59128)) ([348c264](https://github.com/okou-ai/okou/commit/348c264c95779ef2c302bd53d7df656644d97c1f))
+
+## [0.208.0](https://github.com/okou-ai/okou/compare/android-v0.207.0...android-v0.208.0) (2026-12-24)
+
+
+### Features
+
+* **android:** enable timed run debug logs in developer options ([#59022](https://github.com/okou-ai/okou/issues/59022)) ([3d3d423](https://github.com/okou-ai/okou/commit/3d3d4237afa91c3a2f909ead95afdeb7c752a5bb))
+
+## [0.207.0](https://github.com/okou-ai/okou/compare/android-v0.206.0...android-v0.207.0) (2026-12-23)
+
+
+### Features
+
+* **android:** align the app with the ios design and add a design system ([#58782](https://github.com/okou-ai/okou/issues/58782)) ([a5b7def](https://github.com/okou-ai/okou/commit/a5b7deff5427ea97b27c61f621973027ebc2525e))
+* **android:** review and approve gmail workflow triggers in chat ([#59024](https://github.com/okou-ai/okou/issues/59024)) ([7c5aeca](https://github.com/okou-ai/okou/commit/7c5aecaf06830ba3484ad91e537a39251f9c7fe6))
+
+
+### Bug Fixes
+
+* **android:** count draft reference names and paths in unicode code points ([#59058](https://github.com/okou-ai/okou/issues/59058)) ([032b8b0](https://github.com/okou-ai/okou/commit/032b8b0144176d9fe04be79b6261b14e399d72d4))
+* **android:** finish artifact paging and report only the final refresh failure ([#59048](https://github.com/okou-ai/okou/issues/59048)) ([077a34d](https://github.com/okou-ai/okou/commit/077a34dce633d9ea0251f574b0e0b6d15fc8e6a5))
+* **android:** keep reply galleries stable while media loads and streams ([#59026](https://github.com/okou-ai/okou/issues/59026)) ([2237dcc](https://github.com/okou-ai/okou/commit/2237dcc6db4474489faf4a14d7dad21c49f8f741))
+* **android:** protect annotated images and run-only attachments ([#58953](https://github.com/okou-ai/okou/issues/58953)) ([4074b5c](https://github.com/okou-ai/okou/commit/4074b5c98680c8d161f0d3480149ed3638afbcc9))
+* **android:** refresh the active draft on foreground reconnect ([#59046](https://github.com/okou-ai/okou/issues/59046)) ([8f42cf1](https://github.com/okou-ai/okou/commit/8f42cf1dd0180272cd1300c7cb1ab28a063fc2f4))
+
+
+### Refactoring
+
+* **android:** own selected conversation history in the workspace ([#59052](https://github.com/okou-ai/okou/issues/59052)) ([ffc93d1](https://github.com/okou-ai/okou/commit/ffc93d104113741a408d9df4c291ca9876c43159))
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+
+
+### Performance Improvements
+
+* **android:** use parallel gc for release and play ci builds ([#59057](https://github.com/okou-ai/okou/issues/59057)) ([56e2e98](https://github.com/okou-ai/okou/commit/56e2e98394aca8a5fd1d9e41a71e63a6ef89de74))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.206.0](https://github.com/okou-ai/okou/compare/android-v0.205.0...android-v0.206.0) (2026-12-23)
+
+
+### Features
+
+* **android:** choose and display visualization preferences in chat ([#58950](https://github.com/okou-ai/okou/issues/58950)) ([48927f6](https://github.com/okou-ai/okou/commit/48927f6eff6dce802dec1950e8364746c6b56fee))
+* **android:** show inline reference types across the composer and user messages ([#58954](https://github.com/okou-ai/okou/issues/58954)) ([52a7066](https://github.com/okou-ai/okou/commit/52a7066839c6f6531a62f7ae7b3722e5507cca30))
+
+
+### Bug Fixes
+
+* **android:** check the current input mode when restoring action focus ([#59042](https://github.com/okou-ai/okou/issues/59042)) ([c0899dd](https://github.com/okou-ai/okou/commit/c0899dd59421e0fe037f277ef40a63cd16bf59d9))
+* **android:** detect saved-state calls in kotlin string templates ([#59040](https://github.com/okou-ai/okou/issues/59040)) ([70fe5df](https://github.com/okou-ai/okou/commit/70fe5df3e217241481e08446e7bdbb0ecc7f3840))
+* **android:** preserve loaded credit usage and reading position on refresh ([#59049](https://github.com/okou-ai/okou/issues/59049)) ([5a4ed2b](https://github.com/okou-ai/okou/commit/5a4ed2bae576826aed4d52729e16a083f55053f8))
+* **android:** refresh open computer approval cards when grants expire ([#59044](https://github.com/okou-ai/okou/issues/59044)) ([21ac0cb](https://github.com/okou-ai/okou/commit/21ac0cbdea07acd745f0d059f575e261174c04ff))
+* **android:** render static html in conversation share previews ([#59023](https://github.com/okou-ai/okou/issues/59023)) ([cc3c8fb](https://github.com/okou-ai/okou/commit/cc3c8fb183d345235e536ab78776f7d9e9b4ccb4))
+* **android:** show readable html previews in workspace search ([#59025](https://github.com/okou-ai/okou/issues/59025)) ([7a19824](https://github.com/okou-ai/okou/commit/7a19824002b4c16d9ebc456fb3c3c2efbf7c1e85))
+* **android:** update gmail attachment cards when another device approves ([#59021](https://github.com/okou-ai/okou/issues/59021)) ([7572280](https://github.com/okou-ai/okou/commit/7572280a378907816ebae57358de1dcdbcae69a8))
+
+
+### Refactoring
+
+* **android:** share computer policy mapping between the directory and approvals ([#59043](https://github.com/okou-ai/okou/issues/59043)) ([15ce009](https://github.com/okou-ai/okou/commit/15ce009d3d35cf5b7d347cc63fbe27ee10dabbdd))
+* **android:** share tab sizing and keyboard navigation for workflows and credit usage ([#59045](https://github.com/okou-ai/okou/issues/59045)) ([3bece9a](https://github.com/okou-ai/okou/commit/3bece9a0db72ec8268a101c0364636a9e590862e))
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+
+### Performance Improvements
+
+* **android:** reuse gradle initialization outputs in the r2 dependency cache ([#59018](https://github.com/okou-ai/okou/issues/59018)) ([6eac108](https://github.com/okou-ai/okou/commit/6eac108c70bf3cfcb0abbcb104f72aab20abf4fe))
+
+## [0.205.0](https://github.com/okou-ai/okou/compare/android-v0.204.0...android-v0.205.0) (2026-12-23)
+
+
+### Features
+
+* **android:** import desktop skills into the workflow catalog ([#58993](https://github.com/okou-ai/okou/issues/58993)) ([5fab1da](https://github.com/okou-ai/okou/commit/5fab1dad862ceaa5dd7a010ed1fc690cd845a014))
+
+
+### Bug Fixes
+
+* **android:** show notification switch failures in the active pane ([#58908](https://github.com/okou-ai/okou/issues/58908)) ([d787f1b](https://github.com/okou-ai/okou/commit/d787f1b147a17536408dfc1235dbf951b1ec3a59))
+
+
+### Refactoring
+
+* **chat:** remove composer image annotation ([#58964](https://github.com/okou-ai/okou/issues/58964)) ([1f729c5](https://github.com/okou-ai/okou/commit/1f729c59278a9bb25692cf4e91a583c41b36e720))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.204.0](https://github.com/okou-ai/okou/compare/android-v0.203.1...android-v0.204.0) (2026-12-23)
 
 

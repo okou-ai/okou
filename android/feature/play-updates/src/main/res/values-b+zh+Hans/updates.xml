@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_store">打开 Google Play</string>
+    <string name="play_update_restart">安装并重启</string>
+    <string name="play_update_waiting">正在等待 Google Play…</string>
+    <string name="play_update_manage_storage">清理存储空间</string>
+    <string name="play_update_storage">存储空间不足，无法更新。</string>
+    <string name="play_update_install_failed">Google Play 未能安装更新。</string>
+    <string name="play_update_storage_unavailable">无法打开存储设置。</string>
+    <string name="play_update_available">Google Play 有新版本</string>
+    <string name="play_update_store_required">请前往 Google Play 查看更新。</string>
+</resources>

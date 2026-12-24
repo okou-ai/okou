@@ -3,7 +3,6 @@
     <string name="artifact_scope_reply_content">回复内容</string>
     <string name="artifact_scope_message_attachments">消息附件</string>
     <string name="artifact_scope_unsent_images">待发送图片</string>
-    <string name="artifact_search">搜索成果</string>
     <string name="artifact_return_preview">返回成果预览</string>
     <string name="chat_resources_wechat">微信</string>
     <string name="chat_resources_feishu">飞书</string>

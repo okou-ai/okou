@@ -443,16 +443,6 @@ pub mod webhooks {
             };
         }
 
-        /// Generated route bindings under `webhooks::run::session_output`.
-        pub mod session_output {
-            /// Publish transient session output from sandbox.
-            /// Route contract: `POST /api/webhooks/run/session-output`.
-            pub const SEND: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/webhooks/run/session-output",
-            };
-        }
-
         /// Generated route bindings under `webhooks::run::storages`.
         pub mod storages {
             /// Generated route bindings under `webhooks::run::storages::commit`.

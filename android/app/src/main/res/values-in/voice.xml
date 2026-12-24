@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">Rekam suara</string>
     <string name="voice_message">Pesan suara</string>
-    <string name="voice_short">Suara</string>
-    <string name="voice_loading">Memuat</string>
-    <string name="voice_clip_position">%1$d / %2$d</string>
+    <string name="voice_loading">Memuat rekaman suara</string>
     <string name="voice_recording">Merekam</string>
     <string name="voice_time">%1$02d / %2$d dtk</string>
-    <string name="voice_seconds">%1$02d dtk</string>
     <string name="voice_text">Ke teks</string>
     <string name="voice_release_draft">Lepaskan untuk menyimpan draf</string>
     <string name="voice_release_text">Lepaskan untuk menyalin</string>
     <string name="voice_release_send">Lepaskan untuk mengirim</string>
-    <string name="voice_stop">Berhenti dan simpan draf suara</string>
-    <string name="voice_play">Putar pesan suara</string>
-    <string name="voice_pause">Jeda pesan suara</string>
+    <string name="voice_play">Putar rekaman suara</string>
+    <string name="voice_pause">Jeda rekaman suara</string>
     <string name="voice_delete">Hapus draf suara</string>
     <string name="voice_clip">Klip %1$d dari %2$d</string>
-    <string name="voice_converting">Menyalin suara…</string>
-    <string name="voice_dismiss">Tutup</string>
+    <string name="voice_converting">Menyiapkan teks…</string>
     <string name="voice_permission">Izinkan akses mikrofon untuk merekam.</string>
     <string name="voice_hold_again">Tekan dan tahan mikrofon lagi.</string>
     <string name="voice_record_failed">Gagal merekam. Coba lagi.</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">Suara tidak terdeteksi.</string>
     <string name="dictation_failed">Gagal menyalin.</string>
     <string name="dictation_changed">Teks berubah.</string>
+    <string name="voice_discard">Buang rekaman</string>
+    <string name="voice_send_recording">Kirim rekaman</string>
+    <string name="voice_transcribe">Transkripsikan rekaman</string>
+    <string name="voice_uploading">Mengunggah rekaman…</string>
+    <string name="voice_retry">Coba lagi rekaman suara</string>
 </resources>

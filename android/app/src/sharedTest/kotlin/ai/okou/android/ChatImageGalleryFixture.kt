@@ -71,12 +71,7 @@ internal class ChatImageGalleryFixture(
                         """
                                 .trimIndent(),
                     ),
-                    historyEventWire(
-                        id = "51475000-0000-4000-8000-000000000005",
-                        seq = 2,
-                        type = "run.completed",
-                        payload = "null",
-                    ),
+                    completedEventWire("51475000-0000-4000-8000-000000000005", 2),
                 ),
             )
         }

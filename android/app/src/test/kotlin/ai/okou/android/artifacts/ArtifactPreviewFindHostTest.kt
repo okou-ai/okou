@@ -6,13 +6,16 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.assertMissing
+import ai.okou.android.assertReadOnlyGrant
 import ai.okou.android.bounds
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.ModalLocalFileViewerDialog
 import ai.okou.android.clipboardManager
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.displayedBounds
 import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.inTag
 import ai.okou.android.releaseLatches
 import ai.okou.android.runWithManualClock
 import ai.okou.android.setOkouContent
@@ -30,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -66,14 +68,13 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         temporary.newFile(name).apply { writeBytes(bytes) }
 
     protected fun openEntry(name: String) {
-        waitText(name)
-        text(name).performClick()
+        awaitLabel(name, 5_000).performClick()
     }
 
     protected fun toolbarMore() =
         node(
             hasContentDescription(str(UiR.string.chat_more_actions)) and
-                hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
+                inTag("artifact_image_toolbar"),
         )
 
     protected fun localItem(
@@ -99,18 +100,10 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         interactive: Boolean = true,
     ) = compose.setOkouContent {
         val viewer: @Composable () -> Unit = {
-            LocalFileViewer(
-                items = items,
-                wide = false,
-                onBack = {},
-                scopeTitle = scopeTitle,
-            )
+            LocalFileViewer(items = items, wide = false, onBack = {}, scopeTitle = scopeTitle)
         }
         if (interactive) {
-            CompositionLocalProvider(
-                LocalDestinationInteractive provides true,
-                content = viewer,
-            )
+            CompositionLocalProvider(LocalDestinationInteractive provides true, content = viewer)
         } else {
             viewer()
         }
@@ -147,12 +140,7 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         if (expectedType != null) assertEquals(expectedType, view.type)
         if (expectedLabel != null) assertEquals(expectedLabel, view.clipData?.description?.label)
         if (expectedBytes != null) {
-            assertEquals(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                view.flags and
-                    (Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-            )
+            assertReadOnlyGrant(view)
             val uri = checkNotNull(view.data)
             assertEquals("content", uri.scheme)
             assertEquals(
@@ -237,13 +225,11 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         return popupItem(label)
     }
 
-    private fun popupItem(label: String) =
-        node(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText(label))
+    private fun popupItem(label: String) = node(inTag("workspace_popup") and hasText(label))
 
     private fun openFindAndSearch(query: String) {
         openPopupItem("Find").performClick()
-        waitTag("artifact_find_input", 5_000)
-        tag("artifact_find_input").performTextInput(query)
+        awaitTagNode("artifact_find_input", 5_000).performTextInput(query)
     }
 
     private fun pressBack() = compose.runOnUiThread {
@@ -299,7 +285,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     private fun openArchiveMenu() {
         toolbarMore().performClick()
         waitText(str(MediaR.string.artifact_save))
-        text(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
+        desc(str(MediaR.string.artifact_share_file)).assertExists()
     }
 
     private fun assertArchiveExportWithoutOpen() {
@@ -323,22 +309,19 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 localItem("md-1", LocalFilePreviewKind.Document, mdFile, "text/markdown"),
             ),
         )
-
         waitTag("artifact_plain_text_source", 5_000)
-        val findBounds = openPopupItem("Find").assertIsDisplayed().bounds()
-        val saveBounds = popupItem("Save file").assertIsDisplayed().bounds()
+        val findBounds = openPopupItem("Find").displayedBounds()
+        val saveBounds = popupItem("Save file").displayedBounds()
         val copy = text("Copy content")
-        val copyBounds = copy.assertIsDisplayed().bounds()
+        val copyBounds = copy.displayedBounds()
         assertTrue(findBounds.top < copyBounds.top && copyBounds.top < saveBounds.top)
         copy.performClick()
         compose.waitUntil(5_000) { clipboardText() == "INFO ready\nERROR boom" }
-
         // The Markdown page gets a fresh Find action after switching from the log.
         openPopupItem("Find").performClick()
         waitTag("artifact_find_bar", 5_000)
         desc("Close find").performClick()
         waitTag("artifact_image_toolbar", 5_000)
-
         tag("image_viewer_pager").performTouchInput { swipeLeft() }
         waitText("Heading")
         val find = openPopupItem("Find")
@@ -365,15 +348,14 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         compose.waitUntil(5_000) { clipboardText() == "complete line" }
         compose.runOnIdle { allowed = false }
         openPopupItem("Find").assertIsDisplayed()
-        assertMissing(text("Copy preview"), text("Copy content"))
+        assertMissing("Copy preview", "Copy content")
     }
 
     @Test
     fun markdownArchiveEntryFindSearchesItsOwnDocument() {
         val zip = writeFile("docs.zip", textZip("Guide.md" to "# Steps\n\n- Step one\n- Step two"))
         mountAttachments(localItem("docs", LocalFilePreviewKind.Zip, zip, "application/zip"))
-        waitTag("artifact_zip_entry_0", 5_000)
-        tag("artifact_zip_entry_0").performClick()
+        awaitTagNode("artifact_zip_entry_0", 5_000).performClick()
         waitText("Steps")
         openPopupItem("Copy content").performClick()
         compose.waitUntil(5_000) { clipboardText() == "# Steps\n\n- Step one\n- Step two" }
@@ -381,7 +363,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitText("1 / 3")
         pressBack()
         waitTag("artifact_image_toolbar", 5_000)
-        text("Steps").assertIsDisplayed()
+        assertDisplayed("Steps")
     }
 
     @Test
@@ -396,19 +378,16 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 ),
             )
         mountAttachments(localItem("zip-1", LocalFilePreviewKind.Zip, zipFile, "application/zip"))
-
         waitTag("artifact_zip_entry_1", 5_000)
         // Filter parent archive to "auth" -> only src/auth/Token.kt remains.
         openFindAndSearch("auth")
         waitText("1 / 3")
         tag("artifact_zip_entry_0").assertDoesNotExist()
         tag("artifact_zip_entry_1").assertIsDisplayed().performClick()
-
         // Inside ZipEntrySequenceScreen, open independent Find on Token.kt.
         waitTag("artifact_code_preview", 5_000)
         openFindAndSearch("token")
         waitText("1 / 3")
-
         // First Back closes child entry Find; second Back returns to parent archive with filter
         // intact.
         pressBack()
@@ -436,11 +415,9 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 localItem("txt-2", LocalFilePreviewKind.Document, file2, "text/plain"),
             ),
         )
-
         waitTag("artifact_plain_text_source", 5_000)
         openFindAndSearch("needle")
         waitText("1 / 2")
-
         tag("image_viewer_pager").performTouchInput { swipeLeft() }
         waitTag("artifact_image_toolbar", 5_000)
         tag("artifact_find_bar").assertDoesNotExist()
@@ -460,7 +437,6 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 LocalFileViewer(item = item, wide = false, onBack = {}, scopeTitle = "Attachments")
             }
         }
-
         waitTag("artifact_pdf_surface", 5_000)
         openPopupItem("Find").assertDoesNotExist()
     }
@@ -480,11 +456,9 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 )
             LocalFileViewer(item = item, wide = false, onBack = {}, scopeTitle = "Attachments")
         }
-
         waitTag("artifact_plain_text_source", 5_000)
         openFindAndSearch("alpha")
         waitText("1 / 2")
-
         compose.runOnIdle { fileState = LocalFileState.Unavailable }
         waitTag("artifact_image_toolbar", 5_000)
         assertMissing(tag("artifact_find_bar"), desc("More actions"))
@@ -513,23 +487,19 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 }
             }
         }
-
         waitTag("artifact_plain_text_source", 5_000)
         openPopupItem("Find").performClick()
         waitTag("artifact_find_bar", 5_000)
-
         fun pressModalBack() = compose.runOnIdle {
             (ShadowDialog.getLatestDialog() as ComponentDialog)
                 .onBackPressedDispatcher
                 .onBackPressed()
         }
-
         // First System Back on the modal Dialog closes Find without dismissing the modal.
         pressModalBack()
         waitTag("artifact_image_toolbar", 5_000)
         tag("artifact_find_bar").assertDoesNotExist()
         assertEquals(0, modalDismissed)
-
         // Second System Back dismisses the modal Dialog.
         pressModalBack()
         compose.waitUntil(5_000) { modalDismissed == 1 }
@@ -540,13 +510,9 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         val innerZip = buildZipBytes("hello.txt" to "Inside ZIP inside TarGz".toByteArray())
         val outerTarGz =
             buildTarGzBytes(
-                listOf(
-                    "./README.md" to "# Outer".toByteArray(),
-                    "./nested/inner.zip" to innerZip,
-                ),
+                listOf("./README.md" to "# Outer".toByteArray(), "./nested/inner.zip" to innerZip),
             )
         val tarGzId = "20000000-2000-4000-8000-000000000001"
-
         withRemoteTarPreview(
             id = tarGzId,
             fileId = "file-tgz-ui",
@@ -558,7 +524,6 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             waitMainIdle(5_000) {
                 model.observePreview(tarGzId).value?.content is ArtifactContent.Zip
             }
-
             waitTag("artifact_zip_summary", 5_000)
             compose
                 .onAllNodesWithText(str(ArtifactsR.string.artifact_zip), substring = true)
@@ -566,10 +531,8 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 .assertIsDisplayed()
             tag("artifact_zip_dir_nested").assertIsDisplayed()
             text("inner.zip").performClick()
-
             openEntry("hello.txt")
             waitText("Inside ZIP inside TarGz")
-
             val backToArchive = str(ArtifactsR.string.artifact_zip_back)
             desc(backToArchive).performClick()
             waitText("hello.txt")
@@ -584,9 +547,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             buildTarGzBytes(listOf("./src/leaf.txt" to "Inside TarGz inside ZIP".toByteArray()))
         val outerZipFile =
             writeFile("outer.zip", buildZipBytes("bundles/nested.tar.gz" to innerTarGz))
-
         showLocalArchive("local-outer-zip", "outer.zip", "application/zip", outerZipFile)
-
         waitTag("artifact_zip_dir_bundles", 5_000)
         text("nested.tar.gz").performClick()
         waitTag("artifact_zip_dir_src", 5_000)
@@ -637,7 +598,6 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             text(openWith).performClick()
             waitText(str(MediaR.string.artifact_open_denied))
             assertNull(shadowOf(compose.activity).nextStartedActivity)
-
             download.set(safe)
             openArchiveMenu()
             text(openWith).performClick()
@@ -678,14 +638,12 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         val previewLabel = Formatter.formatShortFileSize(compose.activity, MAX_ZIP_TEXT_BYTES)
         val totalLabel =
             Formatter.formatShortFileSize(compose.activity, oversizedPayload.size.toLong())
-
         showLocalArchive(
             "local-oversized-targz",
             "oversized-log.tar.gz",
             "application/gzip",
             tarGzFile,
         )
-
         openEntry("app.log")
         waitTag("artifact_text_truncation_notice", 5_000)
         text(
@@ -696,7 +654,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 ),
             )
             .assertIsDisplayed()
-        text("targz-log-header-line", substring = true).assertIsDisplayed()
+        partialText("targz-log-header-line").assertIsDisplayed()
     }
 
     @Test
@@ -705,12 +663,10 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         val oversizedPayload =
             (header + "g".repeat(MAX_ZIP_TEXT_BYTES.toInt() + 12_000)).encodeToByteArray()
         val standaloneFile = writeFile("opaque-mail-temp.tmp", gzipBytes(oversizedPayload))
-
         showLocalArchive("local-standalone-gz", "server.log.gz", "application/gzip", standaloneFile)
-
         openEntry("server.log")
         waitTag("artifact_text_truncation_notice", 5_000)
-        text("standalone-gzip-header", substring = true).assertIsDisplayed()
+        partialText("standalone-gzip-header").assertIsDisplayed()
     }
 
     @Test
@@ -726,22 +682,18 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
                 ),
             )
         val backToArchive = str(ArtifactsR.string.artifact_zip_back)
-
         showLocalArchive(
             "local-outer-zip-nested",
             "packages-nested.zip",
             "application/zip",
             outerZipFile,
         )
-
         openEntry("service.log.gz")
         openEntry("service.log")
         waitText("Inside GZ inside ZIP")
-
         desc(backToArchive).performClick()
         waitText("service.log")
         desc(backToArchive).performClick()
-
         openEntry("demo.jar")
         openEntry("README.txt")
         waitText("Inside JAR package")
@@ -758,15 +710,10 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         mountLocalViewer(
             localItem("local-sql-1", LocalFilePreviewKind.Database, db, "application/vnd.sqlite3"),
         )
-
-        waitTag("artifact_sqlite_object_tasks", 5_000)
-        tag("artifact_sqlite_object_tasks").performClick()
-
+        awaitTagNode("artifact_sqlite_object_tasks", 5_000).performClick()
         waitTag("artifact_sqlite_table_header", 5_000)
-        text("Ship preview").assertIsDisplayed()
-
+        assertDisplayed("Ship preview")
         desc(str(ArtifactsR.string.artifact_sqlite_back)).performClick()
-
         waitTag("artifact_sqlite_object_tasks", 5_000)
     }
 }

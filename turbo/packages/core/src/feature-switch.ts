@@ -67,6 +67,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
   },
+  [FeatureSwitchKey.KeepPanelOnNavigation]: {
+    maintainer: "ethan@okou.ai",
+    description: "Keep the side panel open when switching chats or pages.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",
@@ -103,6 +109,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ProjectGitStatus]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show Git status under local projects and a shortcut to review changes in the chat header.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -182,8 +195,9 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatReplyModelAvatar]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Show each reply’s model logo and the short model name alongside the work duration.",
+      "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",

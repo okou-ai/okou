@@ -7,11 +7,6 @@ import ai.okou.android.api.generated.remotedevices.ApproveRemoteConnectionReques
 import ai.okou.android.api.generated.remotedevices.RemoteDevice
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectory
 import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItem
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicy
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemResourcePolicyAction
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemServicesItem
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemServicesItemAction
-import ai.okou.android.api.generated.remotedevices.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4Action
@@ -21,6 +16,7 @@ import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.remotedevices.isAndroidHost
 import ai.okou.android.remotedevices.readHostPresence
+import ai.okou.android.remotedevices.toPolicy
 
 enum class RemoteDeviceService {
     CONTROL,
@@ -197,49 +193,10 @@ private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEn
         accessExpiresAt = accessExpiresAt,
         unifiedAccess = unifiedAccess,
         batchAccess = batchAccess,
-        services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
-        resourcePolicy = resourcePolicy?.toDomain(),
+        services = services?.map { it.toPolicy() },
+        resourcePolicy = resourcePolicy?.toPolicy(),
         accessDurations = accessDurations,
         ownedDesktopHostIds = if (sharedWithMe == true) emptyList() else connections.map { it.id },
-    )
-
-private fun RemoteDeviceDirectoryDevicesItemServicesItem.toDomain(): RemoteDeviceServicePolicy =
-    RemoteDeviceServicePolicy(
-        service =
-            when (service) {
-                RemoteDeviceDirectoryDevicesItemServicesItemService.EXEC ->
-                    RemoteDevicePolicyService.EXEC
-                RemoteDeviceDirectoryDevicesItemServicesItemService.FS ->
-                    RemoteDevicePolicyService.FS
-                RemoteDeviceDirectoryDevicesItemServicesItemService.FORWARD ->
-                    RemoteDevicePolicyService.FORWARD
-                RemoteDeviceDirectoryDevicesItemServicesItemService.DESKTOP ->
-                    RemoteDevicePolicyService.DESKTOP
-            },
-        action =
-            when (action) {
-                RemoteDeviceDirectoryDevicesItemServicesItemAction.ASK ->
-                    RemoteDevicePolicyAction.ASK
-                RemoteDeviceDirectoryDevicesItemServicesItemAction.ALLOW ->
-                    RemoteDevicePolicyAction.ALLOW
-                RemoteDeviceDirectoryDevicesItemServicesItemAction.DENY ->
-                    RemoteDevicePolicyAction.DENY
-            },
-        expiresAt = expiresAt,
-    )
-
-private fun RemoteDeviceDirectoryDevicesItemResourcePolicy.toDomain(): RemoteDeviceResourcePolicy =
-    RemoteDeviceResourcePolicy(
-        action =
-            when (action) {
-                RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ASK ->
-                    RemoteDevicePolicyAction.ASK
-                RemoteDeviceDirectoryDevicesItemResourcePolicyAction.ALLOW ->
-                    RemoteDevicePolicyAction.ALLOW
-                RemoteDeviceDirectoryDevicesItemResourcePolicyAction.DENY ->
-                    RemoteDevicePolicyAction.DENY
-            },
-        expiresAt = expiresAt,
     )
 
 private fun RemoteDevice.toDomain(): ApprovedRemoteDevice =

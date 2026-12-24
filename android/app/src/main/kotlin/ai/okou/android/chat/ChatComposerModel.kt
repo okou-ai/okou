@@ -48,6 +48,7 @@ internal constructor(
     onMessageAccepted: () -> Unit = {},
     internal val mentionSource: ComposerMentions? = null,
     internal val workflowCatalog: WorkflowRepository? = null,
+    internal val workspaceFiles: ComposerWorkspaceFiles? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
@@ -75,7 +76,17 @@ internal constructor(
             ?: service?.voiceService
     private val owner = store.attach(identity, connection)
 
+    private var resumedTarget: ComposerTarget? = null
+
     internal fun draftChanged(id: String) = owner.draftChanged(connection, id)
+
+    internal fun draftChanged(changes: ChatChanges) {
+        val resyncId =
+            if (changes.resync) owner.resyncDraft(connection, replyFork ?: resumedTarget) else null
+        for (id in changes.draftTargets) {
+            if (id != resyncId) draftChanged(id)
+        }
+    }
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
@@ -192,7 +203,13 @@ internal constructor(
     }
 
     fun open(target: ComposerTarget) {
+        // A fork sheet covers the resumed editor without reopening it on dismissal.
+        if (target.fork == null) resumedTarget = target
         owner.open(connection, target)
+    }
+
+    internal fun pause(target: ComposerTarget) {
+        if (resumedTarget == target) resumedTarget = null
     }
 
     internal suspend fun prefillNew(prefix: String): ComposerPrefillResult =
@@ -241,6 +258,11 @@ internal constructor(
         content: ComposerInlineContent,
         blockId: String? = null,
     ) = owner.edit(connection, target, content, blockId)
+
+    internal fun editVisualization(
+        target: ComposerTarget,
+        change: (VisualizationSelection) -> VisualizationSelection,
+    ) = owner.editVisualization(connection, target, change)
 
     internal fun addFeedback(
         target: ComposerTarget,

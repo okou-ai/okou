@@ -204,4 +204,10 @@
     <string name="artifact_table_sorted_ascending">Ordenado em ordem crescente</string>
     <string name="artifact_table_sorted_descending">Ordenado em ordem decrescente</string>
     <string name="artifact_table_not_sorted">Não ordenado</string>
+    <string name="artifact_details">Detalhes</string>
+    <string name="artifact_details_kind">Tipo</string>
+    <string name="artifact_details_created">Criado</string>
+    <string name="artifact_details_access">Acesso</string>
+    <string name="artifact_details_source">Conversa de origem</string>
+    <string name="artifact_website_no_cover">Nenhuma prévia disponível para este site</string>
 </resources>

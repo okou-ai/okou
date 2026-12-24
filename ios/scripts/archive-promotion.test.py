@@ -45,6 +45,26 @@ import json, os, subprocess, sys, urllib.parse
 assert sys.argv[1] == 'api'
 route = sys.argv[2]
 records = json.load(open(os.environ['GITHUB_RECORDS']))
+if '/actions/artifacts?' in route:
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
+    print(json.dumps({'artifacts': [r['receipt'] for r in records.values()
+        if 'receipt' in r and r['receipt']['name'] == query['name'][0]]}))
+    sys.exit(0)
+if '/compare/' in route:
+    sha = route.split('/compare/')[1].split('...main?')[0]
+    main = os.environ['MERGED_MAIN']
+    def ancestor(a, b):
+        return subprocess.run(['git', 'merge-base', '--is-ancestor', a, b]).returncode == 0
+    status = ('identical' if sha == main else 'ahead' if ancestor(sha, main)
+              else 'behind' if ancestor(main, sha) else 'diverged')
+    for record in records.values():
+        if 'nextRun' in record:
+            status = 'behind'
+            record['run'] = record.pop('nextRun')
+            with open(os.environ['GITHUB_RECORDS'], 'w') as output:
+                json.dump(records, output)
+    print(json.dumps({'status': status}))
+    sys.exit(0)
 if '/commits?' in route:
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(route).query)
     shas = subprocess.check_output(['git', 'rev-list', '--max-count=' + query['per_page'][0],
@@ -144,6 +164,7 @@ class PromotionTest(unittest.TestCase):
         self.commit()
         self.base = self.git("rev-parse", "HEAD")
         self.env["MERGE_GROUP_BASE_SHA"] = self.base
+        self.env["MERGED_MAIN"] = self.base
         self.records = {}
         self.record()
         self.work = self.root / "work"
@@ -408,7 +429,149 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["archiveVersion"], "1.0.0")
         self.assertEqual(mapping["iosVersion"], "1.0.1")
 
-    def test_release_builds_and_publishes_after_an_ordinary_test_only_group(self):
+    def ordinary_receipt(self):
+        target = self.capture()
+        self.env.update(
+            GITHUB_SHA=self.base,
+            IOS_SIMULATOR_INPUTS=json.dumps(target),
+            IOS_PACKAGE_INPUTS=json.dumps(target),
+        )
+        self.cli("queue-receipt", self.work)
+        (receipt,) = self.work.glob("ios-queue-tests-*.json")
+        record = self.records["123"]
+        record["jobs"][1] = {"name": "build-archive", "conclusion": "skipped"}
+        record["receipt"] = {
+            "name": receipt.name,
+            "expired": False,
+            "workflow_run": {
+                key: record["run"][key] for key in ("id", "head_sha", "head_branch")
+            },
+            "digest": "sha256:" + hashlib.sha256(receipt.read_bytes()).hexdigest(),
+        }
+        self.save_records()
+        receipt.unlink()
+        self.assertFalse(Path(self.env["STORE"]).exists())
+
+    def release_from_receipt(self):
+        self.ordinary_receipt()
+        self.release()
+        self.capture()
+        self.env.update(GITHUB_RUN_ID="124", GITHUB_SHA=self.git("rev-parse", "HEAD"))
+        self.record()
+        self.cli("resolve-tests", self.work)
+        self.assertEqual(
+            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=false\n"
+        )
+        self.env["IOS_RAN_TESTS"] = "false"
+        self.records["124"]["jobs"][0]["steps"][0]["conclusion"] = "skipped"
+        self.save_records()
+        self.archive()
+
+    def test_release_keeps_the_ordinary_test_identity_through_publication(self):
+        self.release_from_receipt()
+        self.cli("publish", self.work)
+        self.records["123"]["receipt"]["expired"] = True
+        self.save_records()
+        target = self.consume_work()
+        self.cli("consume", target, "--wait-seconds", 0)
+        mapping = json.loads((target / "release-mapping.json").read_bytes())
+        self.assertEqual(mapping["builderRunId"], 124)
+        self.assertEqual(mapping["archiveVersion"], "1.0.1")
+        self.assertEqual(mapping["testEvidence"]["commitSha"], self.base)
+        self.assertEqual(mapping["testEvidence"]["runId"], 123)
+        self.assertEqual(mapping["testEvidence"]["runAttempt"], 1)
+
+    def test_ordinary_receipt_requires_matching_inputs_and_one_attempt(self):
+        self.env.update(
+            GITHUB_SHA=self.base,
+            IOS_SIMULATOR_INPUTS=json.dumps(self.capture()),
+            IOS_PACKAGE_INPUTS="{}",
+        )
+        self.cli("queue-receipt", self.work, error="package inputs differ")
+        self.env["IOS_PACKAGE_INPUTS"] = self.env["IOS_SIMULATOR_INPUTS"]
+        self.env["GITHUB_RUN_ATTEMPT"] = "2"
+        self.cli("queue-receipt", self.work, error="first-attempt")
+        self.assertFalse(list(self.work.glob("ios-queue-tests-*.json")))
+
+    def test_unmerged_or_ineligible_receipts_keep_full_native_validation(self):
+        self.ordinary_receipt()
+        self.git("checkout", "-q", "--orphan", "other")
+        self.git("commit", "-qm", "identical tree on an unrelated branch")
+        unrelated = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "--detach", self.base)
+        self.release()
+        self.capture()
+        record = self.records["123"]
+        for field, key, value in (
+            (self.env, "MERGED_MAIN", unrelated),
+            (record["run"], "event", "pull_request"),
+            (record["run"], "path", ".github/workflows/other.yml"),
+            (record["run"], "conclusion", None),
+            (record["run"], "conclusion", "failure"),
+            (record["run"], "run_attempt", 2),
+            (record["receipt"], "expired", True),
+        ):
+            with self.subTest(key=key, value=value):
+                previous, field[key] = field[key], value
+                self.save_records()
+                output = Path(self.env["GITHUB_OUTPUT"])
+                output.write_text("")
+                self.cli("resolve-tests", self.work)
+                self.assertEqual(output.read_text(), "run_tests=true\n")
+                field[key] = previous
+
+    def test_pending_predecessor_can_finish_and_land_during_release_build(self):
+        self.ordinary_receipt()
+        record = self.records["123"]
+        record["nextRun"] = record["run"].copy()
+        record["run"].update(status="in_progress", conclusion=None)
+        self.save_records()
+        self.release()
+        self.capture()
+        self.cli("resolve-tests", self.work, "--wait-seconds", 1)
+        self.assertEqual(
+            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=false\n"
+        )
+
+    def test_changed_sdk_cannot_reuse_ordinary_tests(self):
+        self.ordinary_receipt()
+        self.release()
+        path = self.root / "toolchain.json"
+        path.write_text(
+            json.dumps(json.loads(path.read_bytes()) | {"simulatorSDK": "other"})
+        )
+        self.capture()
+        self.cli("resolve-tests", self.work)
+        self.assertEqual(
+            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=true\n"
+        )
+
+    def test_corrupt_receipt_or_skipped_tests_cannot_authorize_reuse(self):
+        self.ordinary_receipt()
+        self.release()
+        self.capture()
+        record = self.records["123"]
+        record["jobs"][0]["steps"][0]["conclusion"] = "skipped"
+        self.save_records()
+        self.cli("resolve-tests", self.work, error="Builder did not pass")
+        record["jobs"][0]["steps"][0]["conclusion"] = "success"
+        record["receipt"]["digest"] = "sha256:" + "0" * 64
+        self.save_records()
+        self.cli("resolve-tests", self.work, error="receipt digest mismatch")
+
+    def test_publisher_rechecks_queue_proof_and_release_package_tests(self):
+        self.release_from_receipt()
+        packages = self.records["124"]["jobs"][2]["steps"][0]
+        packages["conclusion"] = "skipped"
+        self.save_records()
+        self.cli("publish", self.work, error="Builder did not pass")
+        packages["conclusion"] = "success"
+        self.records["123"]["receipt"]["expired"] = True
+        self.save_records()
+        self.cli("publish", self.work, error="does not match its source")
+        self.assertFalse(self.ready().exists())
+
+    def test_release_runs_tests_when_prior_group_has_no_receipt(self):
         self.records["123"]["jobs"][1] = {
             "name": "build-archive",
             "conclusion": "skipped",
@@ -422,7 +585,9 @@ class PromotionTest(unittest.TestCase):
         )
         self.capture()
         self.cli("resolve-tests", self.work)
-        self.assertEqual(Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=true\n")
+        self.assertEqual(
+            Path(self.env["GITHUB_OUTPUT"]).read_text(), "run_tests=true\n"
+        )
         self.assertFalse(self.ready().exists())
         self.env["GITHUB_RUN_ID"] = "124"
         self.record()
@@ -461,7 +626,7 @@ class PromotionTest(unittest.TestCase):
         self.assertEqual(mapping["testEvidence"]["runId"], 123)
         self.assertEqual(mapping["archiveVersion"], "1.0.1")
 
-    def test_release_does_not_wait_for_an_ordinary_build_or_reuse_unfinished_tests(self):
+    def test_unfinished_tests_do_not_exempt_a_release_from_native_validation(self):
         self.records["123"]["run"].update(status="in_progress", conclusion=None)
         self.save_records()
         self.release()

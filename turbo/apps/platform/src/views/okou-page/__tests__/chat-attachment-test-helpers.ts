@@ -92,6 +92,14 @@ export function mockMessageArtifactDetails(
     artifactReferencesContract.byUrl,
     async ({ query, respond }) => {
       const candidates = await files(query.url);
+      // The file endpoint identifies an upload by ID, regardless of filename hints.
+      const lookup = new URL(query.url, location.origin);
+      const fileId =
+        lookup.pathname === "/api/web/file-url" &&
+        (lookup.origin === location.origin ||
+          lookup.origin === "https://api.okou.ai")
+          ? lookup.searchParams.get("file_id")
+          : null;
       const match = (url: string) => {
         return (
           new URL(url, location.origin).href.replace(/\/$/, "") ===
@@ -99,7 +107,11 @@ export function mockMessageArtifactDetails(
         );
       };
       const file = candidates.find((item) => {
-        return match(item.url) || (item.aliasUrl && match(item.aliasUrl));
+        return (
+          item.id === fileId ||
+          match(item.url) ||
+          (item.aliasUrl && match(item.aliasUrl))
+        );
       });
       if (!file) {
         return respond(404, {
@@ -267,12 +279,14 @@ export function mockSplitAttachmentChats(
   context: TestContext,
   left: SplitAttachmentChat,
   right: SplitAttachmentChat,
+  onSendRequest?: MockChatLifecycleOptions["onSendRequest"],
 ): void {
   mockAttachmentChat(context, {
     threadId: left.threadId,
     chatEvents: left.events,
     artifacts: left.artifacts,
     threadTitle: left.title,
+    onSendRequest,
   });
   const chats = new Map(
     [left, right].map((chat) => {

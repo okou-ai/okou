@@ -14,11 +14,13 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
+import ai.okou.android.chat.useCache
 import ai.okou.android.containsColor
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.resolvePalette
+import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.testAuthenticationState
 import ai.okou.android.testModel
@@ -300,7 +302,7 @@ class AuthenticatedWebActivityTest {
             compose.waitUntil(5_000) { opener != null }
             val resolved = checkNotNull(opener)
             assertEquals(0, app.supportChecks.get())
-            assertFalse(resolved.canOpen("https://pr-42-app.vm6.ai/browsers/thread-1".toHttpUrl()))
+            assertFalse(resolved.canOpen("https://pr-42-app.vm7.ai/browsers/thread-1".toHttpUrl()))
             assertEquals(0, app.supportChecks.get())
 
             assertTrue(resolved.canOpen(destination))
@@ -366,8 +368,8 @@ class AuthenticatedWebActivityTest {
                 val drafts =
                     PersonalInstructionsDraftStore(appContext, temporary.newFolder(), dispatcher)
                 try {
-                    val cache = ChatCacheStore(appContext, temporary.newFolder(), dispatcher)
-                    try {
+                    ChatCacheStore(appContext, temporary.newFolder(), dispatcher).useCache { cache
+                        ->
                         val journal =
                             ComposerJournalStore(appContext, temporary.newFolder(), dispatcher)
                         try {
@@ -417,8 +419,7 @@ class AuthenticatedWebActivityTest {
                                 assertTrue(cleared.isEmpty())
 
                                 // Explicit sign-out clears the isolated profile.
-                                model.signOut(model.uiState.value.generation)
-                                runCurrent()
+                                runStep { model.signOut(model.uiState.value.generation) }
                                 assertEquals(SessionStage.SignIn, model.uiState.value.stage)
                                 assertTrue(
                                     cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
@@ -438,8 +439,9 @@ class AuthenticatedWebActivityTest {
 
                                 // Clerk can end the session without an Okou sign-out.
                                 cleared.clear()
-                                auth.state.value = AuthenticationState(initialized = true)
-                                runCurrent()
+                                runStep {
+                                    auth.state.value = AuthenticationState(initialized = true)
+                                }
                                 assertEquals(SessionStage.SignIn, model.uiState.value.stage)
                                 assertTrue(
                                     cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
@@ -455,8 +457,6 @@ class AuthenticatedWebActivityTest {
                         } finally {
                             withContext(NonCancellable) { journal.close() }
                         }
-                    } finally {
-                        withContext(NonCancellable) { cache.close() }
                     }
                 } finally {
                     withContext(NonCancellable) { drafts.close() }

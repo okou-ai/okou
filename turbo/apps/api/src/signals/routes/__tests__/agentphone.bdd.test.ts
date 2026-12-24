@@ -3338,6 +3338,21 @@ describe("AgentPhone run reactions and group addressing", () => {
           lastMessageAt: expect.any(String),
         },
       ]);
+      const note = await accept(
+        runPhoneMessages(integrationsPhoneMessageContract).sendMessage({
+          headers,
+          body: { text: "Private note" },
+        }),
+        [200],
+      );
+      expect(phone.replies()).toContainEqual(
+        expect.objectContaining({
+          messageId: note.body.messageId,
+          toNumber: phone.handle,
+          body: "Private note",
+        }),
+      );
+
       const sent = await accept(
         runPhoneMessages(integrationsAgentPhoneContract).groupMessage({
           headers,

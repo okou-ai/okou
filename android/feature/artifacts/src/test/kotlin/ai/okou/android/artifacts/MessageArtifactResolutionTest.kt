@@ -15,11 +15,7 @@ import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -56,7 +52,7 @@ class MessageArtifactResolutionTest {
         val cover = "coverfile1.png"
         val origUrl = api.server.url("/downloads/original.png").toString()
         val coverUrl = api.server.url("/downloads/cover.png").toString()
-        val coverRef = "https://pr-42-platform.vm6.ai/artifacts/$cover"
+        val coverRef = "https://pr-42-platform.vm7.ai/artifacts/$cover"
         val origBytes = samplePng(8, Color.RED)
         val coverBytes = samplePng(8, Color.BLUE)
         val seen = CopyOnWriteArrayList<String>()
@@ -297,12 +293,10 @@ class MessageArtifactResolutionTest {
         assertEquals(ArtifactResource.Site("https://launch.okou.app/".toHttpUrl()), info.resource)
         assertNotNull(info.linkSource)
 
-        api.commandResponse = { req ->
-            if (req.requestUrl?.encodedPath == "/api/artifact-references/slidesdeck.html") {
-                artifactJsonResponse(
-                    """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}""",
-                )
-            } else null
+        api.onPath("/api/artifact-references/slidesdeck.html") {
+            artifactJsonResponse(
+                """{"url":"https://pv-slides.okou.app/index.html","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"https://pv-slides.okou.app/index.html","downloadAllowed":false,"filename":"slidesdeck.html","contentType":"text/html","target":{"kind":"html","id":"11111111-1111-4111-8111-111111111111"}}""",
+            )
         }
         val expected = "https://pv-slides.okou.app/index.html#slide-3"
         for (link in
@@ -324,17 +318,14 @@ class MessageArtifactResolutionTest {
     fun privateHostedSiteUsesSignedPreviewUrlForBrowserActionWhilePublicKeepsSiteUrl() =
         withArtifactCatalogModel { api, model, _ ->
             model.setActive(true, showCatalog = false)
-            api.commandResponse = { req ->
-                when (req.requestUrl?.encodedPath) {
-                    "/api/host/sites/private-deck/preview" ->
-                        sitePreviewResponse(
-                            "https://pv-signed-grant.okou.app/",
-                            "2099-01-01T00:00:00.000Z",
-                        )
-                    "/api/host/sites/public-deck/preview" ->
-                        sitePreviewResponse("https://public-deck.okou.app/")
-                    else -> null
-                }
+            api.onPath("/api/host/sites/private-deck/preview") {
+                sitePreviewResponse(
+                    "https://pv-signed-grant.okou.app/",
+                    "2099-01-01T00:00:00.000Z",
+                )
+            }
+            api.onPath("/api/host/sites/public-deck/preview") {
+                sitePreviewResponse("https://public-deck.okou.app/")
             }
             val privUrl = "https://private-deck.okou.app/reports/q4?tab=summary#revenue"
             model.select(privUrl)
@@ -362,28 +353,27 @@ class MessageArtifactResolutionTest {
             val publicId = "10000000-1000-4000-8000-000000000502"
             val catalogCover = api.server.url("/artifact-bytes/catalog-cover.png").toString()
             val coverBytes = samplePng(8)
-            api.commandResponse = { req ->
-                when (req.requestUrl?.encodedPath) {
-                    "/api/artifacts/catalog/$privateId" ->
-                        websiteDetail(
-                            privateId,
-                            "Private Site",
-                            "private-site",
-                            thumbnailUrl = catalogCover,
-                        )
-                    "/api/host/sites/private-site/preview" ->
-                        sitePreviewResponse(
-                            "https://pv-private-site.okou.app/",
-                            "2099-01-01T00:00:00.000Z",
-                        )
-                    "/api/artifacts/catalog/$publicId" ->
-                        websiteDetail(publicId, "Public Site", "public-site")
-                    "/api/host/sites/public-site/preview" ->
-                        sitePreviewResponse("https://public-site.okou.app/")
-                    "/artifact-bytes/catalog-cover.png" -> pngResponse(coverBytes)
-                    else -> null
-                }
+            api.onPath("/api/artifacts/catalog/$privateId") {
+                websiteDetail(
+                    privateId,
+                    "Private Site",
+                    "private-site",
+                    thumbnailUrl = catalogCover,
+                )
             }
+            api.onPath("/api/host/sites/private-site/preview") {
+                sitePreviewResponse(
+                    "https://pv-private-site.okou.app/",
+                    "2099-01-01T00:00:00.000Z",
+                )
+            }
+            api.onPath("/api/artifacts/catalog/$publicId") {
+                websiteDetail(publicId, "Public Site", "public-site")
+            }
+            api.onPath("/api/host/sites/public-site/preview") {
+                sitePreviewResponse("https://public-site.okou.app/")
+            }
+            api.onPath("/artifact-bytes/catalog-cover.png") { pngResponse(coverBytes) }
 
             model.select(privateId)
             val priv =
@@ -446,26 +436,25 @@ class MessageArtifactResolutionTest {
             val privateId = "10000000-1000-4000-8000-000000000503"
             val publicId = "10000000-1000-4000-8000-000000000504"
             val privateGrants = AtomicInteger()
-            api.commandResponse = { req ->
-                when (req.requestUrl?.encodedPath) {
-                    "/api/artifacts/catalog/$privateId" ->
-                        websiteDetail(
-                            privateId,
-                            "Private Deck",
-                            "private-deck",
-                            kind = "presentation",
-                        )
-                    "/api/host/sites/private-deck/preview" ->
-                        sitePreviewResponse(
-                            "https://pv-private-deck-${privateGrants.incrementAndGet()}.okou.app/",
-                            "2099-01-01T00:00:00.000Z",
-                        )
-                    "/api/artifacts/catalog/$publicId" ->
-                        websiteDetail(publicId, "Public Deck", "public-deck", kind = "presentation")
-                    "/api/host/sites/public-deck/preview" ->
-                        sitePreviewResponse("https://pv-public-deck.okou.app/")
-                    else -> null
-                }
+            api.onPath("/api/artifacts/catalog/$privateId") {
+                websiteDetail(
+                    privateId,
+                    "Private Deck",
+                    "private-deck",
+                    kind = "presentation",
+                )
+            }
+            api.onPath("/api/host/sites/private-deck/preview") {
+                sitePreviewResponse(
+                    "https://pv-private-deck-${privateGrants.incrementAndGet()}.okou.app/",
+                    "2099-01-01T00:00:00.000Z",
+                )
+            }
+            api.onPath("/api/artifacts/catalog/$publicId") {
+                websiteDetail(publicId, "Public Deck", "public-deck", kind = "presentation")
+            }
+            api.onPath("/api/host/sites/public-deck/preview") {
+                sitePreviewResponse("https://pv-public-deck.okou.app/")
             }
 
             model.select(privateId)
@@ -583,14 +572,11 @@ class MessageArtifactResolutionTest {
             val svgBody =
                 """<svg xmlns="http://www.w3.org/2000/svg" width="48" height="36" viewBox="0 0 48 36"><rect width="48" height="36" fill="#2563eb"/></svg>"""
             val svgUrl = api.server.url("/artifacts/j0cekeay38.v1.svg").toString()
-            api.commandResponse = { req ->
-                when (req.requestUrl?.encodedPath) {
-                    "/artifacts/j0cekeay38.v1.svg" ->
-                        MockResponse().setHeader("Content-Type", "image/svg+xml").setBody(svgBody)
-                    "/api/artifact-references/denied-cover.png" ->
-                        MockResponse().setResponseCode(403)
-                    else -> null
-                }
+            api.onPath("/artifacts/j0cekeay38.v1.svg") {
+                MockResponse().setHeader("Content-Type", "image/svg+xml").setBody(svgBody)
+            }
+            api.onPath("/api/artifact-references/denied-cover.png") {
+                MockResponse().setResponseCode(403)
             }
 
             val svc = api.artifacts

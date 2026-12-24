@@ -63,8 +63,6 @@ struct SandboxEntry<P = NetworkPolicy> {
     secret_connector_map: Option<HashMap<String, String>>,
     secret_connector_metadata_map: Option<HashMap<String, SecretConnectorMetadata>>,
     vars: Option<HashMap<String, String>>,
-    #[serde(default)]
-    capture_network_bodies: bool,
     billable_firewalls: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_usage_provider: Option<String>,
@@ -95,7 +93,6 @@ pub struct SandboxRegistration<'a> {
     pub secret_connector_map: Option<&'a HashMap<String, String>>,
     pub secret_connector_metadata_map: Option<&'a HashMap<String, SecretConnectorMetadata>>,
     pub vars: Option<&'a HashMap<String, String>>,
-    pub capture_network_bodies: bool,
     pub billable_firewalls: &'a [String],
     pub model_usage_provider: Option<&'a str>,
     pub subscription_usage_identity: Option<&'a runner_types::types::SubscriptionUsageIdentity>,
@@ -926,7 +923,6 @@ impl ProxyRegistryHandle {
                 secret_connector_map: registration.secret_connector_map.cloned(),
                 secret_connector_metadata_map: registration.secret_connector_metadata_map.cloned(),
                 vars: registration.vars.cloned(),
-                capture_network_bodies: registration.capture_network_bodies,
                 billable_firewalls: registration.billable_firewalls.to_vec(),
                 model_usage_provider: registration.model_usage_provider.map(String::from),
                 subscription_usage_identity: registration.subscription_usage_identity.cloned(),

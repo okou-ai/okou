@@ -2,15 +2,10 @@ package ai.okou.android.api.generated.artifacts
 
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArtifactsApiModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun artifactDownloadDecodesFileAndHtmlVariants() {
@@ -25,7 +20,6 @@ class ArtifactsApiModelsTest {
             """
                 .trimIndent()
         val fileDownload = json.decodeFromString<ArtifactDownload>(filePayload)
-        assertTrue(fileDownload is ArtifactDownloadVariant1)
         val fileVariant = fileDownload as ArtifactDownloadVariant1
         assertEquals(ArtifactDownloadVariant1Kind.FILE, fileVariant.kind)
         assertEquals("report.pdf", fileVariant.filename)
@@ -58,7 +52,6 @@ class ArtifactsApiModelsTest {
             """
                 .trimIndent()
         val htmlDownload = json.decodeFromString<ArtifactDownload>(htmlPayload)
-        assertTrue(htmlDownload is ArtifactDownloadVariant2)
         val htmlVariant = htmlDownload as ArtifactDownloadVariant2
         assertEquals(ArtifactDownloadVariant2Kind.HTML, htmlVariant.kind)
         assertEquals("launch-site", htmlVariant.site.publicSlug)

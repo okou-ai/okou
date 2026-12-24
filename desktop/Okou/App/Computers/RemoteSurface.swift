@@ -107,7 +107,7 @@ final class RemoteSurface: NSView {
     capturing = controlling
     panning = hand
     self.shortcuts = shortcuts
-    focus()
+    if !(window?.firstResponder is NSTextView) { focus() }
   }
 
   private func installTap() {
@@ -191,7 +191,8 @@ final class RemoteSurface: NSView {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if event.type == .keyDown, event.modifierFlags.contains(.command),
+    if window?.firstResponder === self, event.type == .keyDown,
+      event.modifierFlags.contains(.command),
       event.modifierFlags.intersection([.control, .option]).isEmpty,
       let mapping, input?.hasVideo == true
     {

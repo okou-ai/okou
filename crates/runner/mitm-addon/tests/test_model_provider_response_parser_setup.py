@@ -216,9 +216,7 @@ class TestBodylessModelResponseParserAdmission:
 
             unexpected_wire_bytes = b"bodyless-response-wire-bytes"
             assert response_stream(flow)(unexpected_wire_bytes) == unexpected_wire_bytes
-            assert flow.metadata[metadata_keys.RESPONSE_STREAM_STATE]["total_bytes"] == len(
-                unexpected_wire_bytes
-            )
+            assert response_streaming.streamed_response_size(flow) == len(unexpected_wire_bytes)
 
             response_streaming.finalize_model_sse_usage(flow)
             response_streaming.finalize_model_json_usage(flow, str(proxy_log_path))
@@ -599,4 +597,4 @@ class TestResponseHeadersSseParser:
         assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
         wire = b'{"ok":true}'
         assert response_stream(flow)(wire) == wire
-        assert flow.metadata[metadata_keys.RESPONSE_STREAM_STATE]["total_bytes"] == len(wire)
+        assert response_streaming.streamed_response_size(flow) == len(wire)

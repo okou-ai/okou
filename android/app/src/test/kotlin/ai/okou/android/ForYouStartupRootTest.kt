@@ -14,20 +14,21 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.foryou.ForYouService
-import ai.okou.android.push.NotificationDestination
 import ai.okou.android.share.IncomingShare
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -81,7 +82,6 @@ class NetworkForYouStartupApplication : EmptyForYouStartupApplication() {
 class ConversationCardStartupApplication : HeldConversationStartupApplication() {
     internal val cardApi = ChatListApiFixture()
     internal val connectorApi = ConnectorApiFixture(includeGrantExamples = true)
-
     override val cachedHistoryReply =
         """
         /connectors/$CONNECTOR_MANUAL_EXAMPLE/connect?threadId=$CHAT_PERSONAL
@@ -162,7 +162,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     private fun showSwitchFailureBeforeAuthorization(hostTag: String): String {
         tapUnavailableWorkspaceNotification()
         val failure = str(R.string.auth_switch_workspace_failed)
-        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag(hostTag)))
+        waitExists(hasText(failure) and inTag(hostTag))
         text(failure).assertIsDisplayed()
         assertTrue(!forYouApp.authorizationResponse.isCompleted)
         return failure
@@ -193,7 +193,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     @Test
     fun authorizingTheDraftKeepsTheSwitchFailureDeadline() {
         assertEntryAboveChat()
-        node(hasText("New chat") and hasClickAction()).performClick()
+        text("New Message").performClick()
         waitTag("message_input")
         assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
     }
@@ -203,7 +203,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         advance(2_000)
         compose.runOnIdle { forYouApp.authorizationResponse.complete(Unit) }
         compose.waitUntil(10_000) { forYouApp.listRequested.isCompleted }
-        node(hasText(failure) and hasAnyAncestor(hasTestTag(hostTag))).assertIsDisplayed()
+        node(hasText(failure) and inTag(hostTag)).assertIsDisplayed()
         advance(3_500)
         text(failure).assertDoesNotExist()
     }
@@ -213,89 +213,72 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         assertEntryAboveChat()
         entry.performClick()
         val loading = str(R.string.for_you_loading)
-        waitDesc(loading)
-        desc(loading).assertIsDisplayed()
+        awaitDescription(loading).assertIsDisplayed()
         assertTrue(
             !forYouApp.authorizationResponse.isCompleted && !forYouApp.cardsRequested.isCompleted,
         )
-
         compose.runOnIdle { forYouApp.authorizationResponse.complete(Unit) }
         compose.waitUntil(10_000) { forYouApp.cardsRequested.isCompleted }
         desc(loading).assertIsDisplayed()
         compose.runOnIdle { forYouApp.cardsResponse.complete(Unit) }
-        waitExists(hasText(FIRST_SUGGESTION_TITLE))
-        text(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        awaitLabel(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h400dp")
-    fun firstReadFailureRecoversByReopeningFromInbox() {
+    fun firstReadFailureCanBeRetriedInPlace() {
         forYouApp.feed.cardsFailureStatus = 400
         openFeedWithAccess()
-        val heading = str(R.string.for_you_read_failed)
-        waitExists(hasText(heading))
-        val headingNode = text(heading).assertIsDisplayed()
-        val artwork = tag("content-read-failure-illustration").assertIsDisplayed()
-        val topBar = text(str(R.string.for_you)).assertIsDisplayed()
-        val rootBounds = compose.onRoot().bounds()
-        val artBounds = artwork.bounds()
-        val headingBounds = headingNode.bounds()
-        val topBarBounds = topBar.bounds()
-        assertTrue(artBounds.top >= topBarBounds.bottom)
-        assertTrue(headingBounds.bottom <= rootBounds.bottom)
-        assertTrue(
-            "Viewport layout places failure artwork with a 2:3 vertical split",
-            artBounds.top - topBarBounds.bottom < rootBounds.bottom - headingBounds.bottom,
-        )
-        text(str(UiR.string.okou_retry)).assertDoesNotExist()
-
-        desc(str(UiR.string.okou_back)).performClick()
-        entry.assertIsDisplayed().assertIsEnabled()
+        val message = str(R.string.for_you_read_failed)
+        waitExists(hasText(message))
+        val row = text(message).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val topBar = text(str(R.string.for_you)).assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(row.top >= topBar.bottom)
+        val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
         forYouApp.feed.cardsFailureStatus = null
-        entry.performClick()
-
-        waitExists(hasText(FIRST_SUGGESTION_TITLE))
-        text(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
-        text(heading).assertDoesNotExist()
+        retry.performClick()
+        awaitLabel(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        text(message).assertDoesNotExist()
     }
 
     @Test
     fun failedRefreshOnReentryKeepsTheSelectedCard() {
         openFeedWithAccess()
         waitExists(hasText(FIRST_SUGGESTION_TITLE))
-        desc(str(R.string.for_you_next)).performClick()
+        handleLater()
         waitExists(hasText(NEXT_SUGGESTION_TITLE))
         desc(str(UiR.string.okou_back)).performClick()
         entry.assertIsDisplayed().assertIsEnabled()
         forYouApp.feed.cardsFailureStatus = 400
         entry.performClick()
-
         val message = str(R.string.for_you_read_failed)
         waitExists(hasText(message))
-        assertDisplayed(text(message), text(NEXT_SUGGESTION_TITLE))
+        assertDisplayed(message, NEXT_SUGGESTION_TITLE)
     }
 
     @Test
-    fun busyCardActionShowsOverlayProgressIndicator() {
+    fun theCardHoldsItsPlaceWithoutAPageProgressWhileItsAnswerIsSaved() {
         openFeedWithAccess()
         waitExists(hasText(FIRST_SUGGESTION_TITLE))
-        val started = CountDownLatch(1)
-        val release = CountDownLatch(1)
+        val requestGate = LatchGate()
         forYouApp.feed.beforeFeedback = {
-            started.countDown()
-            release.await()
+            requestGate.hold()
         }
-        val progress = desc(str(R.string.for_you_action_processing))
-        progress.assertDoesNotExist()
-        releaseLatches(release) {
-            text(str(R.string.for_you_later)).performScrollTo().performClick()
-            compose.waitUntil(10_000) { started.count == 0L }
-            waitDesc(str(R.string.for_you_action_processing))
-            progress.assertIsDisplayed()
+        releaseLatches(requestGate.release) {
+            handleLater()
+            compose.waitUntil(10_000) { requestGate.started.count == 0L }
+            text(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+            tag("for_you_dismiss").assertIsNotEnabled()
+            node(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+                .assertDoesNotExist()
         }
         waitExists(hasText(NEXT_SUGGESTION_TITLE))
-        advance(300L)
-        progress.assertDoesNotExist()
+    }
+
+    /** Settles the front suggestion with Later from the dock's Dismiss. */
+    private fun handleLater() {
+        tag("for_you_dismiss").performClick()
+        text(str(R.string.for_you_later)).performScrollTo().performClick()
     }
 
     private fun openFeedWithAccess() {
@@ -339,7 +322,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = NetworkForYouStartupApplication::class)
-    fun firstNetworkRowsRevealTheEntryAtTheTopOfTheLoadingInbox() {
+    fun theEntryStaysAboveTheFirstNetworkRows() {
         awaitInitialListSkeleton()
         compose.runOnIdle { forYouApp.listResponse.complete(Unit) }
         assertEntryAboveChat()
@@ -350,7 +333,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
     @Test
     @Config(application = EmptyForYouStartupApplication::class)
-    fun emptyInboxKeepsTheEntryHiddenUntilProjectsConfirmEmptiness() {
+    fun emptyInboxShowsTheEntryBeforeProjectsConfirmEmptiness() {
         awaitInitialListSkeleton()
         compose.runOnIdle { forYouApp.listResponse.complete(Unit) }
         compose.waitUntil(10_000) {
@@ -358,7 +341,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
                 ChatListSource.Network
         }
         val empty = str(R.string.chat_empty)
-        entry.assertDoesNotExist()
+        entry.assertIsDisplayed().assertIsEnabled()
         text(empty).assertDoesNotExist()
         compose.runOnIdle { forYouApp.projectResponse.complete(Unit) }
         waitExists(hasText(empty))
@@ -372,30 +355,20 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         val waiting = hasTestTag("conversation-action-model-skeleton")
         val browser = tag("browser-session-card")
-        val browserTrailing =
-            node(
-                hasTestTag("resource-card-trailing-icon") and
-                    hasAnyAncestor(hasTestTag("browser-session-card")),
-                useUnmergedTree = true,
-            )
         val browserFailure = str(BrowserR.string.conversation_browser_session_read_failed)
         waitExists(waiting, 5_000)
-        assertExists(node(waiting), tag("browser-session-skeleton", useUnmergedTree = true))
+        assertExists(node(waiting), browser)
         compose.waitUntilNodeCount(hasTestTag("mail-review-skeleton"), 2, 5_000)
         browser.assertHasNoClickAction()
-        browserTrailing.assertDoesNotExist()
         tag("conversation_unavailable_action_card").assertDoesNotExist()
         text(browserFailure).assertDoesNotExist()
         text(StartupMailUrl).assertDoesNotExist()
         text(StartupBatchUrl).assertDoesNotExist()
-
         authorizeCards()
-
         waitExists(hasText("Restored draft"), 5_000)
         waitExists(hasText("Restored batch"), 5_000)
-        waitExists(hasText("Restored browser"), 5_000)
+        waitExists(hasText("Restored browser", substring = true), 5_000)
         browser.assertHasClickAction()
-        browserTrailing.assertExists()
         node(waiting).assertDoesNotExist()
         tag("conversation_unavailable_action_card").assertDoesNotExist()
         text(browserFailure).assertDoesNotExist()
@@ -408,7 +381,6 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         authorizeCards()
         openConnectorAuthorization()
-
         val accountRead = CountDownLatch(1)
         cardApp.connectorApi.manualAccountReplyGate = accountRead
         releaseLatches(accountRead) {
@@ -416,19 +388,16 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
                 hasTestTag("connector-input") and
                     hasContentDescription("Workspace") and
                     hasSetTextAction()
-            waitExists(inputField, 5_000)
-            node(inputField).performTextReplacement("Example workspace")
+            awaitMatch(inputField, 5_000).performTextReplacement("Example workspace")
             val submit =
                 hasText(str(ConnectorsR.string.connector_connect)) and
                     hasClickAction() and
-                    hasAnyAncestor(hasTestTag("connector-sheet"))
+                    inTag("connector-sheet")
             node(submit).performClick()
             compose.waitUntil(5_000) { cardApp.connectorApi.manualAccountReadStarted.count == 0L }
-
             compose.runOnIdle {
                 cardApp.incomingShares.submit(IncomingShare(text = "Shared to a new chat"))
             }
-
             val input = tag("message_input")
             waitExists(hasText("Shared to a new chat"), 5_000)
             input.assertTextContains("Shared to a new chat")
@@ -450,22 +419,12 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         authorizeCards()
         openConnectorAuthorization()
-
         compose.runOnIdle {
-            cardApp.notificationTaps.submit(
-                NotificationDestination(
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = CHAT_IN_PROJECT,
-                    runId = HISTORY_RUN,
-                    notificationId = "test-notification",
-                ),
-            )
+            cardApp.submitTestNotification(CHAT_IN_PROJECT, "test-notification")
             cardApp.listResponse.complete(Unit)
         }
 
-        waitExists(hasText("Notification destination"), 5_000)
-        text("Notification destination").assertIsDisplayed()
+        awaitLabel("Notification destination", 5_000).assertIsDisplayed()
         tag("connector-sheet").assertDoesNotExist()
     }
 
@@ -475,18 +434,14 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         authorizeCards()
         val draft = hasTestTag("mail-review-card") and hasText("Restored draft")
-        waitExists(draft, 5_000)
-        node(draft).performClick()
-        waitExists(hasText("notes.txt"))
-        text("notes.txt").performScrollTo().performClick()
+        awaitMatch(draft, 5_000).performClick()
+        awaitLabel("notes.txt").performScrollTo().performClick()
         waitExists(hasText("Attachment notes"))
-
         tapUnavailableWorkspaceNotification()
         val failure = str(R.string.auth_switch_workspace_failed)
-        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("artifact_action_feedback")))
+        waitExists(hasText(failure) and inTag("artifact_action_feedback"))
         text(failure).assertIsDisplayed()
-        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar")))
-            .performClick()
+        node(hasContentDescription("Back") and inTag("artifact_image_toolbar")).performClick()
         waitGone(hasTestTag("artifact_image_toolbar"))
         tag("mail-review-panel").assertIsDisplayed()
         text(failure).assertDoesNotExist()
@@ -498,29 +453,17 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         authorizeCards()
         val draft = hasTestTag("mail-review-card") and hasText("Restored draft")
-        waitExists(draft, 5_000)
-        node(draft).performClick()
+        awaitMatch(draft, 5_000).performClick()
         tag("mail-review-panel").assertIsDisplayed()
-
         tapUnavailableWorkspaceNotification()
         val failure = str(R.string.auth_switch_workspace_failed)
-        waitExists(hasText(failure) and hasAnyAncestor(hasTestTag("mail-review-panel")))
+        waitExists(hasText(failure) and inTag("mail-review-panel"))
         text(failure).assertIsDisplayed()
         tag("conversation_feedback").assertDoesNotExist()
-
         compose.runOnIdle {
-            cardApp.notificationTaps.submit(
-                NotificationDestination(
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = CHAT_PERSONAL,
-                    runId = HISTORY_RUN,
-                    notificationId = "same-chat-notification",
-                ),
-            )
+            cardApp.submitTestNotification(CHAT_PERSONAL, "same-chat-notification")
             cardApp.listResponse.complete(Unit)
         }
-
         waitGone(hasTestTag("mail-review-panel"), 5_000)
         compose.waitUntil(5_000) { cardApp.notificationTaps.pending.value == null }
         text(failure).assertDoesNotExist()
@@ -535,8 +478,8 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
                 ChatReadPhase.Loading
         }
         val loading = str(R.string.chat_loading)
-        waitDesc(loading)
-        entry.assertDoesNotExist()
+        waitExists(hasText(loading))
+        entry.assertIsDisplayed().assertIsEnabled()
     }
 
     private fun assertEntryAboveChat() {
@@ -560,8 +503,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
     private fun openCachedChat() {
         val row = hasTestTag("chat_$CHAT_PERSONAL")
-        waitExists(row, 5_000)
-        node(row).performClick()
+        awaitMatch(row, 5_000).performClick()
     }
 
     private fun authorizeCards() {
@@ -578,8 +520,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
 
     private fun openConnectorAuthorization() {
         val connect = hasText(str(ConnectorsR.string.connector_connect)) and hasClickAction()
-        waitExists(connect, 5_000)
-        node(connect).performScrollTo().performClick()
+        awaitMatch(connect, 5_000).performScrollTo().performClick()
         waitTag("connector-sheet", 5_000)
     }
 }

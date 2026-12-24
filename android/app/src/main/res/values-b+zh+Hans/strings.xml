@@ -5,7 +5,6 @@
     <string name="auth_selection_failed">暂时无法进入这个工作区。</string>
     <string name="auth_sign_out_failed">暂时无法退出登录。</string>
     <string name="controls_stop">停止任务</string>
-    <string name="controls_stop_failed">未能停止任务</string>
     <string name="settings">设置</string>
     <string name="auth_preparing_workspace">正在准备工作区…</string>
     <string name="auth_choose_workspace">选择工作区</string>
@@ -24,15 +23,12 @@
     <string name="auth_switch_workspace_pending">正在切换工作区…</string>
     <string name="auth_switch_workspace_failed">暂时无法切换到此工作区</string>
     <string name="auth_default_workspace_name">我的工作区</string>
-    <string name="auth_invitations_section">待接受的邀请</string>
-    <string name="auth_workspaces_section">工作区</string>
     <string name="auth_join_workspace">加入</string>
     <string name="auth_join_workspace_pending">正在加入工作区…</string>
     <string name="auth_join_workspace_failed">暂时无法加入此工作区。</string>
     <string name="auth_create_workspace">创建工作区</string>
     <string name="auth_create_workspace_pending">正在创建工作区…</string>
     <string name="auth_create_workspace_failed">暂时无法创建工作区。</string>
-    <string name="composer_new_project">在项目中新建聊天</string>
     <string name="composer_message">发消息</string>
     <string name="composer_empty_prompt">想让我帮你做什么？</string>
     <string name="composer_send_to">发送到</string>
@@ -40,9 +36,8 @@
     <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。发送到 %2$s</string>
-    <string name="composer_retry">重试发送同一条消息</string>
     <string name="updates_open_settings">前往设置</string>
-    <string name="settings_sign_out_title">退出登录？</string>
+    <string name="settings_sign_out_title">要退出 Okou 登录吗？</string>
     <string name="settings_sign_out_body">仅退出这台设备上的当前账号。草稿保留在该账号下。</string>
     <string name="composer_skip_attachments_title">跳过未上传的附件？</string>
     <string name="composer_skip_attachments_edit">返回编辑</string>
@@ -78,7 +73,6 @@
     <string name="elicitation_answer">回答</string>
     <string name="elicitation_decline">拒绝</string>
     <string name="elicitation_decline_answer">拒绝回答</string>
-    <string name="elicitation_cancel_request">取消请求</string>
     <string name="elicitation_submit">提交</string>
     <string name="elicitation_skip_all">全部跳过</string>
     <string name="elicitation_write_in">或直接输入其他答案</string>
@@ -109,4 +103,19 @@
     <string name="elicitation_skipped">已跳过</string>
     <string name="authenticated_web_loading">正在加载页面…</string>
     <string name="authenticated_web_load_failed">无法加载页面</string>
+    <string name="auth_restoring_session">正在恢复会话…</string>
+    <string name="auth_choose_workspace_detail">选择一个工作区以继续。</string>
+    <string name="auth_unavailable_detail">正在自动重试。请检查网络连接。</string>
+    <string name="auth_join_workspace_named">加入 %1$s</string>
+    <string name="settings_contact_support">联系客服</string>
+    <string name="settings_security_privacy">安全与隐私</string>
+    <string name="settings_version">版本</string>
+    <string name="settings_open_web">在网页版打开 Okou</string>
+    <string name="settings_signed_in">已登录</string>
+    <string name="settings_workspace">工作区</string>
+    <string name="composer_accept_followup">采用建议</string>
+    <string name="composer_stopping">正在停止…</string>
+    <string name="composer_no_project">无项目</string>
+    <string name="composer_model_settings">模型设置</string>
+    <string name="composer_model_attention">模型设置需要处理</string>
 </resources>

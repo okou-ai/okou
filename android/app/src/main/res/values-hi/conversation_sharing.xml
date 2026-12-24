@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="conversation_share_snapshot_hint">चुने गए मैसेज का स्नैपशॉट सभी विकल्पों, अटैचमेंट और लिंक किए गए आर्टिफ़ैक्ट के साथ शेयर होता है। नए मैसेज शामिल नहीं होते।</string>
-    <string name="conversation_share_title">बातचीत शेयर करें</string>
     <string name="conversation_share_all">सभी चुनें</string>
     <string name="conversation_share_clear">सभी हटाएँ</string>
     <string name="conversation_share_preview">पूर्वावलोकन</string>
@@ -20,4 +19,6 @@
     <string name="conversation_share_failed">लिंक नहीं बनाया जा सका। आपका चयन बरकरार है।</string>
     <string name="conversation_share_unconfirmed">लिंक बनने की पुष्टि नहीं हो सकी। मूल अनुरोध जाँचने के लिए “लिंक बनाएँ” चुनें।</string>
     <string name="conversation_share_access_changed">ऐक्सेस बदल गया है। देखें कि यह लिंक कौन खोल सकता है।</string>
+    <string name="conversation_share_action">शेयर करें</string>
+    <string name="conversation_share_only_selected">केवल चुने गए संदेश शामिल हैं</string>
 </resources>

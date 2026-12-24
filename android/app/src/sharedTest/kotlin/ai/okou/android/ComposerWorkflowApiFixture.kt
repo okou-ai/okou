@@ -21,11 +21,7 @@ internal class ComposerWorkflowApiFixture(composer: ComposerApiFixture) {
                     catalogReads += Unit
                     beforeCatalog()
                     if (catalogStatus == 200) jsonResponse(Catalog)
-                    else
-                        jsonResponse(
-                                """{"error":{"code":"FORBIDDEN","message":"Catalog unavailable"}}""",
-                            )
-                            .setResponseCode(catalogStatus)
+                    else errorResponse("FORBIDDEN", "Catalog unavailable", catalogStatus)
                 }
                 "/api/workflows/recent" -> {
                     beforeRecent()

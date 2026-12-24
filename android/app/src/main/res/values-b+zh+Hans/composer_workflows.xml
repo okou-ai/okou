@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_workflow_references">引用</string>
     <string name="composer_workflow_title">工作流</string>
     <string name="composer_workflow_search">搜索工作流</string>
     <string name="composer_workflow_recent">最近使用</string>

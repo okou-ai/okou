@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.boundedTransportRetryDelayMillis
@@ -18,6 +19,9 @@ import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.runChatApiTest
+import ai.okou.android.runStep
+import ai.okou.android.testConfirmedChat
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CancellationException
@@ -25,7 +29,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -56,10 +59,6 @@ class ChatListSyncTest {
         )
     }
 
-    private fun runSyncTest(block: suspend (ChatListApiFixture) -> Unit) = runTest {
-        ChatListApiFixture().use { block(it) }
-    }
-
     private fun eventsResponse(vararg events: String, hasMore: Boolean = false) =
         jsonResponse("""{"events":[${events.joinToString(",")}],"hasMore":$hasMore}""")
 
@@ -84,7 +83,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun signedArchive401DoesNotInvalidateTheWorkspace() = runSyncTest { fixture ->
+    fun signedArchive401DoesNotInvalidateTheWorkspace() = runChatApiTest { fixture ->
         fixture.archive = { MockResponse().setResponseCode(401) }
         val rejected =
             expectFailure<SignedTransferHttpException> {
@@ -97,7 +96,7 @@ class ChatListSyncTest {
 
     @Test
     fun signedSnapshotAndGapTolerantTailUseRealCanonicalReadersWithoutCredentialsOnStorage() =
-        runSyncTest { fixture ->
+        runChatApiTest { fixture ->
             fixture.snapshot = {
                 fixture.snapshotResponse(CHAT_EVENT, 17, "/archive?signature=private")
             }
@@ -133,7 +132,7 @@ class ChatListSyncTest {
         }
 
     @Test
-    fun explicitEmptyScopeOmitsTheZeroCursor() = runSyncTest { fixture ->
+    fun explicitEmptyScopeOmitsTheZeroCursor() = runChatApiTest { fixture ->
         fixture.events = { eventsResponse() }
         val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
         assertTrue(replayChats(confirmed).isEmpty())
@@ -142,7 +141,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun expiredCursorRebuildsOnceAndASecondExpirationEscapes() = runSyncTest { fixture ->
+    fun expiredCursorRebuildsOnceAndASecondExpirationEscapes() = runChatApiTest { fixture ->
         val previous = emptyCheckpoint(ChatCursor(CHAT_EVENT, 17))
         fixture.events = { MockResponse().setResponseCode(410) }
         assertEquals(
@@ -189,7 +188,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun overlapIsIgnoredButTheNewTailStillAdvances() = runSyncTest { fixture ->
+    fun overlapIsIgnoredButTheNewTailStillAdvances() = runChatApiTest { fixture ->
         val previous = emptyCheckpoint(ChatCursor(CHAT_EVENT, 17))
         fixture.events = {
             eventsResponse(
@@ -204,7 +203,7 @@ class ChatListSyncTest {
 
     @Test
     fun largeTailCatchesUpBeforeRebasingAndIncludesEventsAfterTheNewSnapshot() =
-        runSyncTest { fixture ->
+        runChatApiTest { fixture ->
             val previous = longTail()
             fixture.events = {
                 eventsResponse(
@@ -250,7 +249,7 @@ class ChatListSyncTest {
         }
 
     @Test
-    fun rebaseReportsOnlyDeletionsBeyondThePublishedCursor() = runSyncTest { fixture ->
+    fun rebaseReportsOnlyDeletionsBeyondThePublishedCursor() = runChatApiTest { fixture ->
         val earlier = chatEventWire(id = eventId(103), seq = 103, kind = "deleted")
         val later =
             chatEventWire(id = eventId(104), seq = 104, thread = CHAT_IN_PROJECT, kind = "deleted")
@@ -270,7 +269,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun optionalRebaseSkipsDownloadingTheCurrentSnapshot() = runSyncTest { fixture ->
+    fun optionalRebaseSkipsDownloadingTheCurrentSnapshot() = runChatApiTest { fixture ->
         val full = longTail(lastSeqId = 102)
         val creation = full.events.first()
         val cursor = creation.cursor()
@@ -329,7 +328,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun rebaseAuthorizationFailureIsNotHiddenByTheConfirmedTail() = runSyncTest { fixture ->
+    fun rebaseAuthorizationFailureIsNotHiddenByTheConfirmedTail() = runChatApiTest { fixture ->
         fixture.events = { eventsResponse() }
         fixture.snapshot = { MockResponse().setResponseCode(401) }
         val sync = ChatListSync(fixture.service)
@@ -343,7 +342,7 @@ class ChatListSyncTest {
 
     @Test
     fun emptyCachedCursorReloadsCompactedSnapshotBeyondFormerSizeAndRowCutoffs() =
-        runSyncTest { fixture ->
+        runChatApiTest { fixture ->
             val row =
                 Json.decodeFromString<ChatArchive>(
                         """{"chatThreads":[{"id":"$CHAT_PERSONAL","title":"Saved","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}""",
@@ -364,7 +363,7 @@ class ChatListSyncTest {
         }
 
     @Test
-    fun catchesUpMoreThanOneHundredPagesWhenEveryPageAdvances() = runSyncTest { fixture ->
+    fun catchesUpMoreThanOneHundredPagesWhenEveryPageAdvances() = runChatApiTest { fixture ->
         fixture.events = { request ->
             val seq = (request.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0) + 1
             eventsResponse(
@@ -383,7 +382,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun cursorCanRebuildAgainAfterRealProgressLikeWeb() = runSyncTest { fixture ->
+    fun cursorCanRebuildAgainAfterRealProgressLikeWeb() = runChatApiTest { fixture ->
         var snapshotSeq = 20
         fixture.snapshot = { fixture.snapshotResponse(eventId(snapshotSeq), snapshotSeq.toLong()) }
         val original = longTail().archive.copy(chatThreads = replayChats(longTail()))
@@ -489,12 +488,10 @@ class ChatListSyncTest {
         }
         runCurrent()
         assertEquals(1, scopeAttempts)
-        active.value = false
-        runCurrent()
+        runStep { active.value = false }
         assertEquals(0L, testScheduler.currentTime - startedAt)
         assertTrue(deferred.await().exceptionOrNull() is CancellationException)
-        advanceTimeBy(40_000)
-        runCurrent()
+        advanceAndRun(40_000)
         assertEquals(1, scopeAttempts)
     }
 
@@ -521,7 +518,7 @@ class ChatListSyncTest {
     }
 
     @Test
-    fun savedLocalDraftsFillTheListUntilTheIndexBecomesAuthoritative() {
+    fun localEditsAndClearsOverrideTheConfirmedListWhileSavedCopiesFollowIt() {
         val drafts =
             mapOf(
                 "thread:$CHAT_PERSONAL" to EditableComposerDraft("Cached draft"),
@@ -530,10 +527,15 @@ class ChatListSyncTest {
                 "new:" to EditableComposerDraft("New chat draft", dirty = true),
             )
         val flags = threadDraftFlags(drafts)
-        assertEquals(setOf(CHAT_PERSONAL, "edited"), draftThreadIdsFromFlags(null, flags))
+        val threads =
+            listOf(
+                testConfirmedChat(id = CHAT_PERSONAL).copy(hasDraft = false),
+                testConfirmedChat(id = CHAT_IN_PROJECT).copy(hasDraft = true),
+                testConfirmedChat(id = "remote-draft").copy(hasDraft = true),
+            )
         assertEquals(
             setOf("remote-draft", "edited"),
-            draftThreadIdsFromFlags(setOf(CHAT_IN_PROJECT, "remote-draft"), flags),
+            draftThreadIdsFromFlags(threads.confirmedDraftIds(), flags),
         )
         assertEquals(setOf("edited"), draftThreadIdsFromFlags(emptySet(), flags))
     }

@@ -5,12 +5,8 @@ import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.completeOnExit
-import android.database.Cursor
-import android.database.MatrixCursor
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.lifecycle.ViewModelStore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -22,7 +18,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -228,26 +223,25 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     fun filenameNormalizationHandlesMissingExtensionsAliasesSourceCodeAndLengthCap() {
         assertEquals("attachment.png", normalizeAttachmentFilename(null, "image/png"))
         assertEquals("attachment.png", normalizeAttachmentFilename("   ", "image/png"))
-        assertEquals("photo.jpg", normalizeAttachmentFilename("photo.jpg", "image/jpeg"))
-        assertEquals("photo.jpeg", normalizeAttachmentFilename("photo.jpeg", "image/jpeg"))
-        assertEquals("notes.txt", normalizeAttachmentFilename("notes", "text/plain"))
-        assertEquals("Main.kt", normalizeAttachmentFilename("Main.kt", "text/plain"))
-        assertEquals(
+        fun unchanged(type: String, vararg names: String) {
+            for (name in names) assertEquals(name, normalizeAttachmentFilename(name, type))
+        }
+        unchanged("image/jpeg", "photo.jpg", "photo.jpeg")
+        unchanged(
+            "text/plain",
+            "Main.kt",
             "local.properties",
-            normalizeAttachmentFilename("local.properties", "text/plain"),
+            ".env",
+            "Dockerfile",
+            "Makefile",
+            "README",
         )
-        assertEquals(".env", normalizeAttachmentFilename(".env", "text/plain"))
-        assertEquals("Dockerfile", normalizeAttachmentFilename("Dockerfile", "text/plain"))
-        assertEquals("Makefile", normalizeAttachmentFilename("Makefile", "text/plain"))
-        assertEquals("README", normalizeAttachmentFilename("README", "text/plain"))
-        assertEquals("deploy.yml", normalizeAttachmentFilename("deploy.yml", "text/yaml"))
-        assertEquals("deploy.yml", normalizeAttachmentFilename("deploy.yml", "application/x-yaml"))
-        assertEquals("app.mjs", normalizeAttachmentFilename("app.mjs", "text/javascript"))
+        unchanged("text/yaml", "deploy.yml")
+        unchanged("application/x-yaml", "deploy.yml")
+        unchanged("text/javascript", "app.mjs")
+        unchanged("application/octet-stream", "raw")
+        assertEquals("notes.txt", normalizeAttachmentFilename("notes", "text/plain"))
         assertEquals("data.json.xml", normalizeAttachmentFilename("data.json", "text/xml"))
-        assertEquals(
-            "raw",
-            normalizeAttachmentFilename("raw", "application/octet-stream"),
-        )
         val longBase = "a".repeat(260)
         val normalizedLong = normalizeAttachmentFilename(longBase, "image/png")
         assertEquals(255, normalizedLong.length)
@@ -256,58 +250,35 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun codeAndConfigAttachmentsResolveDocumentMimeWithoutMisclassifyingTypeScriptAsVideo() {
-        val tsMeta =
-            meta(
-                "typescript",
-                type = "application/octet-stream",
-                displayName = "app.ts",
-                size = 64L,
-            )
-        assertEquals("text/plain", tsMeta.contentType)
-        assertEquals("app.ts", tsMeta.filename)
-        assertEquals(
-            LocalFilePreviewKind.Document,
-            localFilePreviewKind(tsMeta.contentType, tsMeta.filename),
-        )
-        assertEquals(
-            ArtifactDocumentFormat.Code("ts"),
-            artifactDocumentFormat(tsMeta.contentType, tsMeta.filename),
-        )
-
-        val videoTsMeta =
-            meta("mpegts", type = "video/mp2ts", displayName = "clip.ts", size = 1024L)
-        assertEquals("video/mp2ts", videoTsMeta.contentType)
-        assertEquals("clip.ts", videoTsMeta.filename)
-        assertEquals(
-            LocalFilePreviewKind.Video,
-            localFilePreviewKind(videoTsMeta.contentType, videoTsMeta.filename),
-        )
-
-        val configCases =
-            listOf(
-                Triple("Dockerfile", "text/plain", ArtifactDocumentFormat.Code("dockerfile")),
-                Triple(
-                    "Makefile",
-                    "application/octet-stream",
-                    ArtifactDocumentFormat.Code("makefile"),
-                ),
-                Triple(".env", "text/plain", ArtifactDocumentFormat.Code("env")),
-                Triple("local.properties", "text/plain", ArtifactDocumentFormat.Code("properties")),
-                Triple(
-                    "deploy.yml",
-                    "application/octet-stream",
-                    ArtifactDocumentFormat.Code("yaml"),
-                ),
-            )
-        configCases.forEachIndexed { index, (name, providerType, expectedFormat) ->
-            val meta = meta("config$index", type = providerType, displayName = name, size = 64L)
+        fun document(name: String, providerType: String, language: String): String {
+            val meta = meta(language, type = providerType, displayName = name, size = 64L)
             assertEquals(name, meta.filename)
+
             assertEquals(
                 LocalFilePreviewKind.Document,
                 localFilePreviewKind(meta.contentType, meta.filename),
             )
-            assertEquals(expectedFormat, artifactDocumentFormat(meta.contentType, meta.filename))
+            assertEquals(
+                ArtifactDocumentFormat.Code(language),
+                artifactDocumentFormat(meta.contentType, meta.filename),
+            )
+            return meta.contentType
         }
+
+        assertEquals("text/plain", document("app.ts", "application/octet-stream", "ts"))
+        document("Dockerfile", "text/plain", "dockerfile")
+        document("Makefile", "application/octet-stream", "makefile")
+        document(".env", "text/plain", "env")
+        document("local.properties", "text/plain", "properties")
+        document("deploy.yml", "application/octet-stream", "yaml")
+
+        val video = meta("mpegts", type = "video/mp2ts", displayName = "clip.ts", size = 1024L)
+        assertEquals("video/mp2ts", video.contentType)
+        assertEquals("clip.ts", video.filename)
+        assertEquals(
+            LocalFilePreviewKind.Video,
+            localFilePreviewKind(video.contentType, video.filename),
+        )
     }
 
     @Test
@@ -390,54 +361,17 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
 
     @Test
     fun pastedAttachmentDuringWorkspacePreparingStagesLocallyAndAutoUploadsOnReady() =
-        check { service, store, _ ->
-            val uploaded = mutableListOf<String>()
-            service.enableAttachments { uploaded += it.filename }
-            val uri = Uri.parse("content://com.external.paste/pasted.png")
-            shadowOf(store.contentResolver)
-                .registerInputStream(uri, "pasted-bytes".toByteArray().inputStream())
-
-            val preparingOwner = ViewModelStore()
-            val readyOwner = ViewModelStore()
-            try {
-                val preparingComposer = createComposer(preparingOwner, null, store)
-                preparingComposer.open(ComposerTarget())
-                assertTrue(preparingComposer.canStageAttachments)
-
-                preparingComposer.addAttachmentSources(
-                    "new:",
-                    "new:",
-                    listOf(IncomingAttachmentSource(uri, clipMimeHint = "image/png")),
-                )
-                val staged =
-                    preparingComposer.uiState
-                        .first { it.attachments(ComposerTarget()).singleOrNull()?.staged == true }
-                        .attachments(ComposerTarget())
-                        .single()
-                assertEquals("pasted.png", staged.filename)
-                assertEquals("image/png", staged.contentType)
-                assertNull(staged.reference)
-                assertTrue(preparingComposer.attachmentFile(staged.key).isFile)
-                assertTrue(uploaded.isEmpty())
-
-                val readyComposer = createComposer(readyOwner, service, store)
-                readyComposer.open(ComposerTarget())
-                val finished =
-                    readyComposer.uiState
-                        .first {
-                            it.attachments(ComposerTarget()).singleOrNull()?.reference != null
-                        }
-                        .attachments(ComposerTarget())
-                        .single()
-                advanceUntilIdle()
-
-                assertNotNull(finished.reference)
-                assertNull(finished.failure)
-                assertEquals(listOf("pasted.png"), uploaded)
-            } finally {
-                readyOwner.clear()
-                preparingOwner.clear()
-            }
+        checkStagedUpload(
+            Uri.parse("content://com.external.paste/pasted.png"),
+            "pasted-bytes".toByteArray(),
+        ) { composer, uri ->
+            composer.open(ComposerTarget())
+            assertTrue(composer.canStageAttachments)
+            composer.addAttachmentSources(
+                "new:",
+                "new:",
+                listOf(IncomingAttachmentSource(uri, clipMimeHint = "image/png")),
+            )
         }
 
     @Test
@@ -505,28 +439,9 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         size: Long? = null,
         failure: RuntimeException? = null,
     ) {
-        val provider =
-            object : StubContentProvider() {
-                override fun query(
-                    uri: Uri,
-                    projection: Array<out String>?,
-                    selection: String?,
-                    selectionArgs: Array<out String>?,
-                    sortOrder: String?,
-                ): Cursor {
-                    failure?.let { throw it }
-                    return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE))
-                        .apply { addRow(arrayOf<Any?>(displayName, size)) }
-                }
-
-                override fun getType(uri: Uri): String? {
-                    failure?.let { throw it }
-                    return type
-                }
-
-                override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =
-                    streamTypes
-            }
-        registerStubProvider(authority, provider)
+        registerStubProvider(
+            authority,
+            AttachmentMetadataProvider(type, displayName, size, streamTypes, failure),
+        )
     }
 }

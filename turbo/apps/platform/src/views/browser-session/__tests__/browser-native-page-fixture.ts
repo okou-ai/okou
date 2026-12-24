@@ -65,6 +65,9 @@ export function arrangeNativePage(
   context.mocks.api(browserContract.get, ({ respond }) => {
     return respond(200, { browser: viewer.browser, viewer });
   });
+  context.mocks.api(browserContract.takeOver, ({ respond }) => {
+    return respond(200, {});
+  });
   context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
     return respond(200, { browser: viewer.browser });
   });

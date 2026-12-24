@@ -26,18 +26,16 @@
     <string name="settings_email_refresh_failed">Couldn’t refresh. Showing the last loaded subscription.</string>
     <string name="settings_email_refreshing">Updating email subscription</string>
     <string name="settings_email_save_failed">Couldn’t confirm the email subscription change.</string>
-    <string name="settings_appearance_group">Appearance</string>
-    <string name="settings_region">Region</string>
     <string name="settings_account_security" tools:ignore="UnusedResources">Account and security</string>
-    <string name="settings_model_accounts" tools:ignore="UnusedResources">Model accounts</string>
+    <string name="settings_model_accounts" tools:ignore="UnusedResources">Subscriptions</string>
     <string name="settings_accounts_scope">Choose the subscription accounts you use in “%1$s”.</string>
-    <string name="settings_accounts_scope_empty">Model accounts in “%1$s”</string>
+    <string name="settings_accounts_scope_empty">Subscriptions in “%1$s”</string>
     <string name="settings_account_provider_chatgpt" translatable="false">ChatGPT</string>
     <string name="settings_account_provider_claude" translatable="false">Claude</string>
     <string name="settings_account_provider_google_ai" translatable="false">Google AI</string>
-    <string name="settings_accounts_update_failed">Couldn’t refresh model accounts. Showing the last loaded accounts.</string>
-    <string name="settings_accounts_empty">No model accounts connected</string>
-    <string name="settings_accounts_empty_help">Connect a subscription to view quotas and choose an account.</string>
+    <string name="settings_accounts_update_failed">Couldn’t refresh subscriptions. Showing the last loaded accounts.</string>
+    <string name="settings_accounts_empty">No subscriptions connected</string>
+    <string name="settings_accounts_empty_help">Connect a subscription to view its usage and choose an account.</string>
     <string name="settings_account_connect">Connect account</string>
     <string name="settings_account_limit_reached">You’ve reached the %1$d-account limit.</string>
     <string name="settings_account_more">More actions for %1$s, %2$s</string>
@@ -63,8 +61,8 @@
     <string name="settings_account_link_failed">Couldn’t connect the account. Try again.</string>
     <string name="settings_model_account_fallback">Account %1$d</string>
     <string name="settings_account_switching">Switching…</string>
-    <string name="settings_account_switch_failed">Couldn’t switch model accounts.</string>
-    <string name="settings_account_reset_title">Reset usage?</string>
+    <string name="settings_account_switch_failed">Couldn’t switch accounts.</string>
+    <string name="settings_account_reset_title">Reset subscription usage?</string>
     <string name="settings_account_reset_action">Reset usage</string>
     <string name="settings_account_resetting">Resetting…</string>
     <string name="settings_account_reset_available">Resets available</string>
@@ -74,18 +72,17 @@
     <string name="settings_account_reset_nothing">Usage doesn’t need resetting right now.</string>
     <string name="settings_account_reset_no_credit">No reset credits available.</string>
     <string name="settings_account_reset_failed">Couldn’t reset usage.</string>
-    <string name="settings_quota">Quota</string>
-    <string name="settings_hour_quota">%1$d-hour quota</string>
-    <string name="settings_minute_quota">%1$d-minute quota</string>
-    <string name="settings_day_quota">%1$d-day quota</string>
-    <string name="settings_weekly_quota">Weekly quota</string>
-    <string name="settings_model_weekly_quota">%1$s weekly quota</string>
-    <string name="settings_quota_unavailable">Quota temporarily unavailable</string>
-    <string name="settings_quota_remaining">%1$s left</string>
+    <string name="settings_quota">Usage limit</string>
+    <string name="settings_hour_quota">%1$d-hour limit</string>
+    <string name="settings_minute_quota">%1$d-minute limit</string>
+    <string name="settings_day_quota">%1$d-day limit</string>
+    <string name="settings_weekly_quota">Weekly limit</string>
+    <string name="settings_model_weekly_quota">%1$s weekly limit</string>
+    <string name="settings_quota_unavailable">Usage unavailable</string>
+    <string name="settings_quota_remaining">%1$s remaining</string>
     <string name="settings_quota_updated_today">Updated today at %1$s</string>
     <string name="settings_quota_updated">Updated %1$s at %2$s</string>
-    <string name="settings_quota_resets_today">Resets today at %1$s</string>
-    <string name="settings_quota_resets">Resets %1$s at %2$s</string>
+    <string name="settings_quota_resets">Resets %1$s</string>
     <string name="settings_provider_credit_balance">%1$s credits</string>
     <string name="settings_credits_unlimited">Unlimited</string>
     <string name="settings_credits_unavailable_value">Unavailable</string>
@@ -160,18 +157,17 @@
     <string name="settings_auto_model" translatable="false">Okou</string>
     <string name="settings_default_model">Default model</string>
     <string name="settings_auto_model_detail">Okou chooses an available model</string>
-    <string name="settings_model_plan_restricted">Requires a different plan</string>
-    <string name="settings_model_fast">Fast mode</string>
-    <string name="settings_model_fast_usage">When on, uses %1$s× as much of your ChatGPT subscription as standard mode</string>
+    <string name="settings_model_plan_restricted">Plan restricted</string>
+    <string name="settings_model_fast_usage">Fast mode uses %1$s× your ChatGPT subscription allowance.</string>
     <string name="settings_model_save_failed">Couldn’t confirm the default model change.</string>
-    <string name="settings_model_effort">Reasoning effort</string>
+    <string name="settings_model_effort">Thinking effort</string>
     <string name="settings_model_effort_low">Low</string>
     <string name="settings_model_effort_medium">Medium</string>
     <string name="settings_model_effort_high">High</string>
     <string name="settings_model_effort_extra">Extra high</string>
     <string name="settings_model_effort_max">Max</string>
     <string name="settings_model_effort_ultra">Ultra</string>
-    <string name="settings_refreshing_model_accounts">Refreshing model accounts</string>
+    <string name="settings_refreshing_model_accounts">Refreshing subscriptions</string>
     <string name="settings_model_usage" tools:ignore="UnusedResources">Model usage</string>
     <string name="settings_model_usage_scope">Subscription token usage in “%1$s”.</string>
     <string name="settings_refreshing_model_usage">Refreshing model usage</string>
@@ -198,7 +194,7 @@
     <string name="settings_proactive_loading">Loading proactive services</string>
     <string name="settings_proactive_needs_timezone">Choose a time zone to schedule delivery.</string>
     <string name="settings_proactive_read_failed">Couldn’t load this setting.</string>
-    <string name="settings_proactive_refresh_failed">Couldn’t refresh. Showing the last loaded setting.</string>
+    <string name="settings_refresh_failed">Couldn’t refresh. Showing the last loaded setting.</string>
     <string name="settings_proactive_preparing">Preparing the schedule…</string>
     <string name="settings_proactive_schedule_failed">Your choice was saved. The schedule needs attention.</string>
     <string name="settings_morning_brief">Morning Brief</string>
@@ -231,6 +227,12 @@
     <string name="settings_notifications_unavailable_detail">Push notifications require Google Play services.</string>
     <string name="settings_developer_options" tools:ignore="UnusedResources">Developer options</string>
     <string name="settings_developer_build_commit">Build commit</string>
+    <string name="settings_debug_run_title">Run debug logs</string>
+    <string name="settings_debug_run_warning">For Okou engineers only. Enabling logs waives Zero Data Retention (ZDR). Every run you start in this workspace before the cutoff is logged in full across devices. Turning off Developer options won’t stop logging.</string>
+    <string name="settings_debug_run_reset">Each tap resets the cutoff.</string>
+    <string name="settings_debug_run_no_cutoff">No cutoff set</string>
+    <string name="settings_debug_run_cutoff">Cutoff time: %1$s</string>
+    <string name="settings_debug_run_save_failed">Couldn’t confirm the run debug log cutoff.</string>
     <string name="settings_push_diagnostics">Push diagnostics</string>
     <string name="settings_push_diagnostics_registration">Registration result</string>
     <string name="settings_push_diagnostics_receipt">Push handling</string>
@@ -250,7 +252,6 @@
     <string name="settings_push_diagnostics_recent">Recent push records</string>
     <string name="settings_feature_switches" tools:ignore="UnusedResources">Feature switches</string>
     <string name="settings_feature_switches_search">Search feature switches</string>
-    <string name="settings_feature_switches_maintainer">Maintainer</string>
     <string name="settings_feature_switches_all_maintainers">All maintainers</string>
     <string name="settings_feature_switches_maintainer_value">Maintainer: %1$s</string>
     <string name="settings_feature_switches_reset">Reset all</string>
@@ -278,17 +279,17 @@
     <string name="settings_license_website">Project website</string>
     <string name="settings_license_notices">Notices</string>
     <string name="settings_license_text">License text</string>
-    <string name="appearance">Display mode</string>
+    <string name="appearance">Appearance</string>
     <string name="appearance_dark">Dark</string>
     <string name="appearance_light">Light</string>
-    <string name="appearance_system">Follow system</string>
+    <string name="appearance_system">System</string>
     <string name="instructions_discard">Discard changes</string>
     <string name="instructions_draft_clear_failed">Couldn’t clear the local draft.</string>
     <string name="instructions_invalid">The text contains an unsupported character.</string>
     <string name="instructions_loading">Loading Instructions…</string>
     <string name="instructions_placeholder">What would you like Okou to keep in mind?</string>
     <string name="instructions_refresh_failed">Couldn’t refresh. Showing the last loaded Instructions.</string>
-    <string name="instructions_title">Personal Instructions</string>
+    <string name="instructions_title">Personal instructions</string>
     <string name="instructions_unavailable">Personal Instructions are unavailable in this context.</string>
     <string name="instructions_unsaved">You have unsaved changes.</string>
     <string name="language_de_de">Deutsch</string>
@@ -313,4 +314,15 @@
     <string name="palette_golden_hour">Golden hour</string>
     <string name="preference_color_theme">Color theme</string>
     <string name="preference_language">Language</string>
+    <string name="settings_preferences">Preferences</string>
+    <string name="settings_model_provider_codex" translatable="false">ChatGPT / Codex</string>
+    <string name="settings_model_provider_claude" translatable="false">Claude Code</string>
+    <string name="settings_quota_resets_in">Resets in %1$s</string>
+    <string name="settings_quota_resets_soon">Resets soon</string>
+    <string name="settings_quota_limit_reached">Limit reached</string>
+    <string name="settings_model_row">Model</string>
+    <string name="settings_model_list">Chat models</string>
+    <string name="settings_model_speed">Speed</string>
+    <string name="settings_model_speed_standard">Standard</string>
+    <string name="settings_model_speed_fast">Fast</string>
 </resources>

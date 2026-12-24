@@ -675,9 +675,6 @@ const preparedExecutionContextObjectSchema = object({
   // Preview evaluation escape hatch: bypass preview mock CLIs and use the real
   // agent runtime.
   realAgentInPreview: boolean().optional(),
-  // Capture HTTP header names, selected safe header values, request bodies, and response bodies
-  // in network logs
-  captureNetworkBodies: boolean().optional(),
   // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
   debugRun: boolean(),
   // Static external-channel typing heartbeat schedule for runs with typing targets.
@@ -776,9 +773,6 @@ const executionContextObjectSchema = object({
   // Preview evaluation escape hatch: bypass preview mock CLIs and use the real
   // agent runtime.
   realAgentInPreview: boolean().optional(),
-  // Capture HTTP header names, selected safe header values, request bodies, and response bodies
-  // in network logs
-  captureNetworkBodies: boolean().optional(),
   // Static evaluation of FeatureSwitchKey.OkouDebug captured at run admission.
   debugRun: boolean(),
   // Static external-channel typing heartbeat schedule for runs with typing targets.

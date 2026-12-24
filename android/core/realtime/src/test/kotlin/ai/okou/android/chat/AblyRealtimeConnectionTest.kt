@@ -53,7 +53,7 @@ class AblyRealtimeConnectionTest {
             remote.message(memberChannel, "billing:changed")
             sdk.state.first { it.revision >= connected.revision + 5 }
 
-            assertEquals(
+            sdk.assertChanges(
                 ChatChanges(
                     resync = true,
                     mailConnectorSlugs = setOf("gmail"),
@@ -61,7 +61,6 @@ class AblyRealtimeConnectionTest {
                     connectorPermissions = true,
                     billing = true,
                 ),
-                sdk.takeObservation().changes,
             )
         }
 
@@ -100,13 +99,12 @@ class AblyRealtimeConnectionTest {
                 encoded = false,
             )
             sdk.state.first { it.revision >= revision + 3 }
-            assertEquals(
+            sdk.assertChanges(
                 ChatChanges(
                     personalInstructions = true,
                     defaultModel = true,
                     defaultImageModel = true,
                 ),
-                sdk.takeObservation().changes,
             )
 
             remote.output(
@@ -115,10 +113,7 @@ class AblyRealtimeConnectionTest {
                 """{"kinds":["defaultModel","future","defaultImageModel"]}""",
             )
             sdk.state.first { it.revision >= revision + 4 }
-            assertEquals(
-                ChatChanges(defaultModel = true, defaultImageModel = true),
-                sdk.takeObservation().changes,
-            )
+            sdk.assertChanges(ChatChanges(defaultModel = true, defaultImageModel = true))
         }
 
     @Test
@@ -138,7 +133,7 @@ class AblyRealtimeConnectionTest {
             )
             remote.message(memberChannel, "billing:changed")
             sdk.state.first { it.revision > revision }
-            assertEquals(ChatChanges(billing = true), sdk.takeObservation().changes)
+            sdk.assertChanges(ChatChanges(billing = true))
         }
 
     @Test
@@ -264,33 +259,24 @@ class AblyRealtimeConnectionTest {
             assertEquals(RealtimePhase.Connecting, secondPartial.phase)
             remote.attach(userOrgChannel)
             val ready = sdk.state.first { it.phase == RealtimePhase.Connected }
-            assertEquals(ChatChanges(resync = true), sdk.takeObservation().changes)
+            sdk.assertChanges(ChatChanges(resync = true))
             remote.message(userOrgChannel, "chatThreadMessageCreated:$threadId")
             val changed = sdk.state.first { it.revision > ready.revision }
             assertEquals(RealtimePhase.Connected, changed.phase)
-            assertEquals(
-                ChatChanges(messageThreads = setOf(threadId)),
-                sdk.takeObservation().changes,
-            )
+            sdk.assertChanges(ChatChanges(messageThreads = setOf(threadId)))
             remote.message(memberChannel, "browserUserActionChanged:$threadId")
             val browserChange = sdk.state.first { it.revision > changed.revision }
-            assertEquals(
-                ChatChanges(browserUserActionThreads = setOf(threadId)),
-                sdk.takeObservation().changes,
-            )
+            sdk.assertChanges(ChatChanges(browserUserActionThreads = setOf(threadId)))
             remote.message(orgChannel, "runQueueChanged")
             val queueChange = sdk.state.first { it.revision > browserChange.revision }
-            assertEquals(ChatChanges(runQueue = true), sdk.takeObservation().changes)
+            sdk.assertChanges(ChatChanges(runQueue = true))
             remote.message(orgChannel, "computerAccessLimitChanged")
             val limitChange = sdk.state.first { it.revision > queueChange.revision }
-            assertEquals(
-                ChatChanges(remoteDevices = true, organization = true),
-                sdk.takeObservation().changes,
-            )
+            sdk.assertChanges(ChatChanges(remoteDevices = true, organization = true))
             remote.attach(userOrgChannel) // ATTACHED without resumed means a continuity gap.
             val gap = sdk.state.first { it.revision > limitChange.revision }
             assertEquals(RealtimePhase.Connected, gap.phase)
-            assertEquals(ChatChanges(resync = true), sdk.takeObservation().changes)
+            sdk.assertChanges(ChatChanges(resync = true))
             remote.renew()
             assertEquals("fixture-jwt-2", remote.authorizations.receive())
             assertEquals(listOf("fixture-jwt-1"), remote.accessTokens)
@@ -327,7 +313,7 @@ class AblyRealtimeConnectionTest {
             remote.output(memberChannel, "browserSessionChanged", """{"threadId":"$threadId"}""")
             val revision = baseline + topics.size + 6
             sdk.state.first { it.revision >= revision }
-            assertEquals(
+            sdk.assertChanges(
                 ChatChanges(
                     list = true,
                     indicators = true,
@@ -343,15 +329,11 @@ class AblyRealtimeConnectionTest {
                     browserSessionThreads = setOf(threadId),
                     bankingAccess = true,
                 ),
-                sdk.takeObservation().changes,
             )
-            assertEquals(ChatChanges(), sdk.takeObservation().changes)
+            sdk.assertChanges(ChatChanges())
             remote.message(userOrgChannel, "chatThreadMessageCreated:$second")
             sdk.state.first { it.revision > revision }
-            assertEquals(
-                ChatChanges(messageThreads = setOf(second)),
-                sdk.takeObservation().changes,
-            )
+            sdk.assertChanges(ChatChanges(messageThreads = setOf(second)))
         }
 
     @Test
@@ -441,6 +423,9 @@ class AblyRealtimeConnectionTest {
             Dispatchers.resetMain()
         }
     }
+
+    private fun AblyRealtimeConnection.assertChanges(expected: ChatChanges) =
+        assertEquals(expected, takeObservation().changes)
 
     private fun withAblyConnection(
         attachInitial: Boolean = true,

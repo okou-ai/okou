@@ -240,9 +240,9 @@ private fun RemoteDeviceDirectoryDevicesItem.toDetailItem(): RemoteDeviceItem =
         supportsTunnelV3 = supportsTunnelV3 == true,
         supportsResources = supportsResources == true,
         isAndroidHost = isAndroidHost,
-        services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
+        services = services?.map { it.toPolicy() },
         software = software?.toDomain(),
-        resourcePolicy = resourcePolicy?.toDomain(),
+        resourcePolicy = resourcePolicy?.toPolicy(),
     )
 
 private fun RemoteDeviceDirectoryDevicesItemConnectionsItem.toDomain(): RemoteDeviceConnectionInfo =
@@ -276,7 +276,7 @@ private fun RemoteDeviceDirectoryDevicesItemSoftware.toDomain(): RemoteDeviceSof
         supportsRemoteUpdate = supportsRemoteUpdate,
     )
 
-private fun RemoteDeviceDirectoryDevicesItemServicesItem.toDomain(): RemoteDeviceServicePolicy =
+internal fun RemoteDeviceDirectoryDevicesItemServicesItem.toPolicy(): RemoteDeviceServicePolicy =
     RemoteDeviceServicePolicy(
         service =
             when (service) {
@@ -301,7 +301,7 @@ private fun RemoteDeviceDirectoryDevicesItemServicesItem.toDomain(): RemoteDevic
         expiresAt = expiresAt,
     )
 
-private fun RemoteDeviceDirectoryDevicesItemResourcePolicy.toDomain(): RemoteDeviceResourcePolicy =
+internal fun RemoteDeviceDirectoryDevicesItemResourcePolicy.toPolicy(): RemoteDeviceResourcePolicy =
     RemoteDeviceResourcePolicy(
         action =
             when (action) {
@@ -331,6 +331,7 @@ private fun ComputerUseHostStatus.toPresence(): RemoteDeviceHostPresence =
                 ComputerUseHostStatusStatus.OFFLINE -> RemoteDeviceHostLiveState.Offline
             },
         lastSeenAt = lastSeenAt,
+        osVersion = osVersion,
     )
 
 private fun RemoteDeviceDuration.toWireExpiresIn():

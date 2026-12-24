@@ -121,6 +121,7 @@ class ArtifactPreviewVisit(
     cursor: String? = null,
     autoPlayInitial: Boolean = false,
     @param:StringRes val scopeTitleRes: Int? = null,
+    val countMode: ViewerCountMode = ViewerCountMode.Visible,
 ) {
     private val mediaStates = mutableMapOf<String, ArtifactPreviewMediaState>()
     private val webScrollStates = mutableMapOf<String, MutableIntState>()

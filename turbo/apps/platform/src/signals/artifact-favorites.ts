@@ -1,4 +1,4 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import { artifactFavoritesContract } from "@okouai/api-contracts/client/artifact-favorites";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 
@@ -98,7 +98,7 @@ export const emptyArtifactFavoriteTarget$ = computed(() => {
 });
 
 export type ArtifactFavoriteSource =
-  { readonly url: string } | ArtifactFavoriteTarget;
+  { readonly url: string } | { readonly artifactId: string };
 
 type ResolveFavorite = (
   client: ApiClientFactory,
@@ -111,9 +111,6 @@ function createArtifactFavoriteSession(source: ArtifactFavoriteSource) {
     const request = get(request$);
     if (!(await get(artifactFavoritesEnabled$))) {
       return null;
-    }
-    if ("artifactId" in source) {
-      return source;
     }
     return request ? await request(get(apiClient$)) : null;
   });
@@ -129,13 +126,26 @@ function createArtifactFavoriteSession(source: ArtifactFavoriteSource) {
     target$,
     initialize$: command(({ set }, signal: AbortSignal) => {
       signal.throwIfAborted();
-      if (!("url" in source)) {
-        return;
-      }
       set(request$, () => {
         return async (createClient: ApiClientFactory) => {
+          const client = createClient(artifactFavoritesContract);
+          if ("artifactId" in source) {
+            const { artifactId } = source;
+            const result = await accept(
+              client.status({
+                query: { artifactIds: artifactId },
+                fetchOptions: { signal },
+              }),
+              [200],
+              signal,
+            );
+            return {
+              artifactId,
+              favorited: result.body.favorites[artifactId] === true,
+            };
+          }
           const result = await accept(
-            createClient(artifactFavoritesContract).resolve({
+            client.resolve({
               query: { url: source.url },
               fetchOptions: { signal },
             }),
@@ -220,3 +230,19 @@ const scopes = Object.freeze({
 export function artifactFavoriteScope(surface: keyof typeof scopes) {
   return scopes[surface];
 }
+
+export const toggleFavoriteFromMenu$ = command(
+  async (
+    { set },
+    artifactId: string,
+    favorited: boolean,
+    dismiss$: Command<void, []> | undefined,
+    signal: AbortSignal,
+  ) => {
+    signal.throwIfAborted();
+    if (dismiss$) {
+      set(dismiss$);
+    }
+    await set(changeArtifactFavorite$, artifactId, !favorited, signal);
+  },
+);

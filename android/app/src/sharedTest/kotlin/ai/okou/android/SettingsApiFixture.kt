@@ -92,7 +92,6 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val orgMembersReads = AtomicInteger()
     @Volatile var emailSubscribed = false
     @Volatile var emailDelivery = "available"
-    @Volatile var emailReadStatus = 200
     @Volatile var emailWriteStatus = 200
     @Volatile var applySubscriptionBeforeError = false
     @Volatile var enabledFeatureSwitches: List<String> = emptyList()
@@ -116,11 +115,9 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                             emailReads.incrementAndGet()
                             val address =
                                 if (emailDelivery == "no-email") "null" else "\"$emailAddress\""
-                            if (emailReadStatus != 200) failed(emailReadStatus)
-                            else
-                                jsonResponse(
-                                    """{"subscribed":$emailSubscribed,"email":$address,"deliveryStatus":"$emailDelivery"}""",
-                                )
+                            jsonResponse(
+                                """{"subscribed":$emailSubscribed,"email":$address,"deliveryStatus":"$emailDelivery"}""",
+                            )
                         }
                         "PUT" -> {
                             val subscribed =
@@ -406,8 +403,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     }
 
     private fun failed(status: Int): MockResponse =
-        jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""")
-            .setResponseCode(status)
+        errorResponse("UNAVAILABLE", "Unavailable", status)
 
     companion object {
         const val emailPath = "/api/preferences/email-subscription"

@@ -1,33 +1,58 @@
 package ai.okou.android
 
+import ai.okou.android.auth.AccountAvatar
+import ai.okou.android.auth.LocalWorkspaceAccount
+import ai.okou.android.chat.SidebarPageEdge
 import ai.okou.android.chat.WorkspaceHubSearchField
 import ai.okou.android.connectors.ConnectorPermissionSave
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
+import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.state.WorkspaceTarget
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
     val models = frame.models
     val chrome = state.chrome
     val namePresentation = models.namePresentation
-    val updateToolbarAction = frame.updateToolbarAction
     key(chrome.shareEpoch) {
         WorkspaceToolbarActions(
             showFilter = true,
             listState = models.listState,
             selectFilter = models.listOwner?.let { it::selectFilter },
             markAllRead = models.chats?.let { it::markAllRead },
-            update = updateToolbarAction,
             filterFocus = chrome.chatFilterFocus,
-            settingsFocus = chrome.settingsFocus,
-            openSettings = state.actions::openSettings,
             openProjectCreation =
                 namePresentation?.let { names ->
                     { restoreFocus -> names.openProjectCreation(restoreFocus) }
@@ -36,16 +61,66 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState, frame: Workspace
     }
     if (namePresentation?.restoreCreationFocus == true) {
         LaunchedWhenInteractive(namePresentation) {
-            val anchor =
-                if (updateToolbarAction == null) chrome.chatFilterFocus else chrome.settingsFocus
-            anchor.requestFocus()
+            chrome.chatFilterFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
             namePresentation.finishCreationFocus()
+        }
+    }
+}
+
+/**
+ * The bottom bar's account avatar: it opens Settings, as on iOS, where the avatar stands on its own
+ * without a glass control behind it, inside the edge the bar's floating controls share. A
+ * transparent Material surface gives it the ripple.
+ */
+@Composable
+internal fun WorkspaceProfileButtonHost(state: WorkspaceState, updateAvailable: Boolean) {
+    val chrome = state.chrome
+    var focused by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.settings)
+    val version = stringResource(UiR.string.updates_needed)
+    OkouUnreadBadge(visible = updateAvailable) {
+        Surface(
+            onClick = { state.actions.openSettings(focused) },
+            modifier =
+                Modifier.size(OkouControl.minimumTarget)
+                    .focusRequester(chrome.settingsFocus)
+                    .onFocusChanged { focused = it.isFocused }
+                    .testTag("workspace_settings")
+                    .semantics {
+                        contentDescription = label
+                        if (updateAvailable) stateDescription = version
+                    },
+            shape = OkouFloatingControlDefaults.shape,
+            color = Color.Transparent,
+        ) {
+            AccountAvatar(LocalWorkspaceAccount.current, OkouControl.minimumTarget)
         }
     }
     LaunchedWhenInteractive(chrome.restoreSettingsFocus) {
         if (chrome.restoreSettingsFocus) {
             chrome.restoreSettingsFocus = false
-            chrome.settingsFocus.requestFocus()
+            chrome.settingsFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
+        }
+    }
+}
+
+/** The bottom bar's search circle; it opens search in place over the inbox header. */
+@Composable
+internal fun WorkspaceSearchButtonHost(state: WorkspaceState, frame: WorkspaceFrameSnapshot) {
+    val chrome = state.chrome
+    OkouFloatingIconButton(
+        icon = UiR.drawable.okou_ic_search,
+        contentDescription = stringResource(R.string.chat_search_short),
+        onClick = state.actions::openSearch,
+        modifier =
+            Modifier.focusRequester(chrome.searchEntryFocus)
+                .onFocusChanged { chrome.searchEntryFocused = it.isFocused }
+                .testTag("workspace_search_entry"),
+    )
+    LaunchedWhenInteractive(frame.chatFromWorkflows, chrome.restoreSearchFocus) {
+        if (chrome.restoreSearchFocus) {
+            chrome.restoreSearchFocus = false
+            chrome.searchEntryFocus.restoreFocusIfKeyboard(state.platform.returnInputMode)
         }
     }
 }
@@ -87,19 +162,6 @@ internal fun WorkspaceListSearchFieldHost(
                 state.findVisit?.returnFocus?.cancel()
             },
         )
-    } else {
-        WorkspaceSearchEntry(
-            modifier,
-            chrome.searchEntryFocus,
-            onSearchFocusChanged = { chrome.searchEntryFocused = it },
-            openSearch = state.actions::openSearch,
-        )
-        LaunchedWhenInteractive(frame.chatFromWorkflows, chrome.restoreSearchFocus) {
-            if (chrome.restoreSearchFocus) {
-                chrome.restoreSearchFocus = false
-                chrome.searchEntryFocus.requestFocus()
-            }
-        }
     }
 }
 
@@ -127,22 +189,31 @@ internal fun WorkspaceListPaneHost(
                 frame.target != WorkspaceTarget.List &&
                 hub.artifactSource == null &&
                 returnSearchRoute(frame.navigation.search, listWidth != null).isOpen
-    val closeSearch = { actions.closeSearch() }
     val transition =
         if (listSearch || detailBarMetrics.showHomeToolbar || !interactive) {
             rememberWorkspaceSearchTransition(
                 listSearch,
                 ownsBack = backNavigation.searchPredictiveBackEnabled,
                 animateNavigation = frame.animateNavigation,
-                closeSearch = closeSearch,
+                closeSearch = actions::closeSearch,
             )
         } else null
+    // The inbox stands on the sidebar's ground, as on iOS; search keeps the page's own. Only the
+    // step between the two animates, so a light or dark switch changes the ground with its text.
+    val searchGround by animateFloatAsState(if (listSearch) 1f else 0f, label = "Inbox ground")
+    val ground =
+        lerp(
+            LocalOkouColors.current.tokens.sidebar,
+            MaterialTheme.colorScheme.background,
+            searchGround,
+        )
     WorkspaceSearchPane(
         transition = transition,
         liveSearch = listSearch,
         modifier =
             if (listSearch) {
                 modifier
+                    .pageGround(ground)
                     .observeReturnFocus(
                         activeHubSearch.returnFocus,
                         active =
@@ -154,15 +225,23 @@ internal fun WorkspaceListPaneHost(
                                 hub.hubSelectedComputerId == null,
                     )
                     .testTag("chat_search")
-            } else modifier,
+            } else modifier.pageGround(ground),
         toolbar = { searchTransition ->
+            // As on iOS, the header's controls stand on the inbox's page edge, where its rows'
+            // content and bottom bar start, inside the toolbar's own inset.
+            val headerEdge =
+                (SidebarPageEdge - workspaceToolbarInset(frame.windowWidthDp, listWidth))
+                    .coerceAtLeast(0.dp)
             WorkspaceListSearchToolbar(
                 widthDp = frame.windowWidthDp,
                 listWidth = listWidth,
                 transition = searchTransition,
                 liveSearch = listSearch,
-                avatar = workspaceAvatar,
-                searchBack = { WorkspaceSearchBackButton(closeSearch) },
+                avatar =
+                    workspaceAvatar?.let { avatar ->
+                        { Box(Modifier.padding(start = headerEdge)) { avatar() } }
+                    },
+                searchBack = { WorkspaceSearchBackButton(actions::searchBack) },
                 field = { fieldModifier, search ->
                     WorkspaceListSearchFieldHost(
                         state = state,
@@ -172,7 +251,10 @@ internal fun WorkspaceListPaneHost(
                         modifier = fieldModifier,
                     )
                 },
-                actions = { WorkspaceToolbarActionsHost(state, frame) },
+                actions = {
+                    WorkspaceToolbarActionsHost(state, frame)
+                    Spacer(Modifier.width((headerEdge - OkouSpace.sm).coerceAtLeast(0.dp)))
+                },
             )
         },
     ) { search ->
@@ -301,6 +383,8 @@ internal fun WorkspaceListPaneHost(
                 onConfirmProjectDelete = { id -> chrome.confirmingProjectDelete = id },
                 onNewChat = { actions.startNewChat(it) },
                 onOpenForYou = actions::openForYou,
+                barLeading = { WorkspaceProfileButtonHost(state, frame.updateAvailable) },
+                barTrailing = { WorkspaceSearchButtonHost(state, frame) },
             )
         }
     }

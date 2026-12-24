@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.51.0](https://github.com/okou-ai/okou/compare/desktop-v1.50.4...desktop-v1.51.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** open remote terminals and desktops inline in computers ([#59123](https://github.com/okou-ai/okou/issues/59123)) ([198fecb](https://github.com/okou-ai/okou/commit/198fecb9b3addf0747344660df51dcb8ad380570))
+
+
+### Performance Improvements
+
+* **desktop:** refresh the computer directory and live status only on demand ([#59120](https://github.com/okou-ai/okou/issues/59120)) ([4a8670e](https://github.com/okou-ai/okou/commit/4a8670edda18feb58444c6418aea9da5e698a707))
+
+## [1.50.4](https://github.com/okou-ai/okou/compare/desktop-v1.50.3...desktop-v1.50.4) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.50.3](https://github.com/okou-ai/okou/compare/desktop-v1.50.2...desktop-v1.50.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **okou-node:** check login guidance in the signed launch agent smoke test ([#58994](https://github.com/okou-ai/okou/issues/58994)) ([ca2ef15](https://github.com/okou-ai/okou/commit/ca2ef15944705b2484eccf371f3c9db4be19c7a1))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.50.2](https://github.com/okou-ai/okou/compare/desktop-v1.50.1...desktop-v1.50.2) (2026-12-23)
 
 

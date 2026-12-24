@@ -39,16 +39,31 @@ export const featureSwitches$ = computed(async (get) => {
   return buildFeatureStates(result.body.enabled);
 });
 
-const reloadFeatureSwitch$ = command(
+// Links need a synchronous href before a click, including for open-in-new-tab.
+// Bootstrap and Lab updates both wait for the server's evaluated switches.
+const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const keepPanelOnNavigation$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
+});
+
+export const loadFeatureSwitches$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    const pending = get(featureSwitches$);
+    const switches = await pending;
     signal.throwIfAborted();
-    set(internalReloadFeatureSwitches$, (value) => {
-      return value + 1;
-    });
-    await get(featureSwitches$);
-    signal.throwIfAborted();
+    if (pending === get(featureSwitches$)) {
+      set(loadedFeatureSwitches$, switches);
+    }
   },
 );
+
+const reloadFeatureSwitch$ = command(async ({ set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  set(internalReloadFeatureSwitches$, (value) => {
+    return value + 1;
+  });
+  await set(loadFeatureSwitches$, signal);
+});
 
 export const setFeatureSwitch$ = command(
   async (

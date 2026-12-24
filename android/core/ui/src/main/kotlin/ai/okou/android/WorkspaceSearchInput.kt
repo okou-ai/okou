@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchBarDefaults
+import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -59,7 +61,10 @@ fun WorkspaceSearchInput(
     onSearchAction: (() -> Unit)? = null,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    // iOS OkouSearchField: Body text in the text colour with an ink caret; the prompt and the clear
+    // glyph in placeholder gray, as the capsule's search glyph (OkouSearchBarDefaults).
     val style = workspaceSearchTextStyle().copy(color = MaterialTheme.colorScheme.onSurface)
+    val cursor = SolidColor(MaterialTheme.colorScheme.primary)
     val commitHistory =
         remember(state) {
             val initialCommitted = state.committedSearchText()
@@ -139,7 +144,7 @@ fun WorkspaceSearchInput(
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = { onSearchAction?.invoke() ?: keyboard?.hide() },
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                cursorBrush = cursor,
                 decorator = { input ->
                     SearchInputPlaceholderBox(
                         hasText,
@@ -166,7 +171,7 @@ fun WorkspaceSearchInput(
         lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         onKeyboardAction = { onSearchAction?.invoke() ?: keyboard?.hide() },
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        cursorBrush = cursor,
         decorator = { input ->
             SearchInputDecoration(
                 state.text.isNotEmpty(),
@@ -189,9 +194,11 @@ fun WorkspaceSearchBackButton(
     IconButton(
         onClick = onBack,
     ) {
+        // The same 20 dp back glyph as the top app bar's.
         Icon(
             painterResource(R.drawable.okou_ic_arrow_back),
             label,
+            Modifier.size(OkouTopAppBarDefaults.iconSize),
             tint = MaterialTheme.colorScheme.onSurface,
         )
     }
@@ -213,7 +220,7 @@ private fun SearchInputPlaceholderBox(
             Text(
                 label,
                 style = style,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = OkouSearchBarDefaults.placeholderColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -231,10 +238,9 @@ private fun SearchClearIconButton(onClear: () -> Unit, clearLabel: String, enabl
         Icon(
             painterResource(R.drawable.okou_ic_close),
             clearLabel,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(OkouSearchBarDefaults.IconSize),
             tint =
-                if (enabled) MaterialTheme.colorScheme.onSurfaceVariant
-                else LocalContentColor.current,
+                if (enabled) OkouSearchBarDefaults.placeholderColor else LocalContentColor.current,
         )
     }
 }
@@ -375,4 +381,12 @@ fun <T> retainSearchResultsWhileComposing(current: T, composing: Boolean): T {
     // A refresh and an IME edit can arrive in the same frame. Keep the last rendered snapshot.
     SideEffect { displayed.value = current }
     return current
+}
+
+/** Keep the committed order and labels while the IME composes, excluding withdrawn rows. */
+fun <T, K> List<T>.visibleSearchRows(current: List<T>, id: (T) -> K): List<T> {
+    if (this === current || isEmpty()) return this
+    if (current.isEmpty()) return emptyList()
+    val visible = current.mapTo(mutableSetOf(), id)
+    return filter { id(it) in visible }
 }

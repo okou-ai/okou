@@ -2351,11 +2351,8 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         mut env_map,
         ..
     } = bootstrap;
-    let mitm_log_flush = config
-        .mitm_jsonl_flush
-        .as_ref()
-        .map(|handle| handle.for_run(context.run_id, config.log_paths.network_log(context.run_id)));
-    let run_usage = config.registry.run_usage(context.run_id);
+    let observations = config.registry.run_usage(context.run_id);
+    let run_usage = observations.clone();
     let pre_spawn_start = &start;
     let pre_spawn_telemetry = &mut *telemetry;
     let prepared_agent = model_catalog_prefetch
@@ -2894,14 +2891,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     };
 
     let network_auth_enrichment = match failure.as_mut() {
-        Some(failure) => {
-            enrich_provider_network_auth_failure(
-                failure,
-                &config.log_paths.network_log(context.run_id),
-                mitm_log_flush.as_ref(),
-            )
-            .await
-        }
+        Some(failure) => enrich_provider_network_auth_failure(failure, &observations).await,
         None => NetworkAuthEnrichment::Ineligible,
     };
 

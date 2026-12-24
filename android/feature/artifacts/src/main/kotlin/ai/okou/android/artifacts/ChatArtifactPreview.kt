@@ -5,14 +5,18 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.state.rememberArtifactPageState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable
@@ -43,11 +47,15 @@ fun ChatArtifactSequence(
     }
     val page = rememberArtifactPageState()
     val saveLauncher = rememberArtifactSaveLauncher(model, page)
-    if (LocalDestinationInteractive.current) {
+    if (LocalDestinationInteractive.current && rememberDestinationActivated(model, visit)) {
+        // A page under the finger is only paused. Letting its file go there would drop a picture to
+        // its fallback in mid-pull and read it again afterwards, so only a stop or an exit does.
         LifecycleResumeEffect(model, visit) {
             model.setActive(true, showCatalog = false)
-            onPauseOrDispose { model.setActive(false) }
+            onPauseOrDispose {}
         }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { model.setActive(false) }
+        DisposableEffect(model, visit) { onDispose { model.setActive(false) } }
     }
     ArtifactDocumentHost(
         model,

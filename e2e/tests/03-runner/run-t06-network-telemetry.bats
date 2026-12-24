@@ -14,7 +14,7 @@ teardown() {
     runner_e2e_teardown_test
 }
 
-@test "runner publishes protocol, diagnostic, browser, and captured-body network telemetry" {
+@test "runner publishes protocol, diagnostic, and browser network telemetry" {
     local prompt
     prompt=$(cat <<'EOF'
 python3 - <<'PY'
@@ -98,14 +98,14 @@ curl --silent --show-error --max-time 10 \
     --http1.1 \
     --user-agent 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36' \
     --header 'Content-Type: text/plain' \
-    --data 'okou-captured-request-body' \
+    --data 'okou-private-request-body' \
     --output /tmp/browser-response.txt \
     https://www.google.com/
 printf 'BROWSER_REQUEST_DONE\n'
 printf 'NETWORK_PROBES_DONE\n'
 EOF
 )
-    run runner_e2e_start_mock_shell_chat_run "$prompt" true
+    run runner_e2e_start_mock_shell_chat_run "$prompt"
     echo "$output"
     assert_success
     RUN_ID=$(jq -er '.runId | select(type == "string" and length > 0)' <<<"$output")
@@ -165,9 +165,9 @@ EOF
                     .type == "http" and
                     .host == "www.google.com" and
                     .browser_user_agent == true and
-                    .request_body == "okou-captured-request-body" and
-                    (.response_body | type) == "string" and
-                    (.response_body | length) > 0)
+                    .method == "POST" and
+                    .request_size == ("okou-private-request-body" | length) and
+                    .response_size > 0)
             ' <<<"$network_logs" >/dev/null; then
             telemetry_found=true
             break
@@ -208,8 +208,8 @@ EOF
                         status,
                         error,
                         browser_user_agent,
-                        request_body_matches: (.request_body == "okou-captured-request-body"),
-                        response_body_length: ((.response_body // "") | length)
+                        request_size,
+                        response_size
                     }]
             }
         ' <<<"$network_logs" 2>/dev/null); then
@@ -219,4 +219,5 @@ EOF
         fi
         return 1
     fi
+    runner_e2e_assert_network_content_omitted "okou-private-request-body" <<<"$network_logs"
 }

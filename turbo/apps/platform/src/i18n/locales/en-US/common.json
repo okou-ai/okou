@@ -1180,12 +1180,10 @@
       "starting": "Starting…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} is working",
       "handBack": "Hand back",
       "handBackMessage": "I'm done in the browser. Please continue.",
       "memberInControl": "You're in control",
-      "takeOver": "Take over",
-      "takeOverMessage": "I've taken over the browser. Don't use it until I hand it back."
+      "takeOver": "Take over"
     },
     "reclaimHint_one": "Kept while open; reclaimed after {{formattedCount}} idle minute.",
     "reclaimHint_other": "Kept while open; reclaimed after {{formattedCount}} idle minutes.",
@@ -1979,6 +1977,7 @@
         "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
         "title": "Christmas photo booth"
       },
+      "cardPrompt": "Help me customize this Christmas design: {{url}}\nAsk what I would like to change before creating it.",
       "cards": "Make a card",
       "fill": "Use example",
       "fireworks": {
@@ -2418,6 +2417,7 @@
       "keepGoingAt": "Keep going · {{timestamp}}",
       "modelChangedTo": "Model changed to {{model}}",
       "modelWorkedFor": "{{model}} worked for {{duration}}",
+      "modelWorkingFor": "{{model}} working for {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artifact",
       "relatedArtifactCount_other": "{{formattedCount}} artifacts",
       "relatedArtifacts": "Related artifacts",
@@ -5221,6 +5221,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "No changes",
+    "cleanHint": "Edits in this folder will appear here.",
+    "closePreview": "Close preview",
+    "count": "Files · {{n}}",
+    "diff": "Diff",
+    "empty": "No text changes",
+    "emptyFile": "Empty file",
+    "failed": "Could not read changes",
+    "failedHint": "Close and reopen this panel to try again.",
+    "file": "File",
+    "folderHint": "No connected folder is available for this project.",
+    "largeHint": "Review the changes on your computer.",
+    "noCommits": "No commits yet",
+    "noPreview": "File unavailable, binary or too large",
+    "notRepository": "Not a Git repository",
+    "offline": "Computer unavailable",
+    "offlineHint": "Reconnect your computer or check folder access.",
+    "repositoryHint": "Choose a folder in a Git repository.",
+    "resize": "Resize changed files list",
+    "review": "Review changes in {{name}}",
+    "staged": "Staged",
+    "title": "{{name}} changes",
+    "tooLarge": "Too many changes to preview",
+    "unstaged": "Unstaged",
+    "unsupported": "Update Okou Node to view changes",
+    "untracked": "Untracked"
+  },
   "projects": {
     "back": "Back",
     "clearLocalFolder": "Clear folder",
@@ -5921,12 +5949,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Disabled",
-          "enabled_one": "Enabled for the next {{count}} run",
-          "enabled_other": "Enabled for the next {{count}} runs",
-          "title": "Capture network bodies"
-        },
         "indexedDb": {
           "countExplanation": "Counts use read-only transactions and do not read record bodies.",
           "description": "Inspect record counts in the local IndexedDB chat cache.",
@@ -6218,7 +6240,7 @@
         "computerDescription": "Applies to all computers, including shared ones. Shorter limits also shorten existing access.",
         "computerLimit": "Maximum computer access duration",
         "computerUpgradeDescription": "Set how long members can grant access to any computer, including shared computers.",
-        "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "description": "Members must verify their identity again after 60 minutes before granting access or opening a terminal or remote desktop.",
         "limitFailed": "Couldn’t save the computer access limit.",
         "noLimit": "No limit",
         "sectionTitle": "Security",

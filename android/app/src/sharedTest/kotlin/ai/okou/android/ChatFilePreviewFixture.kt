@@ -29,12 +29,7 @@ internal class ChatFilePreviewFixture(private val api: ChatListApiFixture) {
                         """
                             .trimIndent(),
                 ),
-                historyEventWire(
-                    id = "51446000-0000-4000-8000-000000000003",
-                    seq = 2,
-                    type = "run.completed",
-                    payload = "null",
-                ),
+                completedEventWire("51446000-0000-4000-8000-000000000003", 2),
             ),
         )
         val previewUrl = api.server.url("/chat-file/preview")

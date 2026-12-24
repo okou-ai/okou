@@ -6,6 +6,7 @@
 export enum FeatureSwitchKey {
   DeveloperOnboarding = "developerOnboarding",
   SessionRestore = "sessionRestore",
+  KeepPanelOnNavigation = "keepPanelOnNavigation",
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
@@ -50,6 +51,7 @@ export enum FeatureSwitchKey {
   AuditPermissionSearch = "auditPermissionSearch",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   ChatForms = "chatForms",
+  ProjectGitStatus = "projectGitStatus",
   ChatMediaGallery = "chatMediaGallery",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",

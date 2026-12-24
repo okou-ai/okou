@@ -7,6 +7,9 @@ import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
 import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
+import ai.okou.android.auth.workspaceChats
+import ai.okou.android.errorResponse
+import ai.okou.android.runChatApiTest
 import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -23,17 +26,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-internal abstract class AssistantRecoveryTestFixture {
-    @get:Rule val temporary = TemporaryFolder()
+internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
     protected val target = ComposerTarget(threadId = CHAT_PERSONAL)
 
     protected class Fixture(
@@ -120,26 +115,26 @@ internal abstract class AssistantRecoveryTestFixture {
                 retired.complete(Unit)
             }
             val lease = owners.openChatCache(cache, api.identity, auth::get)
-            val list =
+            val models =
                 if (withList)
-                    ChatListModel(
+                    owners
+                        .workspaceChats(
                             api.service,
-                            historyService = api.service,
-                            cache = lease,
-                            projectCache = lease,
-                            historyCache = lease,
+                            api.service,
+                            lease,
                             api.identity,
                             auth::get,
                             failure,
                             dispatcher,
                         )
                         .also {
-                            owners.put("list", it)
-                            it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                            it.list.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
+                            it.history.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
                         }
                 else null
+            val list = models?.list
             val activeHistory =
-                list?.history
+                models?.history
                     ?: ConversationHistoryModel(
                         api.service,
                         lease,
@@ -230,9 +225,6 @@ internal abstract class AssistantRecoveryTestFixture {
     }
 
     protected fun outcomeResponse(outcome: String) = jsonResponse("""{"outcome":"$outcome"}""")
-
-    protected fun errorResponse(code: String, message: String, status: Int) =
-        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
 
     protected fun subscriptionJson(
         id: String,
@@ -445,8 +437,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
         val model =
             wire.getValue("userMessage").jsonObject.getValue("parts").jsonArray.last().jsonObject
         assertEquals("gpt-recovery", model.str("selectedModel"))
-        f.composer.recover(target, FAILURE)
-        runCurrent()
+        runStep { f.composer.recover(target, FAILURE) }
         assertEquals(1, f.remote.inputs.size)
     }
 
@@ -488,8 +479,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.recoverAndWait(reset = true)
             f.assertCounts(resets = 1, inputs = 0)
             f.remote.credits = 1
-            f.refreshRecovery()
-            runCurrent()
+            runStep { f.refreshRecovery() }
             assertEquals(1, f.remote.resets.size)
             f.remote.reset = { outcomeResponse("reset") }
             f.recoverAndWait(reset = true)
@@ -524,8 +514,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.journal.load(f.api.identity).journal.entries[target.key]!!.recovery,
         )
         f.remote.credits = 0
-        f.refreshRecovery()
-        runCurrent()
+        runStep { f.refreshRecovery() }
         assertEquals(1, f.remote.resets.size)
         f.recoverAndWait()
         assertEquals(1, f.remote.resets.size)
@@ -719,8 +708,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             assertFalse(f.entry.recovery!!.submitted)
             val rejected = f.composer.uiState.value.messagesFor(CHAT_PERSONAL).single()
             assertNotNull(rejected.rejectedSend)
-            f.composer.recover(target, FAILURE)
-            runCurrent()
+            runStep { f.composer.recover(target, FAILURE) }
             assertEquals(2, f.remote.inputs.size)
 
             f.composer.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
@@ -742,8 +730,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     payload = """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
                 ),
             )
-            f.refresh()
-            runCurrent()
+            runStep { f.refresh() }
             f.idle()
             assertNull(f.entry.recovery)
             assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())
@@ -947,8 +934,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
     }
 
     @Test
-    fun checkingAnUnknownResetAfterRestartKeepsItsKeyAndDropsTheUnconfirmedSend() = runTest {
-        ChatListApiFixture().use { api ->
+    fun checkingAnUnknownResetAfterRestartKeepsItsKeyAndDropsTheUnconfirmedSend() =
+        runChatApiTest { api ->
             val directory = temporary.newFolder()
             val restart = temporary.newFolder()
             lateinit var originalKey: String
@@ -985,7 +972,6 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                 assertNotEquals(abandonedEvent, f.singleInputId)
             }
         }
-    }
 
     @Test
     fun sharedControllersAndStaleFailureCannotDispatchASecondReset() = recoveryTest { f ->
@@ -1041,16 +1027,6 @@ class AssistantFailureTest {
             payload = """{"error":"Ordinary output error"}""",
         )
 
-    private fun queuedAutomation(id: String) =
-        historyEventWire(
-            id,
-            3,
-            type = "input.automation",
-            payload =
-                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
-            run = null,
-        )
-
     @Test
     fun latestRenderableFailureRespectsCanonicalTurnsAndQueuedAutomation() {
         val input = recoveryInput()
@@ -1071,7 +1047,10 @@ class AssistantFailureTest {
             latest(input, outputError("output", 3)),
         )
         assertNull(latest(input, failure, recoveryInput(3)))
-        assertEquals(FAILURE, latest(input, failure, queuedAutomation("queued"))?.id)
+        assertEquals(
+            FAILURE,
+            latest(input, failure, RecoveryApiFixture.queuedAutomation("queued"))?.id,
+        )
         assertNull(
             latest(input, failure, replyEventWire("answer", 3, "Later answer")),
         )
@@ -1103,7 +1082,9 @@ class AssistantFailureTest {
 
         assertFalse(hasNewer(input, failure))
         assertFalse(hasNewer(input, failure, cancelled, rejected))
-        assertTrue(hasNewer(input, failure, queuedAutomation("queued-automation")))
+        assertTrue(
+            hasNewer(input, failure, RecoveryApiFixture.queuedAutomation("queued-automation")),
+        )
         assertTrue(hasNewer(input, failure, queuedPrompt))
         assertTrue(hasNewer(input, failure, recoveryInput(3)))
     }

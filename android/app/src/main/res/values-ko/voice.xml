@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">음성 녹음</string>
     <string name="voice_message">음성 메시지</string>
-    <string name="voice_short">음성</string>
-    <string name="voice_loading">불러오는 중</string>
-    <string name="voice_clip_position">%1$d / %2$d</string>
+    <string name="voice_loading">음성 녹음 불러오는 중</string>
     <string name="voice_recording">녹음 중</string>
     <string name="voice_time">%1$02d / %2$d초</string>
-    <string name="voice_seconds">%1$02d초</string>
     <string name="voice_text">텍스트로</string>
     <string name="voice_release_draft">놓으면 임시 저장</string>
     <string name="voice_release_text">놓으면 텍스트로 변환</string>
     <string name="voice_release_send">놓으면 음성 전송</string>
-    <string name="voice_stop">중지하고 음성 임시 저장</string>
-    <string name="voice_play">음성 메시지 재생</string>
-    <string name="voice_pause">음성 메시지 일시 중지</string>
-    <string name="voice_delete">임시 저장한 음성 삭제</string>
+    <string name="voice_play">음성 녹음 재생</string>
+    <string name="voice_pause">음성 녹음 일시중지</string>
+    <string name="voice_delete">음성 초안 제거</string>
     <string name="voice_clip">클립 %1$d / %2$d</string>
-    <string name="voice_converting">텍스트로 변환 중…</string>
-    <string name="voice_dismiss">닫기</string>
+    <string name="voice_converting">텍스트 준비 중…</string>
     <string name="voice_permission">녹음하려면 마이크 접근을 허용하세요.</string>
     <string name="voice_hold_again">마이크를 다시 길게 누르세요.</string>
     <string name="voice_record_failed">녹음하지 못했습니다. 다시 시도하세요.</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">음성이 감지되지 않았습니다.</string>
     <string name="dictation_failed">변환하지 못했습니다.</string>
     <string name="dictation_changed">텍스트가 변경되었습니다.</string>
+    <string name="voice_discard">녹음 삭제</string>
+    <string name="voice_send_recording">녹음 보내기</string>
+    <string name="voice_transcribe">녹음을 텍스트로 변환</string>
+    <string name="voice_uploading">녹음 업로드 중…</string>
+    <string name="voice_retry">음성 녹음 다시 시도</string>
 </resources>

@@ -15,7 +15,7 @@ class HistoryProjectionTest {
     @Test
     fun onlyPersistedInputFactsResolveTheOriginalRequest() {
         val projected =
-            transcript(
+            projectEvents(
                 ev("CURRENT", 1, "input.prompt", revoke = "REPLACED"),
                 ev("REJECTION", 2, "input.rejected", revoke = "REJECTED"),
                 ev("REVOKE", 3, "control.revoke", revoke = "REVOKED"),
@@ -177,18 +177,18 @@ class HistoryProjectionTest {
     fun sourcesAppearOnlyOnDeliveredAutomationsAndSkippedInputsStayOut() {
         val payload = userPayload(automation(), textPart("This workflow started on schedule."))
         val queued = ev("queued", 1, "input.automation", null, payload)
-        val pending = transcript(queued)
+        val pending = projectEvents(queued)
         assertNull(pending.messages.single().trigger)
         assertEquals("Release checklist", pending.messages.single().queuedWorkflow?.name)
         val next =
-            transcript(
+            projectEvents(
                 queued,
                 ev("delivery", 2, "input.automation", payload = payload, revoke = queued.id),
             )
         assertTrue(next.pendingInputIds.isEmpty())
         assertEquals(Template.Scheduled, next.messages.single().trigger?.template)
         assertTrue(
-            transcript(queued, ev("skip", 2, "input.rejected", null, payload, queued.id))
+            projectEvents(queued, ev("skip", 2, "input.rejected", null, payload, queued.id))
                 .messages
                 .isEmpty(),
         )
@@ -213,7 +213,7 @@ class HistoryProjectionTest {
                 workflowPart(WORKFLOW_RELEASE, "Renamed"),
                 run = nextRun,
             )
-        val projected = checkNotNull(transcript(queued, launch, later).resources)
+        val projected = checkNotNull(projectEvents(queued, launch, later).resources)
         assertEquals(ChatResourceOrigin.External("slack", slackUrl, null), projected.origin)
         assertEquals(setOf(WORKFLOW_RELEASE), projected.workflowIds)
     }
@@ -225,17 +225,17 @@ class HistoryProjectionTest {
         val launch = ev(HISTORY_RUN, 1, "input.prompt", payload = userPayload(mention, forwarded))
         assertEquals(
             ChatResourceOrigin.Forwarded(CHAT_IN_PROJECT, nextRun),
-            transcript(launch).resources?.origin,
+            projectEvents(launch).resources?.origin,
         )
         val plain = ev(HISTORY_RUN, 1, "input.prompt", payload = userPayload(mention))
         val steer = ev("steer", 2, "input.prompt", payload = userPayload(forwarded))
-        assertNull(transcript(plain, steer).resources?.origin)
+        assertNull(projectEvents(plain, steer).resources?.origin)
     }
 
     @Test
     fun searchTargetsTheDeliveredMessageWhenAnEarlierPromptIsStillQueued() {
         val delivered = input("delivered", 2)
-        val history = transcript(input("queued", 1, null), delivered)
+        val history = projectEvents(input("queued", 1, null), delivered)
         assertNull(history.searchMessage(1))
         assertEquals(delivered.id, history.searchMessage(2)?.id)
     }
@@ -253,7 +253,7 @@ class HistoryProjectionTest {
                 "future_reason",
             )) {
             val row = HistoryEvent.decode(RecoveryApiFixture.failure(reason))
-            assertEquals(reason, reason, transcript(row).messages.single().failureReason)
+            assertEquals(reason, reason, projectEvents(row).messages.single().failureReason)
         }
     }
 
@@ -281,12 +281,12 @@ class HistoryProjectionTest {
             listOf("null", """{"content":"private diagnostic","error":"private diagnostic"}""")) {
             val decoded = ev("failed", 1, "run.failed", payload = payload)
             assertNull(payload, decoded.outputError)
-            val failed = transcript(decoded)
+            val failed = projectEvents(decoded)
             assertEquals(payload, Failed, failed.execution)
             assertEquals(payload, "run.failed", failed.messages.single().status)
             assertFalse(payload, failed.texts().any { "private diagnostic" in it })
         }
-        val output = transcript(err("output", 1, "Ordinary output error"))
+        val output = projectEvents(err("output", 1, "Ordinary output error"))
         assertTrue("Ordinary output error" in output.texts())
         val rejected =
             ev(
@@ -305,7 +305,7 @@ class HistoryProjectionTest {
                 run = null,
                 payload = """{"content":"Insufficient credits.","error":"insufficient_credits"}""",
             )
-        val creditRejection = transcript(rejected, pairedFailure)
+        val creditRejection = projectEvents(rejected, pairedFailure)
         val userBubble = creditRejection.messages.first()
         assertTrue(userBubble.rejected)
         assertEquals(listOf(HistoryBlock(Text, "Hello")), userBubble.blocks)
@@ -320,13 +320,13 @@ class HistoryProjectionTest {
         val prompt = input("prompt", 1)
         val partial = output("partial", 2, "Partial reply")
         val interrupt = ev("interrupt", 3, "control.interrupt")
-        val stopped = transcript(prompt, partial, interrupt)
+        val stopped = projectEvents(prompt, partial, interrupt)
         assertEquals(Cancelled, stopped.execution)
         assertEquals(1, stopped.messages.count { it.status == "run.cancelled" })
         assertTrue("Partial reply" in stopped.texts())
 
         val confirmed =
-            transcript(
+            projectEvents(
                 prompt,
                 partial,
                 interrupt,
@@ -336,7 +336,7 @@ class HistoryProjectionTest {
         assertEquals(1, confirmed.messages.count { it.status == "run.cancelled" })
 
         val lateStop =
-            transcript(
+            projectEvents(
                 prompt,
                 partial,
                 ev("completed", 3, "run.completed"),
@@ -352,7 +352,7 @@ class HistoryProjectionTest {
     @Test
     fun aLateTerminalFromAnOlderRunDoesNotReplaceTheLatestTurnOutcome() {
         val result =
-            transcript(
+            projectEvents(
                 input("older", 1),
                 input("newer", 2, nextRun),
                 ev("failed-newer", 3, "run.failed", nextRun),
@@ -368,7 +368,7 @@ class HistoryProjectionTest {
         val reply = output("reply", 2, "Earlier work")
         val auto1 = auto("scheduled", 3, textPart("Scheduled work"), run = null)
         val auto2 = auto("a-later-automation", 4, textPart("Next scheduled work"), run = null)
-        val result = transcript(waiting, reply, auto1, auto2)
+        val result = projectEvents(waiting, reply, auto1, auto2)
         assertEquals(
             listOf("waiting", "reply", "scheduled", "a-later-automation"),
             result.messages.map { it.id },
@@ -377,13 +377,13 @@ class HistoryProjectionTest {
         assertTrue(result.messages.last().queued)
         assertEquals(setOf(waiting.id, auto1.id, auto2.id), result.pendingInputIds)
         assertEquals(Running, result.execution)
-        assertEquals(Queued, transcript(waiting).execution)
+        assertEquals(Queued, projectEvents(waiting).execution)
     }
 
     @Test
     fun queuedAutomationWithoutAUserDocumentKeepsItsActionTarget() {
         val queued = ev("automation", 1, "input.automation", null)
-        val pending = transcript(queued)
+        val pending = projectEvents(queued)
         assertEquals(setOf(queued.id), pending.pendingInputIds)
         val msg = pending.messages.single()
         assertEquals(queued.id, msg.id)
@@ -391,7 +391,7 @@ class HistoryProjectionTest {
         assertTrue(msg.blocks.isEmpty())
 
         val consumed =
-            transcript(queued, ev("delivered", 2, "input.automation", revoke = queued.id))
+            projectEvents(queued, ev("delivered", 2, "input.automation", revoke = queued.id))
         assertTrue(consumed.pendingInputIds.isEmpty())
         assertTrue(consumed.messages.isEmpty())
     }
@@ -401,7 +401,7 @@ class HistoryProjectionTest {
         val rejectedPayload =
             """{"userMessage":{"version":1,"parts":[${textPart("Scheduled work")}]},"error":"Automation unavailable"}"""
         val result =
-            transcript(
+            projectEvents(
                 input("request", 1),
                 ev(
                     "budget",
@@ -440,7 +440,7 @@ class HistoryProjectionTest {
         """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}"""
 
     private fun triggerMessage(vararg parts: String, type: String = "input.automation") =
-        transcript(ev("trigger", 1, type, payload = userPayload(*parts))).messages.single()
+        projectEvents(ev("trigger", 1, type, payload = userPayload(*parts))).messages.single()
 
     private fun HistoryMessage.workflowKind() =
         (trigger?.origin as? HistoryTriggerOrigin.Workflow)?.kind
@@ -467,13 +467,4 @@ class HistoryProjectionTest {
 
     private fun input(id: String, seq: Long, run: String? = HISTORY_RUN) =
         ev(id, seq, "input.prompt", run, userPayload(textPart(id)))
-
-    private fun transcript(vararg rows: HistoryEvent) =
-        projectHistory(
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                rows.toList(),
-                HistoryCursor(rows.last().id, rows.last().seqId),
-            ),
-        )
 }

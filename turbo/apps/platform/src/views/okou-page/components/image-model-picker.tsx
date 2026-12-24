@@ -39,7 +39,7 @@ import {
   openSettingsBillingPlansDialog$,
 } from "../../../signals/okou-page/settings/settings-dialog.ts";
 import { isOrgAdmin$ } from "../../../signals/org.ts";
-import { pageSignal$ } from "../../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../../signals/utils.ts";
 import { ImageModelLogo } from "./image-model-logo.tsx";
 import { ProBadge } from "./model-provider-picker.tsx";
@@ -197,12 +197,12 @@ function useImageModelUpgrade(
   const admin = useLoadable(isOrgAdmin$);
   const openBillingPlans = useSet(openSettingsBillingPlans$);
   const openBillingPlansDialog = useSet(openSettingsBillingPlansDialog$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
     if (admin.state === "hasData" && admin.data) {
       if (composer) {
         detach(
-          openBillingPlansDialog("model_selection", pageSignal),
+          openBillingPlansDialog("model_selection", viewSignal),
           Reason.DomCallback,
         );
       } else {
@@ -411,8 +411,7 @@ export function ImageModelPicker(props: ImageModelPickerProps) {
           className={
             // A narrow composer gives the task's line to its parameters, so the
             // name truncates only when that line runs out; inline at the width
-            // rule it keeps its 160px cap. Narrow sides of 6px let GPT Image 2
-            // sit beside the actions from the composer-task-inline width.
+            // rule it keeps its 160px cap.
             composer
               ? "h-8 w-auto min-w-0 max-w-none gap-1 border-transparent bg-transparent px-1.5 text-xs text-muted-foreground hover:bg-state-hover [&>[data-slot=select-icon]>svg]:size-3 composer-wide:max-w-40 composer-wide:px-2"
               : undefined

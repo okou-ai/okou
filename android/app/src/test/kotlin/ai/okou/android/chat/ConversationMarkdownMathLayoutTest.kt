@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ContentComposeFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertDisplayed
+import ai.okou.android.inTag
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performSemanticsAction
@@ -43,7 +42,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp")
 internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
     private fun setMathContent(
@@ -86,9 +85,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
     private fun assertHorizontalScrolls(expectNonReversed: Boolean = false) {
         val scroller =
-            node(
+            unmergedNode(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
-                useUnmergedTree = true,
             )
         val range =
             scroller.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
@@ -102,40 +100,49 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
     fun inlineFormulaKeepsItsTextAndShrinksToTheNarrowColumn() {
         val raw = "\\(wide\\)"
         setMathContent { Box(Modifier.width(110.dp).testTag("column")) { MathMarkdown(raw) } }
-        val inline = tag("conversation_math_inline", useUnmergedTree = true)
+        val inline = unmergedTag("conversation_math_inline")
         inline.assertIsDisplayed()
-        text(raw, useUnmergedTree = true).assertIsDisplayed()
+        unmergedText(raw).assertIsDisplayed()
         val bounds = inline.getUnclippedBoundsInRoot()
         assertTrue(bounds.right - bounds.left <= 110.dp)
     }
 
     @Test
     fun inlineFormulaRespectsTableColumnAlignment() {
+        // The header sets the column's width, well past the drawing's own.
+        val header =
+            "Formula of the column with a header that makes it wider than the drawing in it"
         val source =
             """
-            | Left |
+            | $header |
             | :--- |
             | \(x\) |
 
-            | Center |
+            | $header |
             | :---: |
             | \(x\) |
 
-            | Right |
+            | $header |
             | ---: |
             | \(x\) |
             """
                 .trimIndent()
         setMathContent { Box(Modifier.width(240.dp)) { MathMarkdown(source) } }
         val formulas = inlineFormulaNodes()
-        val left = formulas[0].getUnclippedBoundsInRoot().left
-        val center = formulas[1].getUnclippedBoundsInRoot().left
-        val right = formulas[2].getUnclippedBoundsInRoot().left
-        assertTrue(
-            "The right-aligned formula should sit toward the right edge",
-            right - left > 120.dp,
+        val tables = compose.onAllNodesWithTag("conversation_table", useUnmergedTree = true)
+        val (left, center, right) =
+            List(3) {
+                formulas[it].getUnclippedBoundsInRoot() to tables[it].getUnclippedBoundsInRoot()
+            }
+        val inset = left.first.left - left.second.left
+        assertTrue("The left-aligned formula should start at the cell inset", inset in 1.dp..24.dp)
+        assertEquals(inset.value, (right.second.right - right.first.right).value, 1f)
+        assertEquals(
+            (center.first.left - center.second.left).value,
+            (center.second.right - center.first.right).value,
+            1f,
         )
-        assertEquals((left.value + right.value) / 2f, center.value, 1f)
+        assertTrue(center.first.left - center.second.left > inset)
     }
 
     @Test
@@ -158,7 +165,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             Box(Modifier.width(260.dp).testTag("rtl_container")) { MathMarkdown(raw) }
         }
         val container = tag("rtl_container").getUnclippedBoundsInRoot()
-        val block = tag("conversation_math_block", useUnmergedTree = true)
+        val block = unmergedTag("conversation_math_block")
         block.assertIsDisplayed()
         assertEquals(container.left.value, block.getUnclippedBoundsInRoot().left.value, 1f)
         assertHorizontalScrolls(expectNonReversed = true)
@@ -195,11 +202,10 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             }
         val fallback = tag("conversation_math_fallback")
         fallback.assertIsDisplayed()
-        compose.runOnIdle {
+        updateAndSettle {
             assertTrue(renderer.requests.isEmpty())
             source.value += "\n```"
         }
-        compose.waitForIdle()
         compose.waitUntil(timeoutMillis = 5_000) { renderer.entered.isCompleted }
         fallback.assertIsDisplayed()
         compose.runOnIdle {
@@ -212,13 +218,13 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
     }
 
     @Test
-    fun selectedShareUsesSelectionInkAndRendersFencesWithoutCodeActions() {
+    fun sharedReplyRendersFencesInItsOwnInkWithoutCodeActions() {
         var ink = 0
         val renderer = setMathContent {
-            ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
-            ConversationShareChoice(reply("```math\nx^2\n```"), selected = true, onClick = {})
+            ink = MaterialTheme.colorScheme.onSurface.toArgb()
+            ConversationShareMessage(reply("```math\nx^2\n```"))
         }
-        tag("conversation_math_block", useUnmergedTree = true).assertIsDisplayed()
+        unmergedTag("conversation_math_block").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests)
         }
@@ -272,7 +278,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
                 ),
             )
         val renderer = setMathContent { ConversationMessageRow(ConversationMessage(message)) }
-        assertDisplayed(tag("conversation_math_inline", useUnmergedTree = true), text(suggestion))
+        assertDisplayed(unmergedTag("conversation_math_inline"), text(suggestion))
         compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
     }
 
@@ -308,7 +314,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         }
 
         val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
-        val mathScroll = node(axis and hasAnyAncestor(hasTestTag("math_page_1")))
+        val mathScroll = node(axis and inTag("math_page_1"))
         fun range() =
             mathScroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
         assertTrue(range().maxValue() > 0f)
@@ -335,7 +341,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         awaitSettled(2)
 
         // Narrow display math has zero horizontal overflow and passes swipes directly to the pager.
-        val narrowMathScroll = node(axis and hasAnyAncestor(hasTestTag("math_page_2")))
+        val narrowMathScroll = node(axis and inTag("math_page_2"))
         assertEquals(
             0f,
             narrowMathScroll
@@ -344,10 +350,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
                 .maxValue(),
             0f,
         )
-        node(
-                hasTestTag("conversation_math_block") and hasAnyAncestor(hasTestTag("math_page_2")),
-                useUnmergedTree = true,
-            )
+        unmergedNode(hasTestTag("conversation_math_block") and inTag("math_page_2"))
             .assertIsDisplayed()
         narrowMathScroll.performTouchInput { swipeRight() }
         awaitSettled(1)

@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
+import ai.okou.android.SuspendGate
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.runStep
 import kotlin.time.Duration.Companion.minutes
@@ -13,11 +14,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -129,16 +126,14 @@ class ModelUsageSettingsTest {
 
     @Test
     fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() = runTest {
-        val release = CompletableDeferred<Unit>()
-        val enteredThirdRead = CompletableDeferred<Unit>()
+        val thirdReadGate = SuspendGate()
         var reads = 0
         withModelUsage(
-            release,
+            thirdReadGate.release,
             onSessionFailure = {},
             intercept = { _, _, proceed ->
                 if (++reads == 3) {
-                    enteredThirdRead.complete(Unit)
-                    release.await()
+                    thirdReadGate.hold()
                 }
                 proceed()
             },
@@ -164,10 +159,10 @@ class ModelUsageSettingsTest {
             assertEquals(loaded.data.value, model.state.value.data.value)
 
             model.setForeground(true)
-            enteredThirdRead.await()
+            thirdReadGate.started.await()
             assertTrue(model.state.value.data.refreshing)
             assertNotNull(model.state.value.data.value)
-            release.complete(Unit)
+            thirdReadGate.release.complete(Unit)
             model.state.first { it.data.unavailable && !it.data.refreshing }
             assertNotNull(model.state.value.data.value)
             model.dismissRefreshFailure(checkNotNull(model.state.value.data.refreshFailure))
@@ -185,27 +180,25 @@ class ModelUsageSettingsTest {
 
     @Test
     fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() = runTest {
-        val releaseToday = CompletableDeferred<Unit>()
-        val enteredToday = CompletableDeferred<Unit>()
+        val todayGate = SuspendGate()
         withModelUsage(
-            releaseToday,
+            todayGate.release,
             intercept = { range, _, proceed ->
                 if (range == ModelUsageRange.Today) {
-                    enteredToday.complete(Unit)
-                    releaseToday.await()
+                    todayGate.hold()
                 }
                 proceed()
             },
         ) { fixture, model, _ ->
             model.show("America/Los_Angeles")
-            enteredToday.await()
+            todayGate.started.await()
 
             model.selectRange(ModelUsageRange.Last7Days)
             val sevenDay = model.state.first { it.data.value != null }
             assertEquals(ModelUsageRange.Last7Days, sevenDay.selectedRange)
             assertEquals("Dec 11", sevenDay.data.value!!.buckets.first().label)
 
-            runStep { releaseToday.complete(Unit) }
+            runStep { todayGate.release.complete(Unit) }
             assertEquals(ModelUsageRange.Last7Days, model.state.value.selectedRange)
             assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
             assertEquals(
@@ -492,15 +485,13 @@ class ModelUsageSettingsTest {
 
     @Test
     fun rangeChangeDiscardsInFlightLoadMoreResult() = runTest {
-        val releasePage2 = CompletableDeferred<Unit>()
-        val page2Started = CompletableDeferred<Unit>()
+        val page2Gate = SuspendGate()
         withCreditUsage(
-            releasePage2,
+            page2Gate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
                 if (page == 2) {
-                    page2Started.complete(Unit)
-                    releasePage2.await()
+                    page2Gate.hold()
                 }
                 proceed()
             },
@@ -512,14 +503,14 @@ class ModelUsageSettingsTest {
             model.state.first { it.myData.value?.rows?.singleOrNull()?.threadId == "today-1" }
 
             model.loadMore()
-            page2Started.await()
+            page2Gate.started.await()
             model.selectRange(ModelUsageRange.Yesterday)
             val switched =
                 model.state.first {
                     it.myRange == ModelUsageRange.Yesterday &&
                         it.myData.value?.rows?.singleOrNull()?.threadId == "yesterday-1"
                 }
-            runStep { releasePage2.complete(Unit) }
+            runStep { page2Gate.release.complete(Unit) }
             assertEquals(listOf("yesterday-1"), switched.myData.value!!.rows.map { it.threadId })
         }
     }
@@ -537,10 +528,10 @@ class ModelUsageSettingsTest {
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
                 val result = proceed()
-                if (page == 2) {
+                if (page == 3) {
                     pageHeld.complete(Unit)
                     withContext(NonCancellable) { releasePage.await() }
-                } else if (++firstPageReads == 2) {
+                } else if (page == 1 && ++firstPageReads == 2) {
                     refreshHeld.complete(Unit)
                     releaseRefresh.await()
                 }
@@ -548,10 +539,12 @@ class ModelUsageSettingsTest {
             },
         ) { fixture, model, _ ->
             fixture.creditUsageRecordResponse = { _, _, page, _ ->
-                creditPage(creditRow("t-$page", "Row $page"), page = page)
+                creditPage(creditRow("t-$page", "Row $page"), page = page, total = 3)
             }
             model.show("UTC", isAdmin = false)
             model.state.first { it.myData.value != null && !it.mySyncPending }
+            model.loadMore()
+            model.state.first { it.myData.value?.pagination?.page == 2 && !it.loadingMore }
             model.loadMore()
             pageHeld.await()
             model.refreshIfVisible()
@@ -560,12 +553,15 @@ class ModelUsageSettingsTest {
             runStep { releasePage.complete(Unit) }
             assertTrue(model.state.value.mySyncPending)
             assertFalse(model.state.value.loadingMore)
-            assertEquals(1, model.state.value.myData.value?.rows?.size)
+            assertEquals(2, model.state.value.myData.value?.rows?.size)
             releaseRefresh.complete(Unit)
             val latest =
                 model.state.first { it.myData.value?.totalCredits == 3.0 && !it.mySyncPending }
-            assertEquals(listOf("t-1"), latest.myData.value!!.rows.map { it.threadId })
-            assertEquals(listOf(1, 2, 1, 1), fixture.creditUsageRecordReads.map { it.third })
+            assertEquals(listOf("t-1", "t-2"), latest.myData.value!!.rows.map { it.threadId })
+            assertEquals(
+                listOf(1, 2, 3, 1, 2, 1, 2),
+                fixture.creditUsageRecordReads.map { it.third },
+            )
         }
     }
 
@@ -588,16 +584,14 @@ class ModelUsageSettingsTest {
 
     @Test
     fun mySyncPendingTracksSilentCachedRefreshUntilLoadMoreCanProceed() = runTest {
-        val releaseSecondRead = CompletableDeferred<Unit>()
-        val secondReadStarted = CompletableDeferred<Unit>()
+        val secondReadGate = SuspendGate()
         var page1Calls = 0
         withCreditUsage(
-            releaseSecondRead,
+            secondReadGate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
                 if (page == 1 && ++page1Calls == 2) {
-                    secondReadStarted.complete(Unit)
-                    releaseSecondRead.await()
+                    secondReadGate.hold()
                 }
                 proceed()
             },
@@ -612,7 +606,7 @@ class ModelUsageSettingsTest {
             // immediately while a silent background refresh runs.
             model.selectTab(CreditUsageTab.Team)
             model.selectTab(CreditUsageTab.Mine)
-            secondReadStarted.await()
+            secondReadGate.started.await()
             assertTrue(model.state.value.mySyncPending)
             assertFalse(model.state.value.myData.refreshing)
 
@@ -620,7 +614,7 @@ class ModelUsageSettingsTest {
             // the next loadMore appends page 2 cleanly.
             model.loadMore()
             assertFalse(model.state.value.loadingMore)
-            releaseSecondRead.complete(Unit)
+            secondReadGate.release.complete(Unit)
             model.state.first { !it.mySyncPending }
             model.loadMore()
             val loaded = model.state.first { it.myData.value?.rows?.size == 2 }

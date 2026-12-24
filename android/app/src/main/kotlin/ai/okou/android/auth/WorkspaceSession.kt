@@ -71,6 +71,7 @@ import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.VoiceService
 import ai.okou.android.chat.WorkspaceConversationActionService
+import ai.okou.android.chat.WorkspaceFileSearch
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
 import ai.okou.android.chat.markdownTimeFormat
@@ -104,6 +105,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
+import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -145,6 +147,9 @@ interface WorkspaceSession :
     val gmailAttachments: ai.okou.android.chat.GmailAttachmentService?
         get() = null
 
+    val gmailTriggers: ai.okou.android.chat.GmailTriggerService?
+        get() = null
+
     val mailDrafts: ai.okou.android.chat.MailDraftService?
         get() = null
 
@@ -170,6 +175,9 @@ interface WorkspaceSession :
         get() = null
 
     val remoteDeviceDirectory: RemoteDeviceDirectoryService?
+        get() = null
+
+    val workspaceFileSearch: WorkspaceFileSearch?
         get() = null
 
     val androidNodeHost: AndroidNodeHostController?
@@ -329,6 +337,7 @@ private constructor(
     override val memberConfirmations =
         ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
     override val gmailAttachments = ai.okou.android.chat.GmailAttachmentService(transport)
+    override val gmailTriggers = ai.okou.android.chat.GmailTriggerService(transport)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
         ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =
@@ -370,6 +379,11 @@ private constructor(
             reverify = api::reverify,
             workspaceResources = remoteDeviceWorkspaceResources,
         )
+    override val workspaceFileSearch = WorkspaceFileSearch { host, root, query, checkOwner ->
+        checkNotNull(remoteDeviceDirectory.sessions)
+            .searchWorkspaceFiles(imageContext(), host, root, query, checkOwner)
+    }
+
     override val androidNodeHost: AndroidNodeHostController =
         AndroidNodeHostController.create(
             contextProvider = imageContext,
@@ -477,7 +491,10 @@ private constructor(
         )
     }
 
-    override suspend fun searchMessages(keyword: String): List<SearchMessageHit> {
+    override suspend fun searchMessages(
+        keyword: String,
+        htmlPreviewEnabled: Boolean,
+    ): List<SearchMessageHit> {
         val results = api.searchChatMessages(keyword).results
         if (results.isEmpty()) return emptyList()
         return withContext(Dispatchers.Default) {
@@ -500,7 +517,7 @@ private constructor(
                         match.role ==
                             ChatMessageSearchResponseResultsItemMatchedMessageRole.ASSISTANT
                     )
-                        workspaceSearchMessageExcerpt(match.content, ranges)
+                        workspaceSearchMessageExcerpt(match.content, ranges, htmlPreviewEnabled)
                     else null
                 SearchMessageHit(
                     match.chatThreadId,
@@ -508,6 +525,7 @@ private constructor(
                     excerpt?.text ?: match.content,
                     excerpt?.ranges ?: ranges,
                     sourceRange = excerpt?.sourceRange ?: ranges.minByOrNull { it.first },
+                    sentAt = Instant.parseOrNull(match.createdAt)?.toEpochMilliseconds(),
                 )
             }
         }

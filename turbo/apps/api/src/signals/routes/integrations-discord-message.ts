@@ -13,11 +13,7 @@ import {
   discordMessageUrl,
   splitDiscordMessage,
 } from "../../lib/discord-message";
-import { requireDiscordBinding$ } from "../services/discord-access.service";
-import {
-  integrationMessageSendFooterText,
-  integrationMessageSendLabels$,
-} from "../services/integration-message-context.service";
+import type { DiscordConversationAccess } from "../services/discord-access.service";
 import { readDiscordContextMessage$ } from "../services/discord-context.service";
 import {
   discordApiFailure,
@@ -28,7 +24,9 @@ import {
   resolveDiscordOutputChannel$,
 } from "../services/discord-output-destination.service";
 import type { RouteEntry } from "../route-entry";
-import { escapeMarkdownFooterLabel } from "../../lib/integration-message-footer";
+import { integrationMessageSendLabels$ } from "../services/integration-message-context.service";
+import { discordMessageSendFooter } from "../services/integration-message-send-presentation.service";
+import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 
 function partialFailure(
   response: DiscordFailureResponse,
@@ -49,18 +47,23 @@ const sendChunk$ = command(
       guildId?: string;
       channelId: string;
       content: string;
+      initialAccess?: Extract<DiscordConversationAccess, { kind: "allowed" }>;
       replyToMessageId?: string;
     },
     signal: AbortSignal,
   ) => {
+    const { initialAccess, ...target } = args;
     let retryDeadline: number | undefined;
     let retryFailure: DiscordFailureResponse | undefined;
     for (let attempt = 1; ; attempt += 1) {
-      let access = await set(
-        requireDiscordOutputAccess$,
-        { ...args, createThread: true, allowOtherDmRecipients: true },
-        signal,
-      );
+      let access =
+        attempt === 1 && initialAccess
+          ? initialAccess
+          : await set(
+              requireDiscordOutputAccess$,
+              { ...target, createThread: true, allowOtherDmRecipients: true },
+              signal,
+            );
       if (access.kind === "denied") {
         return access;
       }
@@ -74,7 +77,7 @@ const sendChunk$ = command(
       if (args.replyToMessageId && access.channel.type !== 1) {
         const referenced = await set(
           readDiscordContextMessage$,
-          { ...args, messageId: args.replyToMessageId },
+          { ...target, messageId: args.replyToMessageId },
           signal,
         );
         if (referenced.kind === "denied") {
@@ -83,7 +86,7 @@ const sendChunk$ = command(
         // Reference reads may outlive a permission or binding change.
         access = await set(
           requireDiscordOutputAccess$,
-          { ...args, createThread: true, allowOtherDmRecipients: true },
+          { ...target, createThread: true, allowOtherDmRecipients: true },
           signal,
         );
         if (access.kind === "denied") {
@@ -147,14 +150,6 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const binding = await set(
-    requireDiscordBinding$,
-    { ...auth, guildId: body.data.guildId },
-    signal,
-  );
-  if (binding.kind === "denied") {
-    return partialFailure(binding.response, []);
-  }
   const destination = await set(
     resolveDiscordOutputChannel$,
     {
@@ -170,16 +165,24 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const labels = await get(integrationMessageSendLabels$);
   signal.throwIfAborted();
-  const footerText = integrationMessageSendFooterText({
-    ...labels,
-    agentLabel: escapeMarkdownFooterLabel(labels.agentLabel),
-    userLabel: labels.runOwner
-      ? `<@${binding.binding.discordUserId}>`
-      : undefined,
-  });
-  const text = footerText
-    ? `${body.data.text}\n\n-# ${footerText}`
-    : body.data.text;
+  // Identify the actual DM peer before splitting the text. Reuse this
+  // check only for the first attempt of the first chunk.
+  const firstAccess = await set(
+    requireDiscordOutputAccess$,
+    {
+      ...auth,
+      guildId: body.data.guildId,
+      channelId: destination.channelId,
+      createThread: true,
+      allowOtherDmRecipients: true,
+    },
+    signal,
+  );
+  if (firstAccess.kind === "denied") {
+    return partialFailure(firstAccess.response, []);
+  }
+  const footer = discordMessageSendFooter(firstAccess, labels);
+  const text = appendIntegrationMessageFooter(body.data.text, footer);
   const messages: SendDiscordMessageResponse["messages"] = [];
   for (const content of splitDiscordMessage(text)) {
     const result = await set(
@@ -189,6 +192,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
         guildId: body.data.guildId,
         channelId: destination.channelId,
         content,
+        initialAccess: messages.length === 0 ? firstAccess : undefined,
         ...(messages.length === 0 && body.data.replyToMessageId !== undefined
           ? { replyToMessageId: body.data.replyToMessageId }
           : {}),

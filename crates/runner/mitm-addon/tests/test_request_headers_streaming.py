@@ -1,7 +1,5 @@
 """Requestheaders request-stream setup and lifecycle tests."""
 
-import pytest
-
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import request_classification
@@ -12,7 +10,6 @@ from tests.request_handler_helpers import (
     _write_registry,
 )
 from tests.requestheaders_helpers import _assert_no_request_stream
-from tests.stream_buffer_helpers import request_stream_capture
 
 _BROWSER_USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -26,12 +23,10 @@ def _request_stream(flow):
     return stream
 
 
-def test_capture_enabled_api_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx):
+def test_api_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -46,19 +41,13 @@ def test_capture_enabled_api_allow_installs_request_stream(tmp_path, real_flow, 
     callback = _request_stream(flow)
     body = b"x" * (STREAM_BUFFER_LIMIT + 10)
     assert callback(body) == body
-    assert len(request_stream_capture(flow).buffer) == STREAM_BUFFER_LIMIT
-    assert request_stream_capture(flow).truncated is True
     assert request_streaming.streamed_request_size(flow) == STREAM_BUFFER_LIMIT + 10
 
 
-def test_capture_enabled_browser_allow_installs_request_stream(
-    tmp_path, real_flow, mitm_ctx, headers
-):
+def test_browser_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx, headers):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -72,16 +61,13 @@ def test_capture_enabled_browser_allow_installs_request_stream(
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is not None
     assert metadata_keys.HTTP_REQUEST_START_MONOTONIC in flow.metadata
 
 
-def test_capture_enabled_final_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx):
+def test_final_allow_installs_request_stream(tmp_path, real_flow, mitm_ctx):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -94,18 +80,12 @@ def test_capture_enabled_final_allow_installs_request_stream(tmp_path, real_flow
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is not None
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
-def test_small_bounded_body_does_not_install_request_stream(
-    tmp_path, real_flow, mitm_ctx, headers, capture_body
-):
+def test_small_bounded_body_does_not_install_request_stream(tmp_path, real_flow, mitm_ctx, headers):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": capture_body}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -122,15 +102,12 @@ def test_small_bounded_body_does_not_install_request_stream(
     assert metadata_keys.SANDBOX_RUN_ID not in flow.metadata
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 def test_body_at_stream_limit_does_not_install_request_stream(
-    tmp_path, real_flow, mitm_ctx, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, headers
 ):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": capture_body}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -150,15 +127,12 @@ def test_body_at_stream_limit_does_not_install_request_stream(
     assert metadata_keys.SANDBOX_RUN_ID not in flow.metadata
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 def test_explicit_zero_length_body_does_not_install_request_stream(
-    tmp_path, real_flow, mitm_ctx, headers, capture_body
+    tmp_path, real_flow, mitm_ctx, headers
 ):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": capture_body}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -175,14 +149,12 @@ def test_explicit_zero_length_body_does_not_install_request_stream(
     assert metadata_keys.SANDBOX_RUN_ID not in flow.metadata
 
 
-def test_capture_enabled_bodyless_method_without_content_length_installs_request_stream(
+def test_bodyless_method_without_content_length_installs_request_stream(
     tmp_path, real_flow, mitm_ctx, headers
 ):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     for method in ("GET", "HEAD"):
         flow = real_flow(
@@ -198,17 +170,12 @@ def test_capture_enabled_bodyless_method_without_content_length_installs_request
 
         callback = _request_stream(flow)
         assert callback(b"body over http2") == b"body over http2"
-        assert request_stream_capture(flow).buffer == bytearray(b"body over http2")
 
 
-def test_capture_enabled_body_over_stream_limit_installs_request_stream(
-    tmp_path, real_flow, mitm_ctx, headers
-):
+def test_body_over_stream_limit_installs_request_stream(tmp_path, real_flow, mitm_ctx, headers):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -225,15 +192,12 @@ def test_capture_enabled_body_over_stream_limit_installs_request_stream(
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is not None
 
 
-def test_capture_enabled_preserves_preexisting_callable_stream(tmp_path, real_flow, mitm_ctx):
+def test_preserves_preexisting_callable_stream(tmp_path, real_flow, mitm_ctx):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -252,18 +216,13 @@ def test_capture_enabled_preserves_preexisting_callable_stream(tmp_path, real_fl
 
     assert flow.request.stream is existing_stream
     assert _request_stream(flow)(b"request body") == b"existing:request body"
-    assert request_streaming.captured_request_stream_body(flow) is None
     assert request_streaming.streamed_request_size(flow) is None
 
 
-def test_capture_enabled_repeated_configuration_preserves_stream_state(
-    tmp_path, real_flow, mitm_ctx
-):
+def test_repeated_configuration_preserves_stream_state(tmp_path, real_flow, mitm_ctx):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -276,30 +235,20 @@ def test_capture_enabled_repeated_configuration_preserves_stream_state(
         mitm_addon.requestheaders(flow)
         callback = _request_stream(flow)
         assert callback(b"first chunk") == b"first chunk"
-        assert request_stream_capture(flow).buffer == bytearray(b"first chunk")
-        assert request_stream_capture(flow).truncated is False
         assert request_streaming.streamed_request_size(flow) == len(b"first chunk")
 
         mitm_addon.requestheaders(flow)
 
     assert flow.request.stream is callback
-    assert request_stream_capture(flow).buffer == bytearray(b"first chunk")
-    assert request_stream_capture(flow).truncated is False
     assert request_streaming.streamed_request_size(flow) == len(b"first chunk")
     assert callback(b"second chunk") == b"second chunk"
-    assert request_stream_capture(flow).buffer == bytearray(b"first chunksecond chunk")
-    assert request_stream_capture(flow).truncated is False
     assert request_streaming.streamed_request_size(flow) == len(b"first chunksecond chunk")
 
 
-def test_capture_enabled_replaces_boolean_stream_with_capture_callback(
-    tmp_path, real_flow, mitm_ctx, headers
-):
+def test_replaces_boolean_stream_with_size_callback(tmp_path, real_flow, mitm_ctx, headers):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -318,7 +267,6 @@ def test_capture_enabled_replaces_boolean_stream_with_capture_callback(
 
     callback = _request_stream(flow)
     assert callback(b"partial request") == b"partial request"
-    assert request_stream_capture(flow).buffer == bytearray(b"partial request")
     assert request_streaming.streamed_request_size(flow) == len(b"partial request")
 
 
@@ -327,9 +275,7 @@ async def test_request_releases_cached_classification_after_stream_setup(
 ):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -346,14 +292,10 @@ async def test_request_releases_cached_classification_after_stream_setup(
     assert request_classification.REQUEST_CLASSIFICATION_METADATA_KEY not in flow.metadata
 
 
-def test_capture_enabled_chunked_body_installs_request_stream(
-    tmp_path, real_flow, mitm_ctx, headers
-):
+def test_chunked_body_installs_request_stream(tmp_path, real_flow, mitm_ctx, headers):
     reg_path = _write_registry(
         tmp_path,
-        sandbox_info=_sandbox_without_firewalls(
-            tmp_path, sandbox_fields={"captureNetworkBodies": True}
-        ),
+        sandbox_info=_sandbox_without_firewalls(tmp_path),
     )
     flow = real_flow(
         with_response=False,
@@ -367,28 +309,6 @@ def test_capture_enabled_chunked_body_installs_request_stream(
         mitm_addon.requestheaders(flow)
 
     assert callable(flow.request.stream)
-    assert request_streaming.captured_request_stream_body(flow) is not None
-
-
-def test_capture_disabled_final_allow_installs_request_stream_without_body_capture(
-    tmp_path, real_flow, mitm_ctx
-):
-    reg_path = _write_registry(tmp_path, sandbox_info=_sandbox_without_firewalls(tmp_path))
-    flow = real_flow(
-        with_response=False,
-        client_ip="10.200.0.5",
-        host="example.com",
-        method="POST",
-    )
-
-    with mitm_ctx(registry_path=str(reg_path), api_url="https://api.okou.ai"):
-        mitm_addon.requestheaders(flow)
-
-    callback = _request_stream(flow)
-    body = b"uncaptured upload" * STREAM_BUFFER_LIMIT
-    assert callback(body) == body
-    assert request_streaming.captured_request_stream_body(flow) is None
-    assert request_streaming.streamed_request_size(flow) == len(body)
 
 
 def test_non_stream_requestheaders_probe_restores_request_metadata(
@@ -410,4 +330,3 @@ def test_non_stream_requestheaders_probe_restores_request_metadata(
     assert metadata_keys.SANDBOX_RUN_ID not in flow.metadata
     assert metadata_keys.ORIGINAL_URL not in flow.metadata
     assert metadata_keys.NETWORK_LOG_TARGET not in flow.metadata
-    assert metadata_keys.CAPTURE_BODY not in flow.metadata

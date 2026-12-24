@@ -1,22 +1,17 @@
 package ai.okou.android.state
 
+import ai.okou.android.CoreUiContentFixture
 import ai.okou.android.DirectoryReturnFocus
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class CoreUiSavedStateTest {
-    @get:Rule val compose = createComposeRule()
+class CoreUiSavedStateTest : CoreUiContentFixture() {
 
     @Test
     fun directoryOpeningRowSurvivesStateRestoration() {

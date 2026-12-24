@@ -429,7 +429,6 @@ test("deletes a device from the detail footer only after confirming", async () =
           kind: "desktop" as const,
           displayName: "Build Mac",
           lastSeenAt: null,
-          sshDependencyIds: [],
         },
       ],
     },
@@ -611,7 +610,6 @@ test("Remote access shows the paired computer's online status independently of i
               displayName,
               kind: "desktop",
               lastSeenAt,
-              sshDependencyIds: [],
             },
           ],
         },
@@ -663,7 +661,6 @@ test("one computer's unavailable presence leaves other computers' presence visib
               ...computer,
               kind: "desktop" as const,
               lastSeenAt,
-              sshDependencyIds: [],
             },
           ],
         };
@@ -717,7 +714,6 @@ test("the visible directory refreshes when a Desktop installation pairs", async 
         kind: "desktop" as const,
         displayName: "Studio Mac",
         lastSeenAt: new Date(now()).toISOString(),
-        sshDependencyIds: [],
       },
     ],
   };
@@ -843,7 +839,6 @@ test("opening an approved computer in Chat handles a lost grant and reconnects o
               supportsRemoteDesktop: true,
               displayName: "Desktop",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         },
@@ -1055,7 +1050,6 @@ test.each([
                 lastSeenAt: null,
                 supportsRemoteDesktop: desktop,
                 supportsTerminal: terminal,
-                sshDependencyIds: [],
               },
             ],
           },
@@ -1118,7 +1112,6 @@ test("a computer row opens permissions directly and changes Control without gran
         lastSeenAt: null,
         supportsRemoteDesktop: true,
         supportsTerminal: true,
-        sshDependencyIds: [],
       },
     ],
     services: [
@@ -1160,7 +1153,7 @@ test("a computer row opens permissions directly and changes Control without gran
   expect(permissions).toHaveAccessibleDescription("Access still active");
   await expect(findFastControl("link", "Terminal")).resolves.toHaveAttribute(
     "href",
-    `/computers?scope=remote-control&terminal=${deviceId}&sidebar=1`,
+    `/computers?scope=remote-control&pnl_type=terminal&pnl_connectionId=${deviceId}`,
   );
   await user.click(permissions);
   await findFastControl("menuitem", "Stop and ask next time");
@@ -1200,7 +1193,6 @@ test("updates the available Mac permission durations and blocks Control", async 
               kind: "desktop",
               displayName: "Studio Mac",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
           services: [
@@ -1373,7 +1365,6 @@ test("an always-allowed Mac can stop TCP forwarding from its permissions menu", 
               kind: "desktop",
               displayName: "Build Mac",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
           services: [
@@ -1423,7 +1414,6 @@ test("the owner can select a workspace member without granting any service", asy
         displayName: "Build Linux",
         lastSeenAt: null,
         supportsRemoteDesktop: false,
-        sshDependencyIds: [],
       },
     ],
   };
@@ -1496,7 +1486,6 @@ async function setupSharedMachine(terminal: boolean, desktop = false) {
               lastSeenAt: null,
               supportsRemoteDesktop: desktop,
               supportsTerminal: terminal,
-              sshDependencyIds: [],
             },
           ],
         },
@@ -1525,7 +1514,7 @@ test("a recipient can open the shared desktop and terminal without agent permiss
   for (const label of ["Desktop", "Terminal"]) {
     await expect(findFastControl("link", label)).resolves.toHaveAttribute(
       "href",
-      `/computers?scope=remote-control&${label.toLowerCase()}=${deviceId}&sidebar=1`,
+      `/computers?scope=remote-control&pnl_type=${label.toLowerCase()}&pnl_connectionId=${deviceId}`,
     );
   }
 });
@@ -1552,7 +1541,6 @@ function mockResourceDirectory() {
               displayName: "Build Mac",
               supportsTerminal: true,
               supportsRemoteDesktop: true,
-              sshDependencyIds: [],
               lastSeenAt: null,
             },
           ],
@@ -1715,7 +1703,6 @@ test("opens terminal and desktop beside the directory and returns to the same de
               supportsRemoteDesktop: true,
               displayName: "Build Mac",
               lastSeenAt: null,
-              sshDependencyIds: [],
             },
           ],
         },
@@ -1874,9 +1861,7 @@ async function openConnectionDetails(
             {
               id: deviceId,
               displayName: connectionName,
-              kind: "desktop",
-              hostKind,
-              sshDependencyIds: [],
+              kind: hostKind,
               lastSeenAt: "2026-12-08T14:45:00Z",
             },
           ],
@@ -2121,7 +2106,6 @@ test.each(["offline", "denied"])(
                 kind: "desktop",
                 displayName: "Build Mac",
                 lastSeenAt: null,
-                sshDependencyIds: [],
               },
             ],
             services: [
@@ -2161,7 +2145,6 @@ test("the device tabs show owner sharing scopes and reveal shared search results
           displayName,
           kind: "desktop",
           lastSeenAt: null,
-          sshDependencyIds: [],
         },
       ],
     };
@@ -2299,7 +2282,6 @@ async function openComputerChat() {
         id: deviceId,
         displayName: "Build Mac",
         kind: "desktop",
-        sshDependencyIds: [],
         lastSeenAt: null,
       },
     ],
@@ -2449,7 +2431,6 @@ async function openSavedComputerReference(
               id: deviceId,
               displayName: "Build Mac",
               kind: "desktop",
-              sshDependencyIds: [],
               lastSeenAt: null,
             },
           ],

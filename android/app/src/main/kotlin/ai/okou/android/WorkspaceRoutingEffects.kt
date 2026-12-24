@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatComposerModel
@@ -22,6 +21,7 @@ import ai.okou.android.chat.NewProjectChild
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.ThreadResolution
 import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.rememberConversationReadVisit
@@ -123,7 +123,7 @@ internal fun rememberWorkspaceConversationSession(
 ): WorkspaceConversationSession {
     val models = state.models
     val chats = models.chats
-    val listOwner = models.listOwner
+    val history = models.history
     val threadsState = models.threadsState
     val composer = models.composer
     val composerInput = models.composerInput
@@ -210,14 +210,13 @@ internal fun rememberWorkspaceConversationSession(
             pendingNewChat == null &&
             (!hub.searchActive || listWidth != null)
     }
-    val runHistory = chats?.history.takeIf { runControlModel != null }
+    val runHistory = models.authorizedHistory.takeIf { runControlModel != null }
     if (runControlModel != null && runHistory != null && controlThreadId != null) {
         ConversationRunControlVerification(runControlModel, runHistory, controlThreadId)
     }
-    val navigationHistoryOwner =
-        listOwner?.history.takeIf { target is WorkspaceTarget.Chat } ?: runHistory
-    val navigationHistory = navigationHistoryOwner?.let { history ->
-        key(history) { history.uiState.collectAsStateWithLifecycle() }
+    val navigationHistoryOwner = history.takeIf { target is WorkspaceTarget.Chat } ?: runHistory
+    val navigationHistory = navigationHistoryOwner?.let { owner ->
+        key(owner) { owner.uiState.collectAsStateWithLifecycle() }
     }
     val conversationMissing by
         remember(navigationHistory, controlThreadId) {
@@ -271,8 +270,7 @@ internal fun rememberWorkspaceConversationSession(
     val pendingFind = findVisit?.takeIf { it.needsSnapshot }
     val waitingForFindHistory = findVisible && pendingFind != null
     val findHistory =
-        if (pendingFind != null && listOwner != null && target is WorkspaceTarget.Chat) {
-            val history = listOwner.history
+        if (pendingFind != null && history != null && target is WorkspaceTarget.Chat) {
             val read = history.uiState.collectAsStateWithLifecycle()
             FindSnapshotHydrator(
                 pendingFind,
@@ -286,12 +284,11 @@ internal fun rememberWorkspaceConversationSession(
         } else null
     val conversationReadVisit =
         if (
-            listOwner != null &&
+            history != null &&
                 activeChatId != null &&
                 !awaitingCreatedChat &&
                 (visibleConversationId != null || codeVisible || waitingForFindHistory)
         ) {
-            val history = listOwner.history
             val read = checkNotNull(navigationHistory)
             val generation by
                 remember(read) {
@@ -490,6 +487,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         hub.searchKeyword,
         activeHubSearch.type,
         hub.searchArtifactsAvailable,
+        htmlPreviewEnabled = models.htmlPreviewEnabled,
         visible = hub.searchActive && !hub.phoneHubDetailVisible,
     )
 }
@@ -628,9 +626,10 @@ internal fun WorkspaceNavigationEffects(
         if (!state.showChatList) chrome.moveFocus = null
     }
 
-    if (findVisit != null && chats != null && target is WorkspaceTarget.Chat) {
-        LaunchedEffect(chats.history, target.id, findVisit, findVisible) {
-            chats.history.observe(target.id).first { history ->
+    val authorizedHistory = models.authorizedHistory
+    if (findVisit != null && authorizedHistory != null && target is WorkspaceTarget.Chat) {
+        LaunchedEffect(authorizedHistory, target.id, findVisit, findVisible) {
+            authorizedHistory.observe(target.id).first { history ->
                 history.phase == HistoryPhase.Missing ||
                     (history.thread?.id == target.id &&
                         findVisit.hasLoadedMessages &&
@@ -875,7 +874,7 @@ internal fun WorkspaceNavigationEffects(
         ) {
             val pending = session.pendingNewChat
             if (hub.artifactSource != null) {
-                if (thread != null) listOwner?.history?.open(thread)
+                if (thread != null) models.history?.open(thread)
                 else if (selection.missingFromReadyList) {
                     actions.returnFromArtifactSource(chatUnavailable = true)
                 }
@@ -884,7 +883,7 @@ internal fun WorkspaceNavigationEffects(
                 state.navigation =
                     state.navigation.copy(target = WorkspaceTarget.NewChat(pending.projectId))
             } else if (thread != null) {
-                listOwner?.history?.open(thread)
+                models.history?.open(thread)
             } else if (
                 !session.awaitingCreatedChat &&
                     selection.missingFromReadyList &&
@@ -957,7 +956,7 @@ internal fun WorkspaceNavigationEffects(
                                         null),
                     )
                 } else {
-                    chats?.history?.open(provisionalChat)
+                    authorizedHistory?.open(provisionalChat)
                 }
             }
         }
@@ -1067,7 +1066,7 @@ internal fun rememberWorkspaceBackNavigation(
     val listWidth = state.listWidth
     val composer = models.composer
     val conversations = chrome.conversations
-    val listOwner = models.listOwner
+    val history = models.history
     val chats = models.chats
     val chatArtifacts = models.chatArtifacts
     val connectors = models.connectors
@@ -1129,9 +1128,11 @@ internal fun rememberWorkspaceBackNavigation(
         !directTool && settings != null && settings != SettingsDestination.Instructions
     val searchOwnsFallbackBack =
         hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
+    val searchShowsAll = state.activeHubSearch.type == WorkspaceSearchType.All
     val searchPredictiveBackEnabled =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = searchOwnsFallbackBack,
+            searchShowsAll = searchShowsAll,
             selectedHubDetail = hub.selectedHubDetail,
             showList = state.showList,
             hasActiveShare = activeShare != null,
@@ -1163,13 +1164,6 @@ internal fun rememberWorkspaceBackNavigation(
         }
     val inlineArtifactStateKey =
         remember(navigation.chatArtifactLink) { navigation.inlineArtifactPageKey() }
-    val openingInlineImage =
-        remember(chatArtifacts, inlineArtifactVisit, inlineArtifactLink, inlineArtifactThreadId) {
-            inlineArtifactVisit?.opensImage
-                ?: (inlineArtifactLink?.let {
-                    chatArtifacts?.knownArtifactKind(it, inlineArtifactThreadId)
-                } == ArtifactKind.Image)
-        }
     fun mainPage(
         destination: WorkspaceTarget,
         draft: ComposerTarget? =
@@ -1196,7 +1190,6 @@ internal fun rememberWorkspaceBackNavigation(
             inlineArtifactLink = inlineArtifactLink,
             inlineArtifactThreadId = inlineArtifactThreadId,
             inlineArtifactVisit = inlineArtifactVisit,
-            openingInlineImage = openingInlineImage,
             draftPreviewVisit = draftPreviewVisit,
             conversationMissing = session.conversationMissing,
             resourcesId = resourcesId,
@@ -1206,8 +1199,8 @@ internal fun rememberWorkspaceBackNavigation(
         )
     val rawDetailRoute = WorkspaceDetailRoute(detailPage, linkDepth, linkGeneration)
     val unavailableHistoryThreads =
-        if (linkReturns.isNotEmpty() && listOwner != null) {
-            listOwner.history.unavailableThreads.collectAsStateWithLifecycle().value
+        if (linkReturns.isNotEmpty() && history != null) {
+            history.unavailableThreads.collectAsStateWithLifecycle().value
         } else {
             emptySet()
         }
@@ -1234,9 +1227,6 @@ internal fun rememberWorkspaceBackNavigation(
                         chatArtifacts?.previewStore?.retainedExternalImageId()
                     },
                     activePreviewInitialLink = { chatArtifacts?.previewVisit?.initialLink },
-                    knownArtifactKind = { link, threadId ->
-                        chatArtifacts?.knownArtifactKind(link, threadId)
-                    },
                     mainPage = { mainPage(it) },
                 )
             },
@@ -1395,6 +1385,7 @@ internal fun rememberWorkspaceBackNavigation(
             searchActive = hub.searchActive,
             selectedHubDetail = hub.selectedHubDetail,
             searchOwnsFallbackBack = searchOwnsFallbackBack,
+            searchShowsAll = searchShowsAll,
         )
     return WorkspaceBackNavigation(
         screen = screen,
@@ -1430,6 +1421,7 @@ internal fun WorkspaceBackHandlers(
                     state.actions.closeHubConnectorDetail()
                 WorkspaceFallbackBackStep.CloseHubComputerDetail ->
                     state.actions.closeHubComputerDetail()
+                WorkspaceFallbackBackStep.ShowAllSearch -> state.actions.searchBack()
                 WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }

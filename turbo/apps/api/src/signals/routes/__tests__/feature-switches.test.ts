@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
+  CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_APP,
+  CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
   CLIENT_VERSION_HEADER,
@@ -10,6 +12,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
+import androidClientCompatibility from "../../../lib/android-client-compatibility.json";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -127,25 +130,50 @@ describe("/api/feature-switches", () => {
       [CLIENT_VERSION_HEADER]: webClientCompatibility.minimumSupportedVersion,
     };
     signIn(newUser(), newOrg());
-    await update({ [realAgent]: true, [dummy]: false }, app);
-    const enabled = await accept(
-      api().enabled({ headers, extraHeaders: app }),
-      [200],
-    );
-    expect(enabled.body.enabled).toContain(realAgent);
-    expect(enabled.body.enabled).toContain("mailBatchSend");
-    expect(enabled.body.enabled).toContain("mailBounceStatus");
-    expect(enabled.body.enabled).not.toContain("remoteDevices");
+    const initial = await update({ [realAgent]: true, [dummy]: false }, app);
+    const registered = Object.values(FeatureSwitchKey);
+    const enabledKeys = registered.filter((key) => {
+      return initial.effectiveSwitches[key];
+    });
+    expect(enabledKeys).toContain(realAgent);
+    for (const extraHeaders of [
+      app,
+      {
+        [CLIENT_TYPE_HEADER]: CLIENT_TYPE_ANDROID,
+        [CLIENT_VERSION_HEADER]:
+          androidClientCompatibility.minimumSupportedVersion,
+      },
+      { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_CLI },
+    ]) {
+      const enabled = await accept(
+        api().enabled({ headers, extraHeaders }),
+        [200],
+      );
+      expect(enabled.body.enabled).toStrictEqual(enabledKeys);
+      await expect(read(extraHeaders)).resolves.toStrictEqual(initial);
+    }
+    const ios = { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS };
     const iosEnabled = await accept(
-      api().enabled({
-        headers,
-        extraHeaders: { [CLIENT_TYPE_HEADER]: CLIENT_TYPE_IOS },
-      }),
+      api().enabled({ headers, extraHeaders: ios }),
       [200],
     );
-    expect(iosEnabled.body.enabled).toContain("remoteDevices");
-    expect(iosEnabled.body.enabled).toContain("iosComputerMentions");
-    expect(iosEnabled.body.enabled).toContain("iosComposerComputers");
+    expect(iosEnabled.body.enabled).toStrictEqual([
+      ...enabledKeys,
+      "mailBatchSend",
+      "mailBounceStatus",
+      "computers",
+      "remoteBatchApproval",
+      "iosComputerMentions",
+      "iosComposerComputers",
+      "remoteDevices",
+    ]);
+    expect((await read(ios)).effectiveSwitches).toMatchObject({
+      remoteDevices: true,
+      mailBatchSend: true,
+      mailBounceStatus: true,
+      computers: true,
+      remoteBatchApproval: true,
+    });
     const rawRequest = setupRawAppRequest({
       context,
       routes: featureSwitchesRoutes,
@@ -179,17 +207,9 @@ describe("/api/feature-switches", () => {
     expect(updated.effectiveSwitches).toMatchObject({
       [realAgent]: false,
       [dummy]: false,
-      remoteDevices: true,
-      mailBatchSend: true,
-      mailBounceStatus: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      [
-        ...Object.values(FeatureSwitchKey),
-        "remoteDevices",
-        "mailBatchSend",
-        "mailBounceStatus",
-      ].sort(),
+      registered.sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });
@@ -260,6 +280,9 @@ describe("/api/feature-switches", () => {
     expect(initial.body.enabled).toContain(FeatureSwitchKey.Lab);
     expect(initial.body.enabled).toContain(dummy);
     expect(initial.body.enabled).not.toContain(FeatureSwitchKey.Banking);
+    expect(initial.body.enabled).toContain("mailBatchSend");
+    expect(initial.body.enabled).toContain("mailBounceStatus");
+    expect(initial.body.enabled).toContain("remoteBatchApproval");
 
     await update({ [FeatureSwitchKey.Banking]: true, [dummy]: false });
     const updated = await accept(api().enabled({ headers }), [200]);
