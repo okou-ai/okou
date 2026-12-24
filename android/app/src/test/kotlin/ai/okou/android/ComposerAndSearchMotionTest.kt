@@ -4,6 +4,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.updateTransition
@@ -68,7 +69,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Test
     fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
         motion.scaleFactor = 0f
-        setScaledContent { ContentReadProgress(R.string.chat_loading, visible = true) }
+        setScaledContent { ContentReadProgress(ChatListR.string.chat_loading, visible = true) }
         val indicator = compose.onNodeWithContentDescription("Loading chats…")
         assertEquals(
             ProgressBarRangeInfo.Indeterminate,
@@ -97,7 +98,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                             .testTag("subject"),
                     ) {
                         ContentReadProgress(
-                            R.string.chat_loading,
+                            ChatListR.string.chat_loading,
                             visible = visible.value,
                             modifier = Modifier.testTag("bar"),
                         )

@@ -32,7 +32,6 @@
     <string name="composer_message">发消息</string>
     <string name="composer_empty_prompt">想让我帮你做什么？</string>
     <string name="composer_send_to">发送到</string>
-    <string name="composer_use_project_name">使用此名称</string>
     <string name="composer_project_target_unavailable">这个项目已不可用，请重新选择。</string>
     <string name="composer_first_send_rejected">未能发送，草稿已保留。</string>
     <string name="composer_project_destination">%1$s。发送到 %2$s</string>

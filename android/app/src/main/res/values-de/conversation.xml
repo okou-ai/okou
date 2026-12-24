@@ -43,8 +43,6 @@
         <item quantity="other">%d passende Nachrichten</item>
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
-    <string name="chat_model_save_failed">Die Modelländerung für diesen Chat konnte nicht gespeichert werden.</string>
-    <string name="chat_model_save_unconfirmed">Die Modelländerung für diesen Chat konnte nicht bestätigt werden.</string>
     <string name="conversation_feedback_suggestion">Vorschlag</string>
     <string name="conversation_feedback_email_draft">einem E-Mail-Entwurf</string>
     <string name="conversation_feedback_sent_email">einer gesendeten E-Mail</string>

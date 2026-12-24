@@ -25,7 +25,7 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:contentDescription="@null"
-            android:src="@drawable/ic_edit_square"
+            android:src="@drawable/okou_ic_edit_square"
             android:tint="@color/okou_widget_on_primary_container"
             tools:ignore="UseAppTint" />
 

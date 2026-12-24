@@ -90,37 +90,6 @@ class ConversationModelChangesTest {
     }
 
     @Test
-    fun effortOnlyKeepsFastModeUntilAnExplicitClear() {
-        val chat =
-            testConfirmedChat(
-                CHAT_PERSONAL,
-                title = null,
-                selectedModel = "gpt-model",
-                serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-            )
-        val effort =
-            ConversationModelEdit(
-                SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH),
-                expectedModel = "gpt-model",
-            )
-        val clear =
-            ConversationModelEdit(
-                SetThreadModelRequest(
-                    "gpt-model",
-                    codexServiceTier = CanonicalOptional.Present(null),
-                ),
-                expectedModel = "gpt-model",
-            )
-        val adjusted = chat.withModelEdits(ConversationModelEdits(listOf(effort)))
-        assertEquals("HIGH", adjusted.modelSettings?.get("gpt-model")?.effort?.name)
-        assertEquals(chat.serviceTier, adjusted.serviceTier)
-
-        val standard = chat.withModelEdits(ConversationModelEdits(listOf(effort, clear)))
-        assertEquals(adjusted.modelSettings, standard.modelSettings)
-        assertNull(standard.serviceTier)
-    }
-
-    @Test
     fun artifactTitleRemainsVerbatimBetweenExistingMessageParts() {
         val title = "  **Report** [final](https://example.test/report)\n第二版  "
         val artifact = artifactPart(title)

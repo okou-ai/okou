@@ -118,7 +118,7 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
             scope.advanceAndRun(3_000)
             assertReadState(3, unread = true)
             assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
-            assertTrue(model.uiState.value.rowActionFailures.isEmpty())
+            assertFalse(model.uiState.value.hasRowActionFailures)
             service.syncGate.complete(Unit)
         }
 

@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.chat.*
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -244,7 +245,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val selection = TextRange(4)
         projectNameInput.performTextInputSelection(selection)
         useThisName.performClick()
-        val lengthError = str(R.string.chat_project_name_too_long, ProjectNameLimit)
+        val lengthError = str(ChatListR.string.chat_project_name_too_long, ProjectNameLimit)
         text(lengthError).assertIsDisplayed()
         // MainActivity enforces the shared, whole-Bundle budget during recreation.
         recreate()

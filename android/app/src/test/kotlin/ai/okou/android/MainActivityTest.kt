@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeAccount
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.preferences.resetApplicationLocale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -178,7 +179,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
             )
             assertEquals("en", LocaleManagerCompat.getSystemLocales(compose.activity)[0]?.language)
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-            desc(compose.activity.getString(R.string.chat_list_title)).assertExists()
+            desc(compose.activity.getString(ChatListR.string.chat_list_title)).assertExists()
         } finally {
             compose.runOnUiThread { resetApplicationLocale() }
         }

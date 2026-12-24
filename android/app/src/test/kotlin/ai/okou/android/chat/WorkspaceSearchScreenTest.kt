@@ -1232,11 +1232,11 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertDisplayedWithout(failure, text("No results"))
         all.assertIsSelected()
         query.assertTextContains("Missing")
-        setChats(chats.copy(listReadFailure = ChatListReadFailure.NeedsRetry))
+        setChats(chats.withUpdates(listReadFailure = ChatListReadFailure.NeedsRetry))
         typeTab("Chats").performClick()
         assertMissing(text("Try another search."), partial)
         compose.runOnIdle {
-            chats = chats.copy(listReadFailure = null)
+            chats = chats.withUpdates(listReadFailure = null)
             remote = remoteResults("Missing", messages = ready(), artifacts = ready())
         }
         assertDisplayedWithout(text("Try another search."), partial)
@@ -1316,7 +1316,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             loading.assertIsDisplayed()
             updateFrame {
                 chats =
-                    chats.copy(
+                    chats.withUpdates(
                         listPhase = ChatReadPhase.Loading,
                         listSkeletonStartedAt = readClock.markNow(),
                     )

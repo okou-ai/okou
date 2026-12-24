@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
@@ -400,7 +401,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         node(stop).assertIsDisplayed().assertHasClickAction()
         tag("conversation").performScrollToIndex(12)
         waitExists(hasTestTag("conversation_jump"), 5_000)
-        desc(str(R.string.chat_actions)).assertIsDisplayed()
+        desc(str(ChatListR.string.chat_actions)).assertIsDisplayed()
         node(stop).assertIsDisplayed().assertHasClickAction()
     }
 

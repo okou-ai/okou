@@ -184,8 +184,7 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             complete(readback, initial.copy(unreadAt = mapOf(CHAT_PERSONAL to newer)))
             assertEquals(newer, relaunched.state.displayUnreadAt?.get(CHAT_PERSONAL))
             assertTrue(relaunched.isUnread())
-            assertTrue(relaunched.state.readIntents.isEmpty())
-            assertNull(relaunched.state.cachedUnread)
+            assertNotNull(relaunched.state.indicators)
         }
     }
 

@@ -201,7 +201,7 @@ Android:
   emits tinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
   license to `app/src/main/assets/licenses/Lucide-LICENSE.txt`. `--check` fails on drift.
 - Material-era resource names remain stable while holding Lucide paths (for example,
-  `okou_ic_filter_list` → `list-filter`, `ic_edit_square` → `square-pen`,
+  `okou_ic_filter_list` → `list-filter`, `okou_ic_edit_square` → `square-pen`,
   `okou_ic_more_vert` → `ellipsis-vertical`). The specification names icons by Lucide name.
 - Transformed SVG groups fail the script; per-glyph optical scales from iOS are not ported.
 
@@ -386,7 +386,7 @@ normative specification:
 | Pattern                 | Owning Android code                                                                    | Catalog page (`app/src/debug/.../catalog/`) | Normative specification                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`)   | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../android/design/features/conversation.md), [Composer](../../android/design/features/composer.md), [Cards](../../android/design/features/conversation-cards.md) |
-| Inbox & bottom bar      | `app/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
+| Inbox & bottom bar      | `feature/chat-list/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
 | For you                 | `app/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)                         | `CatalogMaterials.kt` (warm ground)         | [For You](../../android/design/features/for-you.md)                                                                              |
 | Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |
 | Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../mobile/design/features/models.md), [Credits](../../mobile/design/features/credits.md)                                                                         |

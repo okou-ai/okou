@@ -7,6 +7,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.*
 import ai.okou.android.settings.*
@@ -533,7 +534,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             repeat(3) { advanceFrame() }
             skeleton.assertIsDisplayed()
         }
-        val empty = str(R.string.chat_empty)
+        val empty = str(ChatListR.string.chat_empty)
         text(empty).assertDoesNotExist()
         assertEnabled(desc("Filter"), desc("Settings"))
         complete(list = true)
@@ -561,7 +562,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 state?.source == ChatListSource.Network &&
                     state.projectsPhase == ChatReadPhase.Ready
             }
-            val empty = str(R.string.chat_empty)
+            val empty = str(ChatListR.string.chat_empty)
             await {
                 advanceFrame()
                 skeleton.assertDoesNotExist()

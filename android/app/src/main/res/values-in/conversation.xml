@@ -41,8 +41,6 @@
         <item quantity="other">%d pesan yang cocok</item>
     </plurals>
     <string name="conversation_link_unavailable">Tautan percakapan ini tidak tersedia</string>
-    <string name="chat_model_save_failed">Perubahan model untuk chat ini tidak dapat disimpan.</string>
-    <string name="chat_model_save_unconfirmed">Perubahan model untuk chat ini tidak dapat dikonfirmasi.</string>
     <string name="conversation_feedback_suggestion">Saran</string>
     <string name="conversation_feedback_email_draft">draf email</string>
     <string name="conversation_feedback_sent_email">email yang telah dikirim</string>

@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
@@ -375,7 +376,7 @@ class NativeUpdateTest {
             val filterBounds = button(filterAction).visibleBounds
             val returnBounds = button(returnAction).visibleBounds
             val settingsBounds = button(settingsAction).visibleBounds
-            val newMessageBounds = button(app.pkgText(R.string.chat_new_message)).visibleBounds
+            val newMessageBounds = button(app.pkgText(ChatListR.string.chat_new_message)).visibleBounds
             assertGap(24, button(avatar).visibleBounds.left)
             assertGap(0, returnBounds.left - filterBounds.right)
             assertGap(24, device.displayWidth - returnBounds.right)
@@ -548,7 +549,7 @@ class NativeUpdateTest {
                 assertEquals(searchBounds, button(search).visibleBounds)
                 assertEquals(
                     newMessageBounds,
-                    button(app.pkgText(R.string.chat_new_message)).visibleBounds,
+                    button(app.pkgText(ChatListR.string.chat_new_message)).visibleBounds,
                 )
                 assertFalse(device.hasObject(moreAction))
             }
@@ -562,8 +563,8 @@ class NativeUpdateTest {
                 captureState("toolbar-available-large-text")
             }
             assertControlsStay()
-            val newProject = app.getString(R.string.chat_project_create)
-            val inbox = app.getString(R.string.chat_inbox)
+            val newProject = app.getString(ChatListR.string.chat_project_create)
+            val inbox = app.getString(ChatListR.string.chat_inbox)
             fun pressAndFocus(target: BySelector, press: () -> Boolean) {
                 assertTrue(press())
                 device.awaitKeyboardFocus(target)

@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import android.os.Looper
@@ -361,7 +362,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val bounds = reply.bounds()
         withStaleRefresh(model, { now += 600_001 }) {
             onIdle { recovering.value = false }
-            text(str(R.string.chat_sync_failed)).assertDoesNotExist()
+            text(str(ChatListR.string.chat_sync_failed)).assertDoesNotExist()
             assertEquals(bounds, reply.bounds())
         }
         assertEquals(bounds, reply.bounds())

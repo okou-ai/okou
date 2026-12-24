@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">अनुरोध लोड हो रहा है…</string>
     <string name="conversation_approval_continues">पुष्टि के बाद चैट जारी रहेगी।</string>
     <string name="conversation_action_cancel_request">अनुरोध रद्द करें</string>
+    <string name="for_you">आपके लिए</string>
+    <string name="recovery_retry">फिर से कोशिश करें</string>
 </resources>

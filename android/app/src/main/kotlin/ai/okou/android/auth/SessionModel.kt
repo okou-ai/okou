@@ -1132,9 +1132,7 @@ class SessionModel(
                         dispatcher,
                         retryWhenActive = foreground,
                         modelSaving = { threadId ->
-                            chats.uiState.value.conversationModelEdits[threadId]?.pending?.any {
-                                it.isModelSwitch
-                            } == true
+                            chats.uiState.value.hasPendingModelSwitch(threadId)
                         },
                     )
                 }
