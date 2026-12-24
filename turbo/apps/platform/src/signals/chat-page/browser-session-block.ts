@@ -7,14 +7,7 @@ import type {
 } from "@okouai/api-contracts/contracts/browser";
 
 import { browserSessionChangedPayloadSchema } from "@okouai/api-contracts/validators/realtime";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
@@ -93,14 +86,52 @@ async function browserAuthorizationResult<T>(
   throw result.reason;
 }
 
-interface BrowserSessionLifetime {
+interface BrowserAcquisitionRequest {
   readonly scope: BrowserAcquisitionScope;
+  readonly operationId: string | null;
+  readonly acquisition: BrowserAcquisitionResult | undefined;
+}
+
+function createBrowserSessionLifetime(
+  scope: BrowserAcquisitionScope,
+  request: BrowserAcquisitionRequest | undefined,
+) {
   // The initiating viewer can consume its own open result instead of its echo.
   // Any independent invalidation creates another owner and retires this ID.
-  readonly openOperationId$: State<string | null>;
-  readonly acquisitionOverride$: State<BrowserAcquisitionResult | undefined>;
-  readonly leaseOverride$: State<BrowserSession | undefined>;
+  const openOperationId$ = state(request?.operationId ?? null);
+  // These are lifetime-local resource outcomes, not independent UI flags.
+  const acquisitionOverride$ = state(request?.acquisition);
+  const leaseOverride$ = state<BrowserSession | undefined>(undefined);
+  return {
+    scope,
+    openOperationId$: computed((get) => {
+      return get(openOperationId$);
+    }),
+    acquisitionOverride$: computed((get) => {
+      return get(acquisitionOverride$);
+    }),
+    leaseOverride$: computed((get) => {
+      return get(leaseOverride$);
+    }),
+    beginOpen$: command(({ set }) => {
+      const operationId = scope.mode === "viewer" ? crypto.randomUUID() : null;
+      set(openOperationId$, operationId);
+      return operationId;
+    }),
+    retireOpen$: command(({ set }) => {
+      set(openOperationId$, null);
+    }),
+    revokeAccess$: command(({ set }) => {
+      set(leaseOverride$, undefined);
+      set(acquisitionOverride$, UNAUTHORIZED);
+    }),
+    renewLease$: command(({ set }, session: BrowserSession) => {
+      set(leaseOverride$, session);
+    }),
+  };
 }
+
+type BrowserSessionLifetime = ReturnType<typeof createBrowserSessionLifetime>;
 
 export interface BrowserSessionDescriptor {
   readonly threadId: string;
@@ -255,11 +286,9 @@ function createStartBrowserSignals(
     }
     const initialDisplay =
       current?.status === "active" ? null : set(measureInitialDisplay$);
-    const operationId =
-      lifetime.scope.mode === "viewer" ? crypto.randomUUID() : null;
-    set(lifetime.openOperationId$, operationId);
+    const operationId = set(lifetime.beginOpen$);
     const retirePendingOpen = () => {
-      set(lifetime.openOperationId$, null);
+      set(lifetime.retireOpen$);
     };
     signal.addEventListener("abort", retirePendingOpen, { once: true });
     const [started] = await Promise.allSettled([
@@ -284,7 +313,7 @@ function createStartBrowserSignals(
     ]);
     signal.throwIfAborted();
     signal.removeEventListener("abort", retirePendingOpen);
-    set(lifetime.openOperationId$, null);
+    set(lifetime.retireOpen$);
     if (started.status === "rejected") {
       if (get(lifetime$) === lifetime) {
         set(reload$);
@@ -396,8 +425,7 @@ function createBrowserSessionKeepAliveSignals(
       signal: AbortSignal,
     ): Promise<boolean> => {
       if (isBrowserUnauthorized(response)) {
-        set(lifetime.leaseOverride$, undefined);
-        set(lifetime.acquisitionOverride$, UNAUTHORIZED);
+        set(lifetime.revokeAccess$);
         set(connectionChanged$);
         return true;
       }
@@ -421,7 +449,7 @@ function createBrowserSessionKeepAliveSignals(
         sameBrowserWindow(response.body.browser.window, currentSession?.window)
       ) {
         set(
-          lifetime.leaseOverride$,
+          lifetime.renewLease$,
           currentSession
             ? { ...response.body.browser, liveUrl: currentSession.liveUrl }
             : response.body.browser,
@@ -494,17 +522,14 @@ function createBrowserSessionKeepAliveSignals(
   return { keepAliveRef$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reloadRequest$
 function createBrowserSessionAcquisitionSignals(
   descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
   acquire: typeof fetchBrowserAcquisition,
 ) {
-  const reloadRequest$ = state<{
-    readonly acquisition: BrowserAcquisitionResult | undefined;
-    readonly scope: BrowserAcquisitionScope | null;
-    readonly operationId: string | null;
-  }>({ acquisition: undefined, scope: null, operationId: null });
+  const reloadRequest$ = state<BrowserAcquisitionRequest | undefined>(
+    undefined,
+  );
   const authorizationScope$ = computed((get) => {
     return JSON.stringify([get(authenticatedSessionKey$)]);
   });
@@ -517,22 +542,29 @@ function createBrowserSessionAcquisitionSignals(
       mode: get(mode$),
     };
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.openOperationId$
   const lifetime$ = computed((get) => {
     const request = get(reloadRequest$);
     const scope = get(acquisitionScope$);
-    // These are lifetime-local resource outcomes, not independent UI flags.
-    return {
+    return createBrowserSessionLifetime(
       scope,
-      openOperationId$: state(
-        request.scope === scope ? request.operationId : null,
-      ),
-      acquisitionOverride$: state<BrowserAcquisitionResult | undefined>(
-        request.scope === scope ? request.acquisition : undefined,
-      ),
-      leaseOverride$: state<BrowserSession | undefined>(undefined),
-    };
+      request?.scope === scope ? request : undefined,
+    );
   });
+  const replaceLifetime$ = command(
+    (
+      { get, set },
+      acquisition: BrowserAcquisitionResult | undefined,
+      operationId: string | null,
+    ) => {
+      // Publish a seeded lifetime in one state update. A successful explicit
+      // open must never expose an empty reload that starts a redundant GET.
+      set(reloadRequest$, {
+        acquisition,
+        scope: get(acquisitionScope$),
+        operationId,
+      });
+    },
+  );
   const lifecycleAcquisition$ = computed(
     async (get): Promise<BrowserAcquisitionResult> => {
       const lifetime = get(lifetime$);
@@ -555,7 +587,7 @@ function createBrowserSessionAcquisitionSignals(
     },
   );
   return {
-    reloadRequest$,
+    replaceLifetime$,
     authorizationScope$,
     lifetime$,
     lifecycleAcquisition$,
@@ -563,14 +595,13 @@ function createBrowserSessionAcquisitionSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reloadRequest$
 function createBrowserSessionReadSignals(
   descriptor: BrowserSessionDescriptor,
   viewerRequested$: Computed<boolean>,
   acquire: typeof fetchBrowserAcquisition,
 ) {
   const {
-    reloadRequest$,
+    replaceLifetime$,
     authorizationScope$,
     lifetime$,
     lifecycleAcquisition$,
@@ -662,7 +693,7 @@ function createBrowserSessionReadSignals(
     },
   );
   return {
-    reloadRequest$,
+    replaceLifetime$,
     authorizationScope$,
     lifetime$,
     lifecycleSession$,
@@ -685,7 +716,7 @@ export function createBrowserSessionSignals(
   const descriptor = { threadId, href: `/browsers/${threadId}` };
   const screenshotImageLoad = createImageLoadSignals();
   const {
-    reloadRequest$,
+    replaceLifetime$,
     authorizationScope$,
     lifetime$,
     lifecycleSession$,
@@ -705,18 +736,11 @@ export function createBrowserSessionSignals(
   );
   const replaceAcquisition$ = command(
     (
-      { get, set },
+      { set },
       acquisition: BrowserAcquisitionResult | undefined,
       operationId: string | null,
     ) => {
-      // Publish a seeded lifetime in one state update. A successful explicit
-      // open must never expose an empty reload that starts a redundant GET.
-      const lifetime = get(lifetime$);
-      set(reloadRequest$, {
-        acquisition,
-        scope: lifetime.scope,
-        operationId,
-      });
+      set(replaceLifetime$, acquisition, operationId);
       set(browser.connectionChanged$);
     },
   );
