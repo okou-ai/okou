@@ -821,6 +821,8 @@ esac
         source="okou-ai/okou",
         api_status=0,
         source_event="pull_request",
+        source_workflow="iOS",
+        source_branch="main",
         simulator="true",
         archive="true",
     ):
@@ -850,6 +852,8 @@ esac
             | {
                 "EVENT_NAME": event,
                 "SOURCE_EVENT": source_event,
+                "SOURCE_WORKFLOW": source_workflow,
+                "SOURCE_BRANCH": source_branch,
                 "SIMULATOR": simulator,
                 "ARCHIVE": archive,
                 "SOURCE_REPOSITORY": source,
@@ -923,14 +927,22 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output, "simulator=true\narchive=false\n")
 
-    def test_only_a_merge_queue_archive_without_a_usable_seed_requests_repair(self):
-        workflow = yaml(ROOT / ".github/workflows/ios.yml")
+    def test_only_a_main_release_archive_without_a_usable_seed_requests_repair(self):
+        workflow = yaml(ROOT / ".github/workflows/release-please.yml")
         job = workflow["jobs"]["build-archive"]
         request = next(
             s for s in job["steps"] if s.get("name") == "Request Release cache refill"
         )
-        for dependencies, compiler, source in product(
-            ("true", ""), ("compatible-key", ""), ("merge_group", "pull_request")
+        for dependencies, compiler, (workflow_name, source, branch) in product(
+            ("true", ""),
+            ("compatible-key", ""),
+            (
+                ("release-please", "push", "main"),
+                ("iOS", "merge_group", "main"),
+                ("iOS", "pull_request", "pr"),
+                ("release-please", "push", "other"),
+                ("iOS", "push", "main"),
+            ),
         ):
             requested = compare_literals(
                 request["if"]
@@ -949,10 +961,18 @@ esac
                 }
             ]
             result, output, _ = self.warm_decision(
-                "workflow_run", jobs, source_event=source
+                "workflow_run",
+                jobs,
+                source_event=source,
+                source_workflow=workflow_name,
+                source_branch=branch,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            repair = source == "merge_group" and not (dependencies and compiler)
+            repair = (workflow_name, source, branch) == (
+                "release-please",
+                "push",
+                "main",
+            ) and not (dependencies and compiler)
             self.assertEqual(
                 output, f"simulator=false\narchive={str(repair).lower()}\n"
             )

@@ -164,6 +164,32 @@ def version_only(before, after):
     )
 
 
+def release_target(base):
+    """Find the queue entry that bumped iOS, including in a batched push."""
+    if not re.fullmatch(r"[0-9a-f]{40}", base):
+        raise ValueError("Expected the previous main SHA")
+    command("git", "merge-base", "--is-ancestor", base, "HEAD")
+    commits = command("git", "rev-list", "--first-parent", f"{base}..HEAD")
+    target = ""
+    for sha in commits.splitlines():
+        if not git_bytes(
+            "diff",
+            "--no-renames",
+            "--name-only",
+            f"{sha}^",
+            sha,
+            "--",
+            "ios/version.txt",
+        ):
+            continue
+        if target or not command("git", "log", "-1", "--format=%s", sha).startswith(
+            "chore: release"
+        ):
+            raise ValueError("Unexpected or ambiguous iOS version change in push")
+        target = sha
+    return target
+
+
 def release_only(base):
     """Conservative whole-group allowlist; unknown metadata changes run tests."""
     command("git", "merge-base", "--is-ancestor", base, "HEAD")
@@ -491,7 +517,25 @@ def github_jobs(route, job_name):
     return TERMINAL_JOBS[key]
 
 
-def github_record(record, required_step):
+def main_archive_run(run, record):
+    push = record["pushSha"]
+    if not (
+        re.fullmatch(r"[0-9a-f]{40}", push)
+        and run["head_sha"] == push
+        and run["event"] == "push"
+        and run["path"] == ".github/workflows/release-please.yml"
+        and run["head_branch"] == "main"
+    ):
+        return False
+    sha = record["commitSha"]
+    if push == sha:
+        return True
+    # A later queue entry may be the tip of the same push.
+    route = f"repos/{record['repository']}/compare/{sha}...{push}?per_page=1"
+    return json.loads(command("gh", "api", route))["status"] == "ahead"
+
+
+def github_record(record, required_step, *, hosted=False):
     if record["repository"] != os.environ["GITHUB_REPOSITORY"]:
         raise ValueError("Evidence belongs to another repository")
     sha = record["commitSha"]
@@ -503,9 +547,25 @@ def github_record(record, required_step):
         or min(run_id, attempt) < 1
     ):
         raise ValueError("Invalid evidence run identity")
-    route = f"repos/{record['repository']}/actions/runs/{run_id}/attempts/{attempt}"
+    # A failed publisher may be retried without rerunning its successful producer.
+    producer = {
+        ARCHIVE_STEP: "buildAttempt",
+        PACKAGE_STEP: "packageAttempt",
+        TEST_STEP: "simulatorAttempt",
+    }[required_step]
+    source_attempt = record.get(producer, attempt)
+    if type(source_attempt) is not int or not 1 <= source_attempt <= attempt:
+        raise ValueError("Invalid producer attempt")
+    route = (
+        f"repos/{record['repository']}/actions/runs/{run_id}/attempts/{source_attempt}"
+    )
     run = github_run(route)
-    if not main_queue_run(run, sha):
+    if run["id"] != run_id or run["run_attempt"] != source_attempt:
+        raise ValueError("Unexpected producer run or attempt")
+    if required_step == ARCHIVE_STEP:
+        if not main_archive_run(run, record):
+            raise ValueError("Expected an exact main release-please archive builder")
+    elif not main_queue_run(run, sha):
         raise ValueError("Expected an exact main merge-group iOS builder")
     job_name = NATIVE_JOBS[required_step]
     # The Jobs API can lag behind needs.*, including reporting job success
@@ -524,6 +584,7 @@ def github_record(record, required_step):
         delay = min(delay * 2, 30)
     if (
         len(jobs) != 1
+        or (hosted and jobs[0]["name"] != job_name)
         or jobs[0]["conclusion"] != "success"
         or not any(
             step["name"] == required_job_step(jobs[0], required_step)
@@ -652,7 +713,7 @@ def prior_tests(work, target, *, wait_seconds=0, selected_run=None):
     if published:
         evidence = read_json(cached)
     else:
-        # Only a pending predecessor can still land during the device build.
+        # A pending predecessor may still land during queue validation.
         deadline = time.monotonic() + wait_seconds
         while True:
             evidence = queue_evidence(target, selected_run)
@@ -690,22 +751,37 @@ def resolve_tests(work, wait_seconds):
     )
 
 
-def publish(work):
-    target = read_json(work / "inputs.json")
-    if read_json(work / "test-inputs.json") != target:
-        raise ValueError("Native archive and simulator inputs differ")
-    if read_json(work / "package-inputs.json") != target:
-        raise ValueError("Native archive and package test inputs differ")
+def release_validation(work, store, sha, target):
+    key = f"okou-ios/releases/{sha}/validation.json"
+    proof = required_object(store, key, work / "release-validation.json")
+    if (
+        proof["version"] != 1
+        or proof["commitSha"] != sha
+        or proof["testInputSha256"] != target["testInputSha256"]
+    ):
+        raise ValueError("Release validation does not match archive inputs")
+    github_record(proof, PACKAGE_STEP, hosted=True)
+    verify_evidence(proof["testEvidence"], target)
+    return proof["testEvidence"]
+
+
+def publish_tests(work):
     if os.environ["GITHUB_EVENT_NAME"] != "merge_group":
-        raise ValueError("Only main merge groups can publish canonical archives")
+        raise ValueError("Only main merge groups can publish release tests")
+    target = read_json(work / "test-inputs.json")
+    if read_json(work / "package-inputs.json") != target:
+        raise ValueError("Simulator and package test inputs differ")
     record = provenance()
-    github_record(record, PACKAGE_STEP)
+    for name, variable in (
+        ("simulatorAttempt", "IOS_SIMULATOR_ATTEMPT"),
+        ("packageAttempt", "IOS_PACKAGE_ATTEMPT"),
+    ):
+        attempt = int(os.environ.get(variable, record["runAttempt"]))
+        if attempt != record["runAttempt"]:
+            record[name] = attempt
+    github_record(record, PACKAGE_STEP, hosted=True)
     if inputs(record["commitSha"], target["toolchain"]) != target:
         raise ValueError("Builder inputs changed")
-    github_record(record, ARCHIVE_STEP)
-    archive_checksum = (work / "archive-sha256.txt").read_text().strip()
-    if archive_checksum != file_digest(work / "archive.tar.gz"):
-        raise ValueError("Archive transfer checksum mismatch")
     store = Store()
     evidence_file = work / "test-evidence.json"
     ran_tests = os.environ["IOS_RAN_TESTS"]
@@ -729,6 +805,39 @@ def publish(work):
         if not store.put(key, evidence_file):
             evidence = required_object(store, key, evidence_file)
             verify_evidence(evidence, target)
+    # An input fingerprint can span versions. Bind the release's own package
+    # tests and its verified simulator source to the exact entry being merged.
+    sha = record["commitSha"]
+    validation = work / "release-validation.json"
+    write_json(
+        validation,
+        record
+        | {"testInputSha256": target["testInputSha256"], "testEvidence": evidence},
+    )
+    if not store.put(f"okou-ios/releases/{sha}/validation.json", validation):
+        release_validation(work, store, sha, target)
+    print(f"Verified release tests for {sha}")
+
+
+def publish(work):
+    record = provenance()
+    if (
+        os.environ["GITHUB_EVENT_NAME"] != "push"
+        or os.environ["GITHUB_REF"] != "refs/heads/main"
+        or os.environ["RELEASE_TARGET"] != record["commitSha"]
+    ):
+        raise ValueError("Expected a main push checked out at the release target")
+    record["pushSha"] = os.environ["GITHUB_SHA"]
+    record["buildAttempt"] = int(os.environ["IOS_ARCHIVE_ATTEMPT"])
+    target = read_json(work / "inputs.json")
+    if inputs(record["commitSha"], target["toolchain"]) != target:
+        raise ValueError("Builder inputs changed")
+    github_record(record, ARCHIVE_STEP)
+    store = Store()
+    evidence = release_validation(work, store, record["commitSha"], target)
+    archive_checksum = (work / "archive-sha256.txt").read_text().strip()
+    if archive_checksum != file_digest(work / "archive.tar.gz"):
+        raise ValueError("Archive transfer checksum mismatch")
     prefix = (
         f"okou-ios/archives/{target['archiveInputSha256']}/{record['commitSha']}/"
         f"{record['runId']}/{record['runAttempt']}"
@@ -893,7 +1002,7 @@ def consume(work, wait_seconds):
         "archiveInputSha256": target["archiveInputSha256"],
         "builderCommit": manifest["commitSha"],
         "builderRunId": manifest["runId"],
-        "builderRunAttempt": manifest["runAttempt"],
+        "builderRunAttempt": manifest["buildAttempt"],
         "manifestKey": ready["manifestKey"],
         "manifestSha256": ready["manifestSha256"],
         "archiveSha256": manifest["archiveSha256"],
@@ -917,6 +1026,8 @@ def main():
     capture = sub.add_parser("inputs")
     capture.add_argument("--toolchain", required=True, type=Path)
     capture.add_argument("--output", required=True, type=Path)
+    select = sub.add_parser("release-target")
+    select.add_argument("--base", required=True)
     release = sub.add_parser("release-only")
     release.add_argument("--base", required=True)
     release_pr = sub.add_parser("release-pr-tests")
@@ -925,6 +1036,7 @@ def main():
         ("queue-receipt", None),
         ("resolve-tests", 0),
         ("verify-mini", None),
+        ("publish-tests", None),
         ("publish", None),
         ("consume", 600),
     ):
@@ -942,6 +1054,8 @@ def main():
         if git_bytes("ls-files", "--others", "--exclude-standard", "--", *INPUT_PATHS):
             raise ValueError("Untracked promotion inputs are not allowed")
         write_json(args.output, inputs("HEAD", read_json(args.toolchain)))
+    elif args.operation == "release-target":
+        print(release_target(args.base))
     elif args.operation == "release-only":
         print(str(release_only(args.base)).lower())
     elif args.operation == "release-pr-tests":
@@ -952,6 +1066,8 @@ def main():
         resolve_tests(args.work, args.wait_seconds)
     elif args.operation == "verify-mini":
         verify_mini(args.work)
+    elif args.operation == "publish-tests":
+        publish_tests(args.work)
     elif args.operation == "publish":
         publish(args.work)
     else:

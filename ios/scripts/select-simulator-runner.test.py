@@ -1239,21 +1239,90 @@ class HookTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_only_protected_main_controls_the_worker_and_plain_hosted_fallback(self):
-        workflows = SCRIPT.parents[2] / ".github/workflows"
+    def jobs(self, name):
+        path = SCRIPT.parents[2] / ".github/workflows" / name
+        return json.loads(
+            subprocess.check_output(["yq", "-o=json", ".jobs", str(path)])
+        )
 
-        def jobs(name):
-            return json.loads(
-                subprocess.check_output(
-                    ["yq", "-o=json", ".jobs", str(workflows / name)]
-                )
+    def test_release_validation_precedes_the_main_archive_and_signing(self):
+        parent = self.jobs("ios.yml")
+        for name in ("build-archive", "publish-archive"):
+            self.assertNotIn(name, parent)
+            self.assertNotIn(name, parent["ci-gate-ios"]["needs"])
+        publish = parent["publish-tests"]
+        self.assertIn("publish-tests", parent["ci-gate-ios"]["needs"])
+        self.assertIn("github.event_name == 'merge_group'", publish["if"])
+        self.assertIn("needs.detect.outputs.release == 'true'", publish["if"])
+        for job in ("build-native-mini", "build-test-mini"):
+            self.assertIn(job, publish["needs"])
+            self.assertIn(f"needs.{job}.result == 'skipped'", publish["if"])
+        for job in ("swiftlint", "build-test", "test-packages"):
+            self.assertIn(job, publish["needs"])
+            self.assertIn(f"needs.{job}.result == 'success'", publish["if"])
+        release = self.jobs("release-please.yml")
+        select = release["select-ios-archive"]
+        self.assertEqual(select["needs"], "detect-release-commit")
+        self.assertIn(
+            "needs.detect-release-commit.outputs.release == 'true'", select["if"]
+        )
+        archive = release["build-archive"]
+        self.assertEqual(archive["needs"], "select-ios-archive")
+        self.assertEqual(archive["if"], "needs.select-ios-archive.outputs.target != ''")
+        self.assertEqual(archive["permissions"], {"contents": "read"})
+        self.assertEqual(
+            archive["steps"][1]["with"]["ref"],
+            "${{ needs.select-ios-archive.outputs.target }}",
+        )
+        self.assertFalse(archive["steps"][1]["with"]["persist-credentials"])
+        self.assertNotIn("R2_STATIC", json.dumps(archive))
+        publish_archive = release["publish-archive"]
+        self.assertCountEqual(
+            publish_archive["needs"],
+            ["select-ios-archive", "build-archive", "release-please"],
+        )
+        self.assertIn(
+            "needs.release-please.outputs.ios_release_created == 'true'",
+            publish_archive["if"],
+        )
+        self.assertCountEqual(
+            release["publish-ios-testflight"]["needs"],
+            ["release-please", "publish-archive", "check-ios-release"],
+        )
+        self.assertNotIn("build-archive", release["builds-complete"]["needs"])
+        self.assertNotIn("publish-archive", release["builds-complete"]["needs"])
+        self.assertIn(
+            "needs.publish-archive.result == 'success'",
+            release["publish-ios-testflight"]["if"],
+        )
+        self.assertCountEqual(
+            release["notify-ios-archive-failure"]["needs"],
+            ["select-ios-archive", "build-archive"],
+        )
+        guard = publish_archive["steps"][0]["run"]
+        for selected, built in (
+            (HEAD, "success"),
+            (BASE, "success"),
+            ("", "skipped"),
+            (HEAD, "failure"),
+        ):
+            result = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", guard],
+                env=os.environ
+                | {"RELEASE_TARGET": HEAD, "SELECTED": selected, "BUILT": built},
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(
+                result.returncode == 0, selected == HEAD and built == "success"
             )
 
-        parent = jobs("ios.yml")
+    def test_only_protected_main_controls_the_worker_and_plain_hosted_fallback(self):
+        parent = self.jobs("ios.yml")
         controller = parent["select-simulator"]
         hosted = parent["build-test"]
         receiver = parent["build-test-mini"]
-        worker = jobs(selector.WORKER)["build-test-mini"]
+        worker = self.jobs(selector.WORKER)["build-test-mini"]
         self.assertEqual(hosted["runs-on"], "xcode-27")
         self.assertEqual(controller["runs-on"], "ubuntu-latest")
         self.assertEqual(controller["steps"][0]["with"]["ref"], "refs/heads/main")
@@ -1298,20 +1367,6 @@ class WorkflowTests(unittest.TestCase):
         self.assertNotIn("secrets.", json.dumps([native, importer]))
         for choice in (native, controller):
             self.assertIn("needs.detect.outputs.release == 'false'", choice["if"])
-        archive = parent["build-archive"]
-        self.assertEqual(archive["needs"], "detect")
-        self.assertEqual(
-            archive["if"],
-            "github.event_name == 'merge_group' && needs.detect.outputs.release == 'true'",
-        )
-        publish = parent["publish-archive"]
-        self.assertIn("needs.detect.outputs.release == 'true'", publish["if"])
-        for job in ("build-native-mini", "build-test-mini"):
-            self.assertIn(job, publish["needs"])
-            self.assertIn(f"needs.{job}.result == 'skipped'", publish["if"])
-        for job in ("swiftlint", "build-test", "test-packages", "build-archive"):
-            self.assertIn(job, publish["needs"])
-            self.assertIn(f"needs.{job}.result == 'success'", publish["if"])
         self.assertIn("build-native-mini", parent["ci-gate-ios"]["needs"])
         self.assertIn("sea-mini-1", worker["runs-on"])
         self.assertIn("github.actor_id == '41898282'", worker["if"])

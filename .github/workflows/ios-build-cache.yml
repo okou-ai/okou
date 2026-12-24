@@ -10,7 +10,7 @@ on:
       - .github/workflows/ios-build-cache.yml
       - .github/actions/setup-ios-build-cache/**
   workflow_run:
-    workflows: [iOS]
+    workflows: [iOS, release-please]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -52,6 +52,8 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SIMULATOR: ${{ inputs.simulator }}
           ARCHIVE: ${{ inputs.archive }}
+          SOURCE_WORKFLOW: ${{ github.event.workflow_run.name }}
+          SOURCE_BRANCH: ${{ github.event.workflow_run.head_branch }}
           SOURCE_EVENT: ${{ github.event.workflow_run.event }}
           SOURCE_REPOSITORY: ${{ github.event.workflow_run.head_repository.full_name }}
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
@@ -65,7 +67,7 @@ jobs:
             if [[ "$SOURCE_REPOSITORY" == "$GITHUB_REPOSITORY" ]]; then
               jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/jobs?per_page=100")
               simulator=$(jq 'any(.jobs[]; (.name == "build-test" or .name == "build-test-mini") and .conclusion != "skipped" and .runner_id > 0)' <<< "$jobs")
-              if [[ "$SOURCE_EVENT" == merge_group ]]; then
+              if [[ "$SOURCE_WORKFLOW:$SOURCE_EVENT:$SOURCE_BRANCH" == release-please:push:main ]]; then
                 archive=$(jq 'any(.jobs[]; .name == "build-archive" and .runner_id > 0 and
                   any(.steps[]?; .name == "Request Release cache refill" and .conclusion == "success"))' <<< "$jobs")
               fi

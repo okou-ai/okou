@@ -247,7 +247,6 @@ jobs:
           [[ "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
           case "$GITHUB_JOB" in
             build-preview) caches=(staging-compilation) ;;
-            build-archive) caches=(archive-dependencies archive-compilation) ;;
             test-packages|build-test) caches=(simulator-dependencies simulator-compilation) ;;
             *) exit 1 ;;
           esac
@@ -696,54 +695,7 @@ jobs:
             echo '- Uses staging services and Clerk TEST; no TestFlight publication.'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  build-archive:
-    # Compile alongside validation only for the queued iOS release target.
-    needs: detect
-    if: github.event_name == 'merge_group' && needs.detect.outputs.release == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 15
-    outputs:
-      # A partial rerun keeps this job's success and outputs from its original attempt.
-      producer-attempt: ${{ github.run_attempt }}
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      IOS_TEST_DESTINATION: platform=iOS Simulator,name=iPhone 18 Pro,OS=27.2
-      IOS_ARCHIVE_CACHE_ENABLED: "true"
-    steps:
-      - *authorize-ios-cache
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Configure archive workspace
-        run: echo "IOS_ARCHIVE_DIR=$RUNNER_TEMP/okou-ios-promotion" >> "$GITHUB_ENV"
-      - name: Restore Release archive caches
-        id: cache
-        uses: ./.github/actions/setup-ios-build-cache
-        with:
-          target: archive
-      # The main-only refill selector reads this step's conclusion via the jobs API.
-      # A compatible compiler cache from an earlier main revision is sufficient.
-      - name: Request Release cache refill
-        if: steps.cache.outputs.dependencies-hit != 'true' || steps.cache.outputs.compilation-matched-key == ''
-        run: echo "Missing shared Release build inputs. Request a main cache refill." >> "$GITHUB_STEP_SUMMARY"
-      - name: Capture archive toolchain
-        run: |
-          mkdir -p "$IOS_ARCHIVE_DIR"
-          cp "${{ steps.cache.outputs.toolchain-file }}" "$IOS_ARCHIVE_DIR/toolchain.json"
-      - name: Build unsigned device Release archive
-        run: |
-          bash ios/scripts/build-archive.sh
-          python3 ios/scripts/archive-promotion.py inputs --toolchain "$IOS_ARCHIVE_DIR/toolchain.json" --output "$IOS_ARCHIVE_DIR/inputs.json"
-      - name: Transfer unsigned archive and inputs
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-promotion-${{ github.sha }}-${{ github.run_attempt }}
-          path: |
-            ${{ env.IOS_ARCHIVE_DIR }}/archive.tar.gz
-            ${{ env.IOS_ARCHIVE_DIR }}/archive-sha256.txt
-            ${{ env.IOS_ARCHIVE_DIR }}/inputs.json
-          if-no-files-found: error
-          retention-days: 7
-
-  publish-archive:
+  publish-tests:
     needs:
       [
         detect,
@@ -753,7 +705,6 @@ jobs:
         build-test,
         build-test-mini,
         build-native-mini,
-        build-archive,
       ]
     # Releases always run on hosted producers. Reject missing or competing results.
     if: >-
@@ -763,7 +714,7 @@ jobs:
        (needs.detect.outputs.scripts-needed == 'false' && needs.script-checks.result == 'skipped')) &&
       needs.build-native-mini.result == 'skipped' && needs.build-test-mini.result == 'skipped' &&
       needs.swiftlint.result == 'success' && needs.test-packages.result == 'success' &&
-      needs.build-test.result == 'success' && needs.build-archive.result == 'success'
+      needs.build-test.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -783,22 +734,21 @@ jobs:
       # producers that already passed; each upload is named by its producer's attempt.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-promotion-${{ github.sha }}-${{ needs.build-archive.outputs.producer-attempt }}
-          path: ${{ runner.temp }}/okou-ios-promotion
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
           name: ios-tests-${{ github.sha }}-${{ needs.build-test.outputs.producer-attempt }}
           path: ${{ runner.temp }}/okou-ios-promotion
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-package-tests-${{ github.sha }}-${{ needs.test-packages.outputs.producer-attempt }}
           path: ${{ runner.temp }}/okou-ios-promotion
-      - name: Publish immutable archive and readiness
+      - name: Publish verified release test evidence
+        env:
+          IOS_SIMULATOR_ATTEMPT: ${{ needs.build-test.outputs.producer-attempt }}
+          IOS_PACKAGE_ATTEMPT: ${{ needs.test-packages.outputs.producer-attempt }}
         run: |
           aws --version
           IOS_RAN_TESTS="$(<"$RUNNER_TEMP/okou-ios-promotion/ran-tests.txt")"
           export IOS_RAN_TESTS
-          python3 ios/scripts/archive-promotion.py publish "$RUNNER_TEMP/okou-ios-promotion"
+          python3 ios/scripts/archive-promotion.py publish-tests "$RUNNER_TEMP/okou-ios-promotion"
 
   ci-gate-ios:
     needs:
@@ -811,8 +761,7 @@ jobs:
         build-test-mini,
         build-native-mini,
         build-preview,
-        build-archive,
-        publish-archive,
+        publish-tests,
       ]
     if: always()
     runs-on: ubuntu-latest
@@ -839,8 +788,7 @@ jobs:
           MINI_RESULT: ${{ needs.build-test-mini.result }}
           NATIVE_MINI_RESULT: ${{ needs.build-native-mini.result }}
           PREVIEW_RESULT: ${{ needs.build-preview.result }}
-          ARCHIVE_RESULT: ${{ needs.build-archive.result }}
-          PUBLISH_RESULT: ${{ needs.publish-archive.result }}
+          TEST_EVIDENCE_RESULT: ${{ needs.publish-tests.result }}
         run: bash ios/scripts/ci-gate.sh
 
       # A partial rerun can mix producer attempts. It still validates the PR
