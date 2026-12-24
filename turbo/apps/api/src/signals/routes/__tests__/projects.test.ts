@@ -20,6 +20,7 @@ import { composerDraftRoutes } from "../composer-draft";
 import { projectRoutes } from "../projects";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { countPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -30,6 +31,13 @@ const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 /** Project operation identities are fresh UUIDv7 values. */
 function operationId(msecs = now()) {
   return v7({ msecs });
+}
+
+function indicatorUpdates(member: ApiTestUser) {
+  return countPublishedTo(context.mocks, {
+    channel: `user-org:${member.userId}:${member.orgId}`,
+    topic: "chatIndicatorsChanged",
+  });
 }
 
 function api() {
@@ -143,6 +151,7 @@ describe("private Projects", () => {
 
   it("projects-002 moves Projects before and after targets, keeps rank on rename and appends new Projects", async () => {
     const member = await onboardedMember();
+    const initialUpdates = indicatorUpdates(member);
     const first = await createProject(member, "First");
     const second = await createProject(member, "Second");
     const third = await createProject(member, "Third");
@@ -215,6 +224,7 @@ describe("private Projects", () => {
       }),
     ).toStrictEqual([third.id, first.id]);
     expect(sorts[1]?.sortOrder).toBe(firstRank);
+    expect(indicatorUpdates(member)).toBe(initialUpdates);
   });
 
   it("projects-012 returns the initial empty snapshot inline and archives the last Project's deletion", async () => {
@@ -272,6 +282,7 @@ describe("private Projects", () => {
     });
     const archives = recordSnapshots();
 
+    const before = indicatorUpdates(member);
     const archived = await accept(
       as(member).update({
         headers,
@@ -281,6 +292,7 @@ describe("private Projects", () => {
       [200],
     );
     expect(archived.body.archived).toBeTruthy();
+    expect(indicatorUpdates(member)).toBe(before + 1);
     const lastArchivedAt = archived.body.lastArchivedAt;
     expect(typeof lastArchivedAt).toBe("string");
     const snapshot = await accept(as(member).snapshot({ headers }), [200]);
@@ -300,6 +312,7 @@ describe("private Projects", () => {
       }),
       [200],
     );
+    expect(indicatorUpdates(member)).toBe(before + 2);
     const events = await accept(
       as(member).events({
         headers,
@@ -334,6 +347,16 @@ describe("private Projects", () => {
       id: thread.id,
       archived: false,
     });
+
+    await accept(
+      as(member).delete({
+        headers,
+        params: { id: project.id },
+        body: { eventId: operationId() },
+      }),
+      [204],
+    );
+    expect(indicatorUpdates(member)).toBe(before + 3);
   });
 
   it("projects-007 preserves structured Project references through Thread and composer drafts", async () => {
@@ -398,7 +421,9 @@ describe("private Projects", () => {
     const member = await onboardedMember();
     const first = await chat.createThread(member, { model: null });
     const second = await chat.createThread(member, { model: null });
+    const before = indicatorUpdates(member);
     const launch = await createProject(member, "Launch", first.id);
+    expect(indicatorUpdates(member)).toBe(before + 1);
     const research = await createProject(member, "Research");
     const move = async (
       threadId: string,
@@ -431,6 +456,7 @@ describe("private Projects", () => {
     await expect(move(second.id, launch.id, operationId(), 200)).resolves.toBe(
       200,
     );
+    expect(indicatorUpdates(member)).toBe(before + 2);
     await reorder(member, research.id, launch.id, "before");
     const launchThreads = await threadIds(launch.id);
     expect(

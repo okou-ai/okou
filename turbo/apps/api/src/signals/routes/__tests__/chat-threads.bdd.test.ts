@@ -724,6 +724,48 @@ describe("CHAT-01 run state and thread read cursors", () => {
         unreadAt: {},
         unreadComplete: true,
       });
+
+      await accept(
+        projects.membership({
+          headers,
+          params: { id: running.threadId },
+          body: {
+            projectId,
+            eventId: createProjectOperationId(now(), randomUUID()),
+          },
+        }),
+        [200],
+      );
+      const setArchived = (archived: boolean) => {
+        return accept(
+          projects.update({
+            headers,
+            params: { id: projectId },
+            body: {
+              archived,
+              eventId: createProjectOperationId(now(), randomUUID()),
+            },
+          }),
+          [200],
+        );
+      };
+      await setArchived(true);
+      await expect(fixture.chat.listIndicators(member)).resolves.toStrictEqual({
+        threads: { [running.threadId]: "active" },
+        unreadAt: {},
+      });
+
+      await setArchived(false);
+      await complete(running);
+      const restored = await accept(
+        threads(member).indicators({ headers, query: { projectId } }),
+        [200],
+      );
+      expect(restored.body).toStrictEqual({
+        threads: { [running.threadId]: "unread" },
+        unreadAt: { [running.threadId]: expect.any(String) },
+        unreadComplete: true,
+      });
     },
   );
 
