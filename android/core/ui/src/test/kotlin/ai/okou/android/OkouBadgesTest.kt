@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -160,7 +161,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         // (66, 30) in LTR and (30, 30) in RTL.
         for (current in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction = current }
-            val pixels = captureHost()
+            val pixels = captureHost(expectedSize = 96)
             val rtl = current == LayoutDirection.Rtl
             val centerX = if (rtl) 30 else 66
             val inwardGapX = if (rtl) 52 else 44
@@ -206,16 +207,20 @@ class OkouBadgesTest : CoreUiActivityFixture() {
                     LocalPlatformAnimationScale provides reducedMotion,
                     LocalDensity provides (density ?: LocalDensity.current),
                 ) {
-                    Box(Modifier.background(BADGE_HOST_COLOR).padding(8.dp).testTag("badge_host")) {
-                        content()
-                    }
+                    val hostModifier =
+                        Modifier.testTag("badge_host").background(BADGE_HOST_COLOR).padding(8.dp)
+                    Box(hostModifier) { content() }
                 }
             }
         }
     }
 
-    private fun captureHost(): PixelMap =
-        compose.onNodeWithTag("badge_host").captureToImage().toPixelMap()
+    private fun captureHost(expectedSize: Int = 72): PixelMap {
+        val pixels = compose.onNodeWithTag("badge_host").captureToImage().toPixelMap()
+        assertEquals(expectedSize, pixels.width)
+        assertEquals(expectedSize, pixels.height)
+        return pixels
+    }
 
     private fun assertFolderBadgeCutout(pixels: PixelMap, rtl: Boolean, running: Color) {
         val badgeX = if (rtl) 10..30 else 42..62
