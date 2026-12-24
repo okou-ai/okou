@@ -1,21 +1,27 @@
-"""Check the generic response types Retrofit reads from the optimized APK.
+"""Check the generic response types Retrofit reads from an optimized APK or Play AAB.
 
-Usage: ANDROID_HOME=... python3 check-release-api.py APK MAPPING_TXT
+Usage: ANDROID_HOME=... python3 check-release-api.py PACKAGE MAPPING_TXT [--channel apk|play]
 Run after verifying the pair. Fail if the SDK cannot read the service or
 a method is missing its typed Response or Call payload.
 """
 
+import argparse
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+import zipfile
 
+
+BANKING_SERVICE = "ai.okou.android.api.generated.banking.BankingApi"
 
 SERVICES = (
     "ai.okou.android.api.generated.CanonicalApi",
     "ai.okou.android.api.generated.artifacts.ArtifactsApi",
-    "ai.okou.android.api.generated.banking.BankingApi",
+    BANKING_SERVICE,
     "ai.okou.android.api.generated.browser.BrowserApi",
     "ai.okou.android.api.generated.connectors.ConnectorsApi",
     "ai.okou.android.api.generated.mail.MailApi",
@@ -24,6 +30,8 @@ SERVICES = (
     "ai.okou.android.api.generated.settings.SettingsApi",
     "ai.okou.android.api.generated.workflows.WorkflowsApi",
 )
+
+PLAY_SERVICES = tuple(service for service in SERVICES if service != BANKING_SERVICE)
 
 
 def route_label(method, http_annotations):
@@ -42,7 +50,7 @@ def check_signatures(code, names, service="ai.okou.android.api.generated.Canonic
     # apkanalyzer prints the DEX Signature annotation as split smali strings.
     methods = re.split(r"^\.method ", code, flags=re.M)[1:]
     if not methods:
-        raise ValueError(f"No {label} methods found in the Release APK")
+        raise ValueError(f"No {label} methods found in the Release package")
 
     response = names["retrofit2.Response"].replace(".", "/")
     call = names["retrofit2.Call"].replace(".", "/")
@@ -76,9 +84,33 @@ def check_signatures(code, names, service="ai.okou.android.api.generated.Canonic
     return len(methods)
 
 
-def main(apk, mapping, services=SERVICES):
+@contextmanager
+def dex_apk_target(package):
+    path = Path(package)
+    if path.suffix != ".aab":
+        yield str(package)
+        return
+    with tempfile.TemporaryDirectory(prefix="okou-aab-dex-") as directory:
+        dex_apk = Path(directory) / "base-dex.apk"
+        dex_entries = 0
+        with zipfile.ZipFile(path) as bundle, zipfile.ZipFile(dex_apk, "w") as out:
+            for name in sorted(bundle.namelist()):
+                if re.fullmatch(r"base/dex/classes\d*\.dex", name):
+                    out.writestr(name.removeprefix("base/dex/"), bundle.read(name))
+                    dex_entries += 1
+        if not dex_entries:
+            raise ValueError(f"No base/dex/classes*.dex entries found in {path.name}")
+        yield str(dex_apk)
+
+
+def main(apk, mapping, services=None, *, channel="apk"):
+    if channel not in ("apk", "play"):
+        raise ValueError(f"Unsupported Android release channel: {channel}")
+    expected_services = services if services is not None else (PLAY_SERVICES if channel == "play" else SERVICES)
+    forbidden = (BANKING_SERVICE,) if channel == "play" and services is None else ()
+
     names = {}
-    prefixes = tuple(f"{service} -> " for service in services) + (
+    prefixes = tuple(f"{service} -> " for service in (*expected_services, *forbidden)) + (
         "retrofit2.Response -> ",
         "retrofit2.Call -> ",
         "retrofit2.http.",
@@ -89,19 +121,34 @@ def main(apk, mapping, services=SERVICES):
                 original, target = line.strip().removesuffix(":").split(" -> ")
                 names[original] = target
 
-    missing = [service for service in services if service not in names]
+    leaked = [service for service in forbidden if service in names]
+    if leaked:
+        raise ValueError(
+            "Unexpected Play-excluded Retrofit service in Play mapping: " + ", ".join(leaked)
+        )
+    missing = [service for service in expected_services if service not in names]
     if missing:
         raise ValueError(
             "Missing generated Retrofit service in Release mapping: " + ", ".join(missing)
         )
 
     analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/17093898/bin/apkanalyzer"
-    for service in services:
-        code = subprocess.check_output(
-            [analyzer, "dex", "code", "--class", names[service], apk], text=True
-        )
-        check_signatures(code, names, service)
+    with dex_apk_target(apk) as target:
+        for service in expected_services:
+            code = subprocess.check_output(
+                [analyzer, "dex", "code", "--class", names[service], target], text=True
+            )
+            check_signatures(code, names, service)
+
+
+def cli(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package")
+    parser.add_argument("mapping")
+    parser.add_argument("--channel", choices=("apk", "play"), default="apk")
+    args = parser.parse_args(argv)
+    main(args.package, args.mapping, channel=args.channel)
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    cli()

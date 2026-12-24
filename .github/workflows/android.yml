@@ -36,11 +36,10 @@ jobs:
       android-release: ${{ steps.target.outputs.android }}
       needed: ${{ steps.changes.outputs.needed }}
       shallow-discovery: ${{ steps.changes.outputs.shallow-discovery }}
-      play-needed: ${{ steps.changes.outputs.play-needed }}
       bypass-android-test: >-
         ${{ github.event_name == 'merge_group' && steps.release.outputs.skip == 'false' &&
             steps.target.outputs.android == 'false' &&
-            (steps.changes.outputs.needed == 'true' || steps.changes.outputs.play-needed == 'true') &&
+            steps.changes.outputs.needed == 'true' &&
             (vars.CI_BYPASS_ANDROID_TEST == 'true' || vars.CI_BYPASS_ANDROID_TEST == '1') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -454,7 +453,7 @@ jobs:
         run: python3 -I android/scripts/gradle-cache.py publish
       - *report-r2-gradle-cache
 
-  release-smoke:
+  release-smoke-apk:
     needs: [detect, node]
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
@@ -465,18 +464,14 @@ jobs:
       refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
       retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *android-checkout
       - *android-ci-version
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        with:
-          cache-provider: external
+      - *android-java
+      - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
-      - name: Authorize a single Release emulator snapshot download
+      - &authorize-release-avd
+        name: Authorize a single Release emulator snapshot download
         id: authorize-avd
         if: >-
           github.actor != 'dependabot[bot]' &&
@@ -499,8 +494,7 @@ jobs:
             --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
           echo "::add-mask::$url"
           printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/avd-url"
-      - name: Install Android SDK
-        run: bash android/scripts/setup-sdk.sh --accept-licenses
+      - *android-sdk
       - &android-kvm
         name: Enable emulator hardware acceleration
         run: |
@@ -521,8 +515,8 @@ jobs:
             -Dorg.gradle.parallel=true
             -Dorg.gradle.workers.max=4
             -Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false
-        run: exec bash android/scripts/test-release.sh --install-emulator
-      - name: Verify the Release artifact pair exists
+        run: exec bash android/scripts/test-release.sh --format apk --install-emulator
+      - name: Verify the Release APK artifact pair exists
         id: release-artifacts
         if: ${{ !cancelled() && (steps.release-smoke.outcome == 'success' || steps.release-smoke.outputs.release-directory != '') }}
         env:
@@ -546,24 +540,27 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
-      - name: Retain Release smoke evidence
+      - name: Retain Release APK smoke evidence
         id: smoke-evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-release-smoke-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
+          name: android-release-smoke-apk-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
           path: android/build/reports/release/
           if-no-files-found: warn
           retention-days: 1
       - *report-r2-gradle-cache
 
-  play-bundle:
+  release-smoke-aab:
     needs: [detect, node]
-    if: needs.detect.outputs.play-needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       OKOU_ANDROID_CI_VERSION_CODE: "1"
+    outputs:
+      refresh-avd: ${{ steps.release-smoke.outputs.refresh-avd }}
+      retrace-artifact-id: ${{ steps.release-smoke.outcome == 'failure' && steps.release-artifacts.outcome == 'success' && steps.smoke-evidence.outputs.artifact-id || '' }}
     steps:
       - *android-checkout
       - *android-ci-version
@@ -571,20 +568,59 @@ jobs:
       - *android-gradle
       - *restore-android-r2
       - *start-r2-gradle-cache
+      - *authorize-release-avd
       - *android-sdk
+      - *android-kvm
       - *node-jni
-      - name: Verify the unsigned Play bundle
+      - name: Smoke-test the optimized Play AAB
+        id: release-smoke
+        timeout-minutes: 20
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-release
+          SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           GRADLE_OPTS: *r8-gradle-opts
-        run: bash .github/scripts/artifacts/build-okou-android-aab.sh :app:testPlayUnitTest
+        run: exec bash android/scripts/test-release.sh --format aab --install-emulator
+      - name: Verify the Play AAB artifact pair exists
+        id: release-artifacts
+        if: ${{ !cancelled() && (steps.release-smoke.outcome == 'success' || steps.release-smoke.outputs.release-directory != '') }}
+        env:
+          RELEASE_ARTIFACTS: ${{ steps.release-smoke.outputs.release-directory }}
+        run: |
+          version=$(cat android/version.txt)
+          if [[ -z "$RELEASE_ARTIFACTS" ||
+                ! -s "$RELEASE_ARTIFACTS/okou-android-$version-unsigned.aab" ||
+                ! -s "$RELEASE_ARTIFACTS/okou-android-$version-mapping.txt.gz" ]]; then
+            echo '::error::Missing unsigned Android Play AAB or R8 mapping'
+            exit 1
+          fi
+      - name: Retain the unsigned Play AAB and R8 mapping
+        if: ${{ !cancelled() && steps.release-artifacts.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: okou-android-play-${{ github.sha }}
+          path: |
+            ${{ steps.release-smoke.outputs.release-directory }}/okou-android-*-unsigned.aab
+            ${{ steps.release-smoke.outputs.release-directory }}/okou-android-*-mapping.txt.gz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Retain Play AAB smoke evidence
+        id: smoke-evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-release-smoke-aab-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
+          path: android/build/reports/release/
+          if-no-files-found: warn
+          retention-days: 1
       - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache
   # maintenance is outside the Android validation gate.
   release-avd:
-    needs: release-smoke
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.release-smoke.outputs.refresh-avd == 'true'
+    needs: [release-smoke-apk, release-smoke-aab]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && (needs.release-smoke-apk.outputs.refresh-avd == 'true' || needs.release-smoke-aab.outputs.refresh-avd == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     continue-on-error: true
@@ -678,8 +714,11 @@ jobs:
             --metadata "inputs=$inputs" --body "$RUNNER_TEMP/okou-gmd/avd.tar.zst" >/dev/null
 
   retrace-failure:
-    needs: release-smoke
-    if: ${{ !cancelled() && needs.release-smoke.result == 'failure' && needs.release-smoke.outputs.retrace-artifact-id != '' }}
+    needs: [release-smoke-apk, release-smoke-aab]
+    if: >-
+      !cancelled() &&
+      ((needs.release-smoke-apk.result == 'failure' && needs.release-smoke-apk.outputs.retrace-artifact-id != '') ||
+      (needs.release-smoke-aab.result == 'failure' && needs.release-smoke-aab.outputs.retrace-artifact-id != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -691,38 +730,58 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - name: Download retained Android diagnostics
+      - name: Download retained Release APK diagnostics
+        if: ${{ needs.release-smoke-apk.result == 'failure' && needs.release-smoke-apk.outputs.retrace-artifact-id != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.release-smoke.outputs.retrace-artifact-id }}
-          path: release-evidence
+          artifact-ids: ${{ needs.release-smoke-apk.outputs.retrace-artifact-id }}
+          path: release-evidence/apk
+      - name: Download retained Play AAB diagnostics
+        if: ${{ needs.release-smoke-aab.result == 'failure' && needs.release-smoke-aab.outputs.retrace-artifact-id != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.release-smoke-aab.outputs.retrace-artifact-id }}
+          path: release-evidence/aab
       - name: Restore failed release stack traces
         id: retrace
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: 2
         shell: bash
         run: |
+          set -euo pipefail
           shopt -s nullglob
-          releases=(release-evidence/run.*/)
-          if (( ${#releases[@]} != 1 )); then
-            echo '::warning::Expected one Release build in the retained Android diagnostics'
-            exit 1
-          fi
-          release=${releases[0]%/}
-          logcat="$release/release-smoke-logcat.log"
-          if [[ ! -s "$release/tested-app.apk" || ! -s "$logcat" ]]; then
-            echo 'No tested Release APK or logcat to retrace'
-            exit 0
-          fi
-          maps=("$release"/okou-android-*-mapping.txt.gz)
-          if (( ${#maps[@]} != 1 )); then
-            echo '::warning::Expected one R8 mapping in the retained Release smoke evidence'
-            exit 1
-          fi
-          timeout --kill-after=2s 28s python3 android/scripts/retrace-release.py \
-            "$release/tested-app.apk" "${maps[0]}" "$logcat" retraced --ci-logcat
+          status=0
+          for format in apk aab; do
+            dir="release-evidence/$format"
+            [[ -d "$dir" ]] || continue
+            releases=("$dir"/run.*/)
+            if (( ${#releases[@]} != 1 )); then
+              echo "::warning::Expected one $format build in the retained Android diagnostics"
+              status=1
+              continue
+            fi
+            release=${releases[0]%/}
+            logcat="$release/release-smoke-logcat.log"
+            package="$release/tested-app.$format"
+            if [[ ! -s "$package" || ! -s "$logcat" ]]; then
+              echo "No tested $format package or logcat to retrace"
+              continue
+            fi
+            maps=("$release"/okou-android-*-mapping.txt.gz)
+            if (( ${#maps[@]} != 1 )); then
+              echo "::warning::Expected one R8 mapping in the retained $format smoke evidence"
+              status=1
+              continue
+            fi
+            if ! timeout --kill-after=2s 28s python3 android/scripts/retrace-release.py \
+              "$package" "${maps[0]}" "$logcat" "retraced/$format" --ci-logcat; then
+              echo "::warning::Retrace failed for $format smoke evidence"
+              status=1
+            fi
+          done
+          exit "$status"
       - name: Retain restored Android stack traces
-        if: ${{ !cancelled() && steps.retrace.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-retraced-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
@@ -732,7 +791,7 @@ jobs:
 
   ci-gate-android:
     needs:
-      [detect, module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke, play-bundle]
+      [detect, module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke-apk, release-smoke-aab]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -752,9 +811,8 @@ jobs:
           APP_JVM_TESTS: ${{ needs.app-jvm-tests.result }}
           NODE: ${{ needs.node.result }}
           INSTRUMENTATION: ${{ needs.instrumentation.result }}
-          RELEASE_SMOKE: ${{ needs.release-smoke.result }}
-          PLAY_NEEDED: ${{ needs.detect.outputs.play-needed }}
-          PLAY_BUNDLE: ${{ needs.play-bundle.result }}
+          RELEASE_SMOKE_APK: ${{ needs.release-smoke-apk.result }}
+          RELEASE_SMOKE_AAB: ${{ needs.release-smoke-aab.result }}
         run: |
           if [ "$DETECT" != success ]; then
             echo "::error::Android CI selection must succeed; got $DETECT"
@@ -769,56 +827,46 @@ jobs:
             exit 1
           fi
           if [ "$ANDROID_RELEASE" = true ]; then
-            if [ "$EVENT_NAME:$NEEDED:$PLAY_NEEDED:$BYPASS_ANDROID_TEST" != merge_group:true:true:false ]; then
+            if [ "$EVENT_NAME:$NEEDED:$BYPASS_ANDROID_TEST" != merge_group:true:false ]; then
               echo '::error::An Android release requires all Android checks in the merge queue.'
               exit 1
             fi
           elif [ "$IS_RELEASE" = true ]; then
-            if [ -n "$NEEDED$PLAY_NEEDED" ] || [ "$BYPASS_ANDROID_TEST" != false ]; then
+            if [ -n "$NEEDED" ] || [ "$BYPASS_ANDROID_TEST" != false ]; then
               echo '::error::Unexpected selection for a skipped release-please event.'
               exit 1
             fi
             echo 'Release-please: Android validation runs on the queue entry that bumps android/version.txt.'
             NEEDED=false
-            PLAY_NEEDED=false
           fi
           if [ "$BYPASS_ANDROID_TEST" != true ] && [ "$BYPASS_ANDROID_TEST" != false ]; then
             echo "::error::Missing or invalid Android test bypass selection: $BYPASS_ANDROID_TEST"
             exit 1
           fi
           if [ "$BYPASS_ANDROID_TEST" = true ]; then
-            if [ "$EVENT_NAME" != merge_group ] || { [ "$NEEDED" != true ] && [ "$PLAY_NEEDED" != true ]; } ||
-               { [ "$NEEDED" != true ] && [ "$NEEDED" != false ]; } ||
-               { [ "$PLAY_NEEDED" != true ] && [ "$PLAY_NEEDED" != false ]; }; then
-              echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED, play-needed=$PLAY_NEEDED"
+            if [ "$EVENT_NAME" != merge_group ] || [ "$NEEDED" != true ]; then
+              echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED"
               exit 1
             fi
-            case "$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE:$PLAY_BUNDLE" in
+            case "$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
               skipped:skipped:skipped:skipped:skipped:skipped:skipped)
-                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke, play-bundle) in merge_group.'
+                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke-apk, release-smoke-aab) in merge_group.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE, play-bundle=$PLAY_BUNDLE"
+                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
                 exit 1
                 ;;
             esac
           else
-            case "$PLAY_NEEDED:$PLAY_BUNDLE" in
-              true:success|false:skipped) ;;
-              *)
-                echo "::error::Unexpected Play bundle result: needed=$PLAY_NEEDED, play-bundle=$PLAY_BUNDLE"
-                exit 1
-                ;;
-            esac
-            case "$NEEDED:$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
-              true:success:success:success:success:success:success)
+            case "$NEEDED:$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
+              true:success:success:success:success:success:success:success)
                 echo 'All Android jobs succeeded.'
                 ;;
-              false:skipped:skipped:skipped:skipped:skipped:skipped)
+              false:skipped:skipped:skipped:skipped:skipped:skipped:skipped)
                 echo 'Android checks were not needed for these changes.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+                echo "::error::Unexpected Android CI results: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
                 exit 1
                 ;;
             esac
