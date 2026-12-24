@@ -1,3 +1,7 @@
+import {
+  ViewLifetime,
+  useViewSignal,
+} from "@okouai/ui/components/ui/view-lifetime";
 import type { infer as zInfer } from "zod";
 import type { hostedDomainSettingsSchema } from "@okouai/api-contracts/contracts/hosted-site-domains";
 import {
@@ -69,10 +73,9 @@ function HostedSiteBannerSetting({
   const banner = useLoadable(session.banner$);
   const current = useLastResolved(session.banner$);
   const [operation, change] = useLoadableSet(session.changeBanner$);
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
   if (
-    !signal ||
     owner.state !== "hasData" ||
     !owner.data ||
     (banner.state === "hasData" && !banner.data)
@@ -140,8 +143,8 @@ function HostedSitePermissions({
   const [operation, change] = useLoadableSet(session.changeVisibility$);
   const pending = useGet(session.pendingVisibility$);
   const organization = useLastResolved(currentOrgInfo$);
-  const signal = useGet(session.signal$);
-  if (!signal || (loadable.state === "hasData" && !loadable.data)) {
+  const signal = useViewSignal();
+  if (loadable.state === "hasData" && !loadable.data) {
     return null;
   }
   const saving = operation.state === "loading";
@@ -332,10 +335,7 @@ function WebsiteDomainChoices({
   const showDomains = useSet(session.domains.show$);
   const manageDomain = useSet(session.domains.manage$);
   const requestRemoval = useSet(session.domains.requestRemoval$);
-  const signal = useGet(session.signal$);
-  if (!signal) {
-    return null;
-  }
+  const signal = useViewSignal();
   return (
     <>
       {configuration.domains.length > 0 && (
@@ -519,7 +519,7 @@ function PlatformWebsiteUrlForm({
   readonly configuration: zInfer<typeof hostedDomainSettingsSchema> | null;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const id = session.inputId;
   const details = useLastResolved(session.details$);
   const draft = useGet(session.draft$);
@@ -533,7 +533,7 @@ function PlatformWebsiteUrlForm({
   );
   const selectedDomainId = useGet(session.domains.selectedDomainId$);
   const domainNotice = useGet(session.domains.notice$);
-  if (!details || draft === null || !signal) {
+  if (!details || draft === null) {
     return null;
   }
   const changedDomain =
@@ -653,7 +653,7 @@ function WebsiteUrlEditor({
   readonly domainOperations: HostedSiteDomainOperations;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const details = useLastResolved(session.details$);
   const domainSettings = useLoadable(session.domains.settings$);
   const previousDomainSettings = useLastResolved(session.domains.settings$);
@@ -661,7 +661,7 @@ function WebsiteUrlEditor({
   const mountCustomTab = useSet(session.domains.mountCustomTab$);
   const changeAddressMode = useSet(session.domains.changeMode$);
   const domainOpen = useGet(session.domains.open$);
-  if (!details || !signal) {
+  if (!details) {
     return null;
   }
   const configuration =
@@ -801,7 +801,7 @@ function HostedSiteShareActions({
   readonly loadFailed: boolean;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const returnFocus = useGet(session.returnFocus$);
   const copiedUrl = useGet(session.copiedUrl$);
   const edit = useSet(session.edit$);
@@ -820,9 +820,6 @@ function HostedSiteShareActions({
   }
   const banner = useLoadable(session.banner$);
   const paywallLocked = useLastResolved(artifactPaywallLocked$) === true;
-  if (!signal) {
-    return null;
-  }
   const copyLink = () => {
     // Analytics must not prevent the user's copy operation from starting.
     if (shareLink) {
@@ -976,7 +973,7 @@ function HostedSiteSharePopover({
   readonly children: ReactNode;
 }) {
   const settings = useLoadable(session.hasSettings$);
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const open = useGet(session.open$);
   const setOpen = useSet(session.setOpen$);
   const show = useSet(session.show$);
@@ -984,9 +981,6 @@ function HostedSiteSharePopover({
   useLoadable(session.copyUrl$);
   useLoadable(session.visibility$);
   useLoadable(session.banner$);
-  if (!signal) {
-    return null;
-  }
   return (
     <Popover
       open={open && !(settings.state === "hasData" && !settings.data)}
@@ -1034,7 +1028,7 @@ function HostedSiteShareSessionMenu({
   readonly banner: ReactNode;
   readonly onOpenChange?: (open: boolean) => void;
 }) {
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const domainOpen = useGet(session.domains.open$);
   const editing = useGet(session.editing$);
   const [domainCreating, createDomain] = useLoadableSet(
@@ -1051,9 +1045,6 @@ function HostedSiteShareSessionMenu({
   const [removing, remove] = useLoadableSet(session.people.remove$);
   const domainEditor = domainOpen || editing;
   const permissions = useLastResolved(session.visibility$);
-  if (!signal) {
-    return null;
-  }
   // Frame-only preload/open updates keep these body children and their save owner.
   return (
     <HostedSiteSharePopover
@@ -1152,19 +1143,20 @@ export function HostedSiteShareMenu({
   readonly onOpenChange?: (open: boolean) => void;
 }) {
   const scope = getHostedSiteShareScope(surface);
-  const session = useGet(scope.session$);
+  const view = useGet(scope.view$);
   return (
     <span className="inline-flex">
-      {session?.sourceUrl === url ? (
+      {view?.url === url ? (
         // Settings have independent subscriptions; URL saves keep these nodes.
-        <HostedSiteShareSessionMenu
-          key={session.inputId}
-          session={session}
-          surface={surface}
-          banner={<HostedSiteBannerSetting session={session} />}
-          onOpenChange={onOpenChange}
-          {...props}
-        />
+        <ViewLifetime value={view.signal} key={view.session.inputId}>
+          <HostedSiteShareSessionMenu
+            session={view.session}
+            surface={surface}
+            banner={<HostedSiteBannerSetting session={view.session} />}
+            onOpenChange={onOpenChange}
+            {...props}
+          />
+        </ViewLifetime>
       ) : (
         <Button
           variant="quiet"

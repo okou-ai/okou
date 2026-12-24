@@ -11,6 +11,7 @@ import {
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -198,6 +199,30 @@ test("hosted-site-sharing-008 An address check error keeps Save disabled until a
   await fill(input, "second-attempt");
   await screen.findByText("Available");
   expect(button("Save")).toBeEnabled();
+});
+test("Reopening website sharing discards the unsaved address and recipient drafts", async () => {
+  await openSite();
+  const dialog = shareDialog();
+  const input = await menu().findByRole("combobox", {
+    name: "Share with people",
+  });
+  await fill(input, "a");
+  expect(input).toHaveValue("a");
+  await fill(await customize(), "unsaved-board");
+  await screen.findByText("Available");
+  expect(button("Save")).toBeEnabled();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+  });
+
+  click(getButtonByName("Share artifact"));
+  await currentAddressRow();
+  expect(
+    menu().getByRole("combobox", { name: "Share with people" }),
+  ).toHaveValue("");
+  await expect(customize()).resolves.toHaveValue("planning-board");
+  expect(button("Save")).toBeDisabled();
 });
 test("hosted-site-sharing-007 Cancelling a conflicting address change keeps the original copy destination", async () => {
   await openSite({ rejectSave: 409 });
