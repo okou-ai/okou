@@ -977,6 +977,13 @@ export class ChatDatabaseRuntime {
       logDataKeyError(dataKey, this.identity, "snapshot-rebase.skip", error);
       return state;
     }
+    // The page needs the IDs of newly received events to settle local edits.
+    // A later sync can compact them once they are part of the cached tail.
+    const firstNew = state.newEvents[0];
+    const through = rebasedSnapshot.value.latestSeqId;
+    if (firstNew && through !== null && through >= firstNew.seqId) {
+      return state;
+    }
     return await loadMetadataEventTail(
       source,
       {

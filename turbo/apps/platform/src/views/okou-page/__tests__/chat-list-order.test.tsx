@@ -8,7 +8,10 @@ import {
   startPage,
   fill,
 } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  mockChatThreadSnapshotResponse,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   cachedChatListEvents,
   chatListEvent,
@@ -365,6 +368,76 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
     "href",
     `/chats/${identity.id}`,
   );
+});
+
+test("A new chat stays deletable when a newer snapshot covers its creation and a peer rename", async () => {
+  const peer = chatListThread(1, "Other chat");
+  // Two more events take this cached list past the snapshot refresh threshold.
+  const history = Array.from({ length: 99 }, (_, i) => {
+    return chatListEvent(293, i + 2, "sort_touched", peer.id, {
+      createdAt: new Date(Date.parse(peer.createdAt) + i * 1000).toISOString(),
+    });
+  });
+  const created = context.mocks.deferred<ChatThreadEvent>();
+  createChatRunFixtures(context).installRunChat({
+    selectedModel: "claude-sonnet-5",
+    onThreadCreate: ({ clientThreadId, eventId }) => {
+      if (!clientThreadId || !eventId) {
+        throw new Error("Missing client identity on create");
+      }
+      created.resolve(
+        chatListEvent(293, 101, "created", clientThreadId, {
+          id: eventId,
+          title: "New chat",
+          createdAt: "2026-08-01T02:00:00Z",
+        }),
+      );
+    },
+  });
+  installChatListRunModels(context);
+  const stream = installChatListStream(context, {
+    caseId: 293,
+    snapshot: [peer],
+  });
+  const renamed = chatListEvent(293, 102, "renamed", peer.id, {
+    title: "Updated peer",
+    createdAt: "2026-08-01T02:01:00Z",
+  });
+  context.mocks.api(chatThreadsContract.snapshot, async ({ respond }) => {
+    const event = await created.promise;
+    return respond(
+      200,
+      mockChatThreadSnapshotResponse(context, {
+        chatThreads: [
+          chatListThread(2, "New chat", { id: event.chatThreadId }),
+          { ...peer, title: renamed.title },
+        ],
+        latestEventId: renamed.id,
+        latestSeqId: renamed.seqId,
+      }),
+    );
+  });
+  await setupPage({
+    context,
+    path: "/",
+    cachedChatThreadEvents: cachedChatListEvents(293, [peer], history),
+  });
+  await composerModelTrigger("Claude Sonnet 5");
+  await fill(
+    await screen.findByRole("textbox", { name: "Message" }),
+    "Start a chat",
+  );
+  click(await findEnabledButton("Send"));
+  stream.setEvents([await created.promise, renamed]);
+  context.mocks.ably.trigger("threadListChanged");
+  await screen.findByText("Updated peer");
+  openThreadMenu("New chat");
+  await waitFor(() => {
+    expect(menuItemByText("Delete")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 });
 
 test("The pending conversation plays its inline QuickTime recording before its artifact catalog exists", async () => {
