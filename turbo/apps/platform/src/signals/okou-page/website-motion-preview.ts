@@ -5,6 +5,7 @@ import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const CLIPS = "video[data-preview-url]";
+const HOLIDAY_WEBSITES = "[data-holiday-websites]";
 
 async function playPreview(video: HTMLVideoElement, url: string) {
   video.dataset.active = "";
@@ -29,7 +30,7 @@ function pause(video: HTMLVideoElement, keepFrame = false) {
   if (!video.paused) {
     video.pause();
   }
-  // Keep the paused frame visible when returning to the rail.
+  // Keep the paused frame visible when returning to the studio.
   if (!keepFrame) {
     delete video.dataset.playing;
     delete video.dataset.active;
@@ -47,15 +48,6 @@ function dataConnection() {
   return undefined;
 }
 
-function previewsPaused(rail: HTMLElement | null) {
-  return (
-    document.hidden ||
-    window.matchMedia(REDUCED_MOTION).matches ||
-    (rail &&
-      (rail.dataset.previewPaused !== undefined || dataConnection()?.saveData))
-  );
-}
-
 // The template page scrolls within its own bounds. In the tray the viewport
 // extends under the composer, so the root defines the visible area.
 function syncPreviews(group: HTMLElement) {
@@ -66,17 +58,22 @@ function syncPreviews(group: HTMLElement) {
   const viewport = group.closest(
     '[data-template-scroller], [data-slot="scroll-area-root"]',
   );
-  const rail = group.closest<HTMLElement>("[data-rail]");
-  if (!viewport || previewsPaused(rail)) {
+  const holiday = group.matches(HOLIDAY_WEBSITES);
+  if (
+    !viewport ||
+    document.hidden ||
+    window.matchMedia(REDUCED_MOTION).matches ||
+    group.dataset.previewPaused !== undefined ||
+    (holiday && dataConnection()?.saveData)
+  ) {
     for (const video of clips) {
-      pause(video, !!rail);
+      pause(video, holiday);
     }
     return;
   }
   const bounds = viewport.getBoundingClientRect();
-  const horizontal = rail?.getBoundingClientRect() ?? bounds;
-  const left = Math.max(bounds.left, horizontal.left, 0);
-  const right = Math.min(bounds.right, horizontal.right, window.innerWidth);
+  const left = Math.max(bounds.left, 0);
+  const right = Math.min(bounds.right, window.innerWidth);
   for (const video of clips) {
     const rect = video.getBoundingClientRect();
     const visible =
@@ -87,7 +84,7 @@ function syncPreviews(group: HTMLElement) {
       rect.top < Math.min(bounds.bottom, window.innerHeight) &&
       rect.bottom > Math.max(bounds.top, 0);
     if (!visible) {
-      pause(video, !!rail);
+      pause(video, holiday);
     } else if (video.paused && !video.error && video.dataset.previewUrl) {
       detach(playPreview(video, video.dataset.previewUrl), Reason.DomCallback);
     }
@@ -100,12 +97,12 @@ export const holidayDialogChanged$ = command(
     open: boolean,
     { trigger }: { readonly trigger: Element | undefined },
   ) => {
-    const rail = trigger
+    const grid = trigger
       ?.closest("[data-template-scroller]")
-      ?.querySelector<HTMLElement>('[data-rail="holiday"]');
-    if (rail) {
-      rail.toggleAttribute("data-preview-paused", open);
-      syncPreviews(rail);
+      ?.querySelector<HTMLElement>(HOLIDAY_WEBSITES);
+    if (grid) {
+      grid.toggleAttribute("data-preview-paused", open);
+      syncPreviews(grid);
     }
   },
 );
@@ -141,9 +138,7 @@ export const bindWebsitePreviews$ = onRef(
     const sync = () => {
       syncPreviews(group);
     };
-    const rail = group.closest("[data-rail]");
-    if (rail) {
-      rail.addEventListener("scroll", refresh, { passive: true, signal });
+    if (group.matches(HOLIDAY_WEBSITES)) {
       dataConnection()?.addEventListener("change", sync, { signal });
     }
     document.addEventListener("visibilitychange", sync, { signal });
