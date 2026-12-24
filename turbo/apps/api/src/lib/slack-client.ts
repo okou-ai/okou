@@ -420,7 +420,7 @@ function isSlackDmRecipient(
 }
 
 /** Check bot DM recipients and the caller's group posting privileges. */
-export async function isSlackConversationWritable(
+export async function resolveSlackConversationWriteAccess(
   args: {
     token: string;
     slackUserId: string;
@@ -429,7 +429,7 @@ export async function isSlackConversationWritable(
     recipientId?: string;
   },
   signal: AbortSignal,
-): Promise<boolean> {
+): Promise<{ isSelfDm: boolean } | undefined> {
   const response = object({
     channel: object({
       id: string(),
@@ -459,23 +459,25 @@ export async function isSlackConversationWritable(
     channel.is_archived === true ||
     channel.is_read_only === true
   ) {
-    return false;
+    return undefined;
   }
   if (args.channelId.startsWith("D")) {
-    return isSlackDmRecipient(channel, args.recipientId);
+    return isSlackDmRecipient(channel, args.recipientId)
+      ? { isSelfDm: channel.user === args.slackUserId }
+      : undefined;
   }
   if (args.recipientId) {
-    return false;
+    return undefined;
   }
   const restriction = args.thread
     ? (channel.properties?.threads_restricted_to ??
       channel.properties?.posting_restricted_to)
     : channel.properties?.posting_restricted_to;
   if (!restriction) {
-    return true;
+    return { isSelfDm: false };
   }
   if (restriction.user?.includes(args.slackUserId)) {
-    return true;
+    return { isSelfDm: false };
   }
   if (
     await hasSlackPostingRole(
@@ -488,7 +490,7 @@ export async function isSlackConversationWritable(
       signal,
     )
   ) {
-    return true;
+    return { isSelfDm: false };
   }
   for (const group of restriction.subteam ?? []) {
     const members = object({ users: array(string()) }).parse(
@@ -500,10 +502,10 @@ export async function isSlackConversationWritable(
       ),
     );
     if (members.users.includes(args.slackUserId)) {
-      return true;
+      return { isSelfDm: false };
     }
   }
-  return false;
+  return undefined;
 }
 
 interface SlackFileInfo {

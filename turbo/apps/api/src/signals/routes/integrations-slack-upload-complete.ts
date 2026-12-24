@@ -40,11 +40,7 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     return target;
   }
   const channel = target.channelId;
-  const footerText = await set(
-    resolveSlackMessageSendFooter$,
-    target.workspaceId,
-    signal,
-  );
+  const footerText = await set(resolveSlackMessageSendFooter$, target, signal);
   const completeResult = await target.client.completeUploadExternal({
     fileId: body.fileId,
     channel,

@@ -5,10 +5,9 @@ import {
 } from "@okouai/api-contracts/contracts/integrations-discord-files";
 
 import { discordMessageUrl } from "../../lib/discord-message";
-import {
-  appendIntegrationMessageFooter,
-  escapeMarkdownFooterLabel,
-} from "../../lib/integration-message-footer";
+import { integrationMessageSendLabels$ } from "./integration-message-context.service";
+import { discordMessageSendFooter } from "./integration-message-send-presentation.service";
+import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { discordClient, type DiscordMessage } from "../external/discord-client";
 import { settle } from "../utils";
 import { finalizePublishedImFile$ } from "./canonical-asset.service";
@@ -20,10 +19,6 @@ import {
   requireDiscordOutputAccess$,
   resolveDiscordOutputChannel$,
 } from "./discord-output-destination.service";
-import {
-  integrationMessageSendFooterText,
-  integrationMessageSendLabels$,
-} from "./integration-message-context.service";
 
 interface CompleteDiscordFileDeliveryArgs {
   readonly assetId: string;
@@ -118,7 +113,7 @@ function mapFinalizedDiscordError(
 
 const sendDiscordUploadedAttachment$ = command(
   async (
-    { get },
+    _context,
     args: {
       readonly assetId: string;
       readonly url: string;
@@ -126,7 +121,7 @@ const sendDiscordUploadedAttachment$ = command(
       readonly comment?: string;
       readonly botToken: string;
       readonly guildId: string | undefined;
-      readonly discordUserId: string;
+      readonly footerText: string | undefined;
       readonly botUserId: string;
       readonly filename: string;
       readonly contentType: string;
@@ -135,16 +130,9 @@ const sendDiscordUploadedAttachment$ = command(
     },
     signal: AbortSignal,
   ): Promise<DiscordDeliveryResult> => {
-    const labels = await get(integrationMessageSendLabels$);
-    signal.throwIfAborted();
-    const footerText = integrationMessageSendFooterText({
-      ...labels,
-      agentLabel: escapeMarkdownFooterLabel(labels.agentLabel),
-      userLabel: labels.runOwner ? `<@${args.discordUserId}>` : undefined,
-    });
     const comment = appendIntegrationMessageFooter(
       args.comment,
-      footerText ? `-# ${footerText}` : undefined,
+      args.footerText,
       2000,
     );
     const sent = await settle(
@@ -222,7 +210,7 @@ const sendDiscordUploadedAttachment$ = command(
 /** Finalize the uploaded file and fire-and-forget deliver it to Discord. */
 export const completeCanonicalDiscordDelivery$ = command(
   async (
-    { set },
+    { get, set },
     args: CompleteDiscordFileDeliveryArgs,
     signal: AbortSignal,
   ): Promise<DiscordDeliveryResult> => {
@@ -277,6 +265,8 @@ export const completeCanonicalDiscordDelivery$ = command(
       return invalidFile("Uploaded file content could not be verified");
     }
 
+    const labels = await get(integrationMessageSendLabels$);
+    signal.throwIfAborted();
     const destination = await set(
       requireDiscordOutputAccess$,
       {
@@ -303,7 +293,7 @@ export const completeCanonicalDiscordDelivery$ = command(
         comment: args.comment,
         botToken: destination.botToken,
         guildId: destination.channel.guild_id,
-        discordUserId: destination.binding.discordUserId,
+        footerText: discordMessageSendFooter(destination, labels),
         botUserId: destination.binding.botUserId,
         filename: finalized.file.filename,
         contentType: finalized.file.contentType,

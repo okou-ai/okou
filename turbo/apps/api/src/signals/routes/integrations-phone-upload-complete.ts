@@ -451,6 +451,13 @@ const deliverCaption$ = command(
   },
 );
 
+function shouldAttributePhoneUpload(
+  destination: PhoneFileDestination,
+  audio: boolean,
+) {
+  return !audio && destination.group !== undefined;
+}
+
 const complete$ = command(
   async (
     { get, set },
@@ -494,7 +501,7 @@ const complete$ = command(
     let separateCaption =
       audio && destination.userChannel === "imessage" && caption !== "";
     let fileBody = separateCaption ? "" : caption;
-    if (!audio) {
+    if (shouldAttributePhoneUpload(destination, audio)) {
       fileBody = appendIntegrationMessageFooter(
         body.caption,
         await get(integrationMessageSendFooterText$),

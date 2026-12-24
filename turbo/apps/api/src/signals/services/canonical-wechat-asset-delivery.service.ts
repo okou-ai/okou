@@ -14,7 +14,6 @@ import {
   notFound,
   providerUnavailable,
 } from "../../lib/error";
-import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -26,7 +25,6 @@ import {
 import { settle } from "../utils";
 import { finalizePublishedImFile$ } from "./canonical-asset.service";
 import { encryptStoredSecretValue } from "./crypto.utils";
-import { integrationMessageSendFooterText$ } from "./integration-message-context.service";
 import { requireWechatSendAccess$ } from "./wechat-access.service";
 import { wechatEventId } from "./wechat-message-identity";
 import { sendArchivedWechatText$ } from "./wechat-message-send.service";
@@ -57,7 +55,7 @@ interface CompleteWechatFileDeliveryArgs {
 
 const deliverWechatMedia$ = command(
   async (
-    { get, set },
+    { set },
     args: CompleteWechatFileDeliveryArgs & {
       readonly generation: string;
       readonly filename: string;
@@ -73,14 +71,8 @@ const deliverWechatMedia$ = command(
         JSON.stringify([args.filename, args.checksumSha256, args.comment]),
       )
       .digest("hex");
-    const footerText = await get(integrationMessageSendFooterText$);
     signal.throwIfAborted();
-    const comment = appendIntegrationMessageFooter(
-      args.comment,
-      footerText,
-      2000,
-    );
-    if (comment) {
+    if (args.comment) {
       const caption = await set(
         sendArchivedWechatText$,
         {
@@ -91,7 +83,7 @@ const deliverWechatMedia$ = command(
           generation: args.generation,
           operationId: sendId,
           index: 0,
-          text: comment,
+          text: args.comment,
           requestHash,
         },
         signal,

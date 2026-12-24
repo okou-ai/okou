@@ -255,7 +255,7 @@ const authorizeFeishuFileAccess$ = command(
       signal,
     );
     return access.ok
-      ? { kind: "allowed" as const, userOpenId: access.value }
+      ? { kind: "allowed" as const, userOpenId: access.value.userOpenId }
       : {
           kind: "denied" as const,
           response: feishuApiError(access.error, get(feishuRequestPlatform$)),

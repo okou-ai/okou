@@ -42,7 +42,7 @@ const sendMessageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const { installation } = target;
   const presentation = await set(
     resolveTeamsMessageSendPresentation$,
-    installation.teamsTenantId,
+    target,
     signal,
   );
 
