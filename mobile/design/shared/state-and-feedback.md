@@ -36,16 +36,16 @@ only while that scope remains current and authorized.
 
 ### Platform differences (Data patterns and caching)
 
+- **Android:** Secondary catalogs, analytics, permissions, automations, and
+  settings panels use the explicit ten-minute
+  [catalog memory cache](#catalog-memory-cache). Disposable media bytes persist
+  on disk across restarts and auth changes without account credentials.
 - **iOS:** Workspace-scoped endpoints (user models, feature switches, Projects,
   remote devices, and For You) live in a reactive workspace resource graph
   invalidated by realtime signals, foreground resume, and explicit reloads
   rather than a uniform ten-minute TTL across all secondary catalogs.
   Disposable file bytes are cached per workspace (`256 MB` / `64` entries) and
   shared across uploads, cards, and previews.
-- **Android:** Secondary catalogs, analytics, permissions, automations, and
-  settings panels use the explicit ten-minute
-  [catalog memory cache](#catalog-memory-cache). Disposable media bytes persist
-  on disk across restarts and auth changes without account credentials.
 
 ## Catalog memory cache
 
@@ -127,15 +127,15 @@ an actionless feedback bar on definitive failure.
 
 ### Platform differences (Automatic retries)
 
+- **Android:** Bounded retries wait `3s` before each retry (`3` attempts total)
+  and replace the default wait with a valid `Retry-After` delay. Standard
+  content reads omit manual retry buttons outside the five exceptions and
+  interactive sessions listed above.
 - **iOS:** Bounded read retries wait `1s` then `3s` (`3` attempts total) and
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
   foreground attempt if `Retry-After` exceeds `60s`). Failed read surfaces
   currently offer a quiet `Try again` or `Retry` action on empty/error screens,
   inline load-error rows, and sync-failure feedback.
-- **Android:** Bounded retries wait `3s` before each retry (`3` attempts total)
-  and replace the default wait with a valid `Retry-After` delay. Standard
-  content reads omit manual retry buttons outside the five exceptions and
-  interactive sessions listed above.
 
 ## Content reads
 
@@ -192,11 +192,6 @@ entry or pager settle. Adjacent pager placeholders stay static and silent.
   one band. With reduced motion nothing travels: the blocks breathe between
   `100%` and `70%` opacity over `2s`.
 - **Platform differences (Loading and progress):**
-  - **iOS:** Chat first-load skeletons reveal after `100ms`; list, sheet, and
-    card inline reads use a quiet muted spinner + label row, and in-flow
-    status/problem lines use a hairline status banner card (never red, never
-    tinted fill). Routine sync stays silent and shows floating sync-failure
-    feedback only after `300ms`.
   - **Android:** First-read skeletons reveal after `250ms`. Refresh progress
     overlays a full-width indeterminate Material 3 `LinearProgressIndicator`
     (`4dp` height, `2dp` corners, `Primary` ink active / `SecondaryContainer`
@@ -205,6 +200,11 @@ entry or pager settle. Adjacent pager placeholders stay static and silent.
     Mail), fading in over `150ms` decelerating and out over `150ms`
     accelerating (static at reduced motion) with a read-specific accessibility
     label.
+  - **iOS:** Chat first-load skeletons reveal after `100ms`; list, sheet, and
+    card inline reads use a quiet muted spinner + label row, and in-flow
+    status/problem lines use a hairline status banner card (never red, never
+    tinted fill). Routine sync stays silent and shows floating sync-failure
+    feedback only after `300ms`.
 
 ### Empty and failure presentation
 
@@ -221,7 +221,7 @@ Both platforms share the quiet empty-state layout:
 | ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | Mark    | A `24`-unit muted glyph (`search` by default) on a `52`-unit `state-hover` circle; decorative     | The same mark (Android default `update`, or surface-specific icon)                                      |
 | Text    | `17` Medium primary foreground title, optional `15` muted description, `16` below the mark        | `Couldn’t load` title; never red                                                                        |
-| Actions | At most one or two compact actions (`16` below text; outline on iOS, tonal on Android)            | Optional `Try again` (`16` below title) only where manual retry applies; omitted on automatic-only reads |
+| Actions | At most one or two compact actions (`16` below text; tonal on Android, outline on iOS)            | Optional `Try again` (`16` below title) only where manual retry applies; omitted on automatic-only reads |
 | Width   | At most `300` wide inside `24` of padding                                                         | Same                                                                                                    |
 
 Where the region has no room for the mark, the text stands alone at the leading
@@ -302,7 +302,7 @@ silent.
   composer without changing scroll ranges, keeping the scroll-to-bottom control
   `8` units above the feedback bar.
 - **Dismissal and persistence:** A **horizontal swipe in either direction**
-  dismisses the card on both iOS and Android (never use a vertical dismissal
+  dismisses the card on both Android and iOS (never use a vertical dismissal
   gesture near bottom-edge system gestures); the Dismiss `✕` and screen-reader
   escape also dismiss it. Leaving a pane dismisses its feedback; pending
   operations and actionable errors do not auto-expire.
@@ -317,17 +317,6 @@ silent.
 
 ### Platform differences (Floating feedback and Undo)
 
-- **iOS:**
-  - Uses a floating Liquid Glass feedback card at `20pt` card radius. Floats
-    under the header on For You so it never covers a card's directions.
-  - Plain confirmations with no action omit the `✕` button. Supports a mini
-    inline spinner in the leading icon slot while retrying.
-  - Finished-action feedback expires after `6s` idle while visible, pausing
-    during touch interaction, VoiceOver, or backgrounding and restarting after
-    presentation handoff or foregrounding.
-  - Direct Archive or Unarchive Undo follows an automatic return from an open
-    chat to the list (reopening the chat with its draft if undone immediately)
-    and announces reversal with one plain `"Undone"` confirmation.
 - **Android:**
   - Uses a Material 3 Snackbar host styled as Okou's flat opaque
     `FloatingControl` card (`OnSurface` content, `20dp` corners, no border, no
@@ -340,6 +329,17 @@ silent.
     duration across interrupting errors), then ordinary results. Two-pane peers
     keep their own host; modal takeovers keep one shared host and timer. Does
     not draw an inline spinner.
+- **iOS:**
+  - Uses a floating Liquid Glass feedback card at `20pt` card radius. Floats
+    under the header on For You so it never covers a card's directions.
+  - Plain confirmations with no action omit the `✕` button. Supports a mini
+    inline spinner in the leading icon slot while retrying.
+  - Finished-action feedback expires after `6s` idle while visible, pausing
+    during touch interaction, VoiceOver, or backgrounding and restarting after
+    presentation handoff or foregrounding.
+  - Direct Archive or Unarchive Undo follows an automatic return from an open
+    chat to the list (reopening the chat with its draft if undone immediately)
+    and announces reversal with one plain `"Undone"` confirmation.
 
 ## Error copy and formatting
 
