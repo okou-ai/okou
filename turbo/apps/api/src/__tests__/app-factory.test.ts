@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { mockEnv } from "../lib/env";
 import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
+import { auditEventsRoutes } from "../signals/routes/audit-events";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
 import { healthRoutes } from "../signals/routes/health";
@@ -173,17 +174,21 @@ describe("createApp", () => {
   });
 
   describe("web client compatibility", () => {
-    it.each(["/api/feature-switches", "/api/feature-switches/enabled"])(
-      "app-factory-034 force-upgrades App 0.1337.0 before matching %s",
+    it.each([
+      "/api/feature-switches",
+      "/api/feature-switches/enabled",
+      "/api/audit-events",
+    ])(
+      "app-factory-034 force-upgrades App 0.1357.2 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
-          routes: featureSwitchesRoutes,
+          routes: [...featureSwitchesRoutes, ...auditEventsRoutes],
         });
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1337.0" },
+          headers: { "x-client-type": "App", "x-client-version": "0.1357.2" },
         });
 
         expect(response.status).toBe(426);
