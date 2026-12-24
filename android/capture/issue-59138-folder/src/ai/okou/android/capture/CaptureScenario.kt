@@ -5,6 +5,7 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ScreenCapture
 import ai.okou.android.chatListRegion
 import ai.okou.android.jsonResponse
+import ai.okou.android.pkgSelector
 import ai.okou.android.pkgText
 import ai.okou.android.runNativeCase
 import ai.okou.android.testAuthenticationState
@@ -29,8 +30,8 @@ class CaptureScenario {
             launchMainAndTrackReadyJobs()
             val nav = CaptureNavigation(instrumentation)
             val child = app.pkgText("Project chat")
-            fun project() =
-                nav.reveal(chatListRegion(app), app.pkgText("Research"), requireFullAction = true)
+            val row = app.pkgSelector().clickable(true).hasDescendant(app.pkgText("Research"))
+            fun project() = nav.reveal(chatListRegion(app), row, requireFullAction = true)
             fun settle() {
                 device.waitForStableInActiveWindow(stableTimeoutMs = 8_000).screenshot?.recycle()
             }
