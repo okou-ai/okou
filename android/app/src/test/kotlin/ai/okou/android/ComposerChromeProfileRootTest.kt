@@ -118,6 +118,23 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun malformedWelcomeCanBeRetriedWithoutLosingTheSavedProfile() {
+        chrome.discover = { throw NoSuchElementException("Missing services") }
+        start(listOf(chrome.work))
+        openProfiles()
+        waitExists(hasText(str(R.string.composer_chrome_unavailable)))
+        assertEquals(
+            computer.copy(chromeProfiles = listOf(chrome.work)),
+            checkNotNull(editor).uiState.value.mentions(target).single().target,
+        )
+        chrome.discover = { listOf(chrome.work, chrome.second) }
+        text("Try again").performClick()
+        waitExists(hasText("112233"))
+        node(hasText("112233") and isToggleable()).assertIsOn()
+        assertTrue(app.fixture.inputs.isEmpty())
+    }
+
+    @Test
     fun revocationCancelsTheActiveReadAndRetainsTheSavedChoice() {
         val cancelled = CompletableDeferred<Unit>()
         chrome.discover = {

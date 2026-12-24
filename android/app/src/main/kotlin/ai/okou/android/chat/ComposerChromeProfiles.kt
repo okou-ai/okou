@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -177,13 +176,12 @@ internal fun chromeProfileResult(
                 ChromeProfileResult(
                     ChromeProfileChoices(profiles, computer.chromeProfiles, ::current),
                 )
-        } catch (error: ApiFailure) {
+        } catch (error: Exception) {
+            // The Control handshake can also reject missing fields in a remote frame.
+            if (error is CancellationException) throw error
+            currentCoroutineContext().ensureActive()
             if (inputs.authorized() && error.isWorkspaceSessionFailure())
                 inputs.sessionFailure(error)
-            invalidated = true
-        } catch (_: IOException) {
-            invalidated = true
-        } catch (_: IllegalArgumentException) {
             invalidated = true
         }
     }

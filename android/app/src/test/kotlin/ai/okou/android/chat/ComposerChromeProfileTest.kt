@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.MentionDeviceId
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.httpError
 import ai.okou.android.remotedevices.ChromeProfile
 import androidx.compose.ui.text.TextRange
@@ -29,7 +30,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
         """{"type":"text","text":"@Mac","remoteDeviceId":"$MentionDeviceId","chromeProfiles":$selection}"""
     private val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac", profiles)
 
-    private fun document(parts: String) =
+    private fun document(parts: String): ComposerDraft =
         Json.parseToJsonElement(
                 """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
             )

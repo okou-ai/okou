@@ -199,6 +199,7 @@ internal fun ChatConnectorOptionsButton(
     // A discovery visit is transient. Restoring the sheet must never dial a computer.
     var profileRequest by
         remember(composer, target, editorBlockId) { mutableStateOf<ChromeProfileRequest?>(null) }
+    var returnToComputer by remember { mutableStateOf<ComposerInlineMention?>(null) }
     val computers = chromeProfileMentions(composer.mentionSource, optionsInput)
     val request = profileRequest
     val profiles = request?.let {
@@ -260,7 +261,7 @@ internal fun ChatConnectorOptionsButton(
         if (current.page != page) return
         if (request != null) {
             profileRequest = null
-            restoreEntry = ComposerOptionsPage.ChromeProfiles
+            returnToComputer = request.mention
             return
         }
         // The model list opens from the page the composer opened, so Back returns there first.
@@ -410,10 +411,8 @@ internal fun ChatConnectorOptionsButton(
                                         if (computers.size == 1) name else "${index + 1} · $name",
                                         Modifier,
                                         enabled = editingEnabled && !workspacePreparing,
-                                        restoreFocus =
-                                            restoreEntry == ComposerOptionsPage.ChromeProfiles &&
-                                                index == 0,
-                                        onFocusRestored = { restoreEntry = null },
+                                        restoreFocus = returnToComputer == mention,
+                                        onFocusRestored = { returnToComputer = null },
                                         onOpen = {
                                             val destination =
                                                 composer.uiState.value
