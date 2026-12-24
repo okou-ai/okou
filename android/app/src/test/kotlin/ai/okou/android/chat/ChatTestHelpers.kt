@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.ThreadDetail
@@ -27,6 +28,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -42,28 +44,59 @@ internal fun ViewModelStore.openChatCache(
         put("chat-cache", object : ViewModel(lease) {})
     }
 
-internal fun listOnlyModel(
+internal fun <C> listOnlyModel(
     service: ChatListService,
-    cache: ChatCacheStore.Lease,
+    cache: C,
     identity: WorkspaceIdentity,
     dispatcher: CoroutineDispatcher,
     readDetail: suspend (String) -> ThreadDetail?,
     authorized: () -> Boolean = { true },
     wallMillis: () -> Long = System::currentTimeMillis,
-): ChatListModel =
-    ChatListModel(
+): ChatListModel where C : ChatListCache, C : ProjectListCache =
+    listOnlyModel(
         service = service,
         cache = cache,
         projectCache = cache,
         identity = identity,
-        authorized = authorized,
-        onFailure = {},
         dispatcher = dispatcher,
-        wallMillis = wallMillis,
-        automaticReadSubmission = { null },
-        stopAutomaticRead = {},
         readDetail = readDetail,
-        onDeleted = {},
+        authorized = authorized,
+        wallMillis = wallMillis,
+    )
+
+internal fun listOnlyModel(
+    service: ChatListService,
+    cache: ChatListCache,
+    projectCache: ProjectListCache,
+    identity: WorkspaceIdentity,
+    dispatcher: CoroutineDispatcher,
+    readDetail: suspend (String) -> ThreadDetail?,
+    authorized: () -> Boolean = { true },
+    monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
+    wallMillis: () -> Long = System::currentTimeMillis,
+    onFailure: (Exception) -> Unit = {},
+    onNotificationsMayBeRead: ((Long) -> Unit)? = null,
+    automaticReadSubmission: (String) -> Job? = { null },
+    stopAutomaticRead: (String) -> Unit = {},
+    onDeleted: (String) -> Unit = {},
+    draftReadOrder: () -> Long = ChatDraftOrder::current,
+): ChatListModel =
+    ChatListModel(
+        service = service,
+        cache = cache,
+        projectCache = projectCache,
+        identity = identity,
+        authorized = authorized,
+        onFailure = onFailure,
+        dispatcher = dispatcher,
+        monotonicMillis = monotonicMillis,
+        wallMillis = wallMillis,
+        onNotificationsMayBeRead = onNotificationsMayBeRead,
+        automaticReadSubmission = automaticReadSubmission,
+        stopAutomaticRead = stopAutomaticRead,
+        readDetail = readDetail,
+        onDeleted = onDeleted,
+        draftReadOrder = draftReadOrder,
     )
 
 internal fun ViewModelStore.openHistoryWarming(
