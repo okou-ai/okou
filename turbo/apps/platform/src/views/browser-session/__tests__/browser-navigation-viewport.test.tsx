@@ -561,6 +561,49 @@ test("A retired tab's capture clock cannot interrupt the replacement tab", async
   expect(sentry.reports).toStrictEqual([]);
 });
 
+test("Switching tabs during a resize lets the new tab fit without waiting for the old frame", async () => {
+  canvasSize(900, 600);
+  const { cdp, openPage } = arrangeNativePage(context, {
+    targets: [notes, statusPage],
+  });
+  await openPage();
+  await expectStreamingAt(notes.url);
+  const picture = () => {
+    return screen.getByRole("img", { name: "Live browser view" });
+  };
+  await waitFor(() => {
+    expect(cdp.viewport).toStrictEqual({ width: 900, height: 600 });
+  });
+  cdp.frame("AAEC", cdp.pageSession(notes.targetId));
+  await waitFor(() => {
+    expect(picture()).toHaveAttribute("width", "900");
+    expect(input()).toBeEnabled();
+  });
+
+  const oldFrame = cdp.holdTargetFrames(notes.targetId);
+  canvasSize(720, 480);
+  fireEvent.resize(window);
+  await oldFrame.received;
+  expect(input()).toBeDisabled();
+  expect(picture()).toHaveAttribute("width", "900");
+
+  click(screen.getByLabelText(statusPage.title, { selector: '[role="tab"]' }));
+  await expectStreamingAt(statusPage.url);
+  await waitFor(() => {
+    expect(picture()).toHaveAttribute("width", "720");
+    expect(input()).toBeEnabled();
+  });
+  oldFrame.release();
+  canvasSize(640, 400);
+  fireEvent.resize(window);
+  await waitFor(() => {
+    expect(picture()).toHaveAttribute("width", "640");
+    expect(picture()).toHaveAttribute("height", "400");
+    expect(input()).toBeEnabled();
+  });
+  expect(browserTab(statusPage.title)).toHaveAttribute("aria-selected", "true");
+});
+
 function destroy(cdp: Chromium, targetId: string) {
   const i = cdp.targets.findIndex((t) => {
     return t.targetId === targetId;
