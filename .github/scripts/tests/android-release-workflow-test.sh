@@ -2457,6 +2457,7 @@ fi
         'scripts/check-module-layers.test.py',
         'scripts/check-jvm-test-counts.test.py',
         'scripts/generate-open-source-licenses.test.py',
+        'scripts/sync-design-assets.test.py',
         'scripts/check-saved-state.py',
         'scripts/check-compose-effects.py',
         'scripts/check-resources.py',
