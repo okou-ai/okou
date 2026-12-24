@@ -1260,7 +1260,8 @@ internal fun ConversationRoute(
                         .takeIf { interactive && shareVisit == null }
                         ?.liveAvatarRow { turnActionsFor(it)?.isVisible == true }
                 val avatarPlayback =
-                    if (liveAvatarRow != null && !reducedMotion) rememberReplyAvatarPlayback()
+                    if (liveAvatarRow != null && !reducedMotion)
+                        rememberReplyAvatarPlayback(position)
                     else null
                 val htmlViewport =
                     if (htmlPreviewEnabled) {
@@ -1308,11 +1309,6 @@ internal fun ConversationRoute(
                                     .testTag("conversation")
                                     .focusRequester(timelineFocus)
                                     .focusable()
-                                    .then(
-                                        if (avatarPlayback != null)
-                                            Modifier.layoutBounds(avatarPlayback.viewport)
-                                        else Modifier,
-                                    )
                                     .then(
                                         if (awaitingFindPosition)
                                             Modifier.onGloballyPositioned { findViewport = it }
@@ -1840,7 +1836,12 @@ private fun List<ConversationTimelineRow>.liveAvatarRow(
                 when {
                     row.message.role == HistoryRole.User ->
                         return row.key.takeIf { showsTurnActions(row) }
-                    row.message.hasReplyBody() || row.feedbackHeaderPhase != null -> return row.key
+                    row.message.hasReplyBody() || row.feedbackHeaderPhase != null -> {
+                        val phase = row.feedbackHeaderPhase ?: row.summary?.phase
+                        return row.key.takeUnless {
+                            phase == ReplyPhase.Failed || phase == ReplyPhase.Stopped
+                        }
+                    }
                 }
         }
     }

@@ -11,7 +11,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.stateDesc
 import android.content.Context
-import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
@@ -31,11 +31,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.core.view.descendants
 import androidx.lifecycle.*
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -135,55 +136,88 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() {
         open(1, running = true)
         val working = label(R.string.conversation_processing).assertIsDisplayed()
-        val (bounds, animation) = activeAvatar()
-        holdControls(true)
-        publish(2)
-        row(2).assertDoesNotExist()
-        working.assertIsDisplayed()
-        assertEquals(bounds, avatar().displayedBounds())
+        val bounds = avatar().displayedBounds()
+        assertEquals(0, avatarImageViewCount())
+        compose.runWithManualClock {
+            nextFrameAndSettle()
+            val rest = avatarPixels()
+            assertAvatarAnimates()
+            holdControls(true)
+            publish(2)
+            advanceFrame()
+            row(2).assertDoesNotExist()
+            working.assertIsDisplayed()
+            assertEquals(bounds, avatar().displayedBounds())
 
-        holdControls(false)
-        waitTag("message_${eventId(2)}", 5_000)
-        working.assertDoesNotExist()
-        // The newest avatar keeps moving after its run ends, without a restart.
-        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
-        assertSame(animation, playingAvatar())
+            holdControls(false)
+            appear(2)
+            nextFrameAndSettle()
+            working.assertDoesNotExist()
+            // The newest avatar keeps moving after its run ends without restarting to rest.
+            assertEquals(bounds, avatar().assertIsDisplayed().bounds())
+            assertEquals(0, avatarImageViewCount())
+            assertFalse(
+                "Expected continuous handoff instead of resetting to the initial frame",
+                rest.contentEquals(avatarPixels()),
+            )
+            assertAvatarAnimates()
+        }
     }
 
     @Test
     fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() {
         open(1, running = true)
-        val (bounds, animation) = activeAvatar()
-        val scenario = compose.activityRule.scenario
-        scenario.moveToState(Lifecycle.State.CREATED)
-        try {
-            advanceFrame()
-            assertFalse(shadowOf(animation).isStartInitiated)
-        } finally {
-            scenario.moveToState(Lifecycle.State.RESUMED)
+        val bounds = avatar().displayedBounds()
+        assertEquals(0, avatarImageViewCount())
+        compose.runWithManualClock {
+            nextFrameAndSettle()
+            val beforeStop = assertAvatarAnimates()
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.CREATED)
+            try {
+                advance(2_000)
+            } finally {
+                scenario.moveToState(Lifecycle.State.RESUMED)
+            }
+            nextFrameAndSettle()
+            assertTrue(
+                "Expected avatar playback to stay frozen while the Activity is stopped",
+                beforeStop.contentEquals(avatarPixels()),
+            )
+            assertAvatarAnimates()
+
+            compose.runOnIdle { scale.floatValue = 0f }
+            nextFrameAndSettle()
+            assertEquals(bounds, avatar().displayedBounds())
+            assertEquals(0, avatarImageViewCount())
+            assertAvatarStill()
         }
-        val resumed = playingAvatar()
-        compose.runOnIdle { scale.floatValue = 0f }
-        assertAvatarStopped(bounds, resumed)
     }
 
     @Test
     fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
         open(1, running = true)
-        val (before, animation) = activeAvatar()
+        val before = avatar().displayedBounds()
         val footer = label(R.string.conversation_processing)
         val opening = "Opening paragraph"
+        assertEquals(0, avatarImageViewCount())
         compose.runWithManualClock {
+            nextFrameAndSettle()
+            val rest = avatarPixels()
+            assertAvatarAnimates()
             streamChunk(0, opening)
             assertEquals(before, avatar().displayedBounds())
-            assertSame(animation, playingAvatar())
+            assertEquals(0, avatarImageViewCount())
+            assertFalse(
+                "Expected streaming reply handoff to preserve animation progress",
+                rest.contentEquals(avatarPixels()),
+            )
             val body = text(opening)
             val enteringTop = body.bounds().top
             val firstStatus = footer.bounds()
             advance(224)
             assertTrue(enteringTop > body.bounds().top)
             assertEquals(firstStatus, footer.bounds())
-            assertSame(animation, playingAvatar())
 
             val reply = row(2)
             val steadyTop = reply.bounds().top
@@ -198,6 +232,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 assertEquals("chunk $index frame top", steadyTop, reply.bounds().top)
                 assertEquals("chunk $index frame status", grownStatus, footer.bounds())
             }
+            assertAvatarAnimates()
         }
     }
 
@@ -206,24 +241,206 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() {
         open(1, running = true)
         streamChunk(0, "Opening paragraph")
-        val animation = activeAvatar().second
+        assertEquals(0, avatarImageViewCount())
+        compose.runWithManualClock {
+            nextFrameAndSettle()
+            assertAvatarAnimates()
 
-        // Keep the reply itself on screen while its header leaves the viewport.
-        streamChunk(
-            1,
-            (1..12).joinToString("") { "\n\nParagraph $it" },
-            visibleText = "Paragraph 12",
-        )
-        assertDisplayed("Paragraph 12")
-        avatar().assertExists().assertIsNotDisplayed()
-        assertSame(animation, animatedAvatars().single())
-        assertFalse(shadowOf(animation).isStartInitiated)
+            // Keep the reply itself on screen while its header leaves the viewport.
+            streamChunk(
+                1,
+                (1..12).joinToString("") { "\n\nParagraph $it" },
+                visibleText = "Paragraph 12",
+            )
+            assertDisplayed("Paragraph 12")
+            avatar().assertExists().assertIsNotDisplayed()
+            assertEquals(0, avatarImageViewCount())
+            advanceAndSettle(2_000)
 
-        // The reversed list starts with the end spacer, activity, reply and prompt.
-        scrollTo(3)
-        row(1).assertIsDisplayed()
-        avatar().assertIsDisplayed()
-        assertSame(animation, playingAvatar())
+            // The reversed list starts with the end spacer, activity, reply and prompt.
+            scrollTo(3)
+            nextFrameAndSettle()
+            row(1).assertIsDisplayed()
+            avatar().assertIsDisplayed()
+            assertEquals(0, avatarImageViewCount())
+            assertAvatarAnimates()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun latestAssistantAvatarAnimatesWhileEarlierGroupsStayStaticAndPauseDuringScroll() {
+        open(10)
+        assertEquals(0, avatarImageViewCount())
+        val earlierAvatar =
+            node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(9)}"))
+                .assertIsDisplayed()
+        val latestAvatar =
+            node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(10)}"))
+                .assertIsDisplayed()
+        val conversation = tag("conversation")
+        compose.runWithManualClock {
+            nextFrameAndSettle()
+            val earlierBefore = avatarPixels(earlierAvatar)
+            assertAvatarAnimates(latestAvatar)
+            assertTrue(
+                "Expected earlier assistant group avatar to remain static",
+                earlierBefore.contentEquals(avatarPixels(earlierAvatar)),
+            )
+
+            conversation.performTouchInput {
+                down(center)
+                moveBy(Offset(x = 0f, y = 22.dp.toPx()))
+            }
+            try {
+                nextFrameAndSettle()
+                latestAvatar.assertIsDisplayed()
+                assertAvatarStill(latestAvatar)
+            } finally {
+                conversation.performTouchInput { cancel() }
+            }
+            nextFrameAndSettle()
+            latestAvatar.assertIsDisplayed()
+            assertAvatarAnimates(latestAvatar)
+        }
+    }
+
+    @Test
+    fun replyAvatarPlaybackThrottlesTo30FpsAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
+        val scrolling = mutableStateOf(false)
+        val reduced = mutableStateOf(false)
+        val showPrimary = mutableStateOf(true)
+        val showReplacement = mutableStateOf(false)
+        lateinit var lifecycle: TestLifecycleOwner
+        lateinit var playback: ReplyAvatarPlayback
+        compose.runWithManualClock {
+            compose.setOkouContent {
+                lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
+                playback = remember {
+                    ReplyAvatarPlayback(
+                        isScrolling = { scrolling.value },
+                        isReducedMotion = { reduced.value },
+                    )
+                }
+                CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
+                    LaunchedEffect(playback, lifecycle) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            playback.playWhileVisible()
+                        }
+                    }
+                    if (showPrimary.value) OkouAvatar(ReplyAvatarSize, playback = playback)
+                    if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
+                }
+            }
+
+            compose.mainClock.advanceTimeUntil(500) { playback.elapsedNanos > 0L }
+            val baseline = playback.elapsedNanos
+            // 16ms and 32ms remain below the 33ms (~30fps) throttle interval.
+            advanceAndSettle(16)
+            assertEquals(baseline, playback.elapsedNanos)
+            advanceAndSettle(16)
+            assertEquals(baseline, playback.elapsedNanos)
+            // Crossing 33ms publishes one throttled draw tick.
+            advanceAndSettle(16)
+            val afterTick = playback.elapsedNanos
+            assertTrue(
+                "Expected tick delta >= 33ms, got ${afterTick - baseline}",
+                afterTick - baseline >= AvatarFrameIntervalNanos,
+            )
+
+            // Overlapping host handoff preserves elapsed time without restarting.
+            compose.runOnIdle { showReplacement.value = true }
+            nextFrameAndSettle()
+            compose.runOnIdle { showPrimary.value = false }
+            advanceAndSettle(100)
+            val afterHandoff = playback.elapsedNanos
+            assertTrue(afterHandoff > afterTick)
+
+            // Active scroll pauses ticks and resumes where it left off.
+            compose.runOnIdle { scrolling.value = true }
+            nextFrameAndSettle()
+            val pausedScroll = playback.elapsedNanos
+            advanceAndSettle(1_000)
+            assertEquals(pausedScroll, playback.elapsedNanos)
+            compose.runOnIdle { scrolling.value = false }
+            advanceAndSettle(100)
+            assertTrue(playback.elapsedNanos > pausedScroll)
+            assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
+
+            // Activity stop (CREATED) pauses ticks and resumes on STARTED.
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.CREATED }
+            nextFrameAndSettle()
+            val pausedStop = playback.elapsedNanos
+            advanceAndSettle(1_000)
+            assertEquals(pausedStop, playback.elapsedNanos)
+            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+            advanceAndSettle(100)
+            assertTrue(playback.elapsedNanos > pausedStop)
+
+            // Removing all visible hosts pauses ticks and resumes when visible again.
+            compose.runOnIdle { showReplacement.value = false }
+            nextFrameAndSettle()
+            val pausedOffscreen = playback.elapsedNanos
+            advanceAndSettle(1_000)
+            assertEquals(pausedOffscreen, playback.elapsedNanos)
+            compose.runOnIdle { showPrimary.value = true }
+            advanceAndSettle(100)
+            assertTrue(playback.elapsedNanos > pausedOffscreen)
+
+            // Reduced motion resets playback to the rest pose and stops ticking.
+            compose.runOnIdle { reduced.value = true }
+            nextFrameAndSettle()
+            assertEquals(0L, playback.elapsedNanos)
+            advanceAndSettle(500)
+            assertEquals(0L, playback.elapsedNanos)
+        }
+
+        // Verify keyframe evaluation matches avd_okou_idle_avatar.xml and wraps cleanly at 0 and 1.
+        val rest = evaluateOkouIdlePose(0f)
+        assertEquals(1f, rest.breathingScaleX, 1e-4f)
+        assertEquals(1f, rest.breathingScaleY, 1e-4f)
+        assertEquals(0f, rest.headFloatY, 1e-4f)
+        assertEquals(0f, rest.headTurnDeg, 1e-4f)
+        assertEquals(0f, rest.backHairDeg, 1e-4f)
+        assertEquals(0f, rest.bunBounceDeg, 1e-4f)
+        assertEquals(1f, rest.bunScaleX, 1e-4f)
+        assertEquals(1f, rest.bunScaleY, 1e-4f)
+        assertEquals(0f, rest.faceIdleX, 1e-4f)
+        assertEquals(0f, rest.faceIdleY, 1e-4f)
+        assertEquals(1f, rest.eyeBlinkScaleY, 1e-4f)
+        assertEquals(0f, rest.smileDeg, 1e-4f)
+        assertEquals(0f, rest.fringeDeg, 1e-4f)
+        assertEquals(rest, evaluateOkouIdlePose(1f))
+
+        assertEquals(-3.8f, evaluateOkouIdlePose(0.18f).headTurnDeg, 1e-4f)
+        assertEquals(3.8f, evaluateOkouIdlePose(0.68f).headTurnDeg, 1e-4f)
+        assertEquals(0.09f, evaluateOkouIdlePose(0.246f).eyeBlinkScaleY, 1e-4f)
+        assertEquals(0.09f, evaluateOkouIdlePose(0.671f).eyeBlinkScaleY, 1e-4f)
+        assertEquals(0.09f, evaluateOkouIdlePose(0.741f).eyeBlinkScaleY, 1e-4f)
+
+        val quarter = evaluateOkouIdlePose(0.25f)
+        assertEquals(1.008f, quarter.breathingScaleX, 1e-4f)
+        assertEquals(1.045f, quarter.breathingScaleY, 1e-4f)
+        assertEquals(-4.2f, quarter.headFloatY, 1e-4f)
+        assertEquals(1.8f, quarter.backHairDeg, 1e-4f)
+        assertEquals(4.2f, quarter.bunBounceDeg, 1e-4f)
+        assertEquals(0.98f, quarter.bunScaleX, 1e-4f)
+        assertEquals(1.025f, quarter.bunScaleY, 1e-4f)
+        assertEquals(-2f, quarter.faceIdleX, 1e-4f)
+        assertEquals(-0.7f, quarter.faceIdleY, 1e-4f)
+        assertEquals(0.09f, quarter.eyeBlinkScaleY, 1e-4f)
+        assertEquals(-1.2f, quarter.smileDeg, 1e-4f)
+        assertEquals(0.65f, quarter.fringeDeg, 1e-4f)
+
+        val threeQuarter = evaluateOkouIdlePose(0.75f)
+        assertEquals(-1.7f, threeQuarter.backHairDeg, 1e-4f)
+        assertEquals(-3.8f, threeQuarter.bunBounceDeg, 1e-4f)
+        assertEquals(1.02f, threeQuarter.bunScaleX, 1e-4f)
+        assertEquals(0.985f, threeQuarter.bunScaleY, 1e-4f)
+        assertEquals(2f, threeQuarter.faceIdleX, 1e-4f)
+        assertEquals(0.3f, threeQuarter.faceIdleY, 1e-4f)
+        assertEquals(1.2f, threeQuarter.smileDeg, 1e-4f)
+        assertEquals(-0.65f, threeQuarter.fringeDeg, 1e-4f)
     }
 
     @Test
@@ -691,25 +908,42 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         assertEquals(initial, node.bounds())
     }
 
-    private fun animatedAvatars() = compose.runOnIdle {
+    private fun avatarImageViewCount() = compose.runOnIdle {
         (compose.activity.window.decorView as ViewGroup)
             .descendants
             .filterIsInstance<ImageView>()
-            .map { it.drawable }
-            .filterIsInstance<AnimatedVectorDrawable>()
-            .toList()
+            .count()
     }
 
-    // The ImageView can stay mounted while playback is stopped.
-    private fun playingAvatar() =
-        animatedAvatars().single().also { assertTrue(shadowOf(it).isStartInitiated) }
+    private fun avatarPixels(node: SemanticsNodeInteraction = avatar()): IntArray =
+        node.captureToImage().toPixelMap().buffer.copyOf()
 
-    private fun activeAvatar() = avatar().displayedBounds() to playingAvatar()
+    private fun assertAvatarAnimates(
+        node: SemanticsNodeInteraction = avatar(),
+        stepMillis: Long = 2_000L,
+    ): IntArray {
+        val before = avatarPixels(node)
+        advanceAndSettle(stepMillis)
+        val after = avatarPixels(node)
+        assertFalse(
+            "Expected avatar pixels to change after ${stepMillis}ms",
+            before.contentEquals(after),
+        )
+        return after
+    }
 
-    private fun assertAvatarStopped(bounds: DpRect, animation: AnimatedVectorDrawable) {
-        assertEquals(bounds, avatar().displayedBounds())
-        assertTrue(animatedAvatars().isEmpty())
-        assertFalse(shadowOf(animation).isStartInitiated)
+    private fun assertAvatarStill(
+        node: SemanticsNodeInteraction = avatar(),
+        stepMillis: Long = 2_000L,
+    ): IntArray {
+        val before = avatarPixels(node)
+        advanceAndSettle(stepMillis)
+        val after = avatarPixels(node)
+        assertTrue(
+            "Expected avatar pixels to remain static over ${stepMillis}ms",
+            before.contentEquals(after),
+        )
+        return after
     }
 
     private fun streamChunk(index: Long, text: String, visibleText: String? = text) {
