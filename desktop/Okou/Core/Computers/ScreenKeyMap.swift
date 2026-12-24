@@ -4,7 +4,9 @@
 public enum ScreenKeyMap {
   static let escapeCode: UInt16 = 53
   static let escapeSymbol: UInt32 = 0xff1b
-  public static let fnSymbol = 0x1008_11d0  // XF86XK_Fn
+  // Use the X11 layer modifier ISO_Level5_Shift for Fn on Mac. XF86XK_Fn
+  // exceeds the OKS2 key limit and makes existing hosts close the stream.
+  public static let fnSymbol = 0xfe11
   static let functionKeys: [UInt16] = [
     122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90,
   ]

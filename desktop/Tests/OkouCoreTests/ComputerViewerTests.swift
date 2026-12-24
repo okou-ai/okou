@@ -173,6 +173,16 @@ final class ComputerViewerTests: XCTestCase {
     }
   }
 
+  func testPhysicalKeysRoundTripWithinTheScreenProtocolLimit() {
+    for (code, symbol) in ScreenKeyMap.symbols {
+      XCTAssertEqual(ScreenKeyMap.codes[Int(symbol)], code)
+    }
+    // okou-node closes the input stream on larger keysyms, including XF86 keys.
+    for symbol in ScreenKeyMap.codes.keys {
+      XCTAssertLessThanOrEqual(symbol, 0x0110_ffff)
+    }
+  }
+
   private func escape(
     _ type: NSEvent.EventType, at time: TimeInterval, repeating: Bool = false,
     flags: NSEvent.ModifierFlags = []
