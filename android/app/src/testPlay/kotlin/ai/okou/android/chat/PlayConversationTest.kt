@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.R
+import ai.okou.android.failedEventWire
 import ai.okou.android.testHistoryEvent
 import org.junit.Assert.*
 import org.junit.Test
@@ -12,8 +13,10 @@ class PlayConversationTest {
     private val banking =
         "/banking/access?reason=Review+spending&threadId=$CHAT_PERSONAL&callbackPrompt=Continue"
 
-    private fun project(type: String, payload: String): HistoryMessage {
-        val event = testHistoryEvent(type = type, payload = payload, run = null)
+    private fun project(type: String, payload: String) =
+        project(testHistoryEvent(type = type, payload = payload, run = null))
+
+    private fun project(event: HistoryEvent): HistoryMessage {
         val checkpoint =
             HistoryCheckpoint(CHAT_PERSONAL, listOf(event), HistoryCursor(event.id, event.seqId))
         return projectHistory(checkpoint).messages.single()
@@ -91,8 +94,9 @@ class PlayConversationTest {
         val advice = "Upgrade to Pro to get more credits: https://app.okou.ai$plans"
         val error =
             project("output.error", """{"content":"$advice","error":"insufficient_credits"}""")
-        val failed = project("run.failed", """{"failureReason":"insufficient_credits"}""")
+        val failed = project(HistoryEvent.decode(failedEventWire("insufficient_credits")))
         for (message in listOf(error, failed)) {
+            assertEquals("insufficient_credits", message.failureReason)
             assertTrue(message.blocks.isEmpty())
             val copy = assistantRunFailureCopy(message.failureReason)
             assertEquals(R.string.run_failure_insufficient_credits_title, copy.title)
