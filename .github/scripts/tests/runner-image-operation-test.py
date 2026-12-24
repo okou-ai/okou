@@ -175,16 +175,14 @@ class ImageOperationTest(unittest.TestCase):
                         return True
         return False
 
-    def claim_waiter_opened(self, lock):
+    def claim_waiter_opened(self, lock, servers="claim-servers"):
         return any(
-            self.process_opened(pid, lock) for pid in reversed(self.records("claim-servers"))
+            self.process_opened(pid, lock) for pid in reversed(self.records(servers))
         )
 
-    def assert_short_claim_timeout(self, process, message, *, timeout):
-        # Bound SSH startup separately from the host's remaining claim budget.
-        self.wait_for(
-            lambda: process.poll() is not None or self.records("short-claim-servers")
-        )
+    def assert_short_claim_timeout(self, process, message, *, started, timeout):
+        # The SSH fixture records the PID before sending the claim request.
+        self.wait_for(lambda: process.poll() is not None or started())
         output, error = process.communicate(timeout=timeout)
         self.assertNotEqual(process.returncode, 0, output + error)
         self.assertIn(message, error)
@@ -469,14 +467,21 @@ class ImageOperationTest(unittest.TestCase):
         owner_path = next(self.root.glob("vm0-runner-image-*/*/owner.json"))
         previous_owner = owner_path.read_bytes()
         intent_path = next(owner_path.parent.glob("*/intent.json"))
-        self.environment.update(GITHUB_RUN_ID="1235", IMAGE_FAULT="slow-claim-retirement")
+        previous_intent = intent_path.read_bytes()
+        fault_used = self.root / "fault-used"
+        self.environment.update(
+            GITHUB_RUN_ID="1235", IMAGE_FAULT="slow-claim-retirement"
+        )
         with self.image_call("claim") as claim:
-            self.assert_short_claim_timeout(claim, "timed out after", timeout=5)
+            self.assert_short_claim_timeout(
+                claim, "timed out after", started=fault_used.is_file, timeout=5
+            )
+        self.assertTrue(fault_used.is_file())
         binary_root = self.root / "var/lib/vm0-runner/bin"
         self.assertTrue((binary_root / "pr-123-image-1234").is_dir())
         self.assertFalse((binary_root / "pr-123-image-1235").exists())
         self.assertEqual(owner_path.read_bytes(), previous_owner)
-        self.assertTrue(intent_path.is_file())
+        self.assertEqual(intent_path.read_bytes(), previous_intent)
 
     def test_waiting_claim_retires_a_late_prior_worker(self):
         self.invoke("claim")
@@ -532,7 +537,12 @@ class ImageOperationTest(unittest.TestCase):
                     self.image_call("claim", environment=short) as expired,
                 ):
                     self.assert_short_claim_timeout(
-                        expired, "image ownership gate deadline exceeded", timeout=6
+                        expired,
+                        "image ownership gate deadline exceeded",
+                        started=lambda: self.claim_waiter_opened(
+                            gate, "short-claim-servers"
+                        ),
+                        timeout=6,
                     )
                     self.wait_for(lambda: len(self.records("claim-servers")) == 2)
                     retry_pid = self.records("claim-servers")[-1]
