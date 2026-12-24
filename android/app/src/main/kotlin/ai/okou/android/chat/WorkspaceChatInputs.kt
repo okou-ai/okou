@@ -245,6 +245,7 @@ internal fun composerMentions(
     invalidations: Flow<ChatChanges>,
     authorized: () -> Boolean,
     sessionFailure: (Exception) -> Unit,
+    chrome: ChromeProfileSource? = null,
 ): ComposerMentions =
     ComposerMentions(
         directory = chats.composerMentionDirectory(),
@@ -274,6 +275,10 @@ internal fun composerMentions(
         invalidations = invalidations.composerMentionInvalidations(),
         authorized = authorized,
         sessionFailure = sessionFailure,
+        chrome =
+            chrome?.let {
+                ChromeProfileSource(it.switches, it.discovery, it.computers ?: computers)
+            },
     )
 
 internal fun composerWorkspaceFiles(

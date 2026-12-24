@@ -74,6 +74,7 @@ internal class ComposerMentions(
     val invalidations: Flow<ComposerMentionInvalidation>,
     val authorized: () -> Boolean,
     val sessionFailure: (Exception) -> Unit,
+    val chrome: ChromeProfileSource? = null,
 )
 
 internal class MentionChoices(
