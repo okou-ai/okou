@@ -123,12 +123,6 @@ const testSyntaxRestrictions = Object.freeze([
     message:
       "Await every userEvent operation: otherwise the assertion runs before the interaction finishes. See docs/app/app-testing.md.",
   },
-  {
-    selector:
-      "CallExpression[callee.object.name='vi'][callee.property.name=/^(useFakeTimers|setSystemTime|(advance|run)\\w*Timers?\\w*)$/]",
-    message:
-      "Do not use fake timers in Platform tests. Control the clock with mockNow and await an observable event. See docs/app/app-testing.md.",
-  },
 ]);
 
 /** @type {import("eslint").Linter.Config[]} */

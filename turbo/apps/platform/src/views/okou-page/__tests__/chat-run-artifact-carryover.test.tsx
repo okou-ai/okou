@@ -65,6 +65,29 @@ test("chat-run-artifact-carryover-001 the final actions carry the historical rep
     );
   });
 });
+test("chat-run-artifact-carryover-011 an archive without a preview stays a download link that closes the related artifacts dialog", async () => {
+  await enterRun({
+    catalog: [],
+    chatEvents: surveyOutputs([
+      "[Raw soundings](https://app.okou.ai/artifacts/abcdef1234.zip)",
+      summary,
+    ]),
+  });
+  click(await findAction("button", "1 artifact"));
+  const list = await screen.findByTestId("chat-run-related-artifacts-dialog");
+  const download = await findAction("link", "Download Raw soundings", list);
+  expect(download).toHaveAttribute(
+    "href",
+    "https://api.okou.ai/api/artifact-references/abcdef1234.zip/attachment",
+  );
+  click(download);
+  await waitFor(() => {
+    expect(
+      screen.queryByTestId("chat-run-related-artifacts-dialog"),
+    ).toBeNull();
+  });
+  expect(screen.getByText(summary)).toBeVisible();
+});
 test("chat-run-artifact-carryover-009 formatted history keeps an inline chart and a plan card separate from downloadable artifacts", async () => {
   serveTidalChart(context);
   await enterRun({
