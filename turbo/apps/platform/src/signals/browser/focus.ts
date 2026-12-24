@@ -153,9 +153,9 @@ function createFocusState(
   });
   const selectedAdmitted$ = computed((get) => {
     const selected = get(sources.selectedTabId$);
-    return get(sources.tabLayout$).items.some(({ target }) => {
-      return target.id === selected;
-    });
+    return (
+      selected !== null && Boolean(get(sources.tabLayout$).items.get(selected))
+    );
   });
   const requestedPresent$ = computed((get) => {
     const request = get(request$);
@@ -167,9 +167,9 @@ function createFocusState(
   const requestedAdmitted$ = computed((get) => {
     const request = get(request$);
     const targetId = request ? requestedTarget(request.action) : null;
-    return get(sources.tabLayout$).items.some(({ target }) => {
-      return target.id === targetId;
-    });
+    return (
+      targetId !== null && Boolean(get(sources.tabLayout$).items.get(targetId))
+    );
   });
   const overflow$ = computed((get) => {
     return get(sources.tabLayout$).overflow;

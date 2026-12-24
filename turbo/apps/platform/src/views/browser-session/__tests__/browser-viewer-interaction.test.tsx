@@ -2354,8 +2354,53 @@ test("A tab awaiting a close reply cannot be selected from All tabs or by Chrome
   await userEvent.keyboard("{Escape}");
   remote.event("BrowserUse.activeTargetChanged", { targetId: "notes" });
   await sendTo(remote, "main", "still on Example");
+  resize(480);
+  await expect(screen.findByLabelText("Close Other")).resolves.toBeDisabled();
+  expect(tab("Other")).toHaveAttribute("aria-disabled", "true");
   await close.release();
   await expectStreamingAt(home);
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+});
+test("A tab awaiting a close reply stays reserved across a failed window lookup", async () => {
+  const remote = await localPair();
+  remote.failNext("Target.closeTarget", "Close refused");
+  const close = remote.holdNext("Target.closeTarget", "notes");
+  click(screen.getByLabelText("Close Other"));
+  await close.received;
+  const proof = remote.holdNextMembership("notes");
+  remote.duplicate("main");
+  await proof.received;
+  await proof.releaseFailure("Window lookup failed");
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  remote.duplicate("main");
+  await expect(screen.findByLabelText("Close Other")).resolves.toBeDisabled();
+  expect(tab("Other")).toHaveAttribute("aria-disabled", "true");
+  await close.release();
+  await screen.findByText(/The browser action could not be completed/);
+  expect(screen.getByLabelText("Close Other")).toBeEnabled();
+  await pickPage("Other", other);
+  await sendTo(remote, "notes", "after revalidation");
+});
+test("A refused close remains visible while Other is in the tab menu", async () => {
+  const remote = await localPair();
+  remote.failNext("Target.closeTarget", "Close refused");
+  const denial = remote.holdNext("Target.closeTarget", "notes");
+  click(screen.getByLabelText("Close Other"));
+  await denial.received;
+  const resize = tabStripResizer();
+  resize(90);
+  await screen.findByLabelText("All tabs");
+  expect(screen.queryByLabelText("Close Other")).toBeNull();
+  await denial.release();
+  await screen.findByText(/The browser action could not be completed/);
+  resize(480);
+  await expect(screen.findByLabelText("Close Other")).resolves.toBeEnabled();
+  await pickPage("Other", other);
+  await sendTo(remote, "notes", "after refusal");
 });
 test("browser-viewer-interaction-164 Widening removes the focused picker without stealing a later draft", async () => {
   await localPair();

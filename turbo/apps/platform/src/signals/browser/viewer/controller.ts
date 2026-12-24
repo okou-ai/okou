@@ -4732,6 +4732,7 @@ export function createBrowserController(
     createTab$: context.createTab$,
     creatingTab$: context.creatingTab$,
     closeTab$: context.closeTab$,
+    closingTabIds$: context.closingTabIds$,
     selectableTabIds$: context.selectableTabIds$,
     navigate$: graph.navigate$,
     retryImage$: graph.retryImage$,

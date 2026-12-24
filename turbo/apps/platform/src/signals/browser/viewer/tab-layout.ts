@@ -1,4 +1,4 @@
-import type { ViewerTarget } from "./types.ts";
+import type { BrowserTab } from "../browser.ts";
 
 export interface TabSpace {
   readonly width: number;
@@ -8,10 +8,13 @@ export interface TabSpace {
 
 /** Only admission is data-dependent; CSS owns the admitted tabs' widths. */
 export function layoutTabs(
-  targets: readonly ViewerTarget[],
+  targets: readonly BrowserTab[],
   selectedId: string | null,
   space: TabSpace | null,
-) {
+): {
+  readonly overflow: boolean;
+  readonly items: ReadonlyMap<string, BrowserTab | null>;
+} {
   // Matches BrowserTab's min-w-14: favicon, close button and their padding.
   const minimum = 56;
   const selected = targets.findIndex((target) => {
@@ -32,15 +35,13 @@ export function layoutTabs(
         Math.max(0, Math.floor((budget + gap) / (minimum + gap))),
       )
     : targets.length;
-  const visible = targets.slice(0, count);
-  // Keep target order and the actual selection; hiding is never remote reordering.
-  if (count && selected >= count) {
-    visible[count - 1] = targets[selected]!;
+  // Keep each tab's action owner in order even when only its menu entry
+  // fits. Reserve the last visible slot for the selection when necessary.
+  const leading = count > 0 && selected >= count ? count - 1 : count;
+  const items = new Map<string, BrowserTab | null>();
+  for (const [index, target] of targets.entries()) {
+    const visible = index < leading || (count > 0 && index === selected);
+    items.set(target.id, visible ? target : null);
   }
-  return {
-    overflow,
-    items: visible.map((target) => {
-      return { target };
-    }),
-  };
+  return { overflow, items };
 }

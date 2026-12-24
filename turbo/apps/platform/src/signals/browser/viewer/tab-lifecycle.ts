@@ -531,6 +531,11 @@ function createTabClosingGraph(context: TabActions) {
         }
       };
       const needsReplacement = await withWindow((hasSurvivor) => {
+        // A tab can disappear and regain window membership before the wire
+        // replies. Never let another close replace its reservation.
+        if (get(closingTargets$).has(targetId)) {
+          throw cancelled();
+        }
         const close: TabClose = {
           preceding: predecessorsBeforeClose(get(model.targets$), targetId),
           phase: hasSurvivor ? "checking" : "protecting",
@@ -649,11 +654,15 @@ export function createTabLifecycle(
   const isClosing$ = command(({ get }, targetId: string) => {
     return get(closingTargets$).has(targetId);
   });
+  const closingTabIds$ = computed((get): ReadonlySet<string> => {
+    return new Set(get(closingTargets$).keys());
+  });
   return {
     ...createTabCreationGraph(actions),
     ...createTabClosingGraph(actions),
     cancelCreation$,
     revokeTabAdmission$,
+    closingTabIds$,
     isClosing$,
     selectableTabIds$: tabs.selectableTabIds$,
     firstSelectableTabId$: tabs.firstSelectableTabId$,

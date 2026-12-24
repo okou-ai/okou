@@ -947,34 +947,84 @@ function BrowserTabIcon({
 function BrowserTab({
   signals,
   target,
-  name,
+  title,
   selected,
   selecting,
+  selectable,
+}: {
+  readonly signals: BrowserSignals;
+  readonly target: BrowserTabTarget | null;
+  readonly title: (id: string, value: string) => string;
+  readonly selected: boolean;
+  readonly selecting: boolean;
+  readonly selectable: boolean;
+}) {
+  // A tab owns its close across layout changes, including a refusal while
+  // its controls are in the overflow menu.
+  const [closeOperation, closeTab] = useLoadableSet(signals.closeTab$);
+  const failure =
+    closeOperation.state === "hasError" &&
+    isBrowserOperationFailure(closeOperation.error) &&
+    closeOperation;
+  if (!target && !failure) {
+    return null;
+  }
+  const triggerDisabled = !selectable || selecting;
+  return (
+    <div
+      className={
+        target
+          ? cn(
+              "@container/browser-tab relative flex h-9 min-w-14 max-w-56 flex-1 basis-0 items-center rounded-lg pr-1 transition-colors",
+              selected && "bg-state-selected",
+              !triggerDisabled && [
+                "group/browser-tab",
+                selected
+                  ? "hover:bg-state-selected-hover"
+                  : "hover:bg-state-hover",
+              ],
+            )
+          : "contents"
+      }
+    >
+      {target && (
+        <BrowserTabControls
+          signals={signals}
+          target={target}
+          name={title(target.id, target.title)}
+          triggerDisabled={triggerDisabled}
+          closeDisabled={selecting || closeOperation.state === "loading"}
+          closeTab={closeTab}
+        />
+      )}
+      <BrowserOperationError
+        occurrences={[failure]}
+        className="absolute left-0 top-full z-20 w-56 rounded-lg border border-divider bg-popover p-3 text-sm shadow-md"
+      />
+    </div>
+  );
+}
+
+function BrowserTabControls({
+  signals,
+  target,
+  name,
+  triggerDisabled,
+  closeDisabled,
+  closeTab,
 }: {
   readonly signals: BrowserSignals;
   readonly target: BrowserTabTarget;
   readonly name: string;
-  readonly selected: boolean;
-  readonly selecting: boolean;
+  readonly triggerDisabled: boolean;
+  readonly closeDisabled: boolean;
+  readonly closeTab: (targetId: string, signal: AbortSignal) => Promise<void>;
 }) {
   const { t } = useTranslation();
-  const selectableTabIds = useGet(signals.selectableTabIds$);
   const canMutateTabs = useGet(signals.canMutateTabs$);
   const viewSignal = useViewSignal();
-  const [closeOperation, closeTab] = useLoadableSet(signals.closeTab$);
-  const closing = closeOperation.state === "loading";
-  const triggerDisabled = !selectableTabIds.has(target.id) || selecting;
   return (
-    <div
-      className={cn(
-        "@container/browser-tab relative flex h-9 min-w-14 max-w-56 flex-1 basis-0 items-center rounded-lg pr-1 transition-colors",
-        selected && "bg-state-selected",
-        !triggerDisabled && [
-          "group/browser-tab",
-          selected ? "hover:bg-state-selected-hover" : "hover:bg-state-hover",
-        ],
-      )}
-    >
+    <>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -1003,7 +1053,7 @@ function BrowserTab({
           },
           { title: name },
         )}
-        disabled={!canMutateTabs || closing || selecting}
+        disabled={!canMutateTabs || closeDisabled}
         className={cn(
           "size-6 shrink-0 rounded-md text-muted-foreground hover:bg-transparent",
           canMutateTabs && "group-hover/browser-tab:text-foreground",
@@ -1014,15 +1064,7 @@ function BrowserTab({
       >
         <X size={12} />
       </IconButton>
-      <BrowserOperationError
-        occurrences={[
-          closeOperation.state === "hasError" &&
-            isBrowserOperationFailure(closeOperation.error) &&
-            closeOperation,
-        ]}
-        className="absolute left-0 top-full z-20 w-56 rounded-lg border border-divider bg-popover p-3 text-sm shadow-md"
-      />
-    </div>
+    </>
   );
 }
 
@@ -1134,10 +1176,10 @@ function BrowserTabs({
   readonly onCreate: () => Promise<string>;
 }) {
   const { t } = useTranslation();
-  const tabs = useGet(signals.tabs$);
   const selectedTabId = useGet(signals.selectedTabId$);
   const navigation = useGet(signals.navigation$);
   const layout = useGet(signals.tabLayout$);
+  const selectableTabIds = useGet(signals.selectableTabIds$);
   const toolbarRef = useSet(signals.refs.toolbar$);
   const tabsRef = useSet(signals.refs.tabs$);
   const actionsRef = useSet(signals.refs.toolbarActions$);
@@ -1160,26 +1202,22 @@ function BrowserTabs({
     >
       <div
         data-browser-tab-budget
-        className="flex min-w-0 flex-1 items-center gap-1"
+        className="relative flex min-w-0 flex-1 items-center gap-1"
       >
         <TooltipProvider delay={200}>
           <TabsList
             ref={tabsRef}
             className="h-9 min-w-0 flex-1 justify-start gap-1 rounded-none bg-transparent p-0"
           >
-            {layout.items.map(({ target }) => {
-              const name = title(target.id, target.title);
+            {[...layout.items].map(([id, target]) => {
               return (
                 <BrowserTab
-                  key={target.id}
+                  key={id}
                   signals={signals}
-                  target={
-                    tabs.find((tab) => {
-                      return tab.id === target.id;
-                    }) ?? target
-                  }
-                  name={name}
-                  selected={selectedTabId === target.id}
+                  target={target}
+                  selectable={selectableTabIds.has(id)}
+                  title={title}
+                  selected={selectedTabId === id}
                   selecting={selecting}
                 />
               );
