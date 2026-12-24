@@ -39,12 +39,12 @@ internal class OkouRunningSpinnerTest {
         val platformScale = mutableFloatStateOf(1f)
         var maxState by mutableStateOf(Lifecycle.State.RESUMED)
         var count by mutableIntStateOf(0)
-        var capturedClock: OkouRunningSpinnerClock? = null
+        var capturedClock: OkouAnimationClock? = null
         var spinnerCompositions = 0
 
         compose.setContent {
             OkouTheme(dark = false) {
-                capturedClock = LocalOkouRunningSpinnerClock.current
+                capturedClock = LocalOkouAnimationClock.current
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     ScopedEntryLifecycleOwner(maxState) {
                         Column {
@@ -75,25 +75,25 @@ internal class OkouRunningSpinnerTest {
             assertTrue(clock.active.value)
 
             val compositionsBeforeTicks = spinnerCompositions
-            val startTurn = clock.turnState.floatValue
+            val startFrameMillis = clock.frameMillisState.longValue
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
-            assertNotEquals(startTurn, clock.turnState.floatValue)
+            assertNotEquals(startFrameMillis, clock.frameMillisState.longValue)
             assertEquals(compositionsBeforeTicks, spinnerCompositions)
 
             // Back-stacked destinations drop to CREATED while the host Activity stays RESUMED.
             stepSnapshot { maxState = Lifecycle.State.CREATED }
             assertEquals(0, clock.subscriberCount)
             assertFalse(clock.active.value)
-            assertEquals(0f, clock.turnState.floatValue)
+            assertEquals(0L, clock.frameMillisState.longValue)
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
-            assertEquals(0f, clock.turnState.floatValue)
+            assertEquals(0L, clock.frameMillisState.longValue)
 
             // Visible underlays during predictive back move to STARTED and resume spinning.
             stepSnapshot { maxState = Lifecycle.State.STARTED }
             assertEquals(3, clock.subscriberCount)
             assertTrue(clock.active.value)
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
-            assertNotEquals(0f, clock.turnState.floatValue)
+            assertNotEquals(0L, clock.frameMillisState.longValue)
 
             stepSnapshot { count = 1 }
             assertEquals(1, clock.subscriberCount)
@@ -102,7 +102,7 @@ internal class OkouRunningSpinnerTest {
             stepSnapshot { count = 0 }
             assertEquals(0, clock.subscriberCount)
             assertFalse(clock.active.value)
-            assertEquals(0f, clock.turnState.floatValue)
+            assertEquals(0L, clock.frameMillisState.longValue)
         }
         compose.waitForIdle()
     }
@@ -110,11 +110,11 @@ internal class OkouRunningSpinnerTest {
     @Test
     fun reducedMotionDoesNotSubscribeAndSettlesIdle() {
         val platformScale = mutableFloatStateOf(0f)
-        var capturedClock: OkouRunningSpinnerClock? = null
+        var capturedClock: OkouAnimationClock? = null
 
         compose.setContent {
             OkouTheme(dark = false) {
-                capturedClock = LocalOkouRunningSpinnerClock.current
+                capturedClock = LocalOkouAnimationClock.current
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     Column {
                         OkouRunningSpinner()
@@ -128,34 +128,58 @@ internal class OkouRunningSpinnerTest {
         val clock = requireNotNull(capturedClock)
         assertEquals(0, clock.subscriberCount)
         assertFalse(clock.active.value)
-        assertEquals(0f, clock.turnState.floatValue)
+        assertEquals(0L, clock.frameMillisState.longValue)
     }
 
     @Test
-    fun nestedOkouThemeReusesParentSpinnerClock() {
-        var outerClock: OkouRunningSpinnerClock? = null
-        var innerClock: OkouRunningSpinnerClock? = null
+    fun nestedOkouThemeReusesParentAnimationClockForShimmerAndSpinner() {
+        val platformScale = mutableFloatStateOf(1f)
+        var outerClock: OkouAnimationClock? = null
+        var innerClock: OkouAnimationClock? = null
+        var active by mutableStateOf(false)
 
         compose.setContent {
             OkouTheme(dark = false) {
-                outerClock = LocalOkouRunningSpinnerClock.current
-                OkouTheme(dark = true) { innerClock = LocalOkouRunningSpinnerClock.current }
+                outerClock = LocalOkouAnimationClock.current
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    OkouTheme(dark = true) {
+                        innerClock = LocalOkouAnimationClock.current
+                        if (active) {
+                            Column {
+                                OkouRunningSpinner()
+                                OkouSkeletonBlock(Modifier.size(120.dp, 16.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
 
         compose.waitForIdle()
-        assertSame(requireNotNull(outerClock), requireNotNull(innerClock))
+        val clock = requireNotNull(outerClock)
+        assertSame(clock, requireNotNull(innerClock))
+        assertEquals(0, clock.subscriberCount)
+
+        compose.withManualClock {
+            stepSnapshot { active = true }
+            assertEquals(2, clock.subscriberCount)
+            assertTrue(clock.active.value)
+            stepSnapshot { active = false }
+            assertEquals(0, clock.subscriberCount)
+            assertFalse(clock.active.value)
+        }
+        compose.waitForIdle()
     }
 
     @Test
     fun standaloneSpinnerAnimatesWithoutOkouThemeAndStopsOnReducedMotion() {
         val platformScale = mutableFloatStateOf(1f)
-        var capturedClock: OkouRunningSpinnerClock? = null
+        var capturedClock: OkouAnimationClock? = null
 
         compose.withManualClock {
             compose.setContent {
                 MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                    capturedClock = LocalOkouRunningSpinnerClock.current
+                    capturedClock = LocalOkouAnimationClock.current
                     CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                         Box(Modifier.size(32.dp).background(Color.White).testTag("host")) {
                             OkouRunningSpinner()

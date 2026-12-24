@@ -30,11 +30,9 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouShimmer.kt"),
         Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouRunningSpinner.kt"),
     }
 )
 
@@ -96,7 +94,6 @@ BUTTON_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/actions/OkouProviderButton.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/content/ChatCardButton.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyActions.kt"),
@@ -203,8 +200,7 @@ INFINITE_ANIMATION_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouShimmer.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouRunningSpinner.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLiveWaveform.kt"),
         # Debug catalog specimen clock.
         Path("app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt"),

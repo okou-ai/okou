@@ -617,7 +617,7 @@ private fun okouActionDefaultPadding(
  * The Material button behind [OkouActionButton], for callers that draw their own label. While
  * [pending] it keeps keyboard focus and its inset focus ring, reads as disabled, ignores clicks and
  * draws no hover or press ripple. Inside a card's action row ([LocalChatCardActions]) it draws iOS
- * `ChatCardButtonStyle` (`ChatCardButton`'s metrics): 8 dp corners, 12 × 8 dp padding, a 44 dp
+ * `ChatCardButtonStyle` ([ChatCardButtonDefaults]): 8 dp corners, 12 × 8 dp padding, a 44 dp
  * control in a 48 dp target, a medium 15 sp label, and the outline on the page fill, with the same
  * pending, focus and semantics behavior.
  */

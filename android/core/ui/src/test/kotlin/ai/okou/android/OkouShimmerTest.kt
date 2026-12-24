@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
+import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerBrushCache
 import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
@@ -47,14 +46,14 @@ internal class OkouShimmerTest {
         val owner = MutableLifecycleOwner()
         val platformScale = mutableFloatStateOf(1f)
         var count by mutableIntStateOf(0)
-        var capturedClock: OkouShimmerClock? = null
+        var capturedClock: OkouAnimationClock? = null
         var blockCompositions = 0
 
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 OkouTheme(dark = false) {
-                    capturedClock = LocalOkouShimmerClock.current
+                    capturedClock = LocalOkouAnimationClock.current
                     CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                         Column {
                             repeat(count) { index ->
@@ -80,20 +79,20 @@ internal class OkouShimmerTest {
             assertTrue(clock.active.value)
 
             val compositionsBeforeTicks = blockCompositions
-            val startPhase = clock.phaseState.floatValue
+            val startFrameMillis = clock.frameMillisState.longValue
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertNotEquals(startPhase, clock.phaseState.floatValue)
+            assertNotEquals(startFrameMillis, clock.frameMillisState.longValue)
             assertEquals(compositionsBeforeTicks, blockCompositions)
 
             compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
             compose.drawFrame()
-            val pausedPhase = clock.phaseState.floatValue
+            val pausedFrameMillis = clock.frameMillisState.longValue
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertEquals(pausedPhase, clock.phaseState.floatValue)
+            assertEquals(pausedFrameMillis, clock.frameMillisState.longValue)
 
             compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.STARTED }
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertNotEquals(pausedPhase, clock.phaseState.floatValue)
+            assertNotEquals(pausedFrameMillis, clock.frameMillisState.longValue)
 
             stepSnapshot { count = 1 }
             assertEquals(1, clock.subscriberCount)
@@ -102,7 +101,7 @@ internal class OkouShimmerTest {
             stepSnapshot { count = 0 }
             assertEquals(0, clock.subscriberCount)
             assertFalse(clock.active.value)
-            assertEquals(0f, clock.phaseState.floatValue)
+            assertEquals(0L, clock.frameMillisState.longValue)
         }
         compose.waitForIdle()
     }
@@ -110,11 +109,11 @@ internal class OkouShimmerTest {
     @Test
     fun reducedMotionStopsFrameLoopSettlesIdleAndRendersStaticBlocks() {
         val platformScale = mutableFloatStateOf(0f)
-        var capturedClock: OkouShimmerClock? = null
+        var capturedClock: OkouAnimationClock? = null
 
         compose.setContent {
             OkouTheme(dark = false) {
-                capturedClock = LocalOkouShimmerClock.current
+                capturedClock = LocalOkouAnimationClock.current
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     Column {
                         repeat(3) { index ->
@@ -239,12 +238,12 @@ internal class OkouShimmerTest {
     @Test
     fun standaloneMaterialThemeWithoutOkouThemeShimmersAndStopsUnderReducedMotion() {
         val platformScale = mutableFloatStateOf(1f)
-        var capturedClock: OkouShimmerClock? = OkouShimmerClock()
+        var capturedClock: OkouAnimationClock? = OkouAnimationClock()
 
         compose.withManualClock {
             compose.setContent {
                 MaterialTheme(colorScheme = lightColorScheme()) {
-                    capturedClock = LocalOkouShimmerClock.current
+                    capturedClock = LocalOkouAnimationClock.current
                     CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                         Box(
                             Modifier.size(160.dp, 48.dp)
@@ -274,21 +273,21 @@ internal class OkouShimmerTest {
     }
 
     @Test
-    fun shimmerClockCachesBrushesPerGroundAndInvalidatesOnBandChange() {
-        val clock = OkouShimmerClock()
+    fun shimmerBrushCacheCachesBrushesPerGroundAndInvalidatesOnBandChange() {
+        val cache = OkouShimmerBrushCache()
         val warmGround = Color(0xFFF5F0E6)
-        val firstWhite = clock.shimmerBrush(160f, Color.White)
+        val firstWhite = cache.shimmerBrush(160f, Color.White)
         assertNotNull(firstWhite)
-        assertSame(firstWhite, clock.shimmerBrush(160f, Color.White))
+        assertSame(firstWhite, cache.shimmerBrush(160f, Color.White))
 
-        val firstWarm = clock.shimmerBrush(160f, warmGround)
+        val firstWarm = cache.shimmerBrush(160f, warmGround)
         assertNotSame(firstWhite, firstWarm)
-        assertSame(firstWhite, clock.shimmerBrush(160f, Color.White))
-        assertSame(firstWarm, clock.shimmerBrush(160f, warmGround))
+        assertSame(firstWhite, cache.shimmerBrush(160f, Color.White))
+        assertSame(firstWarm, cache.shimmerBrush(160f, warmGround))
 
-        val resizedWhite = clock.shimmerBrush(220f, Color.White)
+        val resizedWhite = cache.shimmerBrush(220f, Color.White)
         assertNotSame(firstWhite, resizedWhite)
-        assertSame(resizedWhite, clock.shimmerBrush(220f, Color.White))
+        assertSame(resizedWhite, cache.shimmerBrush(220f, Color.White))
     }
 
     @Test
@@ -361,11 +360,11 @@ internal class OkouShimmerTest {
     fun nestedCreatedDestinationReleasesSharedShimmerClockWhileHostStaysResumed() {
         val platformScale = mutableFloatStateOf(1f)
         var destinationLifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        var capturedClock: OkouShimmerClock? = null
+        var capturedClock: OkouAnimationClock? = null
 
         compose.setContent {
             OkouTheme(dark = false) {
-                capturedClock = LocalOkouShimmerClock.current
+                capturedClock = LocalOkouAnimationClock.current
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     LiveTransitionLayer(
                         active = false,
@@ -397,7 +396,7 @@ internal class OkouShimmerTest {
             assertTrue(clock.active.value)
 
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
-            assertNotEquals(0f, clock.phaseState.floatValue)
+            assertNotEquals(0L, clock.frameMillisState.longValue)
 
             stepSnapshot { destinationLifecycle = Lifecycle.State.CREATED }
             assertEquals(0, clock.subscriberCount)

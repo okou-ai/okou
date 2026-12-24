@@ -1,15 +1,16 @@
 package ai.okou.android.designsystem.components.statusandfeedback
 
+import ai.okou.android.LocalOkouAnimationClock
+import ai.okou.android.OkouAnimationClock
+import ai.okou.android.animationCycleFraction
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberAnimationActive
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import ai.okou.android.runAnimationFrameMillisLoop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -33,16 +34,10 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** iOS `OkouMotion.shimmerBand`: the band's width as a share of the group's. */
@@ -59,43 +54,14 @@ private val ShimmerRadians = ShimmerSlant * PI.toFloat() / 180f
 private val ShimmerAcrossX = cos(ShimmerRadians)
 private val ShimmerAcrossY = sin(ShimmerRadians)
 
-/**
- * Shared demand-driven shimmer phase clock and gradient-brush cache provided by `OkouTheme`. A
- * single frame loop runs only while at least one animated shimmer placeholder is attached and the
- * lifecycle is at least [Lifecycle.State.STARTED].
- */
-internal class OkouShimmerClock {
-    private var activeCount = 0
-    private val activeFlow = MutableStateFlow(false)
+/** Shared gradient-brush cache keyed by shimmer band width and ground color. */
+internal class OkouShimmerBrushCache {
     private var cachedBand = Float.NaN
     private var cachedGround = Color.Unspecified
     private var cachedBrush: ShaderBrush? = null
     private var extraBrushes: HashMap<Color, ShaderBrush>? = null
 
-    internal val phaseState: MutableFloatState = mutableFloatStateOf(0f)
-
-    internal val active: StateFlow<Boolean>
-        get() = activeFlow
-
-    internal val subscriberCount: Int
-        get() = activeCount
-
-    fun acquire() {
-        activeCount++
-        if (activeCount == 1) {
-            activeFlow.value = true
-        }
-    }
-
-    fun release() {
-        check(activeCount > 0) { "OkouShimmerClock.release() called with no active subscribers" }
-        activeCount--
-        if (activeCount == 0) {
-            activeFlow.value = false
-            phaseState.floatValue = 0f
-        }
-    }
-
+    @Synchronized
     fun shimmerBrush(band: Float, ground: Color): ShaderBrush {
         if (cachedBand != band) {
             cachedBand = band
@@ -121,21 +87,7 @@ internal class OkouShimmerClock {
     }
 }
 
-internal val LocalOkouShimmerClock = staticCompositionLocalOf<OkouShimmerClock?> { null }
-
-@Composable
-internal fun OkouShimmerClockDriver(clock: OkouShimmerClock) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(clock, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            clock.active.collectLatest { isActive ->
-                if (isActive) {
-                    runShimmerFrameLoop { phase -> clock.phaseState.floatValue = phase }
-                }
-            }
-        }
-    }
-}
+private val SharedShimmerBrushCache = OkouShimmerBrushCache()
 
 /**
  * iOS `okouShimmer()`: a skeleton group's one motion. A soft band of the page's [ground] at 60 %,
@@ -154,7 +106,7 @@ fun Modifier.okouShimmer(ground: Color = MaterialTheme.colorScheme.background): 
             fillColor = Color.Unspecified,
             cornerRadius = 0.dp,
             animate = true,
-            clock = LocalOkouShimmerClock.current,
+            clock = LocalOkouAnimationClock.current,
         ),
     )
 }
@@ -177,16 +129,9 @@ internal fun Modifier.okouSkeletonSurface(
             fillColor = fill,
             cornerRadius = cornerRadius,
             animate = animate,
-            clock = if (animate) LocalOkouShimmerClock.current else null,
+            clock = if (animate) LocalOkouAnimationClock.current else null,
         ),
     )
-}
-
-private suspend fun runShimmerFrameLoop(onPhase: (Float) -> Unit) {
-    val period = OkouMotion.shimmerMillis.toLong()
-    while (true) {
-        withInfiniteAnimationFrameMillis { now -> onPhase((now % period) / period.toFloat()) }
-    }
 }
 
 private fun createShimmerBrush(band: Float, ground: Color): ShaderBrush {
@@ -213,7 +158,7 @@ private data class OkouShimmerElement(
     val fillColor: Color,
     val cornerRadius: Dp,
     val animate: Boolean,
-    val clock: OkouShimmerClock?,
+    val clock: OkouAnimationClock?,
 ) : ModifierNodeElement<OkouShimmerNode>() {
     override fun create(): OkouShimmerNode =
         OkouShimmerNode(ground, fillColor, cornerRadius, animate, clock)
@@ -236,7 +181,7 @@ private class OkouShimmerNode(
     private var fillColor: Color,
     private var cornerRadius: Dp,
     private var animate: Boolean,
-    private var clock: OkouShimmerClock?,
+    private var clock: OkouAnimationClock?,
 ) :
     Modifier.Node(),
     DrawModifierNode,
@@ -247,12 +192,9 @@ private class OkouShimmerNode(
     private var originX = 0f
     private var originY = 0f
     private var layoutRectHandle: DelegatableNode.RegistrationHandle? = null
-    private var subscribedClock: OkouShimmerClock? = null
+    private var subscribedClock: OkouAnimationClock? = null
     private var fallbackJob: Job? = null
-    private var localPhaseState: MutableFloatState? = null
-    private var fallbackBand = Float.NaN
-    private var fallbackGround = Color.Unspecified
-    private var fallbackBrush: ShaderBrush? = null
+    private var localFrameMillisState: MutableLongState? = null
 
     override fun onAttach() {
         syncSubscription(attached = true)
@@ -262,9 +204,6 @@ private class OkouShimmerNode(
         syncSubscription(attached = false)
         originX = 0f
         originY = 0f
-        fallbackBand = Float.NaN
-        fallbackGround = Color.Unspecified
-        fallbackBrush = null
     }
 
     fun update(
@@ -272,7 +211,7 @@ private class OkouShimmerNode(
         fillColor: Color,
         cornerRadius: Dp,
         animate: Boolean,
-        clock: OkouShimmerClock?,
+        clock: OkouAnimationClock?,
     ) {
         val visualChanged =
             this.ground != ground ||
@@ -324,7 +263,8 @@ private class OkouShimmerNode(
         if (band <= 0f) return
         val halfBand = band / 2f
         val travel = windowWidth + band * ShimmerTravelBands
-        val phase = (clock?.phaseState ?: localPhaseState)?.floatValue ?: 0f
+        val frameMillis = (clock?.frameMillisState ?: localFrameMillisState)?.longValue ?: 0L
+        val phase = animationCycleFraction(frameMillis, OkouMotion.shimmerMillis.toLong())
         // The band's centre line, in this block's coordinates; it leans 12° clockwise.
         val centerX = -halfBand + travel * phase - originX
         val centerY = -originY
@@ -336,7 +276,7 @@ private class OkouShimmerNode(
             (size.width - centerX) * ShimmerAcrossX + (size.height - centerY) * ShimmerAcrossY
         if (maxProj <= -halfBand || minProj >= halfBand) return
 
-        val brush = resolveShimmerBrush(band, ground)
+        val brush = SharedShimmerBrushCache.shimmerBrush(band, ground)
         translate(left = centerX, top = centerY) {
             val topLeft = Offset(-centerX, -centerY)
             if (radiusPx > 0f) {
@@ -349,22 +289,6 @@ private class OkouShimmerNode(
             } else {
                 drawRect(brush = brush, topLeft = topLeft, size = size)
             }
-        }
-    }
-
-    private fun resolveShimmerBrush(band: Float, ground: Color): ShaderBrush {
-        val shared = clock
-        if (shared != null) {
-            return shared.shimmerBrush(band, ground)
-        }
-        val cached = fallbackBrush
-        if (cached != null && fallbackBand == band && fallbackGround == ground) {
-            return cached
-        }
-        return createShimmerBrush(band, ground).also {
-            fallbackBand = band
-            fallbackGround = ground
-            fallbackBrush = it
         }
     }
 
@@ -390,20 +314,20 @@ private class OkouShimmerNode(
         }
         // Public `:core:ui` modifiers can be composed under plain `MaterialTheme` without
         // `OkouTheme` (e.g. standalone previews and media viewer tests); run a local frame loop
-        // only when no shared `OkouShimmerClock` is provided.
+        // only when no shared `OkouAnimationClock` is provided.
         val needsFallback = wantsTracking && clock == null
         if (needsFallback) {
             if (fallbackJob == null) {
-                val state = localPhaseState ?: mutableFloatStateOf(0f)
-                localPhaseState = state
+                val state = localFrameMillisState ?: mutableLongStateOf(0L)
+                localFrameMillisState = state
                 fallbackJob = coroutineScope.launch {
-                    runShimmerFrameLoop { phase -> state.floatValue = phase }
+                    runAnimationFrameMillisLoop { millis -> state.longValue = millis }
                 }
             }
         } else {
             fallbackJob?.cancel()
             fallbackJob = null
-            localPhaseState?.floatValue = 0f
+            localFrameMillisState?.longValue = 0L
         }
     }
 }
