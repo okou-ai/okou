@@ -142,6 +142,10 @@ export function documentAction(op, a) {
       editing(this)
     )
       return skipEdit();
+    // A virtual focus cannot deliver the browser's implicit form submission.
+    // Refuse before keydown since page handlers can submit on their own.
+    if (a.key === "Enter" && this.localName === "input" && this.form)
+      return { dispatched: false, skipped: "form-enter" };
     if ((a.key === "Enter" || a.key === " ") && navigation(this)) return null;
     const dispatch = (type) =>
       this.dispatchEvent(
@@ -153,24 +157,7 @@ export function documentAction(op, a) {
           composed: true,
         }),
       );
-    const accepted = dispatch("keydown");
-    if (
-      accepted &&
-      this.isConnected &&
-      a.key === "Enter" &&
-      this.localName === "input" &&
-      this.form &&
-      !editing(this)
-    ) {
-      const button = Array.from(this.form.elements).find((el) =>
-        ["submit", "image"].includes(el.type),
-      );
-      if (button) button.click();
-      else if (
-        this.form.querySelectorAll("input:not([type=hidden])").length === 1
-      )
-        this.form.requestSubmit();
-    }
+    dispatch("keydown");
     if (this.isConnected) dispatch("keyup");
     return { dispatched: true };
   }

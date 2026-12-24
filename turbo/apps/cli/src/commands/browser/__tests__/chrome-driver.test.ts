@@ -40,7 +40,15 @@ async function withDriver<T>(
   const server = createServer();
   const bridge = new WebSocketServer({ server });
   bridge.on("connection", (socket) => {
-    connectChromeDriver(socket, "https://example.org", handle);
+    connectChromeDriver(
+      socket,
+      {
+        origin: "https://example.org",
+        background: true,
+        pageDriver: 1,
+      },
+      handle,
+    );
   });
   server.listen(path);
   await once(server, "listening");
@@ -84,6 +92,49 @@ async function withDriver<T>(
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+it("blocks both halves of Enter on older extensions without disabling other keys", async () => {
+  const forwarded: unknown[] = [];
+  await withDriver(
+    (request) => {
+      forwarded.push(request);
+      return Promise.resolve({ result: {} });
+    },
+    async (client, receive) => {
+      const method = "Input.dispatchKeyEvent";
+      const send = (id: number, type: string, key: string) => {
+        return client.send(
+          JSON.stringify({
+            id,
+            method,
+            sessionId: "okou-page",
+            params: { type, key },
+          }),
+        );
+      };
+      send(2, "keyDown", "Enter");
+      send(3, "keyUp", "Enter");
+      for (const id of [2, 3]) {
+        expect(await receive()).toMatchObject({
+          id,
+          error: {
+            message: expect.stringContaining(
+              "Update the Okou Chrome extension",
+            ),
+          },
+        });
+      }
+      send(4, "keyDown", "Escape");
+      send(5, "keyUp", "Escape");
+      expect(await receive()).toMatchObject({ id: 4, result: {} });
+      expect(await receive()).toMatchObject({ id: 5, result: {} });
+      expect(forwarded).toEqual([
+        { method, params: { type: "keyDown", key: "Escape" } },
+        { method, params: { type: "keyUp", key: "Escape" } },
+      ]);
+    },
+  );
+});
 
 function exchange(method: string, frames: unknown[]) {
   const requests: unknown[] = [];
