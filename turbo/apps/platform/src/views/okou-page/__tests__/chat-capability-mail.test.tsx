@@ -1192,6 +1192,82 @@ test("A delivery failure updates the single email chat card and its details", as
   ).toBeInTheDocument();
 });
 
+test("the Gmail sidebar keeps files on the original when a reply is sent and reopened", async () => {
+  const originalId = crypto.randomUUID();
+  const replyId = crypto.randomUUID();
+  const original = gmailDraft({
+    gmailReview: "ready",
+    gmailAttachmentMetadata: [
+      { filename: "plan.pdf" },
+      { filename: "budget.csv" },
+    ],
+    subject: "Budget",
+    body: "Please review the attached files.",
+    status: "sent",
+    sentGmailMessageId: "sent-original",
+  });
+  const reply = {
+    gmailDraftId: "draft-reply",
+    gmailMessageId: "message-reply",
+    gmailReview: "ready" as const,
+    gmailAttachmentMetadata: [],
+    subject: "Re: Budget",
+    body: "Approved, thank you.",
+  };
+  const drafts = new Map([
+    [originalId, original],
+    [replyId, gmailDraft(reply)],
+  ]);
+  mockMailDrafts(drafts);
+  context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+    const sent = gmailDraft({
+      ...reply,
+      status: "sent",
+      sentGmailMessageId: "sent-reply",
+      sentAt: TIMESTAMP,
+    });
+    drafts.set(replyId, sent);
+    return respond(200, {
+      mailDraftId: replyId,
+      mailDraftUrl: mailUrl(replyId),
+      mailDraft: sent,
+    });
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      mailUrl(originalId) + "\n\n" + mailUrl(replyId),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const panel = await openMail("Open draft email: Re: Budget");
+  await within(panel).findByText("Approved, thank you.");
+  click(action("Send", panel));
+  await within(panel).findByText("Sent");
+  expect(within(panel).queryByText("Load attachments")).not.toBeInTheDocument();
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${replyId}`,
+  );
+  await closeMail(panel);
+
+  const source = await openMail("Open sent email: Budget");
+  await within(source).findByText("plan.pdf");
+  expect(action("budget.csv", source)).toBeEnabled();
+  await closeMail(source);
+  const reopened = await openMail("Open sent email: Re: Budget");
+  await within(reopened).findByText("Approved, thank you.");
+  expect(
+    within(reopened).queryByText("Load attachments"),
+  ).not.toBeInTheDocument();
+  expect(within(reopened).queryByText("plan.pdf")).not.toBeInTheDocument();
+});
+
 test("closing the mail sidebar cancels a pending Gmail attachment connection", async () => {
   const id = crypto.randomUUID();
   const draft = gmailDraft({ gmailReview: "ready", subject: "Budget" });
