@@ -917,12 +917,10 @@ feature; the catalog shows each one.
   SwiftUI can animate the keyboard safe area with the composer's bottom inset. The live
   content and editor remain mounted through native transitions; ordinary focus changes
   use a value-scoped SwiftUI animation.
-- **Sidebar layout**: the workspace switcher top left, and top right one 44 pt glass capsule
-  that groups the chat list menu (Lucide `list-filter`) on the left and back to the chat
-  (`arrow-right`, toward the page it returns to; "Close sidebar" for VoiceOver) on the right,
-  as iOS groups related bar buttons. The menu is an icon on the default Chats and names any
-  other filter ("Unread"), so a filtered list never reads as missing chats.
-  VoiceOver's escape gesture also returns to the chat. The switcher is the workspace's
+- **Sidebar layout** places the workspace switcher at the top left and the chat list menu
+  at the top right. The menu shows a 44 pt glass circle with the Lucide `list-filter` icon
+  for Chats. Other filters expand it into a capsule with the filter name, such as Unread.
+  VoiceOver's escape gesture returns to the chat. The switcher is the workspace's
   logo as a glass button (`OkouWorkspaceGlassLogo`: the logo round at 28 pt,
   `OkouAvatarSize.glassControl`, so it sits concentric in the circle), with the workspace
   name beside it and no arrow, as in Slack. The switcher opens the system menu with every workspace's

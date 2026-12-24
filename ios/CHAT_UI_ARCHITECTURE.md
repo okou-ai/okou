@@ -20,7 +20,7 @@ The Okou implementation described here is independently written.
 | Stable history updates                    | [PreparedChatHistoryViewTransition](https://github.com/TelegramMessenger/Telegram-iOS/blob/6ad963e5b62d354da79040f388ae2b9132fb17b8/submodules/TelegramUI/Sources/PreparedChatHistoryViewTransition.swift)                                                | ChatEventProjection; stable message IDs in the collection snapshot                    |
 | Visible rows and asynchronous preparation | [ListView](https://github.com/TelegramMessenger/Telegram-iOS/blob/6ad963e5b62d354da79040f388ae2b9132fb17b8/submodules/Display/Source/ListView.swift)                                                                                                      | UICollectionView reuse and measured row sizes; MarkdownWorker actor                   |
 | Reusable text preparation                 | [ChatMessageTextBubbleContentNode](https://github.com/TelegramMessenger/Telegram-iOS/blob/6ad963e5b62d354da79040f388ae2b9132fb17b8/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift) | MessageMarkdownCache; value-based MessageBodyView equality                            |
-| Directional gesture recognition           | [InteractiveTransitionGestureRecognizer](https://github.com/TelegramMessenger/Telegram-iOS/blob/6ad963e5b62d354da79040f388ae2b9132fb17b8/submodules/Display/Source/InteractiveTransitionGestureRecognizer.swift)                                          | SidebarPanGesture rejects vertical movement and restricts opening to the leading edge |
+| Directional gesture recognition           | [InteractiveTransitionGestureRecognizer](https://github.com/TelegramMessenger/Telegram-iOS/blob/6ad963e5b62d354da79040f388ae2b9132fb17b8/submodules/Display/Source/InteractiveTransitionGestureRecognizer.swift)                                          | WorkspacePopPanGestureRecognizer handles the interactive return from chat and For you |
 
 ## Data and presentation flow
 
@@ -247,16 +247,12 @@ role group may contain many messages, and backward expansion grows the suffix.
 
 ## Interaction and update rules
 
-- Opening the sidebar starts at the leading 28 points and requires predominantly
-  horizontal movement. Position tracks the finger and settles using distance or
-  velocity. A cancelled gesture returns to its starting state.
-- Swiping left on the exposed main panel closes the sidebar. The sidebar list
-  retains its own archive swipe actions. Code and tables retain horizontal
-  scrolling outside the opening edge.
-- Capture the original touch position before recognition. Allow simultaneous
-  recognition with SwiftUI/UIKit recognizers while rejecting unrelated drags
-  through the direction/edge gate;
-  these include relationship and responder recognizers, not only pan subclasses.
+- The chat list is the root of the navigation stack. Selecting a chat pushes the
+  shared chat page. A completed return pops it from the stack. The workspace retains
+  its host so the draft and reading position survive. List swipes act on rows.
+- From a chat, a swipe toward the trailing edge drives the interactive return.
+  Horizontal content keeps its own gestures outside the leading edge. A cancelled
+  return keeps the current page and restores editor focus.
 - Initial history positioning happens without an insertion animation. A new
   incoming message follows only while the user is following the bottom. A local
   send requests bottom positioning. The explicit bottom button resumes following.
