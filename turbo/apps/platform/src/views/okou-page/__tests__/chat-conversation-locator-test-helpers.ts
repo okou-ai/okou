@@ -54,6 +54,9 @@ export function mockChatGeometry(
     return VIEWPORT_HEIGHT;
   },
   bottomPadding = VIEWPORT_HEIGHT,
+  viewportWidth = () => {
+    return 800;
+  },
 ): void {
   function spacerHeight(container: HTMLElement, side: "before" | "after") {
     const spacer = container.querySelector<HTMLElement>(
@@ -120,14 +123,14 @@ export function mockChatGeometry(
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       if (Object.hasOwn(this.dataset, "scrollContainer")) {
-        return new DOMRect(0, 0, 800, viewportHeight());
+        return new DOMRect(0, 0, viewportWidth(), viewportHeight());
       }
       if (Object.hasOwn(this.dataset, "conversationLocator")) {
         return new DOMRect(0, 0, 24, VIEWPORT_HEIGHT);
       }
       const container = this.closest<HTMLElement>("[data-scroll-container]");
       if (container && this.dataset.transcriptPage) {
-        return new DOMRect(0, 0, 800, rowOffset(this));
+        return new DOMRect(0, 0, viewportWidth(), rowOffset(this));
       }
       const side = this.dataset.transcriptSpacer;
       if (container && (side === "before" || side === "after")) {
@@ -138,7 +141,7 @@ export function mockChatGeometry(
         return new DOMRect(
           0,
           top - container.scrollTop,
-          800,
+          viewportWidth(),
           spacerHeight(container, side),
         );
       }
@@ -148,7 +151,7 @@ export function mockChatGeometry(
           spacerHeight(container, "before") +
             rowOffset(container, this) -
             container.scrollTop,
-          800,
+          viewportWidth(),
           80,
         );
       }
