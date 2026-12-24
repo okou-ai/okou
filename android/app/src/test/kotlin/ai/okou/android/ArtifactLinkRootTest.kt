@@ -39,11 +39,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // The count's height comes from real text metrics.
     fun previewOnlyImageCopiesTheOwnerLinkWhileAnotherArtifactsPolicyIsPending() {
         prepareTestApplicationPermissions(app)
         val fixture = installFixture(imageDownloadAllowed = false)
@@ -96,9 +98,10 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 waitExists(hasText(confirmation), 5_000)
                 val feedback = tag("artifact_action_feedback").bounds()
                 val count = tag("artifact_preview_count").bounds()
+                val currentBar = tag("artifact_preview_only_bar").bounds()
                 assertTrue(
-                    "Snackbar must remain above the page count and preview-only status",
-                    feedback.bottom < count.top && count.bottom < bar.top,
+                    "Snackbar $feedback must stay above count $count and bar $currentBar",
+                    feedback.bottom < count.top && count.bottom < currentBar.top,
                 )
             } else text(confirmation).assertDoesNotExist()
         }

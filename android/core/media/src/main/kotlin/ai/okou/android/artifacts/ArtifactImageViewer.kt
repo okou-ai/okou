@@ -879,10 +879,7 @@ private fun ImageViewport(
 ) {
     Column(modifier.fillMaxSize().pageBottomInset()) {
         BoxWithConstraints(
-            Modifier.weight(1f)
-                .fillMaxWidth()
-                .clipToBounds()
-                .testTag("artifact_preview_surface"),
+            Modifier.weight(1f).fillMaxWidth().clipToBounds().testTag("artifact_preview_surface"),
             contentAlignment = Alignment.Center,
         ) {
             content()
@@ -937,8 +934,8 @@ private fun PreviewOnlyFooter(active: Boolean) {
         Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .onSizeChanged { heightPx = it.height }
-            .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm)
-            .testTag("artifact_preview_only_bar"),
+            .testTag("artifact_preview_only_bar")
+            .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.sm),
         contentAlignment = Alignment.Center,
     ) {
         Text(
