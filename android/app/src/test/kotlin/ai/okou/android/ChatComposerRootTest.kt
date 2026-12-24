@@ -227,6 +227,11 @@ internal fun ChatComposerRootTestFixture.dismissSheet() =
     node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
         .performSemanticsAction(SemanticsActions.Dismiss)
 
+internal fun ChatComposerRootTestFixture.pressDialogBack() = compose.runOnIdle {
+    val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+    dialog.onBackPressedDispatcher.onBackPressed()
+}
+
 internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
     compose.runOnIdle {
         checkNotNull(activity.sessionModel().uiState.value.ready)
@@ -375,10 +380,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         desc("Chat actions").performClick()
         clickBeforeNextFrame(text("Manage chat").performScrollTo(), sendButton())
         text("Rename").performScrollTo().assertIsDisplayed()
-        compose.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
-            dialog.onBackPressedDispatcher.onBackPressed()
-        }
+        pressDialogBack()
         waitGone(hasText("Rename"))
         sendPreservedDraft(draft)
     }
@@ -397,10 +399,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
 
         clickBeforeNextFrame(usage, sendButton())
         awaitLabel("Total credits").assertIsDisplayed()
-        compose.runOnIdle {
-            val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
-            dialog.onBackPressedDispatcher.onBackPressed()
-        }
+        pressDialogBack()
         waitGone(hasTestTag("conversation_credit_usage_panel"))
         input().assertTextContains(draft)
         clickBeforeNextFrame(bad, sendButton())
