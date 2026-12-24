@@ -2,6 +2,7 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
@@ -79,6 +80,49 @@ test("A stored batch link opens its ordered, case-normalized, deduplicated group
   expect(location.search).toBe(new URL(path, location.origin).search);
   expect(mailbox.sends).toStrictEqual([]);
   expect(mailbox.discards).toStrictEqual([]);
+});
+
+test("expanded sent Gmail rows use only their own attachment metadata", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const sent = {
+    status: "sent",
+    gmailReview: "ready",
+    gmailThreadId: "shared-thread",
+  } as const;
+  installBatchMailApi(context, [
+    [
+      first,
+      batchGmailDraft(1, {
+        ...sent,
+        sentGmailMessageId: "original",
+        gmailAttachmentMetadata: [{ filename: "quote.pdf" }],
+      }),
+    ],
+    [
+      second,
+      batchGmailDraft(2, {
+        ...sent,
+        sentGmailMessageId: "reply",
+        gmailAttachmentMetadata: [],
+      }),
+    ],
+  ]);
+  await setupPage({
+    context,
+    path: batchMailPath(context, [first, second]),
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  const panel = await screen.findByTestId("mail-draft-batch-panel");
+  await within(panel).findByText("Proposal 2");
+  click(await findMailButton("Expand all", panel));
+  await findMailButton("quote.pdf", batchRow(panel, first));
+  const reply = batchRow(panel, second);
+  await within(reply).findByText("Message contents 2");
+  expect(mailButton("Load attachments", reply)).toBeNull();
+  expect(mailButton("quote.pdf", reply)).toBeNull();
 });
 
 function installReadyBatch(quantity: number) {
