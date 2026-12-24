@@ -559,9 +559,12 @@ clipboard/drag grants survive slow uploads or cold start).
 
 ## Send and queue
 
-Only the active editor can start a send. A tap or confirmation from a covered,
-departing or replaced editor cannot send the draft now on screen. Changing
-the selected project keeps the draft but cancels pending taps, attachment
+Only the active editor can start a send. Opening Credit usage or Bad response
+immediately blocks Send and manual retry until dismissal. Opening a composer
+panel such as Add to chat or the project picker blocks Send even before a
+selection changes. A tap or confirmation from a covered, departing or replaced
+editor cannot send the draft now on screen. Changing the selected project
+keeps the draft but cancels pending taps, attachment
 confirmations and automatic sending of a voice clip. The clip stays in the
 draft. This also applies when a deleted project’s draft returns to the
 workspace. Opening a draft attachment preview immediately blocks sending

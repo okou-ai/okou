@@ -472,7 +472,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val input = tag("message_input")
         input.performClick().assertIsFocused().performTextInput("Direction draft")
         input.performTextInputSelection(TextRange(9))
-        tag("chat-options-button").performClick()
+        clickBeforeNextFrame(tag("chat-options-button"), send)
         tag("chat-options-files").assertIsDisplayed().assertIsEnabled()
         tag("chat-options-clear").assertIsDisplayed()
         node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
@@ -480,6 +480,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         compose.waitUntil(8_000) {
             compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
         }
+        assertTrue(feed.composer.inputs.isEmpty())
         input.assertTextContains("Direction draft").assertIsFocused()
         assertEquals(
             TextRange(9),

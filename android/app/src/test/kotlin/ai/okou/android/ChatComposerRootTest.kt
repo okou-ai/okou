@@ -23,6 +23,7 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
 import android.os.Looper
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -44,6 +45,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -87,6 +89,7 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 open class ComposerRootApplication : TestOkouApplication() {
     lateinit var fixture: ComposerApiFixture
@@ -341,10 +344,12 @@ internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
     qualifiers = "en-rUS-w540dp-h320dp",
     application = ComposerRootApplication::class,
 )
-internal class ConversationQueueSendRootTest : ChatComposerRootTestFixture() {
+internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
+    private val app
+        get() = compose.activity.application as ComposerRootApplication
+
     @Test
     fun openingTheQueueBlocksTheOldSendUntilTheUserReturns() {
-        val app = compose.activity.application as ComposerRootApplication
         val id = UUID.randomUUID().toString()
         val queued = userEvent(id, 1, "input.automation", """{"type":"text","text":"Brief"}""")
         app.fixture.chats.interceptPersonalRows { historyPage(listOf(queued), it, id) }
@@ -353,15 +358,41 @@ internal class ConversationQueueSendRootTest : ChatComposerRootTestFixture() {
         awaitConversation { editor?.uiState?.value?.journal != null }
         val draft = "Send after leaving the queue"
         input().performTextInput(draft)
-        val openQueue = queue.clickAction()
-        val oldSend = sendButton().clickAction()
-        compose.runOnIdle {
-            assertTrue(openQueue())
-            assertTrue(oldSend())
-        }
+        clickBeforeNextFrame(queue, sendButton())
         waitTag("conversation_queue")
         clickQueueBack()
         waitGone(hasTestTag("conversation_queue"))
+        sendPreservedDraft(draft)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun replyPanelsBlockSendUntilDismissed() {
+        ConversationUsageApiFixture(app.fixture.chats)
+        openPersonalChat()
+        val usage = awaitMatch(hasContentDescription("Credit usage") and isEnabled())
+        val bad = awaitMatch(hasContentDescription("Bad response") and isEnabled() and isOff())
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        val draft = "Send after reviewing the reply"
+        input().performTextInput(draft)
+
+        clickBeforeNextFrame(usage, sendButton())
+        awaitLabel("Total credits").assertIsDisplayed()
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
+            dialog.onBackPressedDispatcher.onBackPressed()
+        }
+        waitGone(hasTestTag("conversation_credit_usage_panel"))
+        input().assertTextContains(draft)
+        clickBeforeNextFrame(bad, sendButton())
+        waitTag("response_feedback_sheet")
+        text("Cancel").performClick()
+        waitGone(hasTestTag("response_feedback_sheet"))
+        sendPreservedDraft(draft)
+    }
+
+    private fun sendPreservedDraft(draft: String) {
         input().assertTextContains(draft)
         assertTrue(app.fixture.requests.none { it.path == "/api/chat/events" })
 

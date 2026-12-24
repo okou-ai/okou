@@ -28,6 +28,7 @@ import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
+import ai.okou.android.state.ComposerOptionsPage
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberComposerDestinationPanel
@@ -848,6 +849,16 @@ internal fun ChatComposerField(
     }
     var voiceActive by remember(target.key) { mutableStateOf(false) }
     val windowInfo = LocalWindowInfo.current
+    // Opening the sheet can dismiss the IME and switch to the inline layout.
+    val attachmentsOpen =
+        if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
+    fun editorCovered() =
+        destinationPanel != null ||
+            options.value.page != ComposerOptionsPage.Closed ||
+            attachmentsOpen?.value == true ||
+            compactWorkflow != null ||
+            compactMention != null
+
     var keyboardWasVisible by remember(target.key) { mutableStateOf(false) }
     // Putting the keyboard away ends editing an empty draft, so the surface folds (iOS resigns the
     // field with its keyboard). A sheet, a picker or a recording also hides the keyboard, and hands
@@ -861,10 +872,8 @@ internal fun ChatComposerField(
             latestActiveInput.text.isEmpty() &&
             !state.hasFeedback &&
             !keepEditorOpen &&
-            destinationPanel == null &&
+            !editorCovered() &&
             destinationReturn == null &&
-            compactWorkflow == null &&
-            compactMention == null &&
             uploadedAttachmentReturn == null &&
             restoreSuggestionKeyboard == null &&
             attachmentPicker?.active != true &&
@@ -917,7 +926,7 @@ internal fun ChatComposerField(
     DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
 
     fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
-        if (!sendVisit.value || !isCurrentDestination()) return false
+        if (!sendVisit.value || !isCurrentDestination() || editorCovered()) return false
         synchronizeAll()
         val current = model.uiState.value
         if (!sendContext.matchesDraft(current) || !current.canSend(target)) return false
@@ -1393,9 +1402,6 @@ internal fun ChatComposerField(
                         )
                     }
                 }
-                // Opening the sheet can dismiss the IME and switch to the inline layout.
-                val attachmentsOpen =
-                    if (state.attachments.isNotEmpty()) rememberDraftAttachmentsOpen() else null
                 LaunchedEffect(dismissOverlaysToken) {
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }

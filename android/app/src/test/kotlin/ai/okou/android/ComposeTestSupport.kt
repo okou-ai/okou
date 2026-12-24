@@ -229,6 +229,12 @@ internal interface ComposeRuleFixture {
         desc("Back").performClick()
     }
 
+    // Dispatch all taps before a modal window or a recomposition can intercept the next one.
+    fun clickBeforeNextFrame(vararg actions: SemanticsNodeInteraction) {
+        val clicks = actions.map { it.clickAction() }
+        compose.runOnIdle { clicks.forEach { click -> assertTrue(click()) } }
+    }
+
     fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
     fun assertDisplayed(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }

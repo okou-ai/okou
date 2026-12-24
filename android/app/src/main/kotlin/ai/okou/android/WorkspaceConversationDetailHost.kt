@@ -24,6 +24,7 @@ import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.ConversationInteraction
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ConversationModelControls
@@ -53,6 +54,7 @@ import ai.okou.android.chat.allowsComputerLink
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
+import ai.okou.android.chat.rememberConversationInteraction
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -323,7 +325,7 @@ internal data class WorkspaceDetailChromeSnapshot(
 private data class WorkspaceMainPageContext(
     val pageKey: Any,
     val currentMain: Boolean,
-    val isCurrentDestination: () -> Boolean,
+    val interaction: ConversationInteraction,
     val findMatch: Boolean,
     val chatTarget: WorkspaceTarget.Chat?,
     val pageThread: ConfirmedChat?,
@@ -1053,7 +1055,13 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             WorkspaceMainPageContext(
                 pageKey = route.key,
                 currentMain = currentMain,
-                isCurrentDestination = isCurrentDestination,
+                interaction =
+                    rememberConversationInteraction(
+                        chatTarget?.id ?: session.provisionalId.takeIf { currentMain },
+                        frame.deepLinkEpoch,
+                        models.history?.responseFeedback,
+                        isCurrentDestination,
+                    ),
                 findMatch = page.findMatch,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
@@ -1160,7 +1168,7 @@ private fun WorkspaceConversationTranscriptHost(
     val hasComposer = pageContext.hasComposer
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
-        val threadId = chatTarget?.id ?: session.provisionalId.takeIf { currentMain }
+        val threadId = pageContext.interaction.threadId
         val destinationClearance =
             composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
         val newChatFeedback =
@@ -1281,11 +1289,11 @@ private fun WorkspaceConversationTranscriptHost(
                         if (controls == null)
                             rememberConversationPreviews(models.composerInput, threadId)
                         else emptyList(),
-                    isForkOpen = { composer?.replyFork != null },
+                    interaction = pageContext.interaction,
                     onRetryRejectedSend =
                         composer?.let { model ->
                             { eventId ->
-                                if (pageContext.isCurrentDestination())
+                                if (pageContext.interaction.canAct())
                                     model.retryRejectedSend(threadId, eventId)
                             }
                         },
@@ -1315,7 +1323,6 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
-                    isSharing = { sharing?.visit?.value != null },
                     onShareReply =
                         if (
                             chatTarget != null && frame.workspaceReady && sharing?.available == true
@@ -1534,7 +1541,7 @@ private fun WorkspaceConversationBottomBar(
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     conversationLink = LocalConversationComposerLink.current,
-                    isCurrentDestination = pageContext.isCurrentDestination,
+                    isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {
                             actions.startNewChat(null, resetDestination = false)
