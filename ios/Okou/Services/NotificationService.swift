@@ -528,7 +528,7 @@ final class NotificationService {
       // The new workspace's root will consume the pending destination after startup.
       guard workspace?.workspaceID == destination.workspaceId else { return false }
       let opened = await store.openChatLink(
-        .thread(id: destination.threadId, runID: destination.runId))
+        .init(threadID: destination.threadId, runID: destination.runId))
       guard navigationRequest == request, !Task.isCancelled else { return false }
       pendingDestination = nil
       return opened
