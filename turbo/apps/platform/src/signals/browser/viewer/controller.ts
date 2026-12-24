@@ -647,7 +647,10 @@ interface ControllerLinks {
   readonly dispose$: Command<void, []>;
 }
 
-type ClosingTargets = ReadonlyMap<string, ReadonlySet<string>>;
+type ClosingTargets = ReadonlyMap<
+  string,
+  { readonly preceding: ReadonlySet<string>; readonly sent: boolean }
+>;
 
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
 function createControllerAtoms(canvas: HTMLCanvasElement) {
@@ -733,11 +736,17 @@ function createTabOpeningGraph(
 ) {
   const openings$ = state<ReadonlyMap<object, ReadonlySet<string>>>(new Map());
   const hasSurvivor$ = command(
-    ({ get }, targets: readonly ViewerTarget[], closing: ClosingTargets) => {
+    (
+      { get },
+      targets: readonly ViewerTarget[],
+      closing: ClosingTargets,
+      reserved: ClosingTargets = closing,
+    ) => {
       const openings = [...get(openings$).values()];
       return targets.some(({ id }) => {
         return (
-          !closing.has(id) &&
+          !reserved.has(id) &&
+          !closing.get(id)?.sent &&
           openings.every((keepers) => {
             return keepers.has(id);
           })
@@ -1123,6 +1132,23 @@ function createDiscoveryReadmission(links$: DiscoveryDependencies) {
   });
 }
 
+function predecessorsBeforeClose(
+  targets: readonly ViewerTarget[],
+  targetId: string,
+) {
+  const preceding = new Set<string>();
+  for (const target of targets) {
+    if (target.id === targetId) {
+      return preceding;
+    }
+    preceding.add(target.id);
+  }
+  throw new CdpFault(
+    "target-unavailable",
+    "The tab is no longer available in this scope.",
+  );
+}
+
 function successorAfterClose(
   targets: readonly ViewerTarget[],
   preceding: ReadonlySet<string>,
@@ -1183,7 +1209,7 @@ function createDiscoveryGraph(
           return target.id === selectedTargetId;
         })
       ) {
-        const preceding = get(closingTargets$).get(selectedTargetId);
+        const preceding = get(closingTargets$).get(selectedTargetId)?.preceding;
         const next = preceding && successorAfterClose(targets, preceding);
         set(context.selectionChanged$);
         // An explicit close supersedes a pending new tab. Passive loss lets it finish.
@@ -4203,24 +4229,14 @@ function createTabClosingGraph(
         signal,
       );
       set(assertTabCurrent$, admission, signal);
-      const index = initial.targets.findIndex((target) => {
-        return target.id === targetId;
-      });
-      if (index === -1) {
-        throw new CdpFault(
-          "target-unavailable",
-          "The tab is no longer available in this scope.",
-        );
-      }
+      const preceding = predecessorsBeforeClose(initial.targets, targetId);
       const client = get(clientState$)!;
       const directory = get(directory$)!;
       const discovery = get(get(links$).discovery$)!;
-      const preceding = new Set(
-        initial.targets.slice(0, index).map((target) => {
-          return target.id;
-        }),
-      );
-      const reserved = new Map(get(closingTargets$)).set(targetId, preceding);
+      const reserved = new Map(get(closingTargets$)).set(targetId, {
+        preceding,
+        sent: false,
+      });
       set(closingTargets$, reserved);
       using _closing = {
         [Symbol.dispose]: () => {
@@ -4257,16 +4273,21 @@ function createTabClosingGraph(
       if (preserveWindow || refreshing) {
         await set(directory.assertMember$, membership, signal);
       }
-      // A later close of that survivor is responsible for its own replacement.
-      const excluded = preserveWindow ? get(closingTargets$) : reserved;
+      // A later close can still protect the window only until it is sent.
+      const closing = get(closingTargets$);
+      const excluded = preserveWindow ? closing : reserved;
       const { inventory } = get(model.snapshot$);
       if (
         inventory.status !== "complete" ||
-        !set(hasSurvivor$, inventory.targets, excluded)
+        !set(hasSurvivor$, inventory.targets, closing, excluded)
       ) {
         throw cancelled();
       }
       set(assertTabCurrent$, admission, signal);
+      set(
+        closingTargets$,
+        new Map(closing).set(targetId, { preceding, sent: true }),
+      );
       const receipt = await client.request(
         "Target.closeTarget",
         { targetId },

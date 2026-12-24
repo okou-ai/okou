@@ -682,6 +682,27 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
+test("Example stays open when Other is already closing and its replacement disappears", async () => {
+  const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+  const proof = remote.holdNextMembership("main");
+  await userEvent.click(screen.getByLabelText("Close Example"));
+  await proof.received;
+  const second = remote.holdClose("notes");
+  await userEvent.click(screen.getByLabelText("Close Other"));
+  await second.received;
+  const blank = created(remote);
+  await act(async () => {
+    remote.event("Target.targetDestroyed", { targetId: blank.targetId });
+    await proof.release();
+  });
+  expect(screen.getByLabelText("Close Example")).toBeEnabled();
+  await act(async () => {
+    await second.release();
+  });
+  expect(remote.targets).toStrictEqual([primary]);
+  await expectStreamingAt(home);
+  selected("Example");
+});
 async function holdCloseVerification(
   remote: Remote,
   page: "Other" | "New tab",
