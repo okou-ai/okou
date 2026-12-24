@@ -142,19 +142,26 @@ export function controlValue() {
 }
 
 export function probe() {
-  if (!this.isConnected || !this.matches("input,textarea,select"))
+  const form = this.matches("input,textarea,select");
+  const custom = !form && this.matches("[role=switch i],[role=checkbox i]");
+  if (!this.isConnected || (!form && !custom))
     throw new Error("Expected a form control");
-  const toggle = this.matches("input[type=checkbox],input[type=radio]");
+  const native = this.matches("input[type=checkbox],input[type=radio]");
+  const aria = custom ? this.getAttribute("aria-checked") : null;
+  // An absent or mixed ARIA state cannot safely be treated as unchecked.
+  let checked = null;
+  if (native) checked = this.checked;
+  else if (aria === "true" || aria === "false") checked = aria === "true";
   return {
     tag: this.localName,
-    type: this.type,
+    type: form ? this.type : "",
     maxLength: -1,
-    disabled: this.matches(":disabled"),
-    checkable: toggle,
-    checked: toggle ? this.checked : null,
-    radio: this.type === "radio",
-    native: toggle,
-    clickable: toggle && !!this.getClientRects().length,
+    disabled: this.matches(":disabled,[aria-disabled=true i]"),
+    checkable: checked !== null,
+    checked,
+    radio: native && this.type === "radio",
+    native,
+    clickable: checked !== null && !!this.getClientRects().length,
   };
 }
 

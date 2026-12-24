@@ -133,6 +133,21 @@ function frameTree(frame) {
 
 function pageNode(node) {
   // No URL properties, arbitrary DOM attributes, input values or frame targets.
+  // Even allowed AX values can carry sources and related nodes. Rebuild them.
+  const properties = [];
+  for (const { name, value } of node.properties ?? []) {
+    const state = value.value;
+    if (
+      (name === "checked" || name === "pressed") &&
+      ["true", "false", "mixed"].includes(state)
+    )
+      properties.push({ name, value: { type: "tristate", value: state } });
+    if (
+      ["disabled", "expanded", "selected"].includes(name) &&
+      typeof state === "boolean"
+    )
+      properties.push({ name, value: { type: "boolean", value: state } });
+  }
   const {
     nodeId,
     backendDOMNodeId,
@@ -151,6 +166,7 @@ function pageNode(node) {
     role,
     ignored,
     frameId,
+    properties: properties.length ? properties : undefined,
     name: name && {
       type: name.type,
       value: String(name.value ?? "").slice(0, 1500),
@@ -334,6 +350,7 @@ export function controller(
             "combobox",
             "listbox",
             "checkbox",
+            "switch",
             "radio",
           ].includes(node.role?.value);
           nodes.set(
@@ -508,7 +525,8 @@ export function controller(
           if (typeof response.result?.value !== "string") break;
           return scalar(response.result.value);
         }
-        if (!objects.has(id)) break;
+        const object = objects.get(id);
+        if (!object) break;
         if (op === "value" && isolated(id)) return call(id, controlValue);
         if (op === "connected")
           return call(id, function () {
@@ -519,26 +537,34 @@ export function controller(
             if (this.matches("input,textarea,select,script,style")) return "";
             return this.innerText || "";
           });
-        if (op === "toggle" || op === "checked" || op === "box") {
-          const state = (
-            await call(id, function () {
-              if (!this.isConnected) throw new Error("Detached");
-              return this.matches("input[type=checkbox],input[type=radio]")
-                ? this.checked
-                : null;
-            })
-          ).result.value;
-          if (op === "toggle") return scalar(state !== null);
-          if (state === null) break;
-          if (op === "checked") return scalar(state);
+        if (op === "toggle")
+          return call(id, function () {
+            return (
+              this.isConnected &&
+              this.matches("input[type=checkbox],input[type=radio]")
+            );
+          });
+        if (op === "probe" || op === "checked") {
+          const result = await call(id, probe);
+          const { checked } = result.result.value;
+          if (op === "checked") {
+            if (checked === null) break;
+            return scalar(checked);
+          }
+          // A type command probes the selection between focus and insertion.
+          if (previous?.id === id && !previous.until) editable = previous;
+          object.probedChecked = checked;
+          return result;
+        }
+        if (op === "box") {
+          // Only check/uncheck binds the probed box. Ordinary clicks have
+          // no desired state and must not inherit a previous state query.
+          const from = object.probedChecked;
+          if (typeof from !== "boolean") break;
+          object.toggle = { from, to: !from };
         }
         if (op === "control" || op === "box")
           return { result: { objectId: id, type: "object", subtype: "node" } };
-        if (op === "probe") {
-          // A type command probes the selection between focus and insertion.
-          if (previous?.id === id && !previous.until) editable = previous;
-          return call(id, probe);
-        }
         if (
           ["precheck", "land", "focus", "select", "point", "hit"].includes(op)
         )
@@ -697,6 +723,14 @@ export function controller(
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
         if (hit.blocker || hit.reason) throw new ActionError("CLICK_BLOCKED");
+        const object = objects.get(target.objectId);
+        const { backendNodeId: nodeId, toggle } = object;
+        delete object.toggle;
+        if (toggle) {
+          const state = (await call(target.objectId, probe)).result.value;
+          if (state.disabled || state.checked !== toggle.from)
+            throw new ActionError("CLICK_BLOCKED");
+        }
         show?.({ kind: "click", x: p.x, y: p.y });
         const clickId = crypto.randomUUID();
         const outcome = (
@@ -712,13 +746,13 @@ export function controller(
           ])
         ).result.value;
         if (outcome?.backgroundUrl) {
+          if (toggle) throw new ActionError("CLICK_BLOCKED");
           await openBackground(outcome.backgroundUrl, check);
           return {};
         }
         if (outcome?.skipped || (outcome?.native && takenOver()))
           throw new ActionError("CLICK_BLOCKED");
         if (!outcome?.dispatched && !outcome?.native) break;
-        const nodeId = objects.get(target.objectId).backendNodeId;
         if (outcome.dispatched) {
           keyboardTarget = nodeId;
           return {};
@@ -729,15 +763,13 @@ export function controller(
         const { promise, resolve } = Promise.withResolvers();
         pendingClick = { id: clickId, resolve };
         let timer;
+        let delivered;
         try {
           await send(method, { ...coords, type: "mousePressed", buttons: 1 });
           if (takenOver()) throw new Error("Tab activated during press");
           await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
           timer = setTimeout(() => resolve(false), 1000);
-          if ((await promise) && current()) {
-            if (version === documentVersion) keyboardTarget = nodeId;
-            return {};
-          }
+          delivered = (await promise) && current();
         } catch {
           // Dispatch itself may fail after the page handled the press.
           throw new ActionError("CLICK_UNCONFIRMED");
@@ -745,7 +777,16 @@ export function controller(
           clearTimeout(timer);
           pendingClick = undefined;
         }
-        throw new ActionError("CLICK_UNCONFIRMED");
+        if (!delivered) throw new ActionError("CLICK_UNCONFIRMED");
+        if (toggle) {
+          // A trusted click can leave the state unchanged or replace the
+          // control. Neither is a confirmed change. Never replay the press.
+          const after = await call(target.objectId, probe).catch(() => null);
+          if (after?.result.value.checked !== toggle.to)
+            throw new ActionError("CHECK_UNCONFIRMED");
+        }
+        if (version === documentVersion) keyboardTarget = nodeId;
+        return {};
       }
     }
     throw new Error("Unsupported action or expired element");
