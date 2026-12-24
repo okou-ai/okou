@@ -1,36 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
-import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
-import ai.okou.android.ComposeTestModels
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.connectors.ConnectorAccountPolicyChoice
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorService
-import ai.okou.android.connectors.PermissionDuration
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
+import ai.okou.android.connectors.*
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.resolvePalette
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModels
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -44,16 +22,11 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -412,7 +385,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                     )
             }
             node(allow).assertIsDisplayed()
-            compose.runOnIdle {
+            onIdle {
                 history.value = ConversationUiState(thread = chat, transcript = transcript)
             }
             waitText("Follow-up sent", 5_000)
@@ -780,7 +753,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     }
 
     private fun emitChange(changes: MutableSharedFlow<ChatChanges>, change: ChatChanges): Unit =
-        compose.runOnIdle {
+        onIdle {
             check(changes.tryEmit(change))
         }
 

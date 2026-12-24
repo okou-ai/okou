@@ -1,32 +1,19 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ConversationFind
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.projectEvents
+import ai.okou.android.chat.*
 import ai.okou.android.state.DirectoryOpeningRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
@@ -535,7 +522,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             )
         }
 
-        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val frame = compose.onRoot().pixels()
         val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
         assertTrue(
             "Expected live two-pane list underlay (red) to appear during drag, saw $revealed",

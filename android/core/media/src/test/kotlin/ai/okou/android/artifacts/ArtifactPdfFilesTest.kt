@@ -1,13 +1,7 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.FixtureHttpsServer
-import ai.okou.android.api.ResponseLimitExceeded
-import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.imageVersion
-import ai.okou.android.enqueueBody
-import ai.okou.android.releaseLatches
-import ai.okou.android.requireRequest
+import ai.okou.android.*
+import ai.okou.android.api.*
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -23,18 +17,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.Request
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.FileSystem
 import okio.Path
@@ -666,8 +653,7 @@ class ArtifactPdfFilesTest {
                 assertNull(request.getHeader("Cookie"))
                 val range = request.getHeader("Range")
                 if (range != null && range.startsWith("bytes=")) {
-                    val spec = range.removePrefix("bytes=")
-                    val parts = spec.split('-', limit = 2)
+                    val parts = range.removePrefix("bytes=").split('-', limit = 2)
                     val start = parts[0].toInt()
                     val end =
                         parts.getOrNull(1)?.takeIf { it.isNotEmpty() }?.toInt()

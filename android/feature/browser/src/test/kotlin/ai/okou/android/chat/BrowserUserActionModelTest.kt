@@ -1,26 +1,18 @@
 package ai.okou.android.chat
 
-import ai.okou.android.SuspendGate
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
-import ai.okou.android.completeOnExit
-import ai.okou.android.errorResponse
-import ai.okou.android.releaseLatches
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy

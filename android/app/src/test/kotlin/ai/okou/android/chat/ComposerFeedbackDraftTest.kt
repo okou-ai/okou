@@ -140,8 +140,7 @@ internal class ComposerFeedbackDraftTest {
                 full,
                 CHAT_EVENT,
             )
-        assertNotNull(unique)
-        assertEquals("#ff0000 target phrase", unique!!.quote)
+        assertEquals("#ff0000 target phrase", checkNotNull(unique).quote)
         assertEquals(CHAT_EVENT, unique.eventId)
         assertEquals(ComposerFeedbackRange(6, 27), unique.range)
 
@@ -151,8 +150,7 @@ internal class ComposerFeedbackDraftTest {
                 annotated("repeat word and repeat word again"),
                 CHAT_EVENT,
             )
-        assertNotNull(ambiguous)
-        assertEquals("repeat word", ambiguous!!.quote)
+        assertEquals("repeat word", checkNotNull(ambiguous).quote)
         assertNull(ambiguous.eventId)
         assertNull(ambiguous.range)
 

@@ -1,20 +1,7 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_DEVICE_ACCOUNT
-import ai.okou.android.CONNECTOR_DEVICE_EXAMPLE
-import ai.okou.android.CONNECTOR_EXAMPLE_EXTERNAL_CODE
-import ai.okou.android.CONNECTOR_EXTERNAL_EXAMPLE
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.FixtureCustomField
-import ai.okou.android.LatchGate
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.testApiTransport
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -34,10 +21,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 

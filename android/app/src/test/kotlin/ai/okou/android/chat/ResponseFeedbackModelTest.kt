@@ -6,13 +6,8 @@ import ai.okou.android.api.generated.ChatResponseFeedbackRequest
 import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
 import ai.okou.android.api.httpError
 import ai.okou.android.runStep
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

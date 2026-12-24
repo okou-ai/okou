@@ -142,12 +142,10 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             .assertIsDisplayed()
         node(editor and sheet).performTextInput("Try another approach")
         val model = hasTestTag("composer-model") and sheet and isEnabled()
-        waitExists(model)
-        node(model).performClick()
+        awaitMatch(model).performClick()
         val picker = hasTestTag("model-picker")
         val row = hasTestTag("chat-model-list") and isEnabled()
-        waitExists(row)
-        node(row).performClick()
+        awaitMatch(row).performClick()
         val choice = hasText("Claude Sonnet 5") and hasAnyAncestor(picker)
         awaitMatch(choice).performClick()
         node(
@@ -201,8 +199,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertMissing(node(actions), node(fork))
             advanceAndSettle(300)
         }
-        tag("chat_list").assertIsDisplayed()
-        unmergedTag("conversation").assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), unmergedTag("conversation"))
     }
 
     @Test

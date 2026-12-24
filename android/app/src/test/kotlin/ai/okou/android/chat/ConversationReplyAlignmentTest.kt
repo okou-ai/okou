@@ -1,18 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.assertColorClose
-import ai.okou.android.bounds
-import ai.okou.android.containsColor
 import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.resolvePalette
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,18 +12,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -104,20 +87,18 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         }
 
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            compose.runOnIdle { direction.value = layoutDirection }
-            compose.waitForIdle()
-            val avatar = tag("conversation_reply_avatar").assertIsDisplayed().bounds()
-            val table = tag("conversation_table").assertIsDisplayed().bounds()
-            val codeCard = tag("conversation_code_card").assertIsDisplayed().bounds()
-            val artifactCard =
-                node(hasText(artifactName) and hasClickAction()).assertIsDisplayed().bounds()
-            val actionCard = tag("browser-session-card").assertIsDisplayed().bounds()
-            val leadProse = text("Lead prose paragraph").assertIsDisplayed().bounds()
-            val beforeCard = partialText("Before card").assertIsDisplayed().bounds()
-            val afterCard = partialText("After card").assertIsDisplayed().bounds()
-            val replyActions = tag("conversation_reply_actions").assertIsDisplayed().bounds()
-            val finishMark = tag("conversation_finish_mark").assertIsDisplayed().bounds()
-            val activityLabel = text("Working…").assertIsDisplayed().bounds()
+            updateAndSettle { direction.value = layoutDirection }
+            val avatar = tag("conversation_reply_avatar").displayedBounds()
+            val table = tag("conversation_table").displayedBounds()
+            val codeCard = tag("conversation_code_card").displayedBounds()
+            val artifactCard = node(hasText(artifactName) and hasClickAction()).displayedBounds()
+            val actionCard = tag("browser-session-card").displayedBounds()
+            val leadProse = text("Lead prose paragraph").displayedBounds()
+            val beforeCard = partialText("Before card").displayedBounds()
+            val afterCard = partialText("After card").displayedBounds()
+            val replyActions = tag("conversation_reply_actions").displayedBounds()
+            val finishMark = tag("conversation_finish_mark").displayedBounds()
+            val activityLabel = text("Working…").displayedBounds()
 
             for (surface in listOf(table, codeCard, artifactCard, actionCard)) {
                 assertApproxDp(ConversationPageInset, surface.left)
@@ -211,12 +192,10 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         }
 
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            compose.runOnIdle { direction.value = layoutDirection }
-            compose.waitForIdle()
-            val recapCard =
-                node(hasText(recapTitle) and hasClickAction()).assertIsDisplayed().bounds()
-            val remainingRail = tag("remaining-artifacts-rail").assertIsDisplayed().bounds()
-            val finalProse = text("Final answer text").assertIsDisplayed().bounds()
+            updateAndSettle { direction.value = layoutDirection }
+            val recapCard = node(hasText(recapTitle) and hasClickAction()).displayedBounds()
+            val remainingRail = tag("remaining-artifacts-rail").displayedBounds()
+            val finalProse = text("Final answer text").displayedBounds()
 
             assertApproxDp(ConversationPageInset, recapCard.left)
             assertApproxDp(pageWidth - ConversationPageInset, recapCard.right)
@@ -290,16 +269,15 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
             }
         }
 
-        tag("conversation_reply_summary").assertIsDisplayed().performClick()
-        compose.waitForIdle()
+        tag("conversation_reply_summary").assertIsDisplayed().clickAndSettle()
 
-        val fallbackError = text("Fallback error copy").assertIsDisplayed().bounds()
+        val fallbackError = text("Fallback error copy").displayedBounds()
         val unsupportedLabel = compose.activity.getString(R.string.history_unsupported)
-        val unsupported = text(unsupportedLabel).assertIsDisplayed().bounds()
-        val earlierProse = text("Earlier step text").assertIsDisplayed().bounds()
-        val systemProse = text("System notice text").assertIsDisplayed().bounds()
-        val userBubble = tag("message_body_user-1").assertIsDisplayed().bounds()
-        val shareProse = text("Shared prose text").assertIsDisplayed().bounds()
+        val unsupported = text(unsupportedLabel).displayedBounds()
+        val earlierProse = text("Earlier step text").displayedBounds()
+        val systemProse = text("System notice text").displayedBounds()
+        val userBubble = tag("message_body_user-1").displayedBounds()
+        val shareProse = text("Shared prose text").displayedBounds()
 
         assertApproxDp(ConversationPageInset + ReplyBodyInset, fallbackError.left)
         assertApproxDp(ConversationPageInset + ReplyBodyInset, unsupported.left)
@@ -359,21 +337,19 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         }
 
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            compose.runOnIdle {
+            updateAndSettle {
                 direction.value = layoutDirection
                 targetPath.value = "0"
             }
-            compose.waitForIdle()
-            val proseHit = tag("conversation_find_hit").assertIsDisplayed().bounds()
+            val proseHit = tag("conversation_find_hit").displayedBounds()
             if (layoutDirection == LayoutDirection.Ltr) {
                 assertApproxDp(ConversationPageInset + ReplyBodyInset, proseHit.left)
             } else {
                 assertApproxDp(pageWidth - ConversationPageInset - ReplyBodyInset, proseHit.right)
             }
 
-            compose.runOnIdle { targetPath.value = "1" }
-            compose.waitForIdle()
-            val codeHit = tag("conversation_find_hit").assertIsDisplayed().bounds()
+            updateAndSettle { targetPath.value = "1" }
+            val codeHit = tag("conversation_find_hit").displayedBounds()
             assertApproxDp(ConversationPageInset, codeHit.left)
             assertApproxDp(pageWidth - ConversationPageInset, codeHit.right)
         }
@@ -437,28 +413,26 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         val midLineY = with(density) { 12.dp.roundToPx() }
 
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
-            compose.runOnIdle {
+            updateAndSettle {
                 direction.value = layoutDirection
                 activeMessage.value = pureProse
             }
-            compose.waitForIdle()
-            val prosePixels = tag("conversation_find_hit").captureToImage().toPixelMap()
+            val prosePixels = tag("conversation_find_hit").pixels()
             val proseEdgeX =
                 if (layoutDirection == LayoutDirection.Ltr) insetProbePx
                 else prosePixels.width - 1 - insetProbePx
             assertColorClose(prosePixels[proseEdgeX, midLineY], colors.surface)
             assertTrue(prosePixels.containsColor(colors.secondaryContainer))
 
-            compose.runOnIdle { activeMessage.value = mixedReply }
-            compose.waitForIdle()
-            val mixedPixels = tag("conversation_find_hit").captureToImage().toPixelMap()
+            updateAndSettle { activeMessage.value = mixedReply }
+            val mixedPixels = tag("conversation_find_hit").pixels()
             val mixedEdgeX =
                 if (layoutDirection == LayoutDirection.Ltr) insetProbePx
                 else mixedPixels.width - 1 - insetProbePx
             assertColorClose(mixedPixels[mixedEdgeX, midLineY], colors.secondaryContainer)
         }
     }
-
-    private fun assertApproxDp(expected: Dp, actual: Dp, tolerance: Float = 1f) =
-        assertEquals(expected.value, actual.value, tolerance)
 }
+
+internal fun assertApproxDp(expected: Dp, actual: Dp) =
+    assertEquals(expected.value, actual.value, 1f)

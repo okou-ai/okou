@@ -13,9 +13,21 @@ import tempfile
 
 root = Path(sys.argv[1])
 relative = '.github/scripts/checks/crates-coverage-needed.sh'
+shared_helpers = [
+    '.github/scripts/runner/runner-image-context.sh',
+    '.github/scripts/runner/runner-image-target.sh',
+]
 exempt = [
     '.github/scripts/tests/staging-workflow-test.sh',
     '.github/scripts/tests/web-api-env-action-test.sh',
+    '.github/scripts/tests/android-release-workflow-test.sh',
+]
+non_crates_scripts = [
+    '.github/scripts/release/publish-okou-app-assets.sh',
+    '.github/scripts/artifacts/cleanup-okou-app-artifacts.py',
+    '.github/scripts/checks/check-action-pins.py',
+    '.github/scripts/api-worker-preview.cjs',
+    '.github/actions/web-api-env/action.yml',
 ]
 manifest = (root / '.github/scripts/workflow-script-test-shards.txt').read_text()
 for script in exempt:
@@ -39,6 +51,10 @@ with tempfile.TemporaryDirectory(prefix='coverage-inputs-', dir=target) as tempo
     script = repo / relative
     script.parent.mkdir(parents=True)
     shutil.copy2(root / relative, script)
+    for helper in shared_helpers:
+        helper_dest = repo / helper
+        helper_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / helper, helper_dest)
     required = [
         'crates/new-private-tests/tests/input.rs',
         'crates/runner/mitm-addon/uv.lock',
@@ -51,15 +67,17 @@ with tempfile.TemporaryDirectory(prefix='coverage-inputs-', dir=target) as tempo
         'scripts/crate-changed.sh',
         '.github/workflows/crates.yml',
         '.github/workflows/runner-image-architecture.yml',
+        '.github/actions/build-runner-cli/action.yml',
+        '.github/actions/setup-gnu-coreutils/action.yml',
         '.github/actions/setup-r2-sccache/action.yml',
         '.github/actions/report-memory-peak/report.sh',
         'ansible/files/shared.py',
         '.github/scripts/checks/changed-base-ref.sh',
-        '.github/scripts/tests/unknown-web-workflow-test.sh',
-        '.github/scripts/tests/staging-workflow-test.sh.new',
-        '.github/scripts/tests/path with\nnewline.sh',
+        '.github/scripts/runner/new-runner-helper.sh',
+        '.github/scripts/checks/unknown-shared-check.sh',
+        '.github/scripts/checks/path with\nnewline.sh',
     ]
-    for path in [*exempt, *required, 'README.md']:
+    for path in [*exempt, *non_crates_scripts, *required, 'README.md']:
         destination = repo / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text('baseline\n')
@@ -86,10 +104,11 @@ with tempfile.TemporaryDirectory(prefix='coverage-inputs-', dir=target) as tempo
     for paths, expected in [
         *[([path], False) for path in exempt],
         (exempt, False),
+        *[([path], False) for path in non_crates_scripts],
         (['README.md'], False),
         *[([path], True) for path in required],
         ([exempt[0], required[0]], True),
-        ([exempt[0], required[-3]], True),
+        ([exempt[0], required[-2]], True),
     ]:
         run(['git', 'reset', '--hard', base], repo)
         for path in paths:

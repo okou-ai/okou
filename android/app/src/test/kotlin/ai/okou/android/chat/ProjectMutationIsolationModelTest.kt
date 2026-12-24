@@ -21,16 +21,12 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
     private val projectB = "22222222-2222-4222-8222-222222222222"
     private val projectC = "33333333-3333-4333-8333-333333333333"
 
-    private fun gate() = CompletableDeferred<Unit>()
-
     private fun httpFail(code: Int, retryAfter: Long? = null): Nothing =
         throw ApiFailure.Http(code, null, null, retryAfter)
 
     private fun ConfirmedChat.effortOf(model: String) = modelSettings?.get(model)?.effort?.name
 
     private fun TestScope.release(g: CompletableDeferred<Unit>) = runStep { g.complete(Unit) }
-
-    private fun TestScope.refreshList(model: ChatListModel) = runStep { model.refreshList() }
 
     private inner class Env(
         val scope: TestScope,
@@ -461,10 +457,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         block: suspend TestScope.(ModelService, ChatListModel) -> Unit,
     ) = runTest {
         val service = ModelService(write)
-        withCatchUpModel(service) { model ->
-            runStep { model.refresh() }
-            block(service, model)
-        }
+        withRefreshedModel(service) { model -> block(service, model) }
     }
 
     private fun ChatListModel.selectModel(model: String, threadId: String = CHAT_PERSONAL) =

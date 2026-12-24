@@ -1,32 +1,10 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.LatchGate
-import ai.okou.android.LiveDestinationBackHandler
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceTwoPaneLayout
-import ai.okou.android.bounds
+import ai.okou.android.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.focus
-import ai.okou.android.httpStatusResponse
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
-import ai.okou.android.own
-import ai.okou.android.politeLiveRegion
-import ai.okou.android.pressSystemBack
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -951,7 +929,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         webViewClient.onPageFinished(this, url)
     }
 
-    private fun TestLifecycleOwner.setLifecycle(state: Lifecycle.State) = compose.runOnIdle {
+    private fun TestLifecycleOwner.setLifecycle(state: Lifecycle.State) = onIdle {
         currentState = state
     }
 
@@ -981,8 +959,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val action =
             hasContentDescription("Open in browser") and
                 hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
-        waitAny(action, 5_000)
-        node(action).assertIsEnabled().performClick()
+        awaitAnyMatch(action, 5_000).assertIsEnabled().performClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
             assertEquals(Intent.ACTION_VIEW, it.action)
         }

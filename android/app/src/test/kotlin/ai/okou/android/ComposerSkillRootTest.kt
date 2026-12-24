@@ -1,34 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerFeedbackSelection
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.HistoryInlineReference
-import ai.okou.android.chat.MentionDestination
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.messagePart
-import ai.okou.android.chat.projectUserMessageBlocks
+import ai.okou.android.chat.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import java.util.concurrent.CountDownLatch
@@ -219,8 +193,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             val bounds = workflow.getUnclippedBoundsInRoot()
             gate.release.countDown()
             waitGone(hasText("Personal skill"))
-            text("Workspace skill").assertDoesNotExist()
-            text("/review-new").assertDoesNotExist()
+            assertMissing("Workspace skill", "/review-new")
             assertEquals(height, popup.getUnclippedBoundsInRoot().height)
             assertEquals(bounds, workflow.getUnclippedBoundsInRoot())
             input().performTextReplacement("/revi")
@@ -315,7 +288,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         openProjectChat()
         val model = checkNotNull(editor)
         input().performClick().performTextInput("Before ")
-        compose.runOnIdle {
+        onIdle {
             assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Quoted")))
         }
         val draft = checkNotNull(model.uiState.value.draft(target))
@@ -443,7 +416,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 model.skillWorkspaces?.current(projectDest) != null &&
                     model.uiState.value.journal != null
             }
-            compose.runOnIdle {
+            onIdle {
                 model.selectDestination(newChat, DraftSendDestination(CHAT_PROJECT))
             }
             input().performClick().performTextInput("/rev")

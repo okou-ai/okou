@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.FeatureSwitchSnapshot
@@ -14,22 +12,13 @@ import ai.okou.android.chat.GmailTriggerFixture.rejection
 import ai.okou.android.chat.GmailTriggerFixture.review
 import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withMockApiTransport
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -100,8 +89,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         text("work@example.org").performClick()
         text("Create trigger").assertIsEnabled()
         text("Cancel").performClick()
-        text("Request canceled").assertIsDisplayed()
-        assertMissing("Create trigger")
+        assertDisplayedWithout("Request canceled", "Create trigger")
         assertEquals(1, server.requestCount)
         assertTrue(composer.writes.isEmpty())
     }

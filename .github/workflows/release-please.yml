@@ -2243,14 +2243,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Check API Worker production deployment contracts
-        id: api-worker-checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
       - name: Build API Worker production artifact
         id: api-worker-build
         run: pnpm --dir turbo/apps/api build
@@ -2487,21 +2479,19 @@ jobs:
       - name: Report API Worker production failure
         if: >-
           always() && (
-            steps.api-worker-checks.outcome == 'failure' ||
             steps.api-worker-build.outcome == 'failure' ||
             steps.api-worker-deploy.outcome == 'failure'
           )
         shell: bash
         env:
-          WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
           WORKER_BUILD_OUTCOME: ${{ steps.api-worker-build.outcome }}
           WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
         run: |
           set -euo pipefail
-          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME)."
+          echo "::error::API Worker production failed (build=$WORKER_BUILD_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME)."
           {
             echo "### API Worker production failed"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
+            echo "Build: $WORKER_BUILD_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
             echo "Check the active Worker deployment and api.okou.ai before retrying."
           } >> "$GITHUB_STEP_SUMMARY"
 

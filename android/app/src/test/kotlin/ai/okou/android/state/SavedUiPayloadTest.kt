@@ -1,25 +1,8 @@
 package ai.okou.android.state
 
 import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewMode
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
-import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
-import ai.okou.android.chat.ComposerProjectNameInputLimit
-import ai.okou.android.chat.ConversationAnchor
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationFindTarget
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationLinkSource
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.FollowUpDraft
-import ai.okou.android.chat.ProjectCreationEditor
-import ai.okou.android.chat.ProjectNameLimit
-import ai.okou.android.chat.SearchMessageAnchor
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.*
 import android.os.Parcel
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column

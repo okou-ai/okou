@@ -2,50 +2,20 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.SuspendGate
-import ai.okou.android.TestChatBackend
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
-import ai.okou.android.chatEventWire
-import ai.okou.android.completeOnExit
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import ai.okou.android.testHistoryEvent
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture() {

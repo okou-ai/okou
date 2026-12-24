@@ -20,9 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -408,8 +406,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         listOf("Ready for review", "A paragraph.", "Another paragraph.").forEach {
             text(it).assertExists()
         }
-        tag("conversation_markdown_quote").assertExists()
-        tag("conversation_markdown_divider").assertExists()
+        assertExists(tag("conversation_markdown_quote"), tag("conversation_markdown_divider"))
         partialText("<script>literal</script>").assertExists()
         partialText("| Task |").assertDoesNotExist()
         val table = node(hasTableCopy).performScrollTo()
@@ -685,8 +682,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
 
     private fun expandMermaidSource() {
-        waitExists(diagramSource)
-        node(diagramSource).performScrollTo().performClick()
+        awaitMatch(diagramSource).performScrollTo().performClick()
         waitExists(openDiagramSource)
     }
 

@@ -21,9 +21,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -61,8 +59,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             desc("Back to artifacts").performClick()
             clickAfter(fixture.image.title)
             waitDesc("Image actions")
-            text("Preview only").assertDoesNotExist()
-            desc("Share image").assertDoesNotExist()
+            assertMissing(text("Preview only"), desc("Share image"))
             desc("Image actions").performClick()
             awaitText("Copy link")
             assertMissing("Open with", "Save image", "Share link")
@@ -83,8 +80,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             } else text(confirmation).assertDoesNotExist()
         }
         assertEquals(listOf(fixture.checklist.id, fixture.image.id), reads)
-        desc("Image actions").performClick()
-        text("Image details").performClick()
+        clickThrough(desc("Image actions"), text("Image details"))
         awaitText("Access")
         awaitText("Preview only")
         assertNull(shadowOf(compose.activity).nextStartedActivity)
@@ -121,8 +117,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals("previous", clipboardText(clipboard))
         compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
         openMenu("Copy link", awaitButton = true)
-        error.assertIsDisplayed()
-        confirmation.assertDoesNotExist()
+        assertDisplayedWithout(error, confirmation)
         assertEquals("previous", clipboardText(clipboard))
         advance(5_500)
         assertMissing(error, confirmation)
@@ -150,8 +145,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         compose.withKeyboardInput {
             releaseLatches(respond) {
                 openAccess(fixture)
-                val save = text("Save").assertIsNotEnabled()
-                val idleBounds = save.bounds()
+                val idleBounds = text("Save").assertIsNotEnabled().bounds()
                 val invited = text(INVITED)
                 val workspace = text(MEMBERS)
                 listOf(
@@ -483,8 +477,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(5_000) { reads.get() == 1 }
             compose.waitForIdle()
             fun assertConfirmedMenu(action: String) {
-                text(action).assertIsDisplayed()
-                assertMissing("Checking access…")
+                assertDisplayedWithout(text(action), text("Checking access…"))
             }
             // First menu open reuses the prefetched access without a duplicate read.
             desc("More actions").performClick()
@@ -569,7 +562,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun testClipboard() = compose.runOnIdle { compose.activity.clipboardManager() }
 
-    private fun clipboardText(clipboard: ClipboardManager) = compose.runOnIdle {
+    private fun clipboardText(clipboard: ClipboardManager) = onIdle {
         clipboard.primaryClip?.getItemAt(0)?.text?.toString()
     }
 

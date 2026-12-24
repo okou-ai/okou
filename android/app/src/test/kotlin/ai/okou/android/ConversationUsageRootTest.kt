@@ -17,9 +17,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -416,8 +414,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             // Conversation Undo Snackbar Dismiss restores focus to Chat actions.
             openArchivedFilter().performClick()
             awaitText("Native history reply")
-            desc("Chat actions").performClick()
-            clickThrough("Manage chat", "Unarchive chat")
+            clickThrough(desc("Chat actions"), text("Manage chat"), text("Unarchive chat"))
             val conversationFeedback = inTag("conversation_feedback")
             waitExists(hasText("Undo") and conversationFeedback and isEnabled())
             dismissByKeyboard(node(hasContentDescription("Dismiss") and conversationFeedback))

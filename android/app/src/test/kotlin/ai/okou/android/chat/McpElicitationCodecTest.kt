@@ -237,8 +237,7 @@ class McpElicitationCodecTest {
 
     @Test
     fun preservesExplicitFalseAndOmitsUnsetOptionalControls() {
-        val request = elicitationFixtureRequest(ElicitationFixtureFields)
-        val schema = request.payload.schema
+        val schema = elicitationFixtureRequest(ElicitationFixtureFields).payload.schema
         assertEquals(
             JsonObject(emptyMap()),
             validateElicitationDraft(schema, initialElicitationDraft(schema)).content,

@@ -2,29 +2,11 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConversationFindTarget
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.ConversationLinkSource
-import ai.okou.android.chat.MessageLinkAnchor
-import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.ConnectorDirectoryScope
-import ai.okou.android.state.ConnectorDirectoryState
-import ai.okou.android.state.ConversationLinkReturn
-import ai.okou.android.state.SearchRoute
+import ai.okou.android.state.*
 import ai.okou.android.state.SettingsDestination as Dest
-import ai.okou.android.state.WorkflowChatReturn
-import ai.okou.android.state.WorkflowDraftAction
-import ai.okou.android.state.WorkflowDraftReturn
-import ai.okou.android.state.WorkflowTab
-import ai.okou.android.state.WorkflowsMode
-import ai.okou.android.state.WorkflowsRoute
-import ai.okou.android.state.WorkspaceNavigation
-import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.state.inlineArtifactPageKey
 import org.junit.Assert.*
 import org.junit.Test
 

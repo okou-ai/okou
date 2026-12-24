@@ -1,22 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.RecoveryApiFixture
+import ai.okou.android.*
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
-import ai.okou.android.errorResponse
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonBody
-import ai.okou.android.jsonResponse
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
@@ -40,9 +27,7 @@ import kotlinx.coroutines.job
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 

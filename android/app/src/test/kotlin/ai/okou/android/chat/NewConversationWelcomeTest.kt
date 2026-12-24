@@ -1,31 +1,22 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.auth.NativeAccount
+import ai.okou.android.runWithManualClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -61,15 +52,8 @@ internal class NewConversationWelcomeTest {
     @Test
     fun reducedMotionShowsGreetingAtRestImmediately() {
         motion.scaleFactor = 0f
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    Box(Modifier.fillMaxWidth().background(Color.White).testTag("greeting-host")) {
-                        ConversationGreeting("Welcome back, Mia.", Modifier.fillMaxWidth())
-                    }
-                }
-            }
+        compose.runWithManualClock {
+            showGreeting { "Welcome back, Mia." }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
 
@@ -81,22 +65,13 @@ internal class NewConversationWelcomeTest {
                 "Expected visible greeting pixels immediately under reduced motion",
                 nonWhitePixelCount(capturePixels("greeting-host")) > 200,
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
     fun sharedEntranceStaggersWordsAndSettlesVisibly() {
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    Box(Modifier.fillMaxWidth().background(Color.White).testTag("greeting-host")) {
-                        ConversationGreeting("Hello brave new world", Modifier.fillMaxWidth())
-                    }
-                }
-            }
+        compose.runWithManualClock {
+            showGreeting { "Hello brave new world" }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             val start = capturePixels("greeting-host")
@@ -125,23 +100,14 @@ internal class NewConversationWelcomeTest {
                 1,
                 compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size,
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
     fun extendingTaglineMidEntranceSettlesAllWords() {
         var tagline by mutableStateOf("Welcome back.")
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    Box(Modifier.fillMaxWidth().background(Color.White).testTag("greeting-host")) {
-                        ConversationGreeting(tagline, Modifier.fillMaxWidth())
-                    }
-                }
-            }
+        compose.runWithManualClock {
+            showGreeting { tagline }
             compose.mainClock.advanceTimeBy(200L)
             compose.waitForIdle()
 
@@ -160,8 +126,12 @@ internal class NewConversationWelcomeTest {
                 "Expected extended tagline to finish settling cleanly",
                 nonWhitePixelCount(capturePixels("greeting-host")) > 200,
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun showGreeting(text: () -> String) = compose.setOkouContent {
+        Box(Modifier.fillMaxWidth().background(Color.White).testTag("greeting-host")) {
+            ConversationGreeting(text(), Modifier.fillMaxWidth())
         }
     }
 
@@ -177,8 +147,7 @@ internal class NewConversationWelcomeTest {
             greetings.sumOf { compose.onAllNodesWithText(it).fetchSemanticsNodes().size },
         )
 
-    private fun capturePixels(tag: String): PixelMap =
-        compose.onNodeWithTag(tag).captureToImage().toPixelMap()
+    private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
 
     private fun nonWhitePixelCount(pixels: PixelMap): Int {
         var count = 0

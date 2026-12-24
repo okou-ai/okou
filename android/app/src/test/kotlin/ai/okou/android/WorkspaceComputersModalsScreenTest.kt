@@ -1,51 +1,19 @@
 package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceChats
-import ai.okou.android.chat.ChatCacheStore
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.assertTextColor
-import ai.okou.android.chat.openChatCache
-import ai.okou.android.entry.AppEntryAction
-import ai.okou.android.entry.AppEntryInbox
-import ai.okou.android.entry.AppEntryRequest
-import ai.okou.android.entry.WorkspaceAppEntry
-import ai.okou.android.remotedevices.ActiveCloudChat
-import ai.okou.android.remotedevices.CloudComputersUsage
-import ai.okou.android.remotedevices.ComputerDetailHost
-import ai.okou.android.remotedevices.ComputersCatalogBody
-import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.remotedevices.RemoteDeviceHostPresence
-import ai.okou.android.remotedevices.RemoteDeviceItem
-import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
-import ai.okou.android.remotedevices.WorkspaceMemberSummary
-import ai.okou.android.remotedevices.activeCloudChatRowKey
-import ai.okou.android.remotedevices.computerRowKey
+import ai.okou.android.chat.*
+import ai.okou.android.entry.*
+import ai.okou.android.remotedevices.*
 import ai.okou.android.state.ComputersDirectoryScope
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
@@ -223,7 +191,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         text("System usage").assertDoesNotExist()
         text("New chat").performClick()
         text("Couldn’t open a new chat. Try again.").assertExists()
-        compose.runOnIdle {
+        onIdle {
             org.junit.Assert.assertEquals(device.id to device.displayName, selected)
         }
     }

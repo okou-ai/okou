@@ -6,9 +6,7 @@ import java.nio.IntBuffer
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,8 +57,7 @@ class WarmedNativeRuntimeLoaderTest {
     @Config(sdk = [28])
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun skipsJniConstantsWarmupBeforeApi35() {
-        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        bitmap.recycle()
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).recycle()
         assertFalse(WarmedNativeRuntimeLoader.isJniConstantsWarmed)
     }
 }

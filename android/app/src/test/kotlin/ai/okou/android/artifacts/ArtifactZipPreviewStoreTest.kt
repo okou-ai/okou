@@ -1,15 +1,9 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.OkouApplication
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentSqlite
 import ai.okou.android.chat.normalizeAttachmentFilename
-import ai.okou.android.jsonResponse
-import ai.okou.android.runChatApiTest
-import ai.okou.android.testImageContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean

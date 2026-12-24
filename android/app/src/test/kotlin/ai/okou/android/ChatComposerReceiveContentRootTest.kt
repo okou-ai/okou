@@ -1,24 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.AttachmentMetadataProvider
-import ai.okou.android.chat.ChatAttachmentPicker
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
-import ai.okou.android.chat.ChatComposerField
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ComposerInlineContent
-import ai.okou.android.chat.ComposerInlineMention
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ComposerTextController
-import ai.okou.android.chat.MentionToken
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.insertMention
-import ai.okou.android.chat.replaceSelection
-import ai.okou.android.chat.stubAttachmentService
+import ai.okou.android.chat.*
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
@@ -43,10 +26,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -59,14 +39,8 @@ import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -339,7 +313,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             compose.runOnIdle { editable = true }
             tag("message_input").assertIsDisplayed().performClick()
             val editorInfo = EditorInfo()
-            val connection = compose.runOnIdle {
+            val connection = onIdle {
                 focusedInputConnection(compose.activity, editorInfo)
             }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isNotEmpty())
@@ -431,7 +405,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             val input = tag("message_input").assertIsDisplayed()
             input.performClick()
             val editorInfo = EditorInfo()
-            val connection = compose.runOnIdle {
+            val connection = onIdle {
                 focusedInputConnection(compose.activity, editorInfo)
             }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isEmpty())
@@ -447,7 +421,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
                     ),
                 )
             }
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
             }
         }
@@ -486,7 +460,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
                 assertTrue(secondConnection.commitText("Draft B", 1))
                 mounted = false
             }
-            compose.runOnIdle {
+            onIdle {
                 assertEquals("Draft B", model.uiState.value.entry(secondTarget).text)
             }
         }

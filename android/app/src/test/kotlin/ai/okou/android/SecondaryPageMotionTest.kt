@@ -392,7 +392,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             advance(144)
             if (imeHeight != null) {
                 val height = with(compose.density) { imeHeight.roundToPx() }
-                compose.runOnIdle {
+                onIdle {
                     dispatchImeInsets(compose.activity.window.decorView, height)
                 }
                 advanceFrame()

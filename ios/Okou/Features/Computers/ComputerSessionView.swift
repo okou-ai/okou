@@ -320,6 +320,15 @@ struct ComputerSessionView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .overlay(alignment: .topLeading) {
+      if mode == .desktop, sessionState.canType, stream.hasVideo, let desktop = stream.desktop {
+        ComputerInputFeedback(desktop: desktop)
+          .allowsHitTesting(false)
+          .sensoryFeedback(.impact(weight: .light), trigger: desktop.dragging) { _, dragging in
+            trackpad && dragging
+          }
+      }
+    }
   }
 
   private var controlSymbol: String { sessionState.canType ? "lock" : "monitor" }

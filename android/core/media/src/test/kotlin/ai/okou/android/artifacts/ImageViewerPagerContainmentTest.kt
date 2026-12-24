@@ -1,9 +1,6 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.PagerSettlement
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.rememberPagerSettlement
+import ai.okou.android.*
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup

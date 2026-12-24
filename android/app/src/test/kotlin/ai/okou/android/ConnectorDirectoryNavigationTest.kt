@@ -130,8 +130,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         val back = PredictiveBackGesture(compose)
         back.assertSlides(permissionsScreen)
         back.commit()
-        assertDisplayed("Permissions")
-        permissionsScreen.assertDoesNotExist()
+        assertDisplayedWithout(text("Permissions"), permissionsScreen)
     }
 
     @Test

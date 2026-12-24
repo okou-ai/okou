@@ -67,11 +67,8 @@ open class ArtifactsTestApplication :
             .build()
     }
 
-    var mediaPlayerFactory: ((Context, Boolean) -> Player)? = null
-
     override fun createMediaPlayer(context: Context, video: Boolean): Player =
-        mediaPlayerFactory?.invoke(context, video)
-            ?: mediaCacheLazy.value.createPlayer(context, video)
+        mediaCacheLazy.value.createPlayer(context, video)
 
     private fun File.newReadFile(suffix: String): File {
         mkdirs()

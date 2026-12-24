@@ -1,32 +1,17 @@
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.PaneFeedback
-import ai.okou.android.SettingsRow
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.focus
-import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.withFixtureScope
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,11 +22,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
@@ -270,8 +251,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 initialCatalog.complete(Unit)
                 awaitState { options != null }
                 row.assertTextEquals("Default model", "GPT 5.6 Sol")
-                row.performClick()
-                tag("chat-model-list").performClick()
+                clickThrough(row, tag("chat-model-list"))
                 val gpt = selectable("GPT 5.6 Sol")
                 val claude = selectable("Claude Sonnet 5")
                 gpt.focus().assertIsFocused()
@@ -344,8 +324,8 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             advance(300)
             val loading = desc(str(SettingsR.string.settings_email_refreshing))
             val description = text(str(SettingsR.string.settings_email_scope))
-            val before = description.assertIsDisplayed().bounds()
-            val placeholder = loading.assertIsDisplayed().bounds()
+            val before = description.displayedBounds()
+            val placeholder = loading.displayedBounds()
             text(str(SettingsR.string.settings_email_receive)).assertDoesNotExist()
             compose.runOnIdle { read.complete(Unit) }
             val row = switch().assertIsDisplayed().assertIsOff().assertIsEnabled()
@@ -360,9 +340,8 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
     fun compactPanelUsesTheFullHeaderWidthAndAlignsTheDescriptionAndSwitch() =
         withEmailSubscriptionSheet(fontScale = 2f, completeRead = true) {
             val bar = tag("compact-panel-top-app-bar").bounds()
-            val description =
-                text(str(SettingsR.string.settings_email_scope)).assertIsDisplayed().bounds()
-            val toggle = switch().assertIsDisplayed().bounds()
+            val description = text(str(SettingsR.string.settings_email_scope)).displayedBounds()
+            val toggle = switch().displayedBounds()
             // The card spans the panel's 16dp content edge; the scope is the section note under
             // it, inset 16dp from the card's edge as a SwiftUI Form insets section text.
             assertEquals(bar.left + 16.dp, toggle.left)
@@ -604,7 +583,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             effort.assertTextContains("Medium")
             chooseValue("chat-model-effort", "High")
             effort.assertTextContains("High")
-            compose.runOnIdle {
+            onIdle {
                 assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList())
             }
             compose.runOnIdle { selectedId.value = other.id }
@@ -628,8 +607,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
     private fun chooseValue(row: String, option: String) {
         tag(row).performClick()
         val item = hasText(option) and hasAnyAncestor(isPopup())
-        waitAny(item, 5_000)
-        node(item).performClick()
+        awaitAnyMatch(item, 5_000).performClick()
         waitGone(item, 5_000)
     }
 }
