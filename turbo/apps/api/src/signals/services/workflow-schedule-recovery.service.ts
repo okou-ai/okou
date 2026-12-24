@@ -6,24 +6,27 @@ import {
 import { command } from "ccstate";
 import { and, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import { canonicalChatEventError } from "./canonical-chat-event-read.service";
 import { advanceRecurringWorkflowSchedule$ } from "./workflow-automation-run-callback.service";
+import { observedWorkflowAutomationCondition } from "./workflow-automation-snapshot";
 
 /**
  * The unique replacement of the queued input is either a recall, a rejection,
  * or a Run claim. A claim needs its own terminal event before it can advance.
  * The poller can repeat this read after any interrupted callback or recall.
  */
-export const reconcileRecurringSchedules$ = command(
+export const reconcilePendingSchedules$ = command(
   async (
     { set },
     queueEventId: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
     const terminal = alias(chatEvents, "schedule_terminal");
-    const rows = await set(writeDb$)
+    const db = set(writeDb$);
+    const rows = await db
       .select({
         automation: workflowAutomationColumns(),
         replacement: chatEvents.eventType,
@@ -50,7 +53,13 @@ export const reconcileRecurringSchedules$ = command(
         and(
           eq(workflowAutomations.enabled, true),
           eq(workflowAutomations.kind, "schedule"),
-          inArray(workflowAutomations.scheduleType, ["cron", "loop"]),
+          or(
+            inArray(workflowAutomations.scheduleType, ["cron", "loop"]),
+            and(
+              eq(workflowAutomations.scheduleType, "once"),
+              eq(chatEvents.eventType, "control.revoke"),
+            ),
+          ),
           isNull(workflowAutomations.officialBlueprintKey),
           isNull(workflowAutomations.nextRunAt),
           queueEventId === null
@@ -69,6 +78,19 @@ export const reconcileRecurringSchedules$ = command(
       .limit(200);
     signal.throwIfAborted();
     for (const row of rows) {
+      if (row.automation.scheduleType === "once") {
+        // A skipped one-time occurrence has no successor. A later edit wins.
+        await db
+          .update(workflowAutomations)
+          .set({
+            enabled: false,
+            pendingScheduleEventId: null,
+            updatedAt: nowDate(),
+          })
+          .where(observedWorkflowAutomationCondition(row.automation));
+        signal.throwIfAborted();
+        continue;
+      }
       const skipped =
         row.replacement === "control.revoke" ||
         row.terminal === "run.cancelled" ||

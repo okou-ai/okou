@@ -3411,27 +3411,31 @@ function scheduleChanged(): AutomationActionFailure {
   };
 }
 
-// Recomputing a published time can skip a due cron or shorten a loop's
-// post-completion interval. An in-flight occurrence still uses the edit path.
-function shouldPreserveNextRun(
+// An unchanged schedule must retain its queued or running occurrence,
+// including ownership of the next time and the failure count.
+function sameSchedule(
   row: AutomationRow,
   schedule: WorkflowSchedule,
+  now: Date,
 ): boolean {
-  if (
-    !row.enabled ||
-    row.nextRunAt === null ||
-    row.pendingScheduleEventId !== null ||
-    row.scheduleType !== schedule.type
-  ) {
+  if (row.scheduleType !== schedule.type) {
     return false;
   }
   if (schedule.type === "loop") {
     return row.intervalSeconds === schedule.intervalSeconds;
   }
+  if (row.timezone !== schedule.timezone) {
+    return false;
+  }
+  if (schedule.type === "cron") {
+    return row.cronExpression === schedule.cronExpression;
+  }
+  // An expired time still goes through the normal validation error.
+  const atTime = parseScheduledAtTime(schedule.atTime, schedule.timezone);
   return (
-    schedule.type === "cron" &&
-    row.cronExpression === schedule.cronExpression &&
-    row.timezone === schedule.timezone
+    atTime.ok &&
+    atTime.date > now &&
+    row.atTime?.getTime() === atTime.date.getTime()
   );
 }
 
@@ -3474,13 +3478,13 @@ export const updateWorkflowAutomation$ = command(
         message: "schedule is required for schedule automations",
       };
     }
-    if (shouldPreserveNextRun(automation, args.schedule)) {
+    const now = nowDate();
+    if (sameSchedule(automation, args.schedule, now)) {
       return {
         kind: "unchanged",
         summary: await set(rowToSummary$, automation, owned, signal),
       };
     }
-    const now = nowDate();
     const scheduleError = validateSchedule(args.schedule, now);
     if (scheduleError) {
       return { kind: "bad-request", message: scheduleError };
@@ -3492,18 +3496,20 @@ export const updateWorkflowAutomation$ = command(
       now,
       automation.lastRunAt,
     );
-    const target =
-      automation.scheduleType === "once" || cols.scheduleType === "once"
-        ? await set(scheduleEditTarget$, owned, signal)
-        : undefined;
+    const pending = await set(scheduleEditTarget$, owned, signal);
     signal.throwIfAborted();
-    if (target === "claimed") {
+    if (
+      pending === "claimed" &&
+      (automation.scheduleType === "once" || cols.scheduleType === "once")
+    ) {
       return {
         kind: "conflict",
         message:
           "The scheduled run has already started. Retry after it finishes.",
       };
     }
+    // A running recurrence can finish. Its callback cannot advance this edit.
+    const target = pending === "claimed" ? undefined : pending;
     const edit = writeDb
       .update(workflowAutomations)
       .set({
@@ -4333,13 +4339,26 @@ const prepareAutomationToggle$ = command(
         message: "Manage this built-in task in the Proactive settings.",
       };
     }
-    if (
-      isUserSchedule(owned.automation) &&
-      owned.automation.enabled === enabled
-    ) {
+    const { automation } = owned;
+    if (!isUserSchedule(automation)) {
+      return owned;
+    }
+    if (automation.enabled === enabled) {
       return {
         kind: "ok",
-        summary: await set(rowToSummary$, owned.automation, owned, signal),
+        summary: await set(rowToSummary$, automation, owned, signal),
+      };
+    }
+    if (
+      enabled &&
+      automation.scheduleType === "once" &&
+      automation.atTime !== null &&
+      automation.atTime <= nowDate()
+    ) {
+      return {
+        kind: "conflict",
+        message:
+          "This one-time schedule has passed. Set a future time before enabling it.",
       };
     }
     return owned;

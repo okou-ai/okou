@@ -222,7 +222,7 @@ async function workflowOwner() {
 }
 
 test(
-  "official-workflows-005 keeps the edited cron recurrence after the in-flight automation finishes",
+  "official-workflows-005 keeps the edited cron occurrence even when a manual run finishes after it is due",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     timeAt(0);
@@ -245,7 +245,7 @@ test(
     await expect(schedule.read()).resolves.toMatchObject({
       enabled: true,
       schedule: configured,
-      nextRunAt: "2030-01-01T00:20:00.000Z",
+      nextRunAt: "2030-01-01T00:15:00.000Z",
     });
   },
 );
