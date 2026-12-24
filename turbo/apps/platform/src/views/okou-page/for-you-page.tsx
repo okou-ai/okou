@@ -435,9 +435,12 @@ function ForYouHeader({
   );
 }
 
+type SuggestionSession = NonNullable<
+  ReturnType<typeof suggestionSession$.read>
+>;
+
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.deck.suggestions[].unavailable$
-function useForYouDeck() {
-  const session = useGet(suggestionSession$);
+function useForYouDeck(session: SuggestionSession) {
   const page = useGet(session.page$);
   const preview = useLastResolved(forYouPreview$);
   const list = useLastLoadable(forYouList$);
@@ -459,8 +462,13 @@ function useForYouDeck() {
 }
 
 export function ForYouPage() {
+  const session = useGet(suggestionSession$);
+  return session ? <ForYouContent session={session} /> : null;
+}
+
+function ForYouContent({ session }: { readonly session: SuggestionSession }) {
   const { t } = useTranslation();
-  const { deck, failed } = useForYouDeck();
+  const { deck, failed } = useForYouDeck(session);
   const remaining = deck.remainingIds;
   const handled = deck.settled.length;
   const total =

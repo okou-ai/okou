@@ -10,7 +10,7 @@ import type {
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedIdentity$ } from "../auth.ts";
 import { subscribeBuiltinConnectorChanges$ } from "../external/connectors.ts";
-import { pageSignal$, pageVersion$ } from "../page-signal.ts";
+import { pageSignal$ } from "../page-signal.ts";
 import { accept } from "../../lib/accept.ts";
 import { resetSignal } from "../utils.ts";
 import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
@@ -41,7 +41,7 @@ const PENDING_QUEST_KEYS: ReadonlySet<GetStartedQuestKey> = new Set([
 ]);
 
 const reloadVersion$ = state(0);
-const menuVersion$ = state<{ page: number; reload: number } | null>(null);
+const menuVersion$ = state<{ reload: number } | null>(null);
 export const getStartedProgress$ = computed(async (get) => {
   get(reloadVersion$);
   await get(authenticatedIdentity$);
@@ -117,9 +117,7 @@ const campaignStatus$ = computed(
 export const hasCurrentGetStartedPanel$ = computed((get) => {
   const menu = get(menuVersion$);
   return (
-    (menu !== null &&
-      menu.page === get(pageVersion$) &&
-      menu.reload === get(reloadVersion$)) ||
+    (menu !== null && menu.reload === get(reloadVersion$)) ||
     get(getStartedMenuOpen$)
   );
 });
@@ -143,18 +141,18 @@ const reloadGetStarted$ = command(({ set }) => {
     return value + 1;
   });
 });
-const menuOpenPageVersion$ = state<number | null>(null);
+const menuOpen$ = state(false);
 const resetCheckinFeedback$ = resetSignal();
 export const getStartedMenuOpen$ = computed((get) => {
-  return get(menuOpenPageVersion$) === get(pageVersion$);
+  return get(menuOpen$);
 });
 export const setGetStartedMenuOpen$ = command(({ get, set }, open: boolean) => {
   // An old check-in must not interrupt a menu the user dismissed or reopened.
   set(resetCheckinFeedback$);
-  set(menuOpenPageVersion$, open ? get(pageVersion$) : null);
+  set(menuOpen$, open);
   if (open) {
     set(reloadSlackOrg$);
-    set(menuVersion$, { page: get(pageVersion$), reload: get(reloadVersion$) });
+    set(menuVersion$, { reload: get(reloadVersion$) });
   }
 });
 
@@ -303,17 +301,16 @@ export const inviteFromQuest$ = command(
 
 const checkinConfirmationState$ = state<{
   readonly receipt: GetStartedClaim | DailyCheckinStatus;
-  readonly pageVersion: number;
   readonly open: boolean;
 } | null>(null);
 export const checkinConfirmation$ = computed((get) => {
-  const confirmation = get(checkinConfirmationState$);
-  return (
-    confirmation && {
-      receipt: confirmation.receipt,
-      open: confirmation.open && confirmation.pageVersion === get(pageVersion$),
-    }
-  );
+  return get(checkinConfirmationState$);
+});
+export const resetGetStartedMenu$ = command(({ set }) => {
+  set(resetCheckinFeedback$);
+  set(menuOpen$, false);
+  set(menuVersion$, null);
+  set(checkinConfirmationState$, null);
 });
 export const closeCheckinConfirmation$ = command(({ get, set }) => {
   const confirmation = get(checkinConfirmationState$);
@@ -351,7 +348,6 @@ const claimGetStartedCheckin$ = command(
         set(setGetStartedMenuOpen$, false);
         set(checkinConfirmationState$, {
           receipt: result.body.checkin,
-          pageVersion: get(pageVersion$),
           open: true,
         });
       }
@@ -362,7 +358,6 @@ const claimGetStartedCheckin$ = command(
       set(setGetStartedMenuOpen$, false);
       set(checkinConfirmationState$, {
         receipt: result.body,
-        pageVersion: get(pageVersion$),
         open: true,
       });
     }

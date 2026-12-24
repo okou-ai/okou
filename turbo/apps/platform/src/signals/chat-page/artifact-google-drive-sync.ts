@@ -11,8 +11,8 @@ import type { artifactGoogleDriveContract as SourceArtifactGoogleDriveContract }
 import type { ChatThreadArtifactGoogleDriveRecovery } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { i18n } from "../../i18n/index.ts";
+import { onAttachmentReleased$ } from "../attachment-lifetime.ts";
 import { apiClient$ } from "../api-client.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import type { infer as zInfer } from "zod";
 
 type GoogleDriveUploadedFile = zInfer<
@@ -154,24 +154,44 @@ function driveOperationKey(target: { threadId: string; artifactId: string }) {
   return `${target.threadId}:${target.artifactId}`;
 }
 
-function withDriveOperation(
-  operations: GoogleDriveArtifactOperations,
-  key: string,
-  operation: GoogleDriveArtifactOperation,
-): GoogleDriveArtifactOperations {
-  const accounts = new Map(operations.get(key));
-  accounts.set(operation.connectionId, operation);
-  return new Map(operations).set(key, accounts);
-}
+const operations$ = state<GoogleDriveArtifactOperations>(new Map());
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-const pageGoogleDriveOperations$ = computed((get) => {
-  get(pageVersion$);
-  return state<GoogleDriveArtifactOperations>(new Map());
-});
+const recordDriveOperation$ = command(
+  (
+    { get, set },
+    key: string,
+    operation: GoogleDriveArtifactOperation,
+    signal: AbortSignal,
+  ) => {
+    const operations = get(operations$);
+    const accounts = new Map(operations.get(key));
+    accounts.set(operation.connectionId, operation);
+    set(operations$, new Map(operations).set(key, accounts));
+    set(
+      onAttachmentReleased$,
+      () => {
+        const current = get(operations$);
+        const account = current.get(key);
+        if (account?.get(operation.connectionId) !== operation) {
+          return;
+        }
+        const remaining = new Map(account);
+        remaining.delete(operation.connectionId);
+        const next = new Map(current);
+        if (remaining.size) {
+          next.set(key, remaining);
+        } else {
+          next.delete(key);
+        }
+        set(operations$, next);
+      },
+      signal,
+    );
+  },
+);
 
 export const googleDriveArtifactOperation$ = computed((get) => {
-  const operations = get(get(pageGoogleDriveOperations$));
+  const operations = get(operations$);
   return (target: {
     readonly threadId: string;
     readonly artifactId: string;
@@ -208,9 +228,6 @@ export const syncArtifactAndRefresh$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    // Capture this page's state before any await; old work cannot write into
-    // a replacement page's graph even if its completion races navigation.
-    const operations$ = get(pageGoogleDriveOperations$);
     const key = driveOperationKey(params);
     const scopeAtStart = get(operations$)
       .get(key)
@@ -228,14 +245,16 @@ export const syncArtifactAndRefresh$ = command(
       // This lookup failed before any file upload. Offer exact-account OAuth
       // only on the user's next action; never replay this request here.
       set(
-        operations$,
-        withDriveOperation(operations, key, {
+        recordDriveOperation$,
+        key,
+        {
           connectionId,
           recoveryAtStart: params.recoveryAtStart,
           ready: false,
           recovery: result.recovery,
           googleImport: account?.googleImport,
-        }),
+        },
+        signal,
       );
       await accept(Promise.resolve(result.response), [200], signal, {
         expectedErrors: { 403: ["GOOGLE_DRIVE_SCOPE_REQUIRED"] },
@@ -249,8 +268,9 @@ export const syncArtifactAndRefresh$ = command(
       const needsReconnect =
         pendingScope !== undefined && pendingScope !== scopeAtStart;
       set(
-        operations$,
-        withDriveOperation(operations, key, {
+        recordDriveOperation$,
+        key,
+        {
           connectionId,
           recoveryAtStart: needsReconnect
             ? account?.recoveryAtStart
@@ -261,13 +281,11 @@ export const syncArtifactAndRefresh$ = command(
             result.kind === "uploaded" && params.mode === "google"
               ? result.file
               : account?.googleImport,
-        }),
+        },
+        signal,
       );
     } else if (account) {
-      set(
-        operations$,
-        withDriveOperation(operations, key, { ...account, ready: false }),
-      );
+      set(recordDriveOperation$, key, { ...account, ready: false }, signal);
     }
   },
 );
@@ -284,7 +302,6 @@ export const finishArtifactDriveReconnect$ = command(
     signal: AbortSignal,
   ): void => {
     signal.throwIfAborted();
-    const operations$ = get(pageGoogleDriveOperations$);
     const operations = get(operations$);
     const key = driveOperationKey(params);
     const account = operations.get(key)?.get(params.connectionId);
@@ -292,13 +309,15 @@ export const finishArtifactDriveReconnect$ = command(
       return;
     }
     set(
-      operations$,
-      withDriveOperation(operations, key, {
+      recordDriveOperation$,
+      key,
+      {
         connectionId: params.connectionId,
         ready: true,
         recoveryAtStart: account.recoveryAtStart,
         googleImport: account.googleImport,
-      }),
+      },
+      signal,
     );
   },
 );

@@ -1,8 +1,7 @@
 import { panelSearchParams$, updatePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
-import { pageVersion$ } from "../page-signal.ts";
 
-const capacityDialogPage$ = state<number | null>(null);
+const capacityDialogOpen$ = state(false);
 
 export const CONCURRENCY_QUANTITY_MIN = 1;
 export const CONCURRENCY_QUANTITY_MAX = 1000;
@@ -16,7 +15,7 @@ export const queuePanelOpen$ = computed((get) => {
 });
 
 export const computerCapacityDialogOpen$ = computed((get) => {
-  return get(capacityDialogPage$) === get(pageVersion$);
+  return get(capacityDialogOpen$);
 });
 
 export const concurrencyQuantity$ = computed((get) => {
@@ -46,13 +45,16 @@ export const setConcurrencyQuantity$ = command(
 export const resetQueueQuantity$ = command(({ set }) => {
   set(internalConcurrencyQuantity$, CONCURRENCY_QUANTITY_MIN);
 });
-export const openComputerCapacityDialog$ = command(({ get, set }) => {
+export const openComputerCapacityDialog$ = command(({ set }) => {
   set(resetQueueQuantity$);
-  set(capacityDialogPage$, get(pageVersion$));
+  set(capacityDialogOpen$, true);
+});
+export const closeComputerCapacityDialog$ = command(({ set }) => {
+  set(capacityDialogOpen$, false);
 });
 
 export const closeQueuePanel$ = command(({ get, set }) => {
-  set(capacityDialogPage$, null);
+  set(closeComputerCapacityDialog$);
   if (get(queuePanelOpen$)) {
     set(updatePanelParams$, new URLSearchParams());
   }

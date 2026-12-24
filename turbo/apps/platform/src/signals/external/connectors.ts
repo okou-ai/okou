@@ -14,7 +14,6 @@ import {
 } from "../okou-page/connector-overview.ts";
 import { builtinConnectorAccountProjectionVersion$ } from "../okou-page/connector-account-projection.ts";
 import { setAblyInvalidationLoop$ } from "../realtime.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { apiClient$ } from "../api-client";
 import { debounceCommand, detach, Reason, resetSignal } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
@@ -178,14 +177,10 @@ export const CONNECTOR_CATALOG_SEARCH_DEBOUNCE_MS = 200;
 export function createDebouncedConnectorKeyword() {
   // A canceled search belongs to its page. Replacing a keystroke must not
   // briefly expose the previous URL keyword as an immediate lookup.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-  const pagePending$ = computed((get) => {
-    get(pageVersion$);
-    return state<{
-      readonly keyword: string;
-      readonly promise: Promise<string>;
-    } | null>(null);
-  });
+  const pendingKeyword$ = state<{
+    readonly keyword: string;
+    readonly promise: Promise<string>;
+  } | null>(null);
   const reset$ = resetSignal();
   const resolveKeyword$ = command(
     (_context, keyword: string, signal: AbortSignal) => {
@@ -204,13 +199,22 @@ export function createDebouncedConnectorKeyword() {
       const debounceSignal = set(reset$, signal);
       const promise = set(schedule$, keyword, debounceSignal);
       detach(promise, Reason.DomCallback);
-      set(get(pagePending$), { keyword, promise });
+      set(pendingKeyword$, { keyword, promise });
+      debounceSignal.addEventListener(
+        "abort",
+        () => {
+          if (signal.aborted && get(pendingKeyword$)?.promise === promise) {
+            set(pendingKeyword$, null);
+          }
+        },
+        { once: true },
+      );
     },
   );
 
-  const cancel$ = command(({ get, set }) => {
+  const cancel$ = command(({ set }) => {
     set(reset$);
-    set(get(pagePending$), null);
+    set(pendingKeyword$, null);
   });
 
   const debouncedFor = (
@@ -218,7 +222,7 @@ export function createDebouncedConnectorKeyword() {
   ): Computed<Promise<string>> => {
     return computed((get) => {
       const current = get(source$);
-      const pending = get(get(pagePending$));
+      const pending = get(pendingKeyword$);
       if (pending !== null && pending.keyword === current) {
         return pending.promise;
       }

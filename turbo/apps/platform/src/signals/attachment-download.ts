@@ -29,7 +29,7 @@ import { openSettingsBillingPlansDialog$ } from "./okou-page/settings/settings-d
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
 import { logger } from "./log.ts";
 import { settle } from "./utils.ts";
-import { pageSignal$, pageVersion$ } from "./page-signal.ts";
+import { pageSignal$ } from "./page-signal.ts";
 
 const log = logger("okou-attachment-download");
 
@@ -39,12 +39,8 @@ type AttachmentDownload = {
   readonly onProgress?: DownloadProgress;
 };
 
-// Transfer measurements belong to the page and are released when each read ends.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-const transferProgressState$ = computed((get) => {
-  get(pageVersion$);
-  return state<ReadonlyMap<State<number | null>, string>>(new Map());
-});
+// Each transfer removes its own measurement when its read ends.
+const transfers$ = state<ReadonlyMap<State<number | null>, string>>(new Map());
 
 export const idleAttachmentProgress$ = computed((): number | null => {
   return null;
@@ -54,7 +50,7 @@ export const idleAttachmentProgress$ = computed((): number | null => {
 // measurements independently, even for overlapping reads of the same URL.
 // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Map>
 export const attachmentDownloadProgress$ = computed((get) => {
-  const transfers = get(get(transferProgressState$));
+  const transfers = get(transfers$);
   return new Map(
     // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return[]
     Array.from(transfers, ([percent$, url]) => {
@@ -472,7 +468,6 @@ export const downloadAttachmentContent$ = command(
     audience: "app" | "public",
     signal: AbortSignal,
   ) => {
-    const progress$ = get(transferProgressState$);
     const percent$ = state<number | null>(null);
     return await set(
       performAttachmentDownload$,
@@ -481,9 +476,9 @@ export const downloadAttachmentContent$ = command(
         onProgress: (percent) => {
           signal.throwIfAborted();
           set(percent$, percent);
-          const transfers = get(progress$);
+          const transfers = get(transfers$);
           if (!transfers.has(percent$)) {
-            set(progress$, new Map(transfers).set(percent$, attachment.url));
+            set(transfers$, new Map(transfers).set(percent$, attachment.url));
           }
         },
       },
@@ -491,7 +486,7 @@ export const downloadAttachmentContent$ = command(
       signal,
     ).finally(() => {
       // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<ReadonlyMap>
-      set(progress$, (current) => {
+      set(transfers$, (current) => {
         if (!current.has(percent$)) {
           return current;
         }

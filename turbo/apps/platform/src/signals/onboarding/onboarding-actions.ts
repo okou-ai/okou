@@ -20,6 +20,7 @@ import {
   promptModelSelectionFromParam,
   resolvePromptGenerationTemplate$,
 } from "../prompt-page/prompt-page-setup.ts";
+import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
 import { buildDraftPersistencePayload } from "../okou-page/draft-persistence.ts";
 import {
@@ -53,7 +54,6 @@ import {
   onboardingDraft$,
   onboardingPromptOutputs$,
   onboardingPromptTooLong$,
-  onboardingRequestDraft$,
   type OnboardingFile,
 } from "./onboarding-state.ts";
 import {
@@ -221,8 +221,7 @@ const restoreOnboardingRequestDraft$ = command(
         return "id" in file;
       }),
     );
-    const draft = get(onboardingRequestDraft$);
-    set(draft.clear$);
+    const draft = createDraftSignals();
     await set(draft.restoreAttachments$, attachments, signal);
     checkOwner();
     if (get(draft.attachments$).length !== files.length) {

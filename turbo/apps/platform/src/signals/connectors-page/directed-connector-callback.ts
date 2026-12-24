@@ -5,7 +5,6 @@ import {
   type ChatActionCallback,
   type ChatActionCallbackIds,
 } from "../chat-page/action-callback.ts";
-import { pageVersion$ } from "../page-signal.ts";
 
 interface CallbackAttempt {
   readonly callback: ChatActionCallback;
@@ -13,10 +12,10 @@ interface CallbackAttempt {
   readonly completed: boolean;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-const pageCallbackAttempt$ = computed((get) => {
-  get(pageVersion$);
-  return state<CallbackAttempt | null>(null);
+const attempt$ = state<CallbackAttempt | null>(null);
+
+export const clearDirectedConnectorCallback$ = command(({ set }) => {
+  set(attempt$, null);
 });
 
 function matchesCallback(
@@ -35,7 +34,7 @@ export const pendingDirectedConnectorCallback$ = computed((get) => {
   if (!callback.threadId || !callback.callbackPrompt?.trim()) {
     return false;
   }
-  const attempt = get(get(pageCallbackAttempt$));
+  const attempt = get(attempt$);
   return !matchesCallback(attempt, callback) || !attempt.completed;
 });
 
@@ -45,7 +44,7 @@ export const completeDirectedConnectorAction$ = command(
     if (!callback.callbackPrompt || !callback.threadId) {
       return;
     }
-    const attempt$ = get(pageCallbackAttempt$);
+    signal.throwIfAborted();
     const previous = get(attempt$);
     const attempt = matchesCallback(previous, callback)
       ? previous

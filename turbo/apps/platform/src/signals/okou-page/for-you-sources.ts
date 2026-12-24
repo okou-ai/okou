@@ -1,4 +1,3 @@
-import { pageVersion$ } from "../page-signal.ts";
 import type { SuggestionImpression } from "../../lib/posthog.ts";
 import { command, computed, state, type Command } from "ccstate";
 import { feedContract } from "@okouai/api-contracts/client/feed";
@@ -43,11 +42,20 @@ export const forYouSummary$ = computed(async (get) => {
 
 // Capture one summary request per visit or delivery. Reading a card can
 // change the sidebar badge without changing this snapshot.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
+type Summary = ReturnType<typeof forYouSummary$.read>;
+const snapshot$ = state<{ owner: string | null; summary: Summary } | null>(
+  null,
+);
 export const forYouPageSummary$ = computed((get) => {
-  get(pageVersion$);
-  get(authenticatedSessionKey$);
-  return state<ReturnType<typeof forYouSummary$.read> | undefined>(undefined);
+  const snapshot = get(snapshot$);
+  return snapshot?.owner === get(authenticatedSessionKey$)
+    ? snapshot.summary
+    : undefined;
+});
+export const captureForYouSummary$ = command(({ get, set }) => {
+  const summary = get(forYouSummary$);
+  set(snapshot$, { owner: get(authenticatedSessionKey$), summary });
+  return { summary };
 });
 
 // Marking a card read only changes the badge. Deliveries change the deck.
@@ -68,9 +76,8 @@ export const reloadForYouSources$ = command(({ get, set }) => {
   set(state.summaryVersion$, (version) => {
     return version + 1;
   });
-  const snapshot$ = get(forYouPageSummary$);
-  if (get(snapshot$)) {
-    set(snapshot$, get(forYouSummary$));
+  if (get(forYouPageSummary$)) {
+    set(captureForYouSummary$);
   }
 });
 
@@ -112,10 +119,18 @@ export const updateForYouSource$ = command(
 );
 
 // The page can replace its feed entry while the same logical card stays active.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
+const impression$ = state<SuggestionImpression | null>(null);
 export const activeSuggestionImpression$ = computed((get) => {
-  get(pageVersion$);
-  return state<SuggestionImpression | null>(null);
+  return get(impression$);
+});
+export const setActiveSuggestionImpression$ = command(
+  ({ set }, impression: SuggestionImpression | null) => {
+    set(impression$, impression);
+  },
+);
+export const clearForYouVisit$ = command(({ set }) => {
+  set(snapshot$, null);
+  set(impression$, null);
 });
 
 export function createForYouReadRef(
@@ -129,7 +144,7 @@ export function createForYouReadRef(
         if (show$) {
           set(show$);
         } else {
-          set(get(activeSuggestionImpression$), null);
+          set(impression$, null);
         }
         if (document.hidden) {
           const visible = createDeferredPromise<void>(signal);

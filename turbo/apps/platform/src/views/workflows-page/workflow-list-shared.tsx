@@ -462,6 +462,7 @@ export function WorkflowTooltip({
   const profile =
     scope.state === "hasData" &&
     result.state === "hasData" &&
+    result.data.owner === viewSignal &&
     result.data.scopeKey === scope.data &&
     result.data.workflowId === workflow.id
       ? result.data.profile

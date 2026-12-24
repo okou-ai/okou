@@ -1,21 +1,15 @@
 import { command, computed, state } from "ccstate";
-import { pageVersion$ } from "./page-signal.ts";
 
-// Confirmed renames belong to the current page, so all open preview surfaces
-// update together without retaining a cross-page URL cache.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-const changesState$ = computed((get) => {
-  get(pageVersion$);
-  return state<Readonly<Record<string, string>>>({});
-});
+import { onAttachmentReleased$ } from "./attachment-lifetime.ts";
+
+type UrlChanges = Readonly<Record<string, string>>;
+const NO_CHANGES: UrlChanges = Object.freeze({});
+const changes$ = state<UrlChanges>(NO_CHANGES);
 export const hostedSiteUrlChanges$ = computed((get) => {
-  return get(get(changesState$));
+  return get(changes$);
 });
 
-export function currentHostedSiteUrl(
-  url: string,
-  changes: Readonly<Record<string, string>>,
-): string {
+export function currentHostedSiteUrl(url: string, changes: UrlChanges): string {
   const parsed = new URL(url, location.origin);
   const target = changes[parsed.origin];
   if (!target) {
@@ -29,17 +23,27 @@ export function currentHostedSiteUrl(
 }
 
 export const recordHostedSiteUrlChange$ = command(
-  ({ get, set }, previousUrl: string, nextUrl: string) => {
+  ({ get, set }, previousUrl: string, nextUrl: string, signal: AbortSignal) => {
     const previous = new URL(previousUrl).origin;
     const next = new URL(nextUrl).origin;
     const changes = get(hostedSiteUrlChanges$);
-    set(get(changesState$), {
+    const updated = {
       ...Object.fromEntries(
         Object.entries(changes).map(([source, target]) => {
           return [source, target === previous ? next : target];
         }),
       ),
       [previous]: next,
-    });
+    };
+    set(changes$, updated);
+    set(
+      onAttachmentReleased$,
+      () => {
+        if (get(changes$) === updated) {
+          set(changes$, NO_CHANGES);
+        }
+      },
+      signal,
+    );
   },
 );
