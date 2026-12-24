@@ -546,14 +546,17 @@ single floating line, and colour is a small accent for status only.
 
 ### Content
 
-Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, quotes, rules, and tables through public style hooks. Fenced code is `OkouCodeBlockStyle` (web `.wmde-markdown pre`): a `state-hover` fill with a hairline and an 8 pt corner, a 32 pt header with only the language (caption medium, muted) and a copy glyph that turns into a check, 85 % Geist Mono at the web's 1.45 line height with 12 pt padding, scrolling sideways. Table header and zebra rows use the neutral `state-selected` / `state-hover` layers. Inline code follows the web chip (85 % Geist Mono, `gray-200`, 0.2 em × 0.4 em padding, 4 pt corner). Textual's inline style sets only font and colours, so `withInlineCodeChips()` turns a short span (at most 40 characters, not inside a link) into an `OkouInlineCodeChip` attachment: its placeholder reserves only the body line's ascent and the chip hangs into the descent, because SwiftUI adds a lowered placeholder's offset to the line height. Longer spans stay styled text so they can wrap, VoiceOver gets plain text (an attachment would read as an image), and a selection copies the code. Code syntax highlighting retains the renderer-owned language token palette; it is content coloring rather than a UI action/status palette.
+Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, quotes, rules, and tables through public style hooks. Fenced code is `OkouCodeBlockStyle` (web `.wmde-markdown pre`): a `state-hover` fill with a hairline and an 8 pt corner, a 32 pt header with only the language (caption medium, muted) and a copy glyph that turns into a check, 85 % Geist Mono at the web's 1.45 line height with 12 pt padding, scrolling sideways. Table header and zebra rows use the neutral `state-selected` / `state-hover` layers. Lifted tables fit within the available transcript width whenever column minimums (readable floor, widest unbreakable non-CJK word, and inline code chips) fit, scrolling sideways only when those minimums exceed the container width. Inline code follows the web chip (85 % Geist Mono, `gray-200`, 0.2 em × 0.4 em padding, 4 pt corner). Textual's inline style sets only font and colours, so `withInlineCodeChips()` turns a short span (at most 40 characters, not inside a link) into an `OkouInlineCodeChip` attachment: its placeholder reserves only the body line's ascent and the chip hangs into the descent, because SwiftUI adds a lowered placeholder's offset to the line height. Longer spans stay styled text so they can wrap, VoiceOver gets plain text (an attachment would read as an image), and a selection copies the code. Code syntax highlighting retains the renderer-owned language token palette; it is content coloring rather than a UI action/status palette.
 
 - **Cards in the transcript** use `ChatCardSurface` (`OkouSurfaceStyle`, chat radius) and
   open with `ChatCardHeader`, as the web's `AssistantErrorCard`: a 16 pt glyph in
   `muted-foreground` on the title's first line (no tile behind it), the title in callout medium,
   every detail line in subheadline `muted-foreground`. Callers never restyle the details, so a
   card uses at most three sizes. A paused run uses the same surface and single-line header
-  (`circle-pause`, "Run paused — resume anytime.").
+  (`circle-pause`, "Run paused — resume anytime."). Assistant reply prose, actions, and finish
+  dividers sit 6 pt inside the 20 pt transcript margin; framed surfaces (tables, top-level fenced
+  code blocks, diagrams, HTML previews, media galleries, and inline or deliverable cards) align
+  symmetrically to the 20 pt margin on both edges.
 - **Cards with a separate detail sheet** use `ChatCardSummary` for a fixed line
   budget across request states. The card keeps its title, secondary label, and
   status in two lines at standard sizes and reserves a separate status line at

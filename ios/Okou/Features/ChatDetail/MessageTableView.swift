@@ -10,21 +10,28 @@ import UIKit
 /// A cell is a `PlainInlineText`: one `Text` with the message's inline styles and tappable links,
 /// and none of `InlineText`'s per-cell state, overlays and geometry observers. Only a cell with
 /// an inline code chip stays an `InlineText`, because chips are attachments that only it draws.
-struct MessageTableView: View {
+struct MessageTableView: View, Equatable {
   let table: MessageTable
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.legibilityWeight) private var legibilityWeight
   /// VoiceOver reads inline code as text; the drawn chips are for sighted reading.
   @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
   /// GitHub cell style: 0.25 em of line spacing at the body size.
   @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 4.25
 
+  nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+    lhs.table == rhs.table
+  }
+
   var body: some View {
     let columns = table.alignments.count
-    let chips = chipWidths()
-    let minimums = minimumWidths(chips: chips)
+    let metrics = MessageTableMetricsCache.shared.metrics(
+      for: table, dynamicTypeSize: dynamicTypeSize, voiceOver: voiceOver)
     Overflow { state in
       MessageTableLayout(
-        columns: columns, minimums: minimums, chips: chips, containerWidth: state.containerWidth
+        table: table, dynamicTypeSize: dynamicTypeSize, legibilityWeight: legibilityWeight,
+        voiceOver: voiceOver, columns: columns, minimums: metrics.minimums, chips: metrics.chips,
+        containerWidth: state.containerWidth
       ) {
         ForEach(table.rows.indices, id: \.self) { row in
           Rectangle().fill(background(row))
@@ -52,10 +59,9 @@ struct MessageTableView: View {
   private func cell(row: Int, column: Int) -> some View {
     let content = table.rows[row][column]
     let alignment = table.alignments[column]
+    let columns = table.alignments.count
     return Group {
-      if !voiceOver
-        && content.hasInlineCodeChips(maximumLength: OkouInlineCodeChip.maximumTableLength)
-      {
+      if !voiceOver && table.chipCells.contains(row * columns + column) {
         InlineText(String(content.characters), parser: MessageTableCellParser(content: content))
           .textual.textSelection(.disabled)
       } else {
@@ -69,24 +75,112 @@ struct MessageTableView: View {
     .padding(.horizontal, MessageTableLayout.horizontalPadding)
     .frame(maxWidth: .infinity, alignment: alignment.frame)
   }
+}
 
-  /// The widest word of each column at the reader's body size, so narrow columns break between
-  /// words where they can. Unspaced scripts fall back to the capped minimum. A column with a
-  /// chip keeps at least that chip's width.
-  private func minimumWidths(chips: [CGFloat]) -> [CGFloat] {
-    let traits = UITraitCollection(
-      preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-    let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits)
-    let attributes: [NSAttributedString.Key: Any] = [
-      .font: OkouTypography.font(ofSize: size, weight: .semibold)
-    ]
+struct MessageTableMetrics: Equatable, Sendable {
+  let chips: [CGFloat]
+  let minimums: [CGFloat]
+}
+
+/// Advisory bounded cache of pure table column typography metrics. Keys carry only a digest of
+/// words and chips plus text-size/VoiceOver flags, retaining no user message text or account
+/// state.
+@MainActor
+final class MessageTableMetricsCache {
+  static let shared = MessageTableMetricsCache()
+
+  private final class Key: NSObject {
+    let digest: Data
+    let category: String
+    let voiceOver: Bool
+
+    init(digest: Data, category: String, voiceOver: Bool) {
+      self.digest = digest
+      self.category = category
+      self.voiceOver = voiceOver
+    }
+
+    override var hash: Int {
+      var hasher = Hasher()
+      hasher.combine(digest)
+      hasher.combine(category)
+      hasher.combine(voiceOver)
+      return hasher.finalize()
+    }
+
+    override func isEqual(_ object: Any?) -> Bool {
+      guard let other = object as? Key else { return false }
+      return digest == other.digest && category == other.category && voiceOver == other.voiceOver
+    }
+  }
+
+  private final class Entry {
+    let metrics: MessageTableMetrics
+
+    init(_ metrics: MessageTableMetrics) {
+      self.metrics = metrics
+    }
+  }
+
+  private let cache: NSCache<Key, Entry>
+
+  init(countLimit: Int = 256) {
+    let cache = NSCache<Key, Entry>()
+    cache.countLimit = countLimit
+    self.cache = cache
+  }
+
+  func metrics(
+    for table: MessageTable, dynamicTypeSize: DynamicTypeSize, voiceOver: Bool
+  ) -> MessageTableMetrics {
+    let key = Key(
+      digest: table.metricsDigest,
+      category: UIContentSizeCategory(dynamicTypeSize).rawValue,
+      voiceOver: voiceOver)
+    if let cached = cache.object(forKey: key) { return cached.metrics }
+    let computed = Self.computeMetrics(
+      for: table, dynamicTypeSize: dynamicTypeSize, voiceOver: voiceOver)
+    cache.setObject(Entry(computed), forKey: key)
+    return computed
+  }
+
+  private static func computeMetrics(
+    for table: MessageTable, dynamicTypeSize: DynamicTypeSize, voiceOver: Bool
+  ) -> MessageTableMetrics {
+    let chips = chipWidths(for: table, dynamicTypeSize: dynamicTypeSize, voiceOver: voiceOver)
+    let minimums = minimumWidths(for: table, chips: chips, dynamicTypeSize: dynamicTypeSize)
+    return MessageTableMetrics(chips: chips, minimums: minimums)
+  }
+
+  /// The widest unbreakable word of each column at the reader's body size, combined with a
+  /// readable column floor and any inline code chip width.
+  private static func minimumWidths(
+    for table: MessageTable, chips: [CGFloat], dynamicTypeSize: DynamicTypeSize
+  ) -> [CGFloat] {
+    let attributes: [NSAttributedString.Key: Any]?
+    if table.words.contains(where: { !$0.isEmpty }) {
+      let traits = UITraitCollection(
+        preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+      let size = UIFontMetrics(forTextStyle: .body).scaledValue(for: 17, compatibleWith: traits)
+      attributes = [.font: OkouTypography.font(ofSize: size, weight: .semibold)]
+    } else {
+      attributes = nil
+    }
     return table.words.indices.map { column in
       var widest: CGFloat = 0
-      for word in table.words[column] {
-        widest = max(widest, ceil((word as NSString).size(withAttributes: attributes).width))
+      if let attributes {
+        for word in table.words[column] {
+          widest = max(widest, ceil((word as NSString).size(withAttributes: attributes).width))
+          if widest >= MessageTableLayout.maximumMinimum {
+            widest = MessageTableLayout.maximumMinimum
+            break
+          }
+        }
       }
-      let word = min(widest, MessageTableLayout.maximumMinimum)
-      return max(word + MessageTableLayout.horizontalPadding * 2, chips[column])
+      return max(
+        widest + MessageTableLayout.horizontalPadding * 2,
+        MessageTableLayout.readableMinimum,
+        chips[column])
     }
   }
 
@@ -94,7 +188,9 @@ struct MessageTableView: View {
   /// wrap, so its column always keeps this width, as Web keeps unbreakable code whole and
   /// scrolls the table; a narrower cell would squeeze the chip's drawing. VoiceOver cells draw
   /// code as text.
-  private func chipWidths() -> [CGFloat] {
+  private static func chipWidths(
+    for table: MessageTable, dynamicTypeSize: DynamicTypeSize, voiceOver: Bool
+  ) -> [CGFloat] {
     table.chips.map { codes -> CGFloat in
       guard !voiceOver, !codes.isEmpty else { return 0 }
       var widest: CGFloat = 0
@@ -137,16 +233,33 @@ extension MessageTable.Alignment {
 }
 
 /// Lays out row backgrounds followed by the row-major cells. Column widths follow each column's
-/// natural width; a table wider than its container shares up to 1.5 container widths in
-/// proportion to how much each column would need beyond its minimum (its longest word or
-/// chip), then scrolls. No column is narrower than its minimum unless its content is.
+/// natural width when the whole table fits; a wider table fits its container width whenever the
+/// column minimums allow it, sharing slack in proportion to what each column needs beyond its
+/// minimum (its readable floor, widest unbreakable word, or inline code chip), and scrolls
+/// horizontally only when the column minimums themselves exceed the container.
 struct MessageTableLayout: Layout {
   static let horizontalPadding: CGFloat = 13
   static let verticalPadding: CGFloat = 6
   static let maximumMinimum: CGFloat = 160
+  static let readableMinimum: CGFloat = 80
   /// Before the scroll container reports its width, long columns stay readable.
   static let provisionalMaximum: CGFloat = 280
 
+  struct Signature: Equatable {
+    let table: MessageTable
+    let dynamicTypeSize: DynamicTypeSize
+    let legibilityWeight: LegibilityWeight?
+    let voiceOver: Bool
+    let columns: Int
+    let minimums: [CGFloat]
+    let chips: [CGFloat]
+    let subviewCount: Int
+  }
+
+  let table: MessageTable
+  let dynamicTypeSize: DynamicTypeSize
+  let legibilityWeight: LegibilityWeight?
+  let voiceOver: Bool
   let columns: Int
   let minimums: [CGFloat]
   /// Each column's widest chip with its padding, or 0. A column's natural width never falls
@@ -155,6 +268,8 @@ struct MessageTableLayout: Layout {
   let containerWidth: CGFloat?
 
   struct Cache {
+    var signature: Signature?
+    var chipCellSizes: [Int: CGSize] = [:]
     var natural: [CGFloat]?
     var resolvedFor: CGFloat??
     var widths: [CGFloat] = []
@@ -163,7 +278,18 @@ struct MessageTableLayout: Layout {
 
   func makeCache(subviews: Subviews) -> Cache { Cache() }
 
-  func updateCache(_ cache: inout Cache, subviews: Subviews) { cache = Cache() }
+  func updateCache(_ cache: inout Cache, subviews: Subviews) {
+    let next = currentSignature(subviewCount: subviews.count)
+    guard cache.signature == next else {
+      cache = Cache()
+      return
+    }
+    if !voiceOver, !table.chipCells.isEmpty,
+      measuredChipCellSizes(subviews) != cache.chipCellSizes
+    {
+      cache = Cache()
+    }
+  }
 
   func sizeThatFits(
     proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
@@ -196,22 +322,52 @@ struct MessageTableLayout: Layout {
     }
   }
 
+  private func currentSignature(subviewCount: Int) -> Signature {
+    Signature(
+      table: table, dynamicTypeSize: dynamicTypeSize, legibilityWeight: legibilityWeight,
+      voiceOver: voiceOver, columns: columns, minimums: minimums, chips: chips,
+      subviewCount: subviewCount)
+  }
+
+  private func measuredChipCellSizes(_ subviews: Subviews) -> [Int: CGSize] {
+    guard columns > 0 else { return [:] }
+    let rows = subviews.count / (columns + 1)
+    var sizes: [Int: CGSize] = [:]
+    sizes.reserveCapacity(table.chipCells.count)
+    for cellIndex in table.chipCells {
+      let subviewIndex = rows + cellIndex
+      guard subviewIndex < subviews.count else { continue }
+      sizes[cellIndex] = subviews[subviewIndex].sizeThatFits(.unspecified)
+    }
+    return sizes
+  }
+
   private func resolve(_ subviews: Subviews, cache: inout Cache) {
     guard columns > 0 else { return }
     let rows = subviews.count / (columns + 1)
     guard cache.resolvedFor != .some(containerWidth) || cache.heights.count != rows else {
       return
     }
-    let natural =
-      cache.natural
-      ?? (0..<columns).map { column -> CGFloat in
+    let natural: [CGFloat]
+    if let cachedNatural = cache.natural {
+      natural = cachedNatural
+    } else {
+      var chipCellSizes: [Int: CGSize] = [:]
+      natural = (0..<columns).map { column -> CGFloat in
         let chip = chips.indices.contains(column) ? chips[column] : 0
         return (0..<rows).reduce(chip) { widest, row in
-          let size = subviews[rows + row * columns + column].sizeThatFits(.unspecified)
+          let cellIndex = row * columns + column
+          let size = subviews[rows + cellIndex].sizeThatFits(.unspecified)
+          if !voiceOver && table.chipCells.contains(cellIndex) {
+            chipCellSizes[cellIndex] = size
+          }
           return max(widest, ceil(size.width))
         }
       }
-    cache.natural = natural
+      cache.natural = natural
+      cache.chipCellSizes = chipCellSizes
+      cache.signature = currentSignature(subviewCount: subviews.count)
+    }
     let widths = Self.columnWidths(
       natural: natural, minimums: minimums, available: containerWidth)
     cache.widths = widths
@@ -239,11 +395,11 @@ struct MessageTableLayout: Layout {
     let total = natural.reduce(0, +)
     guard total > available else { return natural }
     let floorTotal = floors.reduce(0, +)
-    let target = min(total, max(available * 1.5, floorTotal))
+    guard floorTotal < available else { return floors }
     let slack = natural.indices.map { natural[$0] - floors[$0] }
     let slackTotal = slack.reduce(0, +)
-    guard slackTotal > 0, target > floorTotal else { return floors }
-    let extra = target - floorTotal
+    guard slackTotal > 0 else { return floors }
+    let extra = available - floorTotal
     return natural.indices.map { column in
       floors[column] + (extra * slack[column] / slackTotal).rounded(.down)
     }
