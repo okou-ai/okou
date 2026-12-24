@@ -24,6 +24,7 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
+import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
@@ -79,6 +80,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -757,20 +759,52 @@ internal fun ChatComposerField(
         }
         current.insertWorkflow(item.name, token)
     }
-    fun chooseMention(item: ComposerMentionTarget, token: MentionToken) =
+    fun chooseMention(item: ComposerMentionTarget, token: MentionToken, paths: WorkspaceMentions) =
         editFromPicker { current ->
-            if (current.mentionToken() != token) null
+            if (
+                current.mentionToken() != token ||
+                    (item is ComposerMentionTarget.WorkspaceFile && !paths.current())
+            )
+                null
             else current.content.insertMention(token, item)
         }
-    val mentionSource = if (mentionOpen) currentComposerMentionSource(model) else null
+    val workspaceProject = entry.workspaceProject(target)
     val mentionQuery = mentionToken?.query.orEmpty()
+    val mentionSource =
+        if (mentionOpen) {
+            // An IME can mark a committed word again without changing the token.
+            val pathQuery =
+                key(activeController, workspaceProject, mentionToken) {
+                    val composing = activeInput.composition != null
+                    retainSearchResultsWhileComposing(
+                        mentionQuery.takeUnless { composing },
+                        composing,
+                    )
+                }
+            currentComposerMentionSource(model)
+                .copy(
+                    workspace =
+                        workspaceMentions(
+                            activeController,
+                            workspaceProject,
+                            mentionToken.range.start,
+                            pathQuery,
+                        ),
+                )
+        } else null
     val mentionCandidates =
         remember(mentionSource, mentionQuery) {
             mentionSource?.candidates(mentionQuery).orEmpty()
         }
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
-        remember(target.key, mentionToken) { mutableStateOf<ComposerMentionTarget?>(null) }
+        remember(activeController, mentionToken, workspaceProject) {
+            mutableStateOf<ComposerMentionTarget?>(null, referentialEqualityPolicy())
+        }
+    // A reconnect can return the same path from a different computer.
+    fun activeMention() = highlightedMention?.takeIf { item ->
+        item !is ComposerMentionTarget.WorkspaceFile || mentionCandidates.any { it.target === item }
+    }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
             highlightedWorkflow = null
@@ -1361,13 +1395,17 @@ internal fun ChatComposerField(
                     }
                     if (mentionOpen && mentionPosition != null) {
                         val index = mentionCandidates.indexOfFirst {
-                            it.target == highlightedMention
+                            it.target == activeMention()
                         }
                         when (event.key) {
                             Key.Enter,
                             Key.NumPadEnter -> {
                                 val item = mentionCandidates.getOrNull(index) ?: return false
-                                chooseMention(item.target, mentionToken)
+                                chooseMention(
+                                    item.target,
+                                    mentionToken,
+                                    checkNotNull(mentionSource).workspace,
+                                )
                             }
                             Key.DirectionDown,
                             Key.DirectionUp -> {
@@ -1791,10 +1829,11 @@ internal fun ChatComposerField(
                             mentionOpen && mentionSource != null && mentionPosition != null ->
                                 ActiveComposerSuggestion.Mention(
                                     heightLimit = mentionHeight,
+                                    includePaths = workspaceProject != null,
                                     source = mentionSource,
                                     candidates = mentionCandidates,
                                     position = mentionPosition,
-                                    highlighted = highlightedMention,
+                                    highlighted = activeMention(),
                                     token = mentionToken,
                                 )
                             else -> null
@@ -1829,7 +1868,11 @@ internal fun ChatComposerField(
                                         focusableRows = false,
                                         interactive = interactive,
                                     ) {
-                                        chooseMention(it, suggestion.token)
+                                        chooseMention(
+                                            it,
+                                            suggestion.token,
+                                            suggestion.source.workspace,
+                                        )
                                     }
                             }
                         }
@@ -1869,14 +1912,23 @@ internal fun ChatComposerField(
                 }
             mentionVisit != null ->
                 ComposerSuggestionSheet(
-                    title = stringResource(R.string.composer_mention_title),
+                    title =
+                        stringResource(
+                            if (workspaceProject != null) R.string.composer_paths_title
+                            else R.string.composer_mention_title,
+                        ),
                     query = mentionVisit.token.query,
                     snackbar = conversationSnackbar,
                     onFeedbackInOverlay = onOptionsFeedbackInOverlay,
                     dismiss = ::closePicker,
                 ) { picker ->
-                    ComposerMentionPickerContent(model, picker) {
-                        chooseMention(it, mentionVisit.token)
+                    ComposerMentionPickerContent(
+                        activeController,
+                        workspaceProject,
+                        mentionVisit.token,
+                        picker,
+                    ) { item, paths ->
+                        chooseMention(item, mentionVisit.token, paths)
                         closePicker()
                     }
                 }
@@ -2040,8 +2092,11 @@ private fun suggestionPanelTitle(suggestion: ActiveComposerSuggestion): String =
                 if (suggestion.token.query.isEmpty()) R.string.composer_workflow_search
                 else R.string.composer_workflow_title
             is ActiveComposerSuggestion.Mention ->
-                if (suggestion.token.query.isEmpty()) R.string.composer_mention_search
-                else R.string.composer_mention_title
+                when {
+                    suggestion.includePaths -> R.string.composer_paths_title
+                    suggestion.token.query.isEmpty() -> R.string.composer_mention_search
+                    else -> R.string.composer_mention_title
+                }
         },
     )
 
@@ -2062,6 +2117,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Mention(
         override val heightLimit: Int,
+        val includePaths: Boolean,
         val source: ComposerMentionSource,
         val candidates: List<MentionCandidate>,
         val position: LazyListState,

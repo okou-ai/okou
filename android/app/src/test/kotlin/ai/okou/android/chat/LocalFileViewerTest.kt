@@ -84,6 +84,7 @@ internal fun withDraftComposer(
     root: File,
     draft: EditableComposerDraft = EditableComposerDraft(),
     wrapService: (ChatComposerService) -> ChatComposerService = { it },
+    workspaceFiles: ComposerWorkspaceFiles? = null,
     block: (ChatComposerModel) -> Unit,
 ) {
     val fixture = ComposerApiFixture()
@@ -121,6 +122,14 @@ internal fun withDraftComposer(
                     { true },
                     {},
                     {},
+                    mentionSource =
+                        workspaceFiles?.let {
+                            ComposerMentions(
+                                { ComposerMentionSource() },
+                                kotlinx.coroutines.flow.emptyFlow(),
+                            )
+                        },
+                    workspaceFiles = workspaceFiles,
                 ),
             )
         block(model)

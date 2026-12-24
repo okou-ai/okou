@@ -270,7 +270,9 @@ function ProjectPicker({
   project,
   picker,
   nameOnly,
+  compact,
 }: {
+  compact?: boolean;
   nameOnly?: boolean;
   project: Project | null;
   picker: ComposerProjectSignals;
@@ -305,12 +307,24 @@ function ProjectPicker({
         ) : (
           <>
             <Folder aria-hidden />
-            {t(($) => {
-              return $.projects.project;
-            })}
+            <span
+              className={
+                compact ? "sr-only composer-wide:not-sr-only" : undefined
+              }
+            >
+              {t(($) => {
+                return $.projects.project;
+              })}
+            </span>
           </>
         )}
-        <ChevronDown aria-hidden className="!size-3 shrink-0 opacity-70" />
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "!size-3 shrink-0 opacity-70",
+            compact && "hidden composer-wide:block",
+          )}
+        />
       </PopoverTrigger>
       <PopoverContent
         side="top"
@@ -327,7 +341,9 @@ function ProjectPicker({
 export function ComposerProjectRow({
   project,
   signals,
+  compact,
 }: {
+  compact: boolean;
   project: Project | null;
   signals: ComposerSignals;
 }) {
@@ -350,7 +366,13 @@ export function ComposerProjectRow({
     );
   }
   if (picker) {
-    return <ProjectPicker picker={picker} project={project} />;
+    return (
+      <ProjectPicker
+        picker={picker}
+        project={project}
+        compact={compact && !project}
+      />
+    );
   }
   return project ? (
     <div className="flex h-8 min-w-0 max-w-48 items-center gap-1.5 px-2 text-sm text-muted-foreground">

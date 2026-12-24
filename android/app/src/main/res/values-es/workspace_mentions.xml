@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">Mencionar un elemento</string>
+    <string name="composer_paths_search">Buscar chats, proyectos y rutas</string>
+    <string name="composer_paths_searching">Buscando archivos y carpetas…</string>
+    <string name="composer_paths_empty">No hay archivos ni carpetas que coincidan</string>
+    <string name="composer_paths_unavailable">No se pudieron buscar archivos ni carpetas</string>
+</resources>

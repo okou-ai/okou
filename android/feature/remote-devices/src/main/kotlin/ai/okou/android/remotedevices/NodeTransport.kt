@@ -116,7 +116,7 @@ internal object NodeTransport {
         }
     }
 
-    suspend fun withViewer(offer: ByteArray, use: suspend (Long) -> Unit) {
+    suspend fun <T> withViewer(offer: ByteArray, use: suspend (Long) -> T): T {
         // Acquire inside the timeout but keep ownership outside it. A timeout
         // racing the successful return of connect still closes the endpoint.
         var id = 0L
@@ -133,7 +133,7 @@ internal object NodeTransport {
                 }
             networks.registerDefaultNetworkCallback(callback)
             try {
-                use(id)
+                return use(id)
             } finally {
                 networks.unregisterNetworkCallback(callback)
             }
@@ -156,9 +156,8 @@ internal fun ComputerConnectionTarget.nodeOffer(): ByteArray = buildJsonObject {
     .toString()
     .encodeToByteArray()
 
-internal suspend fun ComputerConnectionTarget.withConnection(use: suspend (Long) -> Unit) {
+internal suspend fun <T> ComputerConnectionTarget.withConnection(use: suspend (Long) -> T): T =
     NodeTransport.withViewer(nodeOffer(), use)
-}
 
 internal suspend fun <T> Long.withStream(block: suspend (QuicStream) -> T): T {
     val id = nodeCall { open(this@withStream) }.handle

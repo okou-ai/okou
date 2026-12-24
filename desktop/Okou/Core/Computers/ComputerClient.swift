@@ -94,6 +94,13 @@ public struct ComputerClient: Sendable {
     }
   }
 
+  public func directoryToken() async throws -> String {
+    struct RealtimeToken: Decodable { let token: String }
+    let result = try await request(ApiRoutes.platformRealtimeJwt, as: RealtimeToken.self)
+    guard !result.token.isEmpty else { throw ComputerFailure.unavailable }
+    return result.token
+  }
+
   public func computers(excluding host: String?) async throws -> [RemoteComputer] {
     let directory = try await request(
       ApiRoutes.remoteDevicesDirectory, as: RemoteDeviceDirectory.self)

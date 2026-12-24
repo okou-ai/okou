@@ -4,75 +4,75 @@ import SwiftUI
 
 @MainActor
 final class ComputersModel: ObservableObject {
-  @Published private(set) var computers: [RemoteComputer] = []
-  @Published private(set) var presence: [String: ComputerPresence] = [:]
-  @Published private(set) var loading = false
-  @Published private(set) var error: String?
+  @Published private(set) var inventory = ComputerInventory()
   @Published private(set) var viewer: ViewerSession?
   @Published var fullScreen = false
   weak var window: NSWindow?
   private var recent: [String: [String]] = [:]
-  @Published var visible = false
-  @Published var selection: String?
-  @Published var revision = UUID()
-  private var localHost: String?
+  @Published private(set) var revision = UUID()
+  @Published var visible = false {
+    didSet {
+      guard visible != oldValue else { return }
+      if visible { start() } else { stop() }
+    }
+  }
+
+  private weak var desktop: DesktopModel?
+  private var updates: ComputerUpdates?
+
+  func mount(_ model: DesktopModel) {
+    desktop = model
+    start()
+  }
+
+  func unmount() {
+    disconnect()
+    desktop = nil
+    stop()
+  }
 
   func reset() {
+    stop()
     disconnect()
     recent.removeAll()
     revision = UUID()
-    computers = []
-    presence = [:]
-    selection = nil
-    error = nil
-    localHost = nil
-    loading = false
+    inventory = ComputerInventory()
   }
 
-  func refresh(_ client: ComputerClient, host: String?) async {
-    let started = revision
-    if let host { localHost = host }
-    loading = true
-    defer { if revision == started { loading = false } }
-    do {
-      let list = try await client.computers(excluding: localHost)
-      guard revision == started, !Task.isCancelled else { return }
-      error = nil
-      if let viewer,
-        !list.contains(where: {
-          $0.connection.id == viewer.computer.connection.id && $0.id == viewer.computer.id
-            && (viewer.mode == .desktop ? $0.supportsDesktop : $0.supportsTerminal)
-        })
-      {
-        disconnect()
-      }
-      computers = list
-      if !list.contains(where: { $0.id == selection }) {
-        selection = ComputerDirectory(list, presence: presence, query: "").selected(nil)?.id
-      }
-      presence = presence.filter { id, _ in list.contains { $0.connection.id == id } }
-      // Limit simultaneous presence checks for accounts with many computers.
-      await withTaskGroup(of: (String, ComputerPresence?).self) { group in
-        var remaining = list.filter { !$0.shared }.makeIterator()
-        func checkNext() {
-          guard !Task.isCancelled, let computer = remaining.next() else { return }
-          group.addTask { (computer.connection.id, try? await client.presence(computer)) }
-        }
-        for _ in 0..<4 { checkNext() }
-        for await (id, state) in group {
-          guard revision == started, !Task.isCancelled else { return }
-          presence[id] = state
-          checkNext()
-        }
-      }
-    } catch {
-      guard !Task.isCancelled, revision == started else { return }
-      self.error = "Couldn’t load computers. Check your connection and try again."
+  func refresh() {
+    revision = UUID()
+    guard visible, let desktop, let client = desktop.computerClient else { return }
+    inventory.start(client, excluding: desktop.runtime.hostId)
+  }
+
+  private func start() {
+    guard visible, updates == nil, let desktop, let client = desktop.computerClient,
+      let identity = desktop.lastSessionIdentity, let org = identity.organizationId
+    else { return }
+    inventory.start(client, excluding: desktop.runtime.hostId)
+    updates = ComputerUpdates(
+      user: identity.userId, org: org, client: client, inventory: inventory)
+  }
+
+  private func stop() {
+    updates?.stop()
+    updates = nil
+    inventory.stop()
+  }
+
+  func checkConnection(_ selected: RemoteComputer?) {
+    guard let viewer else { return }
+    let supported = viewer.mode == .desktop ? selected?.supportsDesktop : selected?.supportsTerminal
+    if selected?.id != viewer.computer.id
+      || selected?.connection.id != viewer.computer.connection.id
+      || supported != true
+    {
+      disconnect()
     }
   }
 
   func open(_ computer: RemoteComputer, client: ComputerClient, mode: ViewerSession.Mode) {
-    guard computer.reachable(presence[computer.connection.id]),
+    guard computer.reachable(inventory.presence[computer.connection.id]),
       mode == .desktop ? computer.supportsDesktop : computer.supportsTerminal
     else { return }
     if viewer?.mode == mode, viewer?.computer.connection.id == computer.connection.id { return }
@@ -110,13 +110,15 @@ struct ComputersView: View {
   @ObservedObject var model: DesktopModel
   @ObservedObject var directory: ComputersModel
   @State private var query = ""
+  @State private var visibleRows: Set<String> = []
+  private var inventory: ComputerInventory { directory.inventory }
   @State private var filter: ComputerDirectory.Filter = .all
   @State private var collapsed: Set<Bool> = []
 
   var body: some View {
     // Filtering must never retarget an active terminal or desktop.
-    let all = ComputerDirectory(directory.computers, presence: directory.presence, query: "")
-    let selected = all.selected(directory.selection)
+    let all = ComputerDirectory(inventory.computers, presence: inventory.presence, query: "")
+    let selected = all.selected(inventory.selection)
     HStack(spacing: 0) {
       if !directory.fullScreen {
         sidebar(selected: selected)
@@ -129,9 +131,9 @@ struct ComputersView: View {
             status: all.status(of: selected), refresh: refresh
           )
           .id(selected.connection.id)
-        } else if directory.loading {
+        } else if inventory.loading {
           ProgressView("Finding computers…")
-        } else if directory.error != nil {
+        } else if inventory.failed {
           Button("Try again", action: refresh)
         } else {
           ContentUnavailableView {
@@ -146,22 +148,32 @@ struct ComputersView: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(.background)
     }
-    .task(id: directory.revision) {
-      while !Task.isCancelled, let client = model.computerClient {
-        await directory.refresh(client, host: model.runtime.hostId)
-        do { try await Task.sleep(for: .seconds(45)) } catch { return }
-      }
+    .onAppear {
+      updateDisplay()
+      directory.mount(model)
     }
+    .onDisappear { directory.unmount() }
     .onChange(of: model.runtime.hostId) { refresh() }
-    .onChange(of: query) { collapsed.removeAll() }
-    .onChange(of: filter) { collapsed.removeAll() }
-    .onDisappear { directory.disconnect() }
+    .onChange(of: selected) { directory.checkConnection(selected) }
+    .onChange(of: query) {
+      collapsed.removeAll()
+      updateDisplay()
+    }
+    .onChange(of: filter) {
+      collapsed.removeAll()
+      updateDisplay()
+    }
+    .onChange(of: visibleRows) { updateDisplay() }
   }
 
-  private func refresh() { directory.revision = UUID() }
+  private func refresh() { directory.refresh() }
+
+  private func updateDisplay() {
+    inventory.display(query: query, filter: filter, rows: visibleRows)
+  }
 
   private func sidebar(selected: RemoteComputer?) -> some View {
-    let list = ComputerDirectory(directory.computers, presence: directory.presence, query: query)
+    let list = ComputerDirectory(inventory.computers, presence: inventory.presence, query: query)
     let items = list.matching(filter)
     return VStack(spacing: 12) {
       HStack(spacing: 8) {
@@ -190,16 +202,21 @@ struct ComputersView: View {
         }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden)
           .fixedSize().help(filter == .all ? "Filter computers" : filter.rawValue)
       }
-      if let error = directory.error {
-        Text(error).font(.callout).foregroundStyle(.secondary)
+      if inventory.failed {
+        Text("Couldn’t load computers. Check your connection and try again.").font(.callout)
+          .foregroundStyle(.secondary)
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 3) {
           if items.isEmpty && (!query.isEmpty || filter != .all) {
-            Text("No matching computers").foregroundStyle(.secondary)
-            Button("Clear filters") {
-              query = ""
-              filter = .all
+            if inventory.loading {
+              ProgressView("Checking computers…").controlSize(.small)
+            } else {
+              Text("No matching computers").foregroundStyle(.secondary)
+              Button("Clear filters") {
+                query = ""
+                filter = .all
+              }
             }
           }
           ForEach([false, true], id: \.self) { shared in
@@ -244,19 +261,25 @@ struct ComputersView: View {
     Button {
       guard !active else { return }
       directory.disconnect()
-      directory.selection = computer.id
+      inventory.selection = computer.id
     } label: {
       HStack(spacing: 12) {
         ComputerIcon(computer: computer, size: 25).frame(width: 36)
         VStack(alignment: .leading, spacing: 4) {
           Text(computer.name).fontWeight(.medium).lineLimit(1).help(computer.name)
-          ComputerStatus(status: status, loading: directory.loading)
+          ComputerStatus(status: status, loading: inventory.loading)
         }
         Spacer(minLength: 0)
       }
       .padding(10).contentShape(Rectangle())
       .background(.primary.opacity(active ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
     }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+      .onGeometryChange(for: Bool.self) { row in
+        row.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: row.size)) == true
+      } action: { inView in
+        if inView { visibleRows.insert(computer.id) } else { visibleRows.remove(computer.id) }
+      }
+      .onDisappear { visibleRows.remove(computer.id) }
   }
 }
 
@@ -304,7 +327,8 @@ private struct ComputerDetail: View {
   @State private var system: String?
   @State private var hostname: String?
 
-  private var presence: ComputerPresence? { directory.presence[computer.connection.id] }
+  private var inventory: ComputerInventory { directory.inventory }
+  private var presence: ComputerPresence? { inventory.presence[computer.connection.id] }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -331,7 +355,7 @@ private struct ComputerDetail: View {
       VStack(alignment: .leading, spacing: 6) {
         Text(computer.name).font(.title.bold()).lineLimit(1).help(computer.name)
         HStack(spacing: 6) {
-          ComputerStatus(status: status, loading: directory.loading)
+          ComputerStatus(status: status, loading: inventory.loading)
           if let os = system ?? presence?.osVersion, !os.isEmpty { Text("·  \(os)") }
           if let hostname, hostname != computer.name { Text("·  \(hostname)") }
         }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -384,7 +408,7 @@ private struct ComputerDetail: View {
 
   @ViewBuilder private var dashboard: some View {
     if !computer.reachable(presence) {
-      if directory.loading && presence == nil {
+      if inventory.loading && presence == nil {
         ProgressView("Checking status…")
       } else {
         ContentUnavailableView {

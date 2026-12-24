@@ -159,7 +159,7 @@ internal suspend fun ComputerStream.hello(
     )
 }
 
-private suspend fun ComputerStream.openService(operation: String) {
+internal suspend fun ComputerStream.openService(operation: String) {
     writeFrame(
         buildJsonObject {
             put("target", "svc:control")
@@ -178,20 +178,24 @@ internal suspend fun ComputerStream.requestMetadata() {
     )
 }
 
-// The node closes this stream after its single JSON response. Keep only the OS decision.
-internal suspend fun readMacHost(readChunk: suspend () -> ByteArray): Boolean {
+// The node closes this stream after its single JSON response.
+internal suspend fun readNodeJson(readChunk: suspend () -> ByteArray, maxBytes: Int): String? {
     val response = ByteArrayOutputStream()
     while (true) {
         val chunk = readChunk()
         if (chunk.isEmpty()) break
-        if (response.size() + chunk.size > MaxJsonSize) return false
+        if (response.size() + chunk.size > maxBytes) return null
         response.write(chunk)
     }
     val http = response.toByteArray().decodeToString(throwOnInvalidSequence = true)
     val status = http.substringBefore("\r\n").split(' ', limit = 3)
     if (status.first() !in listOf("HTTP/1.0", "HTTP/1.1") || status.getOrNull(1) != "200")
-        return false
-    val body = http.substringAfter("\r\n\r\n", missingDelimiterValue = "")
+        return null
+    return http.substringAfter("\r\n\r\n", missingDelimiterValue = "")
+}
+
+internal suspend fun readMacHost(readChunk: suspend () -> ByteArray): Boolean {
+    val body = readNodeJson(readChunk, MaxJsonSize) ?: return false
     return Json.parseToJsonElement(body).jsonObject["os"] == JsonPrimitive("macos")
 }
 

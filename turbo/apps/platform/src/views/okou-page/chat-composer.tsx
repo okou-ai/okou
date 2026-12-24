@@ -29,6 +29,8 @@ import {
   type ComposerAddMenuGroup,
 } from "./composer-add-menu.tsx";
 
+import type { HomeExploreKind } from "../../signals/okou-page/composer-home.ts";
+import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
@@ -3570,59 +3572,66 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
 function ComposerIdleControls({
   signals,
   actions,
-  imageOptions,
+  task,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
-  imageOptions: boolean;
+  task: ComposerTask | HomeExploreKind | null;
 }) {
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
-  const task = (
-    <ComposerTaskControls signals={signals} imageOptions={imageOptions}>
-      <ComposerTools signals={signals} />
-    </ComposerTaskControls>
-  );
+  const switches = useLastResolved(featureSwitches$);
+  const imageOptions =
+    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
-    <>
-      <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
-        {/* Keep the image controls and Add together on phones. On wide
-            composers the task follows the other icons and project as usual. */}
-        <div
-          className={
-            imageOptions
-              ? "flex min-w-0 flex-1 items-center gap-1 @max-[22rem]/composer:gap-0 composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerAddMenuSlot signals={signals} />
-          {imageOptions && task}
-        </div>
-        <ComposerTemplatePreviewSlot signals={signals} />
-
-        <ComposerComputerDialog signals={signals} />
-        <div
-          className={
-            imageOptions
-              ? "order-first flex min-w-0 basis-full items-center gap-1 empty:hidden composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerProjectRow project={active} signals={signals} />
-        </div>
-        {!imageOptions && task}
-      </div>
+    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
       <div
         className={cn(
-          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-          imageOptions && "@max-[22rem]/composer:gap-0",
+          "text-muted-foreground",
+          task
+            ? "flex min-w-0 items-center composer-wide:contents"
+            : "contents",
         )}
       >
-        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-        <MicButton signals={signals} />
-        <ComposerSendControl signals={signals} actions={actions} />
+        <ComposerAddMenuSlot signals={signals} />
+        <ComposerTemplatePreviewSlot signals={signals} />
+        <ComposerComputerDialog signals={signals} />
+        <ComposerProjectRow
+          project={active}
+          signals={signals}
+          compact={task !== null}
+        />
       </div>
-    </>
+      {/* Wrap Add and Project together before the model picker can crowd the
+          task controls. Keep the tag and Send in one flex item on phones. */}
+      <div
+        className={
+          task
+            ? "flex flex-auto items-center composer-wide:contents"
+            : "contents"
+        }
+      >
+        {task && (
+          <ComposerTaskControls
+            task={task}
+            signals={signals}
+            imageOptions={imageOptions}
+          >
+            <ComposerTools signals={signals} />
+          </ComposerTaskControls>
+        )}
+        <div
+          className={cn(
+            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+            task && "@max-[22rem]/composer:gap-0",
+          )}
+        >
+          <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
+          <MicButton signals={signals} />
+          <ComposerSendControl signals={signals} actions={actions} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -3633,10 +3642,9 @@ function ComposerFooter({
   signals: ComposerSignals;
   actions: ComposerActions;
 }) {
-  const imageMode = useGet(signals.create.mode$) === "image";
-  const switches = useLastResolved(featureSwitches$);
-  const imageOptions =
-    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
+  const selectedTask = useGet(signals.taskChips.task$);
+  const homeTask = useGet(signals.taskChips.home.task$);
+  const task = homeTask ?? selectedTask;
   const { t } = useTranslation();
   const voiceDraftLoadable = useLastLoadable(signals.voice.state$);
   const voiceDraft =
@@ -3662,14 +3670,12 @@ function ComposerFooter({
   return (
     <div
       className={cn(
-        // The Image controls share a line with Add and shrink to icons before
-        // the other actions would wrap. Projects keep a separate line.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
         activeVoiceDraftStatus
           ? "p-3"
-          : imageOptions
+          : task
             ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
             : "px-4 pb-4 pt-1",
       )}
@@ -3691,11 +3697,7 @@ function ComposerFooter({
             : voiceDraft?.message
         }
       >
-        <ComposerIdleControls
-          signals={signals}
-          actions={actions}
-          imageOptions={imageOptions}
-        />
+        <ComposerIdleControls signals={signals} actions={actions} task={task} />
       </VoiceDraftFooter>
     </div>
   );
