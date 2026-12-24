@@ -182,9 +182,10 @@ search query is empty: a Material filled card at the large (`20dp`) radius in
 - **My active chats:** List the current member’s locally synchronized running
   chats below the Cloud Computers card (staying visible even while cloud
   concurrency is loading or failed) with the count beside the heading. Each
-  clickable segmented row reuses the `16dp` breathing hollow `Primary` running
-  ring from [Inbox](inbox.md#chat-and-project-rows), chat title, and trailing
-  `chevron-right`; tapping opens the conversation (Back restores `Computers` and
+  clickable segmented row shows the shared `14dp` breathing `Running` sky dot
+  and spreading ring (in a `16dp` canvas on the shared `2.4s` wave clock), chat
+  title, and trailing `chevron-right`; tapping opens the conversation (Back
+  restores `Computers` and
   row focus). When no chats are running and `Working for you` is `0`, show
   `No active chats right now.`. Show cloud usage and the count of visible chats
   independently, even when they differ.

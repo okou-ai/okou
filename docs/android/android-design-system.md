@@ -420,8 +420,8 @@ SDK constraints:
 - **System Back and predictive Back:** Edge swipes drive Android's system Back and live
   predictive Back previews; Back icons use auto-mirrored `arrow-left`.
 - **Snackbar mechanics:** `SnackbarHost` owns queueing and 5-second (+ accessibility)
-  timing with Okou's flat tonal card surface; Snackbars omit inline spinners and
-  horizontal-swipe dismissal.
+  timing with Okou's flat tonal card surface; Snackbars support horizontal
+  swipe-to-dismiss in either direction and omit inline spinners.
 - **Two panes at `>= 840dp`:** Wide tablets, foldables, and split-screen windows show the
   Inbox start pane beside the active chat or detail pane.
 - **In-place Workspace Search:** Search expands in place over the Inbox header rather

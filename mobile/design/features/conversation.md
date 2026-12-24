@@ -183,10 +183,11 @@ no transcript notice.
   order using the shared voice clip pill (`245 × 48` full capsule with `22`
   fixed waveform bars for sent messages; `136 × 44` compact `12`-radius pill
   with `7` bars in composer drafts). The whole pill is one play/pause button
-  with play/pause disc, fixed progress-only waveform (carrying no recording
-  amplitude data, marking the played portion in `Primary` with a gap to
-  remaining bars), and tabular duration (`0:05`, elapsed while playing or
-  paused, total restored at completion, or `–:––` / `Voice` until known).
+  with play/pause disc, uniformly pitched progress-only waveform (carrying no
+  recording amplitude data, marking the played portion in the shared purple
+  `VoiceProgress` role over muted remaining bars), and tabular duration (`0:05`,
+  elapsed while playing or paused, total restored at completion, or `–:––` /
+  `Voice` until known).
   - Resolve private audio only on play, follow the
     [media buffering delay](media-viewers.md#video-and-audio-playback) for the
     loading indicator, advance clips in document order, pause on background,

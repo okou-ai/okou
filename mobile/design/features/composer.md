@@ -31,7 +31,7 @@ and pane widths.
 - **Outer insets & rows above the composer:** Use `24`-unit horizontal page
   insets on standard screens. Status banners, quota notices, voice drafts, and
   attachment chips sit above the composer frame with an `8`-unit gap, never
-  inside the text box. Reserve amber (`Primary`) for `Send`.
+  inside the text box. Reserve amber (`PrimaryAction`) for `Send`.
 - **Touch feedback:** Send, stop, suggestion accept, record start, model
   changes, and errors play short platform haptic feedback respecting system
   settings.
@@ -59,8 +59,9 @@ and pane widths.
     | Actions            | Leading `+` (`20dp` `OnSurface` glyph, `48dp` target, always kept in place and disabled when locked or unready). Trailing: the chosen model's mark while open (or in the capsule on short windows `>= 480dp`), plain ink mic (`Record voice`), then the primary action in a `48dp` circle (`Send` is neutral grey while empty). |
 
   - **Primary action & recommended follow-up:** The primary trailing action
-    keeps one slot and changes role: `Send` (amber `Primary`, ink `arrow-up`),
-    `Stop` while a run is active and the draft is empty (`interrupt` fill, a
+    keeps one slot and changes role: `Send` (amber `PrimaryAction`, ink
+    `arrow-up`), `Stop` while a run is active and the draft is empty
+    (`interrupt` fill, a
     square, then a spinner and `Stopping…` until confirmed), or `Accept
     suggestion` (borderless neutral tonal fill). The suggested follow-up
     appears as the empty composer's placeholder; accepting inserts it into the
@@ -142,8 +143,9 @@ hold, linking to system app settings if denied.
     permission requires a fresh hold for hold-to-record.
   - **Hold to record (Android-only):** Expands a full-window circular recording
     surface from the mic button's screen position over `400ms`
-    fast-out-slow-in (blending fill from `Primary` through `PrimaryContainer`
-    to `Surface`; stopping and fading out over `150ms` on early release;
+    fast-out-slow-in (blending fill from `PrimaryAction` through
+    `PrimaryContainer` to `Surface`; stopping and fading out over `150ms` on
+    early release;
     instant at reduced motion), dismissing the keyboard without shifting the
     mic or slide targets (RTL-mirrored). Places two large circular slide
     targets within thumb sweep—`To text` and `Send` (repositioning inward/below

@@ -56,8 +56,9 @@ sign-in SDK's prebuilt view only for flows the native steps do not cover:
     steps use `arrow-left` back aligned to the page edge.
   - The SDK fallback opens full-screen inside the bounded safe window (`440dp`
     readable column plus entry insets, accounting for the SDK's `18dp` side
-    padding), mapping `FieldFill`, `OnSurface`, `Primary`, and `Error`, keeping
-    Google One Tap disabled on the fallback view, preserving step and focus
+    padding), mapping `FieldFill`, `OnSurface`, `PrimaryAction` /
+    `OnPrimaryAction`, and `Error`, keeping Google One Tap disabled on the
+    fallback view, preserving step and focus
     across IME changes, and letting Back dismiss the keyboard before stepping
     back.
 - **iOS:**

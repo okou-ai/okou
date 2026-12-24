@@ -182,10 +182,10 @@ regular (`400`).
     resting, selected, pressed, and focused states (`2dp` focus outline inset
     `3dp`; full-pill clip applies only while swiping). Row content starts on the
     header's `24dp` page edge (`12dp` list inset plus `12dp` row horizontal
-    padding). The `22dp` status column is always present (`18sp` emoji or `20dp`
-    `message-circle`, centered and scaling with text). Current two-pane chats
-    use `state-selected` with ordinary foreground colors. Live same-chat title
-    updates use the
+    padding). The `22dp` status column is always present (`17dp` base emoji
+    matching iOS body size or `20dp` `message-circle`, centered and scaling with
+    text up to `1.6×`). Current two-pane chats use `state-selected` with
+    ordinary foreground colors. Live same-chat title updates use the
     [200ms vertical title crossfade](../shared/motion.md#in-place-transitions).
   - Row state description names status (`Active`, `Unread`, or `Muted`),
     `Has draft`, and `Pinned`, whichever apply, since the marks are decorative;

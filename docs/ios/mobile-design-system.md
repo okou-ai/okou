@@ -189,7 +189,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 | Disclosure/accessory                 | `accessory` 16 pt                     | A small hint beside a full labeled action, never a standalone button              |
 | Warning badge                        | `badge` 14 pt                         | Small overlay attached to a correctly sized action                                |
 | Feature illustration / media overlay | `large` 24 / `mediaOverlay` 32 pt     | Card or media artwork, distinct from navigation                                   |
-| Empty state / document preview       | `emptyState` 40 / `filePreview` 48 pt | Content placeholder artwork, never menu icons                                     |
+| Empty state / document preview       | `emptyState` 24 / `filePreview` 48 pt | Content placeholder artwork, never menu icons                                     |
 
 - `OkouToolbarIcon` caps artwork scaling at XXXL to fit native action geometry;
   text and native menu labels retain full Dynamic Type. Glyph size and touch

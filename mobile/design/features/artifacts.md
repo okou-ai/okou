@@ -351,9 +351,9 @@ unsupported files, and PDFs on devices without platform PDF search support.
     ([tabular previews](document-viewers.md#tabular-data-previews)).
   - _Markdown, code, formatted JSON, & plain text:_ Match case-insensitively,
     highlight up to `1,000` matches (`SecondaryContainer` /
-    `OnSecondaryContainer`, the active match in amber `Primary` with its ink
-    `OnPrimary` label, as a system find marks its current match, overriding
-    syntax colors at `>= 4.5:1` contrast), wrap Previous/Next cycling, scroll
+    `OnSecondaryContainer`, the active match in amber `PrimaryAction` with its
+    ink `OnPrimaryAction` label, as a system find marks its current match,
+    overriding syntax colors at `>= 4.5:1` contrast), wrap Previous/Next cycling, scroll
     horizontally and vertically to the active match, and keep any truncation
     notice visible. In Markdown, follow reading order across headings, prose,
     links, quotes, lists, table cells, and code cards (scrolling wide tables and

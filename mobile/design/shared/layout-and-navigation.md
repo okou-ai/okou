@@ -62,11 +62,12 @@ clear of them at rest.
     `360dp` phone width on Home, `10dp` in the `320dp` two-pane list, and
     `16dp` in wider single panes). The Inbox header keeps this same baseline
     height and horizontal padding without a `TopAppBar` container.
-  - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
-    Full Code; centered `labelLarge` browsing scope on media/preview toolbars
-    ([continuous browsing](../features/artifacts.md#continuous-browsing));
-    `titleMedium` (`17sp` SemiBold) on
-    [conversation titles](../features/conversation.md#transcript-and-app-bar).
+  - **Titles:** Default `titleMedium` (`17sp` SemiBold) for Settings, tool
+    details, Full Code, and
+    [conversation titles](../features/conversation.md#transcript-and-app-bar);
+    `titleLarge` (`22sp` SemiBold, `Title 2`) for the For You header; and
+    centered `labelLarge` browsing scope on media/preview toolbars
+    ([continuous browsing](../features/artifacts.md#continuous-browsing)).
   - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum
     touch target with a centered `40dp` visual state layer and `4dp` gaps
     between adjacent toolbar actions. Floating controls in the Inbox header and
@@ -101,10 +102,11 @@ clear of them at rest.
 
 ## Full-screen entry screens
 
-Restoring a session, sign-in, verification, workspace preparation and
-selection, empty workspace access, access recovery, signing out, and required
-updates share one leading-aligned full-screen entry layout so the brand stays
-anchored from one step to the next:
+Workspace preparation and selection, empty workspace access, access recovery,
+signing out, and Android required updates share one leading-aligned full-screen
+entry layout so the brand stays anchored from one step to the next (for the
+first-party sign-in and verification screens' `76`/`60` wordmark and `Title`
+`28` heading hierarchy, see [Workspace — Sign-in](../features/workspace.md#sign-in)):
 
 | Element         | Shared specification                                                                                                                                      |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -136,16 +138,20 @@ changes and material status updates to assistive technologies.
   - Load failure shows `Couldn’t load your session or workspace`, plus `Trying
     again automatically. Check your connection.` while the read retries.
 - **iOS:**
-  - Places the `96pt` wordmark in a `>= 44pt` leading link (`Okou home`) above
-    vertically centered content inside `440pt` readable width.
-  - The first sign-in screen combines providers—Apple first (when offered, via
-    native Sign in with Apple), then Google, Microsoft, and Slack with bundled
-    `20pt` marks—`"or"`, the email field, and one unified `Continue` transfer
-    flow (sign-in or sign-up); extra verification or recovery hands off to the
-    sign-in SDK flow.
-  - Restoring shows `Restoring your session…`; load failure shows `Unable to
-    sign in` with `Try again` (primary amber) and `Open Okou on the web`
-    (secondary outline).
+  - Non-sign-in entry/recovery pages place the `96pt` wordmark in a `>= 44pt`
+    leading link (`Okou home`) above vertically centered content inside `440pt`
+    readable width. First-party sign-in uses a `76pt` leading wordmark above a
+    centered `64pt` brand symbol and `Title` (`28pt` SemiBold) heading (`60pt`
+    centered wordmark on follow-up steps), combining providers—Apple first (when
+    offered, via native Sign in with Apple), then Google, Microsoft, and Slack
+    with bundled `20pt` marks—`"or"`, the email field, and one unified
+    `Continue` transfer flow (sign-in or sign-up); extra verification or
+    recovery hands off to the sign-in SDK flow.
+  - Restoring shows `Restoring your session…` immediately; load failure shows
+    `Unable to sign in` with `Try again` (primary amber) and `Open Okou on the
+    web` (secondary outline). Required updates present a centered
+    non-dismissible empty-state view (`download` glyph on the `52pt` circle,
+    compact primary CTA, no wordmark).
 
 ## External links
 
