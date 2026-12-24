@@ -266,10 +266,9 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
     ) = addAttachments(draftInput(draftKey, source), uris, replacing)
 
     protected class Service : ChatComposerService {
-        override suspend fun workspaceSkills(
+        override suspend fun projectSkills(
             projectId: String,
-        ): ai.okou.android.api.generated.WorkspaceSkills =
-            error("No workspace skills in this fixture")
+        ): ai.okou.android.api.generated.ProjectSkills = error("No project skills in this fixture")
 
         override var attachmentService: ChatAttachmentService? = null
         val requests = mutableListOf<SendRequestVariant1>()

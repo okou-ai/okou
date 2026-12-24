@@ -129,8 +129,9 @@ no transcript notice.
   failed and confirmed messages, including notes. Keep a typed path plain.
   Reading a file or folder reference never contacts the computer.
   Use that same skill label in pending messages, retries and confirmed
-  quote notes. Keep the bound workspace, scope and path without resolving
-  the name again. A literal slash command stays plain text. Reading either
+  quote notes. Keep the bound workspace, scope and path, even if the current
+  project list now returns a different skill for that name.
+  A literal slash command stays plain text. Reading either
   form never runs a workflow or requests access.
   Match the editor’s `PrimaryContainer` fill and `OnPrimaryContainer` symbol and text.
   Keep the selected computer name or whole artifact title from the message

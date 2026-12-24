@@ -63,7 +63,6 @@ import { builtinTemplatesContract } from "../contracts/builtin-templates";
 import { userTemplatesContract } from "../contracts/user-templates";
 import { chatEventRowSchema } from "../contracts/chat-event-rows";
 import { projectsContract } from "../contracts/projects";
-import { workspacesContract } from "../contracts/workspaces";
 import { projectSnapshotArchiveSchema } from "../validators/projects";
 import { instructionsContract } from "../contracts/instructions";
 import {
@@ -1573,9 +1572,9 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: projectsContract.get,
   },
   {
-    name: "workspaceSkills",
-    response: "WorkspaceSkills",
-    route: workspacesContract.skills,
+    name: "projectSkills",
+    response: "ProjectSkills",
+    route: projectsContract.skills,
   },
   {
     name: "renameProject",
@@ -2695,8 +2694,8 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
-    name: "WorkspaceSkills",
-    schema: workspacesContract.skills.responses[200],
+    name: "ProjectSkills",
+    schema: projectsContract.skills.responses[200],
     direction: "output",
   },
   {

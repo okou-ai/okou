@@ -613,14 +613,11 @@ private fun WorkflowCandidate(
                         .joinToString(" · ")
                 else description
             }
-            is SkillMatch -> {
-                val scope =
-                    stringResource(
-                        if (match.target.scope == "personal") R.string.composer_personal_skill
-                        else R.string.composer_workspace_skill,
-                    )
-                if (match.showPath) "$scope · ${match.target.path}" else scope
-            }
+            is SkillMatch ->
+                stringResource(
+                    if (match.target.scope == "personal") R.string.composer_personal_skill
+                    else R.string.composer_workspace_skill,
+                )
         }
     val command =
         remember(match) {

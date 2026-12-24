@@ -187,9 +187,9 @@ open class TestChatComposerService(
         error("No command backend in this fixture")
     },
 ) : ChatComposerService {
-    override suspend fun workspaceSkills(
+    override suspend fun projectSkills(
         projectId: String,
-    ): ai.okou.android.api.generated.WorkspaceSkills = error("No workspace skills in this fixture")
+    ): ai.okou.android.api.generated.ProjectSkills = error("No project skills in this fixture")
 
     override suspend fun newChatReady(): Boolean = false
 

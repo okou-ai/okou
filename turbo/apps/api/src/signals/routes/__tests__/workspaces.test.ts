@@ -5,7 +5,6 @@ import {
   computerUseSessionHostsContract,
 } from "@okouai/api-contracts/contracts/computer-use";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
-import { workspacesContract } from "@okouai/api-contracts/contracts/workspaces";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { replayProjectEvents } from "@okouai/core/project-event-replay";
 import { describe, expect, it } from "vitest";
@@ -15,7 +14,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
 import { computerUseSessionHostRoutes } from "../computer-use-session-hosts";
 import { projectRoutes } from "../projects";
-import { workspacesRoutes } from "../workspaces";
 import type { ApiTestUser } from "./helpers/api-bdd";
 
 const context = testContext();
@@ -71,13 +69,11 @@ const app = setupApp({
   context,
   routes: [
     ...projectRoutes,
-    ...workspacesRoutes,
     ...computerUseSessionHostRoutes,
     ...nodeTunnelRoutes,
   ],
 });
 const projectsApi = app(projectsContract);
-const workspacesApi = app(workspacesContract);
 const deviceApi = app(deviceNodeContract);
 const hostApi = app(computerUseSessionHostsContract);
 
@@ -273,20 +269,6 @@ describe("local-folder projects, skills sync, and local connections", () => {
       },
     ]);
 
-    const workspace = await accept(
-      workspacesApi.skills({ headers, params: { id: created.body.id } }),
-      [200],
-    );
-    expect(workspace.body.workspaceId).toBe(created.body.id);
-    expect(
-      workspace.body.skills.filter((skill) => {
-        return skill.name === "deploy";
-      }),
-    ).toMatchObject([
-      { scope: "workspace", path: ".claude/skills/deploy/SKILL.md" },
-      { scope: "personal", path: "~/.claude/skills/deploy/SKILL.md" },
-    ]);
-
     // Rename preserves immutable connectionId and path across event replay.
     const renamed = await accept(
       projectsApi.update({
@@ -324,11 +306,6 @@ describe("local-folder projects, skills sync, and local connections", () => {
         },
       }),
       [200],
-    );
-    signIn(member(owner.orgId));
-    await accept(
-      workspacesApi.skills({ headers, params: { id: created.body.id } }),
-      [404],
     );
   });
 

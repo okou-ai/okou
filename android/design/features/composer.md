@@ -412,7 +412,9 @@ precedence over a known rejection.
 
 ## Slash workflow suggestions
 
-In a connected Project, include skills from its authorized workspace list.
+In a connected Project, use the same authorized skill list as Web.
+The server returns one skill per case-insensitive name. A workspace skill
+overrides a personal skill with the same name. Keep workflows separate.
 Use the selected destination for New Chat and the chat’s current Project
 for replies. Read on opening a slash query and filter locally. Discard the
 list when the workspace, target editor or visit changes. While results arrive,
@@ -420,18 +422,19 @@ keep the list at the top until the user navigates or scrolls. Keep workflows
 available while skills load or if access fails. Show local text for
 `Loading skills` or `Couldn’t load skills`. Keep `+` actions separate from slash search.
 
-Use the same popup and short-window search for all slash results. Distinguish
-`Workflow`, `Personal skill` and `Workspace skill` even when all three are
-`/review`. Show the slash name in `bodyLarge` above the scope in
-`bodySmall`. Include the full path when needed to distinguish choices in
-the same scope. Let names and paths wrap. Keep each action and its scope in a single accessibility stop.
+Use the same popup and short-window search for all slash results. When a
+workflow and both skill scopes share `/review`, offer the workflow and the
+workspace skill. Show the slash name in `bodyLarge` above `Workflow`,
+`Personal skill` or `Workspace skill` in `bodySmall`. Let names wrap. Keep
+each action and its type in a single accessibility stop.
 
 On tap or keyboard selection, recheck the live target and query. A skill
 replaces only that slash token in the body, a gap or a quote note. Bind its
 workspace, name, scope and path with the [shared inline style](../../../mobile/design/shared/foundations.md#inline-references).
 Keep the destination, surrounding content and editor focus. Workflow selection
 inserts plain text. Opening, selecting and reading never send, run or grant
-access. A typed or pasted command remains text.
+access. A typed or pasted command remains text. Keep a saved binding even
+when a later project list hides it behind a different skill of the same name.
 
 Trigger on a single caret inside an ASCII `/` token at start of text or after
 whitespace (ignoring full-width `／`, URLs/paths, or selections). Rank exact →
@@ -701,9 +704,11 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
   and tap again. Reverse the order and verify that the continuation finishes
   while the unsent draft stays in the editor.
 
-- Choose each of three `/review` rows by touch and keyboard. Check the
-  short-window picker, Back, project and editor changes during a read,
-  access loss, same-scope paths and the confirmed skill after a failed send.
+- With both skill scopes and a workflow named `/review`, check that the
+  workflow and workspace skill remain separately selectable. Check a
+  personal skill without an override and a saved personal reference after
+  an override. Exercise touch, keyboard, the short-window picker, Back,
+  project and editor changes during a read, access loss and failed-send retry.
 
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body

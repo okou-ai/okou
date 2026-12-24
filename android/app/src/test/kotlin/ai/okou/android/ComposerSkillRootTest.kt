@@ -36,11 +36,11 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-private const val SKILLS = "/api/workspaces/$CHAT_PROJECT/skills"
+private const val SKILLS = "/api/projects/$CHAT_PROJECT/skills"
 private const val CATALOG =
-    """{"workspaceId":"$CHAT_PROJECT","revision":"1:2","skills":[
+    """{"projectId":"$CHAT_PROJECT","revision":"1:2","skills":[
     {"name":"review","path":"team/SKILL.md","scope":"workspace","description":null,"argumentHint":null},
-    {"name":"review","path":"mine/SKILL.md","scope":"personal","description":null,"argumentHint":null}
+    {"name":"review-mine","path":"~/mine/SKILL.md","scope":"personal","description":null,"argumentHint":null}
 ]}"""
 
 class SkillComposerApplication : ComposerRootApplication() {
@@ -75,7 +75,12 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
 
     private val target = ComposerTarget(CHAT_IN_PROJECT)
     private val personal =
-        ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "review", "mine/SKILL.md", "personal")
+        ComposerMentionTarget.WorkspaceSkill(
+            CHAT_PROJECT,
+            "review-mine",
+            "~/mine/SKILL.md",
+            "personal",
+        )
     private val workspace =
         ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "review", "team/SKILL.md", "workspace")
 
@@ -90,24 +95,25 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun personalSkillOnlyRetriesWithTheSelectedIdentityAndDoesNotRecordACommand() {
+    fun workspaceSkillOnlyRetriesWithTheSelectedIdentityAndDoesNotRecordACommand() {
         val fixture = app.fixture
         fixture.rejectSend = true
         openProjectChat()
         val model = checkNotNull(editor)
         input().performClick().performTextInput("/review")
         val action = hasText("/review") and hasClickAction()
-        waitExists(action and hasText("Personal skill"))
+        waitExists(action and hasText("Workspace skill"))
         awaitMatch(action and hasText("Workflow")).assertIsEnabled()
-        node(action and hasText("Workspace skill")).assertIsEnabled()
+        node(action and hasText("Personal skill")).assertDoesNotExist()
+        node(hasText("/review-mine") and hasText("Personal skill")).assertIsEnabled()
         assertTrue(model.uiState.value.mentions(target).isEmpty())
-        node(action and hasText("Personal skill")).performClick()
+        node(action and hasText("Workspace skill")).performClick()
         input().assertIsFocused().assertTextContains("Skill", substring = true)
         tag("composer-workflow-popup").assertDoesNotExist()
         assertTrue(fixture.inputs.isEmpty())
         // Delete the insert separator so the actual request contains only the reference.
         input().performKeyInput { pressKey(Key.Backspace) }
-        assertEquals(personal, model.uiState.value.mentions(target).single().target)
+        assertEquals(workspace, model.uiState.value.mentions(target).single().target)
         sendButton().assertIsEnabled().performClick()
         app.sendGate.countDown()
         awaitConversation {
@@ -118,9 +124,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         unmergedNode(retry).performClick()
         awaitConversation { fixture.inputs.isNotEmpty() }
         val document = fixture.inputs.values.single().getValue("userMessage").jsonObject
-        assertEquals(personal.messagePart(), document.getValue("parts").jsonArray.single())
+        assertEquals(workspace.messagePart(), document.getValue("parts").jsonArray.single())
         assertEquals(
-            HistoryInlineReference.Skill(CHAT_PROJECT, personal.path, "personal"),
+            HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace"),
             projectUserMessageBlocks(document).first().inlineReference,
         )
         assertTrue(app.commands.recentWrites.isEmpty())
@@ -169,7 +175,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         tag(gap).assertIsFocused()
         val edited = checkNotNull(model.uiState.value.draft(target))
         val block = edited.feedbackBlocks.single()
-        assertEquals("Note /review ", block.noteText)
+        assertEquals("Note /review-mine ", block.noteText)
         assertEquals(personal, block.noteMentions.single().target)
         assertEquals("Before /review ", edited.textGaps.first().text)
         assertEquals(workspace, edited.textGaps.first().mentions.single().target)
@@ -177,7 +183,14 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun compactSearchFiltersTheSameChoicesAndRestoresTheOriginatingEditor() {
+    fun compactSearchCanPickPersonalReviewWhenTheProjectHasNoOverride() {
+        app.fixture.chats.interceptCommandPath(SKILLS, "GET") {
+            jsonResponse(
+                """{"projectId":"$CHAT_PROJECT","revision":"0:1","skills":[
+                    {"name":"review","path":"~/mine/SKILL.md","scope":"personal","description":null,"argumentHint":null}
+                ]}""",
+            )
+        }
         openProjectChat()
         input().performClick()
         compose.runOnIdle {
@@ -197,7 +210,10 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         text("Personal skill").performClick()
         tag(search).assertDoesNotExist()
         input().assertIsFocused()
-        assertEquals(personal, checkNotNull(editor).uiState.value.mentions(target).single().target)
+        assertEquals(
+            personal.copy(name = "review"),
+            checkNotNull(editor).uiState.value.mentions(target).single().target,
+        )
         assertTrue(app.fixture.inputs.isEmpty())
     }
 

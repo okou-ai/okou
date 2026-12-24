@@ -5,9 +5,9 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreatedThread
 import ai.okou.android.api.generated.DraftReceipt
+import ai.okou.android.api.generated.ProjectSkills
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.generated.WorkspaceSkills
 import kotlinx.serialization.json.JsonObject
 
 data class InputObservation(
@@ -28,7 +28,7 @@ interface ChatComposerService {
 
     suspend fun newChatReady(): Boolean
 
-    suspend fun workspaceSkills(projectId: String): WorkspaceSkills
+    suspend fun projectSkills(projectId: String): ProjectSkills
 
     suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft
 

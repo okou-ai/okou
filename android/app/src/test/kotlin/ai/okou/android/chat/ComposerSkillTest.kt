@@ -30,20 +30,22 @@ internal class ComposerSkillTest {
     private val personal = workspace.copy(scope = "personal", path = "~/review/SKILL.md")
 
     @Test
-    fun identicalLabelsHaveSeparateNavigationKeysAndOnlySameScopeCollisionsNeedPaths() {
+    fun workflowAndTheSkillReturnedForItsNameRemainSeparateChoices() {
         val command = ComposerWorkflow(CHAT_EVENT, "review", null, null)
         val catalog = ComposerWorkflowSnapshot(listOf(command), listOf(command.id))
-        val other = workspace.copy(path = "second/SKILL.md")
-        val skills = ComposerSkills.Loaded(listOf(workspace, personal, other))
-        val choices = catalog.slashCandidates("REV", skills).rows
-        assertEquals(4, choices.map { it.id }.distinct().size)
-        assertEquals(command, (choices.first() as WorkflowMatch).workflow)
-        assertEquals(
-            mapOf(workspace to true, personal to false, other to true),
-            choices.filterIsInstance<SkillMatch>().associate { it.target to it.showPath },
-        )
-        assertTrue(catalog.slashCandidates("gone", skills).rows.isEmpty())
-        assertEquals(3, null.slashCandidates("review", skills).rows.size)
+        for (skill in listOf(workspace, personal)) {
+            val skills = ComposerSkills.Loaded(listOf(skill))
+            val choices = catalog.slashCandidates("REV", skills).rows
+            assertEquals(2, choices.size)
+            assertEquals(2, choices.map { it.id }.distinct().size)
+            assertEquals(command, (choices.first() as WorkflowMatch).workflow)
+            assertEquals(skill, (choices.last() as SkillMatch).target)
+            assertTrue(catalog.slashCandidates("gone", skills).rows.isEmpty())
+            assertEquals(
+                skill,
+                (null.slashCandidates("review", skills).rows.single() as SkillMatch).target,
+            )
+        }
         assertEquals(
             command.id,
             catalog.slashCandidates("review", ComposerSkills.Failed).rows.single().id,

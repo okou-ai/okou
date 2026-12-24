@@ -111,8 +111,8 @@ internal constructor(
 
     internal suspend fun readSkills(projectId: String): ComposerSkills =
         try {
-            val result = connection.service.workspaceSkills(projectId)
-            if (result.workspaceId != projectId) throw ApiFailure.IncompatibleResponse()
+            val result = connection.service.projectSkills(projectId)
+            if (result.projectId != projectId) throw ApiFailure.IncompatibleResponse()
             val skills =
                 result.skills.map {
                     ComposerMentionTarget.WorkspaceSkill(
@@ -123,7 +123,7 @@ internal constructor(
                     )
                 }
             if (!skills.all { it.isValidMention() }) throw ApiFailure.IncompatibleResponse()
-            ComposerSkills.Loaded(skills.distinct())
+            ComposerSkills.Loaded(skills)
         } catch (failure: ApiFailure) {
             if (connection.current() && failure.isWorkspaceSessionFailure())
                 connection.onFailure(failure)

@@ -14,15 +14,7 @@ internal sealed interface ComposerSkills {
 
     data object Failed : ComposerSkills
 
-    data class Loaded(val skills: List<ComposerMentionTarget.WorkspaceSkill>) : ComposerSkills {
-        val showPath =
-            skills
-                .groupBy { it.scope to it.name.lowercase() }
-                .values
-                .filter { it.size > 1 }
-                .flatten()
-                .toSet()
-    }
+    data class Loaded(val skills: List<ComposerMentionTarget.WorkspaceSkill>) : ComposerSkills
 }
 
 // The Desktop workspace is the connected Project, independent of organization identity.
