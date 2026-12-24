@@ -156,9 +156,12 @@ class CaptureScenario {
                         editor(enabled = true).text = "请用 /che"
                         check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
                         checkNotNull(device.waitObject(label("Workflows and skills")))
-                        val commands = listOf("/check-ci", "/check-pr")
-                        fun bounds() = commands.map {
-                            checkNotNull(device.waitObject(label(it).clickable(true))).visibleBounds
+                        val commands = listOf("check-ci", "check-pr")
+                        fun bounds() = commands.map { name ->
+                            val text = checkNotNull(device.waitObject(label(name)))
+                            generateSequence(text) { it.parent }
+                                .first { it.isClickable }
+                                .visibleBounds
                         }
                         check(device.waitCondition { skillReads.get() == 1 })
                         snap("checking")
@@ -172,7 +175,7 @@ class CaptureScenario {
                         snap("unavailable")
                         check(bounds() == original)
                         editor(enabled = true).text = "请用 "
-                        check(device.waitCondition { findObject(label("/check-pr")) == null })
+                        check(device.waitCondition { findObject(label("check-pr")) == null })
                     }
                     editor(enabled = true).text = "请用 /rev"
                     check(device.pressKeyCode(KeyEvent.KEYCODE_MOVE_END))
