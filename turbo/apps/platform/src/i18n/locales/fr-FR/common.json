@@ -1814,6 +1814,8 @@
         "createDraft": "Créer des brouillons d’e-mails",
         "createFilter": "Créer un filtre",
         "createLabel": "Créer un libellé",
+        "forwardAllowed": "Transfert autorisé",
+        "forwardEmail": "Transférer l’e-mail",
         "name": "Gmail",
         "policyReason": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.",
         "readConversation": "Lire une conversation par e-mail",

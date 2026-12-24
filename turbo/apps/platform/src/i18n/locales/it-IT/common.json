@@ -1814,6 +1814,8 @@
         "createDraft": "Crea bozze di email",
         "createFilter": "Crea un filtro",
         "createLabel": "Crea un’etichetta",
+        "forwardAllowed": "Inoltro autorizzato",
+        "forwardEmail": "Inoltra email",
         "name": "Gmail",
         "policyReason": "La tua organizzazione richiede l’approvazione prima che Okou possa leggere queste email.",
         "readConversation": "Leggi una conversazione email",

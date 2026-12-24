@@ -1800,6 +1800,8 @@
         "createDraft": "E-Mail-Entwürfe erstellen",
         "createFilter": "Filter erstellen",
         "createLabel": "Label erstellen",
+        "forwardAllowed": "Weiterleitung erlaubt",
+        "forwardEmail": "E-Mail weiterleiten",
         "name": "Gmail",
         "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
         "readConversation": "Eine E-Mail-Unterhaltung lesen",

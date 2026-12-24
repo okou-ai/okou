@@ -164,6 +164,7 @@ async function openChatWithAssistantText(
   text: string,
   onSendRequest?: (body: CallbackReceipt) => void,
   chatForms = true,
+  remediation = false,
 ) {
   const runId = crypto.randomUUID();
   const events = [
@@ -179,7 +180,10 @@ async function openChatWithAssistantText(
     context,
     path: RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.ChatForms]: chatForms },
+    featureSwitches: {
+      [FeatureSwitchKey.ChatForms]: chatForms,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: remediation,
+    },
   });
   return lifecycle;
 }
@@ -2995,6 +2999,139 @@ test.each([
   },
 );
 
+const longRecipient =
+  "international-accounts-payable-team@enterprise.example.com";
+const attachments = [
+  "2026-12-24_international-reconciliation-with-supplementary-invoices.pdf",
+  "会計報告_第4四半期_追加の明細と決済記録_final-version.xlsx",
+] as const;
+const snippet =
+  'Merci 你好 مرحبا **To:** [review](https://example.org) <a href="https://example.org">open</a> **"plain text"**';
+const trashMessage = [
+  "**From:** Sender <sender@example.com>",
+  `**To:** ${longRecipient}`,
+  String.raw`**Subject:** \[Q4\] Budget \(改訂\)`,
+  `**Snippet:** ${snippet}`,
+].join("\n");
+const forwardMessage = `To: ${longRecipient} Subject: [Invoice\\] München Attachments: ${attachments.join(", ")}`;
+
+async function openGmailApproval(
+  tool: "trash_message" | "forward",
+  remediation: boolean,
+) {
+  const requestId = crypto.randomUUID();
+  const answers: unknown[] = [];
+  const payload = workspaceApprovalPayload(false, "google-gmail-mcp");
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "provider",
+      payload: {
+        ...payload,
+        source: tool === "forward" ? "gmail" : "google-gmail-mcp",
+        toolContext: `google-gmail-mcp · ${tool} · primary · user@example.com`,
+        message: tool === "forward" ? forwardMessage : trashMessage,
+        requestedSchema: {
+          ...payload.requestedSchema,
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: `Allow Okou to use ${tool}?`,
+              enum: ["ALLOW_ONCE", "DENY_ONCE"],
+              enumNames: ["Allow once", "Don't allow"],
+            },
+          },
+        },
+      },
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      const refused =
+        body.answer.action === "accept" &&
+        body.answer.content?.approval_choice === "DENY_ONCE";
+      const message = toolCallbackMessage(
+        { slug: "google-gmail-mcp", toolName: tool },
+        requestId,
+        refused,
+      );
+      return respond(200, { message, refused });
+    },
+  );
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID),
+    undefined,
+    true,
+    remediation,
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  return { card, answers };
+}
+
+test("Gmail Trash separates provider labels and leaves the multilingual snippet inert", async () => {
+  const { card, answers } = await openGmailApproval("trash_message", true);
+  expect(card).toHaveTextContent("Move to Trash · [Q4] Budget (改訂)");
+  click(await findEnabledButton("View permission details", card));
+  const dialog = await screen.findByRole("dialog");
+  const view = within(dialog);
+  expect(view.getByText("From")).toBeInTheDocument();
+  expect(view.getByText("Sender <sender@example.com>")).toBeInTheDocument();
+  expect(view.getByText("To")).toBeInTheDocument();
+  expect(view.getByText(longRecipient)).toBeInTheDocument();
+  expect(view.getByText("Subject")).toBeInTheDocument();
+  expect(view.getByText("[Q4] Budget (改訂)")).toBeInTheDocument();
+  expect(view.getByText(snippet)).toBeInTheDocument();
+  expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
+  click(await findEnabledButton("Deny", card));
+  await within(card).findByText("Permission denied");
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { approval_choice: "DENY_ONCE" } },
+  ]);
+});
+
+test("Gmail retains the provider's original preview with remediation off", async () => {
+  const { card } = await openGmailApproval("trash_message", false);
+  expect(card).toHaveTextContent("Move an email to Trash");
+  click(await findEnabledButton("View permission details", card));
+  await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
+    String.raw`**Subject:** \[Q4\] Budget`,
+  );
+});
+
+test("a forward keeps the existing permission receipt with remediation off", async () => {
+  const { card, answers } = await openGmailApproval("forward", false);
+  click(await findEnabledButton("Review permissions", card));
+  const dialog = await screen.findByRole("dialog");
+  click(await within(dialog).findByText("Allow once"));
+  expect(answers).toHaveLength(0);
+  click(await findEnabledButton("Submit", dialog));
+  await within(card).findByText("Permissions allowed");
+});
+
+test("a forward keeps both attachment names available before and after authorization", async () => {
+  const { card, answers } = await openGmailApproval("forward", true);
+  expect(card).toHaveTextContent("Forward email · [Invoice] München");
+  click(await findEnabledButton("View permission details", card));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText(longRecipient)).toBeInTheDocument();
+  expect(within(dialog).getByText("Attachments")).toBeInTheDocument();
+  expect(dialog).toHaveTextContent(attachments.join(", "));
+  await userEvent.keyboard("{Escape}");
+  expect(answers).toHaveLength(0);
+  click(await findEnabledButton("Allow once", card));
+  await within(card).findByText("Forwarding authorized");
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
+  ]);
+  click(await findEnabledButton("View permission details", card));
+  await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
+    attachments.join(", "),
+  );
+});
+
 test("submits Google's recipient-specific choice for a native Gmail forward", async () => {
   const requestId = crypto.randomUUID();
   const token = crypto.randomUUID();
@@ -3071,5 +3208,5 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
       },
     },
   ]);
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Forwarding authorized");
 });

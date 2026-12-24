@@ -1795,6 +1795,8 @@
         "createDraft": "이메일 초안 작성",
         "createFilter": "필터 만들기",
         "createLabel": "라벨 만들기",
+        "forwardAllowed": "전달 허용됨",
+        "forwardEmail": "이메일 전달",
         "name": "Gmail",
         "policyReason": "조직 정책에 따라 Okou가 이 이메일을 읽으려면 승인이 필요합니다.",
         "readConversation": "이메일 대화 읽기",

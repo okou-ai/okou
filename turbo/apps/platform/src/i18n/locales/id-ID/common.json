@@ -1795,6 +1795,8 @@
         "createDraft": "Buat draf email",
         "createFilter": "Buat filter",
         "createLabel": "Buat label",
+        "forwardAllowed": "Penerusan diizinkan",
+        "forwardEmail": "Teruskan email",
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
         "readConversation": "Baca percakapan email",
