@@ -1,18 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.SuspendGate
-import ai.okou.android.completeOnExit
-import ai.okou.android.resolvePalette
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode

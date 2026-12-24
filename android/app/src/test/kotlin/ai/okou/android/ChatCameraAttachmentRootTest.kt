@@ -1,23 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.scopeHash
-import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.chat.ChatAttachmentPicker
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
-import ai.okou.android.chat.ChatCameraCapture
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.cameraCapturesRoot
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.rememberChatAttachmentPicker
-import ai.okou.android.chat.rememberChatCameraCapture
-import ai.okou.android.chat.stubAttachmentService
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import android.Manifest
 import android.app.Activity

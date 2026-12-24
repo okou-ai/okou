@@ -1,45 +1,23 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -131,24 +109,11 @@ class MarkdownLayoutTest {
                 .trimIndent()
         val chineseRows = parseTableRows(chineseMarkdown)
         val englishRows = parseTableRows(englishMarkdown)
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var baseDensity: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                baseDensity = LocalDensity.current
-                Box(Modifier.width(320.dp)) {
-                    MarkdownBlocks(
-                        markdownBlocks(chineseMarkdown),
-                        body,
-                        "chinese-table",
-                    )
-                }
+        val metrics = measureContent { body ->
+            Box(Modifier.width(320.dp)) {
+                MarkdownBlocks(markdownBlocks(chineseMarkdown), body, "chinese-table")
             }
         }
-        compose.waitForIdle()
         val tableBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
         val renderedWidth = tableBounds.right - tableBounds.left
         assertTrue(
@@ -158,26 +123,8 @@ class MarkdownLayoutTest {
         compose.onNodeWithText("修复方案").assertIsDisplayed()
 
         for (available in listOf(320.dp, 400.dp, 760.dp)) {
-            val zhWidths =
-                computeTableColumnWidths(
-                    chineseRows,
-                    available,
-                    showCards = false,
-                    links = null,
-                    measurer = measurer,
-                    body = body,
-                    density = baseDensity,
-                )
-            val enWidths =
-                computeTableColumnWidths(
-                    englishRows,
-                    available,
-                    showCards = false,
-                    links = null,
-                    measurer = measurer,
-                    body = body,
-                    density = baseDensity,
-                )
+            val zhWidths = metrics.widths(chineseRows, available)
+            val enWidths = metrics.widths(englishRows, available)
             assertTrue(
                 "Chinese table exceeded $available: $zhWidths",
                 zhWidths.totalDp() <= available + 0.5.dp,
@@ -188,17 +135,8 @@ class MarkdownLayoutTest {
             )
         }
 
-        val largeFont = Density(baseDensity.density, fontScale = 2f)
-        val zhLarge =
-            computeTableColumnWidths(
-                chineseRows,
-                available = 320.dp,
-                showCards = false,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = largeFont,
-            )
+        val largeFont = Density(metrics.baseDensity.density, fontScale = 2f)
+        val zhLarge = metrics.widths(chineseRows, 320.dp, largeFont)
         assertTrue(
             "Chinese table at 200% font scale exceeded 320dp: $zhLarge",
             zhLarge.totalDp() <= 320.5.dp,
@@ -260,54 +198,17 @@ class MarkdownLayoutTest {
         val fiveColRows = parseTableRows(fiveColumnMarkdown)
         val wideTokenRows = parseTableRows(wideTokenMarkdown)
 
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var density: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-            }
-        }
-        compose.waitForIdle()
+        val metrics = measureContent()
 
-        val fiveColWidths =
-            computeTableColumnWidths(
-                fiveColRows,
-                available = 320.dp,
-                showCards = false,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = density,
-            )
+        val fiveColWidths = metrics.widths(fiveColRows, 320.dp)
         assertEquals(400f, fiveColWidths.totalDp().value, 0.5f)
         assertTrue(fiveColWidths.all { it >= 80.dp })
 
-        val wideTokenWidths =
-            computeTableColumnWidths(
-                wideTokenRows,
-                available = 320.dp,
-                showCards = false,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = density,
-            )
+        val wideTokenWidths = metrics.widths(wideTokenRows, 320.dp)
         assertEquals(558f, wideTokenWidths.totalDp().value, 0.5f)
         assertTrue(wideTokenWidths.all { it.value in 185.5f..186.5f })
 
-        val mediaWidths =
-            computeTableColumnWidths(
-                mediaRows,
-                available = 320.dp,
-                showCards = true,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = density,
-            )
+        val mediaWidths = metrics.widths(mediaRows, 320.dp, showCards = true)
         assertTrue("Expected image floor >= 170dp, was ${mediaWidths[0]}", mediaWidths[0] >= 170.dp)
         assertTrue("Expected card floor >= 240dp, was ${mediaWidths[1]}", mediaWidths[1] >= 240.dp)
         assertTrue(
@@ -336,26 +237,12 @@ class MarkdownLayoutTest {
                 .trimIndent()
         val mixedRows = parseTableRows(mixedMarkdown)
         val compactRows = parseTableRows(compactMarkdown)
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var baseDensity: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                baseDensity = LocalDensity.current
-            }
-        }
-        compose.waitForIdle()
+        val metrics = measureContent()
 
-        val w320 =
-            computeTableColumnWidths(mixedRows, 320.dp, false, null, measurer, body, baseDensity)
-        val w400 =
-            computeTableColumnWidths(mixedRows, 400.dp, false, null, measurer, body, baseDensity)
-        val w760 =
-            computeTableColumnWidths(mixedRows, 760.dp, false, null, measurer, body, baseDensity)
-        val w320Repeat =
-            computeTableColumnWidths(mixedRows, 320.dp, false, null, measurer, body, baseDensity)
+        val w320 = metrics.widths(mixedRows, 320.dp)
+        val w400 = metrics.widths(mixedRows, 400.dp)
+        val w760 = metrics.widths(mixedRows, 760.dp)
+        val w320Repeat = metrics.widths(mixedRows, 320.dp)
 
         assertEquals(w320, w320Repeat)
         assertTrue(w320.all { it > 0.dp && it.value.isFinite() })
@@ -364,11 +251,9 @@ class MarkdownLayoutTest {
         assertTrue(w320.totalDp() <= 320.5.dp)
         assertTrue(w400.totalDp() <= 400.5.dp)
 
-        val largeDensity = Density(baseDensity.density, fontScale = 2f)
-        val compact1x =
-            computeTableColumnWidths(compactRows, 400.dp, false, null, measurer, body, baseDensity)
-        val compact2x =
-            computeTableColumnWidths(compactRows, 400.dp, false, null, measurer, body, largeDensity)
+        val largeDensity = Density(metrics.baseDensity.density, fontScale = 2f)
+        val compact1x = metrics.widths(compactRows, 400.dp)
+        val compact2x = metrics.widths(compactRows, 400.dp, largeDensity)
         assertTrue(
             "Expected 200% font scale to widen compact table ($compact1x vs $compact2x)",
             compact2x.totalDp() > compact1x.totalDp(),
@@ -459,17 +344,7 @@ class MarkdownLayoutTest {
         assertTrue(colorAnnotated.hasWidthAffectingAnnotations(includeInteractive = false))
         assertTrue(colorAnnotated.hasWidthAffectingAnnotations(includeInteractive = true))
 
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var density: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-            }
-        }
-        compose.waitForIdle()
+        val (measurer, body, density) = measureContent()
 
         val constraints = Constraints(maxWidth = 1000)
         val actions = ConversationLinkActions({ _, _ -> }, null, {})
@@ -918,6 +793,36 @@ class MarkdownLayoutTest {
                 assertEquals(proseStart, continuationText.right.value, 1f)
             }
         }
+    }
+
+    private data class TextMetrics(
+        val measurer: TextMeasurer,
+        val body: TextStyle,
+        val baseDensity: Density,
+    ) {
+        fun widths(
+            rows: List<List<MarkdownCell>>,
+            available: Dp,
+            density: Density = baseDensity,
+            showCards: Boolean = false,
+        ) = computeTableColumnWidths(rows, available, showCards, null, measurer, body, density)
+    }
+
+    private fun measureContent(content: @Composable (TextStyle) -> Unit = {}): TextMetrics {
+        lateinit var metrics: TextMetrics
+        compose.setContent {
+            OkouTheme {
+                metrics =
+                    TextMetrics(
+                        rememberTextMeasurer(),
+                        MaterialTheme.typography.bodyLarge,
+                        LocalDensity.current,
+                    )
+                content(metrics.body)
+            }
+        }
+        compose.waitForIdle()
+        return metrics
     }
 
     private fun parseTableRows(markdown: String): List<List<MarkdownCell>> =

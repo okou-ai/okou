@@ -2,32 +2,13 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.SuspendGate
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.cancelAndJoinFixtureJobs
-import ai.okou.android.completeOnExit
-import ai.okou.android.jsonBody
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.runAllCleanups
-import ai.okou.android.runStep
-import ai.okou.android.testModel
-import ai.okou.android.withTestMain
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowService
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowRepository
+import ai.okou.android.workflows.*
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -35,17 +16,10 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -659,8 +633,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             }
             runStep { model.open(target) }
         }
-        val state = model.awaitSync(durable = true)
-        val draft = checkNotNull(state.draft(target))
+        val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
         assertFalse(draft.hasContent)
         assertFalse(draft.needsSave)
         val requests = f.api.requests.filter { it.requestUrl?.encodedPath == path }
@@ -1172,8 +1145,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
             }
         }
 
-        val state = model.awaitSync(durable = true)
-        val draft = checkNotNull(state.draft(target))
+        val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
         assertEquals(saved, draft.sync)
         assertFalse(draft.needsSave)
         assertEquals(

@@ -6,7 +6,6 @@ import android.view.ContextThemeWrapper
 import android.view.WindowInsets
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -141,7 +140,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         }
 
     private fun edgeRows(): List<Pair<String, List<Color>>> {
-        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val frame = compose.onRoot().pixels()
         return listOf("first pixel row" to 0, "last pixel row" to frame.height - 1).map { (name, y)
             ->
             name to List(frame.width) { x -> frame[x, y] }
@@ -162,7 +161,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilAtLeastOneExists(hasText("Personal chat"), 10_000)
         val (top, bottom) =
             with(compose.density) { StatusBar.roundToPx() to GestureBar.roundToPx() }
-        compose.runOnIdle {
+        updateAndSettle {
             val status = WindowInsets.Type.statusBars()
             val navigation = WindowInsets.Type.navigationBars()
             compose.activity.window.decorView.dispatchApplyWindowInsets(
@@ -174,7 +173,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
                     .build(),
             )
         }
-        compose.waitForIdle()
     }
 
     private companion object {

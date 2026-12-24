@@ -8,9 +8,7 @@ import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -25,14 +23,8 @@ import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test

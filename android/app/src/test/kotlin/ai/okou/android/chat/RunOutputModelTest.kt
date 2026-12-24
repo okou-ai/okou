@@ -1,17 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.testHistoryEvent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test

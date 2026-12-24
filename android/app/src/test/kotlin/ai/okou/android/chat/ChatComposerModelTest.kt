@@ -2,45 +2,15 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advanceAndRun
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
-import ai.okou.android.api.generated.CreateThreadRequestServiceTier
-import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.DraftReceipt
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
-import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2 as ProjectDest
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3 as NewProjectDest
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.TextDisposition as Disposition
-import ai.okou.android.drainScopeJobs
-import ai.okou.android.runStep
-import ai.okou.android.settings.DefaultModelChoice
-import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.DefaultModelRecord
-import ai.okou.android.settings.DefaultModelState
-import ai.okou.android.settings.ModelEffort
-import ai.okou.android.settings.ModelSetting
-import ai.okou.android.settleAfter
-import ai.okou.android.testModel
-import ai.okou.android.withTestMain
+import ai.okou.android.settings.*
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -59,16 +29,9 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject

@@ -1,9 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.assertSearchCount
+import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
@@ -18,11 +15,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -34,9 +27,7 @@ import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -511,8 +502,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, editor.bounds())
-        unmergedTag("workflow_detail_title").assertDoesNotExist()
-        assertMissing("Discard unsaved changes?")
+        assertMissing(unmergedTag("workflow_detail_title"), text("Discard unsaved changes?"))
         back.commit()
         assertDisplayed("Discard unsaved changes?")
         text("Keep editing").performClick()
@@ -816,8 +806,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertMissing(row, text(message))
         tag("workflow_row_$WORKFLOW_SHARED").assertIsDisplayed()
         selectScope("All")
-        row.assertIsDisplayed()
-        text(message).assertDoesNotExist()
+        assertDisplayedWithout(row, text(message))
         leaveSearchCategory()
         val nextRead = CountDownLatch(1)
         val chats = app.fixture.chats
@@ -827,8 +816,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         }
         releaseLatches(nextRead) {
             openWorkflowsHub()
-            row.assertIsDisplayed()
-            text(message).assertDoesNotExist()
+            assertDisplayedWithout(row, text(message))
             compose.activityRule.scenario.recreate()
             row.assertIsDisplayed()
             text(message).assertDoesNotExist()
@@ -993,8 +981,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         partialText(" · Shanghai (UTC+8)").assertIsDisplayed()
         assertTrue(app.fixture.active.get())
         ruleNode("weekday", "Edit").performClick()
-        assertDisplayed("Shanghai (UTC+8)")
-        text(staysPaused).assertDoesNotExist()
+        assertDisplayedWithout(text("Shanghai (UTC+8)"), text(staysPaused))
         back()
         tag("workflow_use").performTouchInput { click() }
         awaitTag("message_input").assertTextContains("/release-review Keep my existing draft")
@@ -1081,8 +1068,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             resizeWindow("en-rUS-w412dp-h892dp")
             waitForTag("message_input")
             back()
-            tag("workflow_directory").assertIsDisplayed()
-            tag("workflow_detail").assertDoesNotExist()
+            assertDisplayedWithout(tag("workflow_directory"), tag("workflow_detail"))
             create.assertIsFocused()
         }
     }
@@ -1092,8 +1078,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         app.fixture.disconnectDraftRead = true
         val error = "Couldn’t open the new chat draft. Your draft is kept."
-        assertDisplayed("Workflow instructions")
-        text(error).assertDoesNotExist()
+        assertDisplayedWithout(text("Workflow instructions"), text(error))
         val use = tag("workflow_use").assertIsEnabled()
         use.pressEnter()
         compose.waitForRetryError(error)
@@ -2252,8 +2237,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                     compose.runOnIdle { chat !in chats.uiState.value.pendingRowActions }
                 }
                 advanceFrame()
-                readFeedback.assertIsDisplayed()
-                feedback.assertDoesNotExist()
+                assertDisplayedWithout(readFeedback, feedback)
                 advance(5_300)
                 readFeedback.assertDoesNotExist()
                 feedback.assertIsDisplayed()
@@ -2570,8 +2554,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             advance(300)
         }
         waitForTag("workflow_editor_fields")
-        assertDisplayed("Add automation")
-        assertMissing("Edit instructions")
+        assertDisplayedWithout("Add automation", "Edit instructions")
     }
 
     @Test
@@ -2905,10 +2888,8 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     private fun openArtifactSource() {
         val source = hasText("View source conversation")
         val menu = hasContentDescription("More actions") and inTag("artifact_image_toolbar")
-        waitExists(menu)
-        node(menu).performClick()
-        waitExists(source)
-        node(source).performClick()
+        awaitMatch(menu).performClick()
+        awaitMatch(source).performClick()
     }
 
     private fun waitForArtifactPreview(title: String) =
@@ -2931,8 +2912,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         tag("chat_search_query").performTextInput("Project")
         awaitAnyMatch(searchHit(reply)).performClick()
         waitForTag("conversation_find_hit")
-        tag("chat_list").assertIsDisplayed()
-        assertMissing(tag("chat_search"), desc("Back"))
+        assertDisplayedWithout(tag("chat_list"), tag("chat_search"), desc("Back"))
     }
 
     @Test
@@ -2969,8 +2949,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         awaitTag("workflow_detail_title").assertTextContains(renamed)
         back()
         assertSearchState("All", "launch")
-        text(renamed).assertIsDisplayed()
-        text(originalTitle).assertDoesNotExist()
+        assertDisplayedWithout(text(renamed), text(originalTitle))
     }
 
     @Test

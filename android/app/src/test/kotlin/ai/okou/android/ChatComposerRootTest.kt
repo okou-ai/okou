@@ -5,19 +5,7 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerPersistence
-import ai.okou.android.chat.ComposerState
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.OkouComposerSurfaceDefaults
-import ai.okou.android.chat.PendingText
-import ai.okou.android.chat.RunControlPhase
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.plainText
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.preferences.MemberPreferences
@@ -42,10 +30,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -485,8 +470,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         if (compose.onAllNodesWithTag("composer-model").fetchSemanticsNodes().none { it.isShown() })
             input().performClick()
         val mark = hasTestTag("composer-model") and isEnabled()
-        waitExists(mark)
-        node(mark).performClick()
+        awaitMatch(mark).performClick()
         waitExists(hasTestTag("model-picker"))
     }
 
@@ -1560,8 +1544,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val transcript = tag("conversation").shown()
         val readingBounds = transcript.bounds()
         val actions = desc("Chat actions")
-        actions.performClick()
-        clickThrough("Manage chat", "Archive chat")
+        clickThrough(actions, text("Manage chat"), text("Archive chat"))
         val undo = hasText("Undo")
         waitExists(undo)
         tag("open_conversation_queue").performClick()
@@ -1589,8 +1572,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         node(failure and conversationHost).shown()
         assertEquals(readingBounds, transcript.bounds())
         node(undo).gone()
-        actions.performClick()
-        text("Manage chat").performClick()
+        clickThrough(actions, text("Manage chat"))
         node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
         awaitConversation {
             ready.chats.uiState.value.rowActionFailures.any { !it.action.updatesChat }

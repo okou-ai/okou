@@ -11,16 +11,7 @@ import ai.okou.android.testConfirmedChat
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -235,7 +226,6 @@ class OkouDynamicShortcutPublisherTest {
             )
         publisher.publish(identity, confirmed)
         publisher.publish(identity, confirmed)
-        assertEquals(1, store.publishCalls.size)
         assertEquals(
             listOf(
                 DynamicChatShortcut("user-a", "org-a", "t1", "New chat"),

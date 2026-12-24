@@ -1,13 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
 import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -31,19 +26,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.launch
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith

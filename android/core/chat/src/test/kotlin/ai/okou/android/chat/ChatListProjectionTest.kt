@@ -14,15 +14,7 @@ import ai.okou.android.ChatReplayFixture.row
 import ai.okou.android.ChatReplayFixture.snapshot
 import ai.okou.android.ChatReplayFixture.time
 import ai.okou.android.ChatReplayFixture.uuid as id
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemModelSettingsValueEffort
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.generated.*
 import org.junit.Assert.*
 import org.junit.Test
 

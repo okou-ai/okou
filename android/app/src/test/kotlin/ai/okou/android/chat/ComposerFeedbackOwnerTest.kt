@@ -1,15 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
 import ai.okou.android.api.httpError
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent

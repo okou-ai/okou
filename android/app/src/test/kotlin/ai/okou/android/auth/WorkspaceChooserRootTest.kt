@@ -1,16 +1,8 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.withKeyboardInput
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*

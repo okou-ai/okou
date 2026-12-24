@@ -5,9 +5,7 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder

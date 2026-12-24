@@ -1,9 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.artifacts.ArtifactDocumentFormat
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.artifactDocumentFormat
-import ai.okou.android.artifacts.localFilePreviewKind
+import ai.okou.android.artifacts.*
 import ai.okou.android.completeOnExit
 import android.graphics.Bitmap
 import android.net.Uri

@@ -1,17 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.DetailTitleGap
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*

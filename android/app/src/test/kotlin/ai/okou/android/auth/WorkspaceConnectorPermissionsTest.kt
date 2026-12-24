@@ -2,25 +2,13 @@ package ai.okou.android.auth
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.*
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.chat.ConnectorConversationAction
-import ai.okou.android.chat.ConnectorConversationRequest
-import ai.okou.android.chat.ConnectorPolicyApprovalStore
-import ai.okou.android.chat.Permission
-import ai.okou.android.chat.awaitConnectorEntry
-import ai.okou.android.chat.awaitConnectorPhase
-import ai.okou.android.connectors.ConnectorFirewallChoice
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.connectors.*
 import ai.okou.android.runStep
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*

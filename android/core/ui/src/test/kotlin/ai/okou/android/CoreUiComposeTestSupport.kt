@@ -6,9 +6,7 @@ import android.view.Window
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule

@@ -13,9 +13,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -218,8 +216,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         assertMissing(node(panel), tag("response_feedback_sheet"))
         node(unrated).assertIsDisplayed()
         assertEquals(original, toolbarBounds())
-        more.performClick()
-        text("Fork from here").performClick()
+        clickThrough(more, text("Fork from here"))
         assertDisplayed("Fork chat")
     }
 
@@ -280,8 +277,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         openPersonalChat(hasText("Native history reply"))
         waitExists(moreButtonMatcher)
         more.performClick()
-        text("Fork from here").assertIsDisplayed()
-        assertMissing(text("View run logs"))
+        assertDisplayedWithout("Fork from here", "View run logs")
     }
 
     @Test
@@ -311,8 +307,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         debugButtons.assertCountEquals(1)
         debugButtons[0].assertIsDisplayed()
-        node(copyButtonMatcher).assertIsDisplayed()
-        assertMissing(desc("Share reply"))
+        assertDisplayedWithout(node(copyButtonMatcher), desc("Share reply"))
         val replyActions = tag("conversation_reply_actions").bounds()
         val replying = text(str(R.string.conversation_processing)).bounds()
         assertEquals(16f, (replying.top - replyActions.bottom).value, 1f)
@@ -461,7 +456,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         waitExists(expected)
     }
 
-    private fun ready() = compose.runOnIdle {
+    private fun ready() = onIdle {
         checkNotNull(compose.activity.sessionModel().uiState.value.ready)
     }
 

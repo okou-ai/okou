@@ -1,26 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.OkouTypography
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.assertColorClose
-import ai.okou.android.bounds
-import ai.okou.android.containsColor
 import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.focus
-import ai.okou.android.historyEventWire
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.setSystemThemedContent
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.compose.foundation.background
@@ -36,18 +18,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -420,7 +395,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         assertTrue(layout.getLineForOffset(label + name.lastIndex) > line)
         // Sample the empty space between the divider and the first letter, away from ink.
         val sample = layout.getBoundingBox(label - 1).center
-        val pixels = node.captureToImage().toPixelMap()
+        val pixels = node.pixels()
         val scheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val bubble = OkouLightColors.tokens.gray200
         assertColorClose(pixels[sample.x.toInt(), sample.y.toInt()], scheme.primaryContainer, .01f)
@@ -448,7 +423,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         for (choice in listOf(OkouColorPalette.DEEP_LAGOON, OkouColorPalette.BERRY_BLUSH)) {
             compose.runOnIdle { palette.value = choice }
             val colors = resolvePalette(choice, dark = true)
-            val pixels = label.captureToImage().toPixelMap()
+            val pixels = label.pixels()
             assertTrue(pixels.containsColor(colors.secondaryContainer))
             assertTrue(pixels.containsColor(colors.primaryContainer, tolerance = .01f))
             assertEquals(

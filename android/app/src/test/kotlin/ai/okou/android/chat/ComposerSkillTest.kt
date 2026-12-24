@@ -1,22 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ChatReplayFixture
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEventsEventsItem
-import ai.okou.android.api.generated.ProjectEventsEventsItemKind
-import ai.okou.android.api.generated.ProjectRecord
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToJsonElement
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerSkillTest {

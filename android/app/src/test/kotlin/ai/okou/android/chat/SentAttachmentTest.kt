@@ -1,34 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeTestModels
-import ai.okou.android.OkouTheme
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactSave
-import ai.okou.android.artifacts.ChatArtifactLinkPreview
-import ai.okou.android.artifacts.ChatArtifactSequence
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
+import ai.okou.android.*
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberWorkspaceNavigation
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.testPngBytes
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModels
 import android.graphics.Color
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -223,7 +201,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 compose.setOkouContent { row?.let { ConversationMessageRow(it, actions) } }
                 val content = "chat_attachment_image_content"
                 waitExists(hasTestTag(content), useUnmergedTree = true)
-                compose.runOnIdle {
+                onIdle {
                     row = ConversationMessage(message(part)).copy(preview = preview)
                 }
                 waitIdle("marked file request after replacement", 5_000) { requests.isNotEmpty() }
@@ -456,8 +434,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
 
                 denied.set(true)
                 desc(marked.filename).performClick()
-                waitExists(hasText("Try again"))
-                text("Try again").performClick()
+                awaitLabel("Try again").performClick()
                 waitExists(hasTestTag("artifact_image_loading_skeleton"), useUnmergedTree = true)
                 tag("artifact_image_transform", useUnmergedTree = true).assertDoesNotExist()
                 assertNull(model.observePreview(marked.attachmentPreviewId()).value?.access)

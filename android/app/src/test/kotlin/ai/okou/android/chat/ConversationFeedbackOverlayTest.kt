@@ -1,28 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ConversationCopyFeedback
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WorkspaceChatFeedback
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.WorkspaceChatModels
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
-import ai.okou.android.copyTable
-import ai.okou.android.hasTableCopy
-import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.prepareTestApplicationPermissions
-import ai.okou.android.setChatHistory
-import ai.okou.android.setOkouContent
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.textLayoutResult
 import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.compose.foundation.layout.Column
@@ -34,15 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -395,8 +371,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val source = tag("trigger_source_${scrollEventId(4)}")
         val bubble = tag("message_body_${scrollEventId(4)}")
         val previous = tag("message_${scrollEventId(2)}")
-        val actions = tag("conversation_reply_actions").assertIsDisplayed()
-        val actionBounds = actions.bounds()
+        val actionBounds = tag("conversation_reply_actions").displayedBounds()
         val noticeBounds = notice.bounds()
         val sourceBounds = source.bounds()
         assertEquals(8.dp, actionBounds.top - previous.bounds().bottom)
@@ -569,7 +544,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         waitGone(hasTestTag("conversation_feedback"))
     }
 
-    private fun tagBounds(name: String) = tag(name).assertIsDisplayed().bounds()
+    private fun tagBounds(name: String) = tag(name).displayedBounds()
 
     private fun assertNoReadingFade() = assertMissing(tag("conversation_reading_fade"))
 

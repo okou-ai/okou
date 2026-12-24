@@ -1,11 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.artifactPreviewTransition
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConversationShareChrome
-import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.*
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberWorkspacePageState
 import android.graphics.Bitmap
@@ -25,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -683,7 +678,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         error("No blended frame in the animation interval for $tag. Sampled $samples")
     }
 
-    private fun pixels(tag: String): PixelMap = tag(tag).captureToImage().toPixelMap()
+    private fun pixels(tag: String): PixelMap = tag(tag).pixels()
 
     private fun PixelMap.center(): Color = this[width / 2, height / 2]
 }

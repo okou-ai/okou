@@ -1,10 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatThreadMetadata
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftInput
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.settings.R as SettingsR
@@ -35,11 +32,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.job
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -278,8 +271,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         selectFilter(R.string.chat_unread)
         assertEquals(forYou, awaitForYouEntry())
         assertEquals(inboxProject.top, awaitProjectBounds().top)
-        val showAll = unmergedText(label(R.string.chat_show_all))
-        assertEquals(1, showAll.textLayoutResult().lineCount)
+        assertEquals(1, unmergedText(label(R.string.chat_show_all)).textLayoutResult().lineCount)
     }
 
     @Test
@@ -335,8 +327,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         backGesture.start()
         assertEquals(bounds, title.bounds())
         backGesture.commit()
-        tag("chat_list").assertIsDisplayed()
-        title.assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_list"), title)
     }
 
     @Test
@@ -477,7 +468,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             assertChecking()
             assertEquals(optionsBounds, options.getUnclippedBoundsInRoot())
             assertEquals(inputBounds, input.getUnclippedBoundsInRoot())
-            compose.runOnIdle {
+            onIdle {
                 val _ = originalTap()
             }
             assertEquals(1, sentRequests().size)
@@ -913,12 +904,11 @@ internal class ForYouRootTest : ForYouRootFixture() {
             waitTag("for_you_entry")
             entry.performClick()
             compose.waitUntil(10_000) { requestGate.started.count == 0L }
-            val startedAt = compose.runOnIdle {
+            val startedAt = onIdle {
                 checkNotNull(forYouModel().state.value.initialReadStartedAt)
             }
             back.performClick()
-            entry.assertIsDisplayed()
-            skeleton.assertDoesNotExist()
+            assertDisplayedWithout(entry, skeleton)
             // The read's monotonic clock advances independently of the test clocks.
             val deadline = startedAt + ContentReadFeedbackDelayMillis.milliseconds
             compose.waitUntil(10_000) { deadline.hasPassedNow() }
@@ -995,8 +985,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val newer = str(R.string.for_you_chat_failed)
         text(newer).assertDoesNotExist()
         advance(5_300)
-        text(newer).assertIsDisplayed()
-        text(confirmation).assertDoesNotExist()
+        assertDisplayedWithout(text(newer), text(confirmation))
     }
 
     @Test
@@ -1095,9 +1084,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         text(FIRST_SUGGESTION_TITLE).assertExists()
         fixture.cardsFailureStatus = 400
         reloadFeed()
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { forYouModelOrNull()?.state?.value?.refreshFailure != null }
-        }
+        waitIdle(10_000) { forYouModelOrNull()?.state?.value?.refreshFailure != null }
         val refreshedTitle = "Prepare the updated research plan"
         val releaseRefresh = CountDownLatch(1)
         fixture.beforeCards = { releaseRefresh.await() }
@@ -1180,8 +1167,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             }
         }
         setImeHeight(344.dp)
-        input.assertIsDisplayed()
-        toolbar.assertDoesNotExist()
+        assertDisplayedWithout(input, toolbar)
         awaitDestination("Personal chat")
         val destination = unmergedTag("composer_destination")
         val destinationBounds = destination.getUnclippedBoundsInRoot()
@@ -1635,8 +1621,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             )
         val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
         compose.runOnIdle {
-            val session = compose.activity.sessionModel()
-            checkNotNull(session.uiState.value.ready?.composer)
+            checkNotNull(compose.activity.sessionModel().uiState.value.ready?.composer)
                 .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = desc("unavailable.txt")

@@ -1,26 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -408,8 +394,7 @@ class AblyRealtimeConnectionTest {
                 }
                 try {
                     repeat(3) { remote.attach(remote.attachments.receive()) }
-                    val snapshot = connected.await()
-                    assertEquals(RealtimePhase.Connected, snapshot.phase)
+                    assertEquals(RealtimePhase.Connected, connected.await().phase)
                     target.value = outputTarget
                     assertEquals(outputChannel, remote.attachments.receive())
                     remote.attach(outputChannel)
