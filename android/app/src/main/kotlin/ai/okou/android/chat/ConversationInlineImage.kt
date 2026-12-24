@@ -105,6 +105,13 @@ internal fun InlineArtifactImages.visibleImageState(
         .value
 }
 
+internal data class InlineGalleryPage(
+    val visible: Boolean,
+    val selected: Boolean,
+    val imageRatio: Float?,
+    val placeholder: Bitmap?,
+)
+
 @Composable
 internal fun ConversationInlineImage(
     alt: String,
@@ -114,10 +121,12 @@ internal fun ConversationInlineImage(
     artifacts: ChatArtifactActions,
     links: ConversationLinkActions?,
     find: ConversationFindHighlight?,
-    gallery: Boolean = false,
-    placeholder: Bitmap? = null,
-    imageRatio: Float? = null,
+    page: InlineGalleryPage? = null,
 ) {
+    val gallery = page != null
+    val selected = page?.selected != false
+    val imageRatio = page?.imageRatio
+    val placeholder = page?.placeholder
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(imageCorner)
     val density = LocalDensity.current
@@ -147,13 +156,15 @@ internal fun ConversationInlineImage(
                         )
                     }
                 }
-            var visible by remember { mutableStateOf(false) }
+            // Adjacent pages are outside the horizontal viewport. The pager
+            // owns visibility so a swipe can reuse the same frame subscription.
+            var tileVisible by remember { mutableStateOf(false) }
+            val visible = page?.visible ?: tileVisible
             val result = if (visible) reader.visibleImageState(request) else reader.get(request)
-            VisibleImage(
-                result,
-                visible,
-                Modifier.onVisibilityChanged(minFractionVisible = 0.01f) { visible = it },
-            )
+            val visibility =
+                if (gallery) Modifier
+                else Modifier.onVisibilityChanged(minFractionVisible = 0.01f) { tileVisible = it }
+            VisibleImage(result, visible, visibility)
         }
         val status =
             if (source == null) InlineImageStatus.Unavailable
@@ -183,7 +194,7 @@ internal fun ConversationInlineImage(
         val openGalleryItem = artifacts.openGalleryItem
         val action: (() -> Unit)? =
             when {
-                grant == null || focusKey == null -> null
+                !selected || grant == null || focusKey == null -> null
                 outerArtifact != null -> {
                     { artifacts.open(outerArtifact, focusKey) }
                 }
@@ -248,7 +259,9 @@ internal fun ConversationInlineImage(
         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
         var focused by remember { mutableStateOf(false) }
         val restore =
-            focusKey != null && (artifacts.restoreKey == focusKey || links?.restoreKey == focusKey)
+            selected &&
+                focusKey != null &&
+                (artifacts.restoreKey == focusKey || links?.restoreKey == focusKey)
         val restored = if (artifacts.restoreKey == focusKey) artifacts.restored else links?.restored
         var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
         // The placeholder and clickable image use different focus nodes.
@@ -310,10 +323,15 @@ internal fun ConversationInlineImage(
                         Modifier.background(colors.surfaceContainerHigh)
                             .border(OkouSpace.hairline, colors.outlineVariant, shape),
                 )
-                .semantics {
-                    contentDescription = description
-                    if (tileStateDescription != null) stateDescription = tileStateDescription
-                }
+                .then(
+                    if (selected)
+                        Modifier.semantics {
+                            contentDescription = description
+                            if (tileStateDescription != null)
+                                stateDescription = tileStateDescription
+                        }
+                    else Modifier,
+                )
                 .then(activation),
             contentAlignment = Alignment.Center,
         ) {
@@ -384,7 +402,7 @@ internal fun inlineMediaDescription(
         )
 }
 
-private fun isKnownInlineVideoSource(source: String): Boolean {
+internal fun isKnownInlineVideoSource(source: String): Boolean {
     if (parsePreviewTarget(source).isVideo) return true
     val filename = source.substringBefore('#').substringAfterLast('/')
     return fileArtifactKind("", filename) == ArtifactKind.Video

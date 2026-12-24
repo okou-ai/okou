@@ -71,26 +71,10 @@ private struct GalleryRow: View {
         Color.clear.aspectRatio(ratio, contentMode: .fit)
           .overlay {
             if card.loadsContent {
-              let frame = reads.card(selected.resource, size: .frame(for: selected.ratio))
-              GalleryPages(
-                items: items, selected: selected, reads: reads, frame: frame,
-                placeholder: items.count > 1
-                  ? reads.card(selected.resource, size: .galleryStrip) : frame,
-                position: $position, phase: $phase
-              ) { resolved, data in
-                if resolved.kind == .image, images.count > 1 {
-                  card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
-                } else {
-                  card.viewer.open(
-                    resolved, images: card.images, group: card.group, thumbnail: data)
+              pages(selected)
+                .onChange(of: position) { _, _ in
+                  if phase == .idle { selection = position }
                 }
-              }
-              .onChange(of: position) { _, _ in
-                if phase == .idle { selection = position }
-              }
-              .onChange(of: phase) { _, newPhase in
-                if newPhase == .idle { selection = position }
-              }
             } else {
               GalleryPicture(image: nil, item: selected, thumbnail: false, loading: true)
             }
@@ -100,6 +84,55 @@ private struct GalleryRow: View {
       .frame(
         maxWidth: ratio < 1.01 ? 400 : ratio < 2 ? 480 : .infinity,
         alignment: .leading)
+    }
+  }
+
+  @ViewBuilder
+  private func pages(_ selected: MessageArtifactBody.Media) -> some View {
+    if items.count == 1 {
+      let frame = reads.card(selected.resource, size: .frame(for: selected.ratio))
+      GalleryPage(item: selected, reads: reads, frame: frame, placeholder: frame, open: open)
+    } else {
+      let frames = reads.galleryFrames(in: items, selected: selected, target: position)
+      ScrollView(.horizontal) {
+        LazyHStack(spacing: 0) {
+          ForEach(items) { item in
+            Group {
+              if let frame = frames[item.id] {
+                GalleryPage(
+                  item: item, reads: reads, frame: frame,
+                  placeholder: reads.card(item.resource, size: .galleryStrip), open: open)
+              } else {
+                GalleryThumbnail(item: item, reads: reads, thumbnail: false)
+              }
+            }
+            .containerRelativeFrame(.horizontal)
+            .allowsHitTesting(item.id == selected.id)
+            .accessibilityHidden(item.id != selected.id)
+          }
+        }
+        .scrollTargetLayout()
+      }
+      .scrollIndicators(.hidden)
+      .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+      .scrollPosition(id: $position, anchor: .center)
+      .onScrollPhaseChange { _, newPhase in scrollingChanged(to: newPhase) }
+      .onChange(of: frames.mapValues(ObjectIdentifier.init), initial: true) { _, _ in
+        reads.prefetch(frames.values)
+      }
+    }
+  }
+
+  private func scrollingChanged(to nextPhase: ScrollPhase) {
+    phase = nextPhase
+    if nextPhase == .idle { selection = position }
+  }
+
+  private func open(_ resolved: ChatArtifact, _ data: Data?) {
+    if resolved.kind == .image, images.count > 1 {
+      card.viewer.open(resolved, images: images, group: .imageStack, thumbnail: data)
+    } else {
+      card.viewer.open(resolved, images: card.images, group: card.group, thumbnail: data)
     }
   }
 
@@ -152,31 +185,41 @@ extension MessageArtifactBody.Media {
   }
 }
 
-/// Keep a single full-size reader. Native paging handles drag cancellation, edge bounce
-/// and vertical scroll arbitration. Other pages only observe the strip's existing reads.
-private struct GalleryPages: View {
-  let items: [MessageArtifactBody.Media]
-  let selected: MessageArtifactBody.Media
+extension MessageArtifactResources {
+  // Keep one reader per picture through the swipe. A distant tap can also
+  // start its destination immediately without fetching the intervening pages.
+  func galleryFrames(
+    in items: [MessageArtifactBody.Media], selected: MessageArtifactBody.Media,
+    target: ChatArtifact.Source?
+  ) -> [ChatArtifact.Source: MessageArtifactCardRead] {
+    var frames = [selected.id: card(selected.resource, size: .frame(for: selected.ratio))]
+    guard let index = items.firstIndex(where: { $0.id == selected.id }) else { return frames }
+    for (offset, item) in items.enumerated()
+    where (abs(offset - index) == 1 || (item.id == target && item.id != selected.id))
+      && item.resource.kind == .image
+    {
+      frames[item.id] = card(item.resource, size: .frame(for: item.ratio))
+    }
+    return frames
+  }
+}
+
+private struct GalleryPage: View {
+  let item: MessageArtifactBody.Media
   let reads: MessageArtifactResources
   let frame: MessageArtifactCardRead
-  @Binding var position: ChatArtifact.Source?
-  @Binding var phase: ScrollPhase
   let open: (ChatArtifact, Data?) -> Void
   @LoadableValue private var value: Loadable<MessageArtifactStore.Card>
   @LoadableValue private var placeholder: Loadable<MessageArtifactStore.Card>
 
   init(
-    items: [MessageArtifactBody.Media], selected: MessageArtifactBody.Media,
-    reads: MessageArtifactResources, frame: MessageArtifactCardRead,
-    placeholder: MessageArtifactCardRead, position: Binding<ChatArtifact.Source?>,
-    phase: Binding<ScrollPhase>, open: @escaping (ChatArtifact, Data?) -> Void
+    item: MessageArtifactBody.Media, reads: MessageArtifactResources,
+    frame: MessageArtifactCardRead, placeholder: MessageArtifactCardRead,
+    open: @escaping (ChatArtifact, Data?) -> Void
   ) {
-    self.items = items
-    self.selected = selected
+    self.item = item
     self.reads = reads
     self.frame = frame
-    _position = position
-    _phase = phase
     self.open = open
     _value = LoadableValue(task: frame.value)
     _placeholder = LoadableValue(task: placeholder.value)
@@ -186,44 +229,13 @@ private struct GalleryPages: View {
     let data =
       value.data?.thumbnail ?? (value.state == .loading ? placeholder.data?.thumbnail : nil)
     let image = data.flatMap(UIImage.init(data:))
-    if items.count == 1 {
-      page(image, data: data)
-    } else {
-      ScrollView(.horizontal) {
-        LazyHStack(spacing: 0) {
-          ForEach(items) { item in
-            Group {
-              if item.id == selected.id {
-                page(image, data: data)
-              } else {
-                GalleryThumbnail(item: item, reads: reads, thumbnail: false)
-              }
-            }
-            .containerRelativeFrame(.horizontal)
-            .accessibilityHidden(item.id != selected.id)
-          }
-        }
-        .scrollTargetLayout()
-      }
-      .scrollIndicators(.hidden)
-      .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-      .scrollPosition(id: $position, anchor: .center)
-      .onScrollPhaseChange { _, newPhase in scrollingChanged(to: newPhase) }
-    }
-  }
-
-  private func scrollingChanged(to nextPhase: ScrollPhase) {
-    phase = nextPhase
-  }
-
-  private func page(_ image: UIImage?, data: Data?) -> some View {
-    let activate = { open(value.data?.artifact ?? selected.resource, data) }
-    return GalleryPicture(
-      image: image, item: selected, thumbnail: false, loading: value.state == .loading
+    let activate = { open(value.data?.artifact ?? item.resource, data) }
+    GalleryPicture(
+      image: image, item: item, thumbnail: false, loading: value.state == .loading
     )
     .onTapGesture(perform: activate)
     .accessibilityRepresentation {
-      Button("Preview \(selected.title)", action: activate)
+      Button("Preview \(item.title)", action: activate)
         .accessibilityIdentifier("generated-result-card")
     }
     .contextMenu {

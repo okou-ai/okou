@@ -148,6 +148,10 @@ Personal Instructions, and workflow editors.
   thumbnail row or extra space. When a second distinct item joins the group,
   add one `56dp` row `8dp` below the frame. Loading, failure and page changes
   keep the frame, row and surrounding text in place.
+- **Gallery preloading.** While the main frame is visible, prepare the adjacent
+  image on each side at the same size as the selected preview. Reuse ready
+  images and pending transfers during swipes and thumbnail taps. Keep videos
+  on their posters until selected. Only the selected page can open the viewer.
 - **Gallery interaction.** For multiple items, swipe the main preview or tap
   a thumbnail. Keep the horizontal thumbnail row visible across the full frame
   width. Use a `2dp` Primary border to mark the selected item. Keep the entire
@@ -303,8 +307,10 @@ contrast).
   that a 10% height difference stays together and a larger difference starts
   a new group before loading. Check long-page crops, stable paging, both strip
   fades, rapid toggles, reduced motion, selection, viewer order and return
-  focus. Verify that page positions are accessible without visible counters
-  in the gallery and its viewer. Check individual tiles with galleries disabled.
+  focus. Swipe to a prepared image and tap back. Both pictures should stay
+  sharp, including during the drag. Verify that page positions are accessible
+  without visible counters in the gallery and its viewer. Check individual
+  tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves
