@@ -4,11 +4,12 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import { isNull, sql } from "drizzle-orm";
+import { and, isNotNull, sql } from "drizzle-orm";
 
 import {
+  codexUsageKey,
+  unchangedCodexMember,
   usageColumns,
-  usageKey,
   visibleUsage,
 } from "./subscription-usage-storage";
 import { notFound } from "../../lib/error";
@@ -119,7 +120,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
 
     // Pin both invalidations to the binding that supplied the credential,
     // even if the caller switches accounts while the provider is responding.
-    const key = usageKey(accessTokenResult.account);
+    const key = codexUsageKey(accessTokenResult.account);
     const confirmed =
       accessTokenResult.account.subscriptionUsageCache?.codexWorkspaceConfirmed;
     const invalidateUsage = async () => {
@@ -128,17 +129,18 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
       const db = set(writeDb$);
       // Fence delayed 401s only for the credential used for this reset.
       // Keep the binding -> usage write order used by Runner reports.
-      const binding = db
-        .$with("reset_binding")
-        .as(
-          db
-            .update(modelProviderAccounts)
-            .set({ updatedAt: invalidatedAt })
-            .where(
+      const binding = db.$with("reset_binding").as(
+        db
+          .update(modelProviderAccounts)
+          .set({ updatedAt: invalidatedAt })
+          .where(
+            and(
               connectedPersonalAccounts(args, accessTokenResult.account.id),
-            )
-            .returning({ updatedAt: modelProviderAccounts.updatedAt }),
-        );
+              unchangedCodexMember(accessTokenResult.account),
+            ),
+          )
+          .returning({ updatedAt: modelProviderAccounts.updatedAt }),
+      );
       await db
         .with(binding)
         .insert(usage)
@@ -151,8 +153,10 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
         .onConflictDoUpdate({
           target: key.bindingId
             ? usage.bindingId
-            : [usage.type, usage.externalAccountId],
-          targetWhere: key.bindingId ? undefined : isNull(usage.accountEmail),
+            : [usage.type, usage.externalAccountId, usage.accountEmail],
+          targetWhere: key.bindingId
+            ? undefined
+            : isNotNull(usage.accountEmail),
           set: {
             subscriptionResetPeriod: null,
             subscriptionNextResetAt: null,
