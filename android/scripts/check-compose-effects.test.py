@@ -123,17 +123,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.start_effect("LocalActivityDates.kt", "Dates", module="core/ui")
         self.main_source(
             "OkouMotion.kt",
-            "fun Active(l: Lifecycle) { l.currentState.isAtLeast(Lifecycle.State.STARTED) }\n",
-            module="core/ui",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouShimmer.kt",
-            "suspend fun ShimmerClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
-            module="core/ui",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouRunningSpinner.kt",
-            "suspend fun Clock(l: Lifecycle) {\n"
+            "suspend fun ActiveClock(l: Lifecycle) {\n"
             "    val active = l.currentState.isAtLeast(Lifecycle.State.STARTED)\n"
             "    l.repeatOnLifecycle(Lifecycle.State.STARTED) {}\n"
             "}\n",
@@ -697,8 +687,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
         )
         # Same filename outside its allowlisted module/path must still be rejected.
         self.main_source(
-            "designsystem/components/statusandfeedback/OkouShimmer.kt",
-            "suspend fun UnlistedShimmer() { withInfiniteAnimationFrameMillis { it } }\n",
+            "OkouMotion.kt",
+            "suspend fun UnlistedMotion() { withInfiniteAnimationFrameMillis { it } }\n",
         )
         self.main_source(
             "chat/VoicePlayback.kt",
@@ -726,7 +716,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "AliasedLoops.kt:7:",
             "AliasedLoops.kt:8:",
             "AliasedLoops.kt:9:",
-            "OkouShimmer.kt:1:",
+            "OkouMotion.kt:1:",
             "VoicePlayback.kt:1:",
         ):
             self.assertTrue(any(expected in item for item in findings), (expected, findings))
@@ -741,13 +731,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "suspend fun Wave() { while (true) withInfiniteAnimationFrameNanos { it } }\n",
         )
         self.main_source(
-            "designsystem/components/statusandfeedback/OkouShimmer.kt",
-            "suspend fun Shimmer() { withInfiniteAnimationFrameMillis { it } }\n",
-            module="core/ui",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouRunningSpinner.kt",
-            "suspend fun Spinner() { withInfiniteAnimationFrameMillis { it } }\n",
+            "OkouMotion.kt",
+            "suspend fun Clock() { withInfiniteAnimationFrameMillis { it } }\n",
             module="core/ui",
         )
         self.main_source(

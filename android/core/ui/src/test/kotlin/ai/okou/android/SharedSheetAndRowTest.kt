@@ -1,8 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
+import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
@@ -151,14 +150,16 @@ class SharedSheetAndRowTest {
         lateinit var okou: OkouColors
         compose.setOkouContent {
             okou = LocalOkouColors.current
-            Column(Modifier.background(okou.tokens.background)) {
-                ChatCardButton(
-                    "Send",
-                    onClick = {},
-                    modifier = Modifier.testTag("Send"),
-                    emphasis = ChatCardButtonEmphasis.Primary,
-                )
-                ChatCardButton("Edit", onClick = {}, modifier = Modifier.testTag("Edit"))
+            CompositionLocalProvider(LocalChatCardActions provides true) {
+                Column(Modifier.background(okou.tokens.background)) {
+                    OkouActionButton("Send", onClick = {}, modifier = Modifier.testTag("Send"))
+                    OkouActionButton(
+                        "Edit",
+                        onClick = {},
+                        modifier = Modifier.testTag("Edit"),
+                        treatment = OkouActionTreatment.Outline,
+                    )
+                }
             }
         }
         // Between the button's edge and its label.
