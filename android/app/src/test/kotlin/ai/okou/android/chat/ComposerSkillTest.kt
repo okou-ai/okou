@@ -133,6 +133,10 @@ internal class ComposerSkillTest {
         assertNull(
             state.copy(projectList = ProjectListUiState()).skillWorkspace(chat, ComposerEntry()),
         )
+        val archived =
+            state.copy(projectList = ProjectListUiState(rows = listOf(row.copy(archived = true))))
+        assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, ComposerEntry())?.id)
+        assertNull(archived.skillWorkspace(newChat, ComposerEntry()))
     }
 
     @Test

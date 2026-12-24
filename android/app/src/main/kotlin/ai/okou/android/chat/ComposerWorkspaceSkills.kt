@@ -41,7 +41,8 @@ internal fun ChatListUiState.skillWorkspace(
             else -> target.projectId
         } ?: return null
     if (projectList.isDeleting(projectId)) return null
-    return projects.firstOrNull { it.id == projectId && it.archived != true }
+    // Archiving removes a new chat destination, but keeps existing conversations accessible.
+    return projects.firstOrNull { it.id == projectId && (threadId != null || it.archived != true) }
 }
 
 @Composable
