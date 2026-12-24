@@ -249,13 +249,46 @@ function connectHost(base) {
     await request("release", binding);
     await chrome.tabs.remove(page.id);
   }
+  async function waitForTabTitle(tabId) {
+    // Document title updates cross Chromium's renderer->browser IPC asynchronously,
+    // so chrome.tabs.get(tabId).title can lag behind a synchronous click handler.
+    const [{ result: expected }] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => document.title,
+    });
+    if ((await chrome.tabs.get(tabId)).title === expected) return expected;
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        fn(value);
+      };
+      const timer = setTimeout(
+        () => done(reject, Error("Timed out syncing tab title: " + expected)),
+        3000,
+      );
+      function onUpdated(id, change) {
+        if (id === tabId && change.title === expected) done(resolve, expected);
+      }
+      chrome.tabs.onUpdated.addListener(onUpdated);
+      chrome.tabs.get(tabId).then(
+        (tab) => {
+          if (tab.title === expected) done(resolve, expected);
+        },
+        (error) => done(reject, error),
+      );
+    });
+  }
   async function settings(cdp, editorId) {
     await cdp("Page.navigate", { url: base + "/settings" });
     const [page] = await chrome.tabs.query({ url: base + "/settings" });
     const target = { tabId: page.id };
     const title = async () => (await chrome.tabs.get(page.id)).title;
     await click(cdp, "button");
-    const result = await title();
+    const result = await waitForTabTitle(page.id);
     if (result !== "press|billing")
       throw Error("Unexpected background click: " + result);
     if (!(await verifyEditor(editorId)))
@@ -290,6 +323,7 @@ function connectHost(base) {
   }
   async function billing(cdp) {
     await cdp("Page.navigate", { url: base + "/billing" });
+    const [page] = await chrome.tabs.query({ url: base + "/billing" });
     const fill = (value) => replaceField(cdp, "textbox", value);
     const checked = async () => {
       const { objectId } = await resolveNode(cdp, "checkbox");
@@ -315,10 +349,12 @@ function connectHost(base) {
     await click(cdp, "checkbox");
     if (!(await checked())) throw Error("Missing receipt selection");
     await click(cdp, "button");
+    await waitForTabTitle(page.id);
     const { result } = await cdp("Runtime.evaluate", {
       expression: "document.title",
     });
-    if (result.value !== "100|100|true") throw Error("Stale bill submitted");
+    if (result.value !== "100|100|true")
+      throw Error("Stale bill submitted: " + result.value);
     await rejected(() => fill("1234"), "Action unavailable");
     await rejected(() => fill("4321"), "Action unavailable");
   }
