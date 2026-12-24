@@ -72,7 +72,7 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   and the note independently accessible.
 - Show a raised `[1]` using the existing superscript style and native inline
   link treatment. Open just that note in the [shared adaptive
-  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) with a
+  panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) with a
   `Footnote 1` title and selectable, scrollable `bodyMedium` content. Dismiss
   back to the same reading position. Show inline images and video posters as
   read-only media with the same access rules as the document. Show HTML examples

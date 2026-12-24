@@ -26,7 +26,7 @@ Support near the end, and Account with `Sign out` last.
 | On this device | [Notifications](notifications.md), [App updates](app-updates.md), and [Developer options](developer-options.md) (when debug access is enabled).                                                                                                                                                                 |
 | Support        | `Contact support` (opens a mail app), `Security & privacy` (opens the browser) and the app `Version` with its build number.                                                                                                                                                                                     |
 | About          | Open source licenses (always available, including during cold start or after workspace read failure).                                                                                                                                                                                                           |
-| Account        | [Account and security](#account-and-security) with the current email, [Email updates](#email-updates), and [`Sign out`](workspace.md#sign-out-and-reauthenticate) in `Error` behind the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs) with a destructive confirm. |
+| Account        | [Account and security](#account-and-security) with the current email, [Email updates](#email-updates), and [`Sign out`](workspace.md#sign-out-and-reauthenticate) in `Error` behind the [shared confirmation dialog](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) with a destructive confirm. |
 
 Connectors and computers live in [Workspace search](workspace-search.md) rather
 than inside Settings.
@@ -36,7 +36,7 @@ than inside Settings.
   grouped ground with no divider. Content that scrolls under the bar fades into
   the ground over `16dp` instead of being cut. Every Settings
   page, Overview and child pages alike, uses the shared
-  [inset grouped rows](../shared/components.md#list-rows-and-segmented-lists):
+  [inset grouped rows](../../../mobile/design/shared/components.md#list-rows-and-segmented-lists):
   the `GroupedBackground` ground with borderless, shadowless `GroupedRow` cards
   at `26dp` corners, `24dp` between groups, and section headers and notes
   on the row text's `16dp` inset. A note, scope line or status line on the
@@ -127,7 +127,7 @@ Offers.` on failure) and refresh [For You](for-you.md) on confirmation.
 ## Personal instructions
 
 Opens in the [shared adaptive
-panel](../shared/components.md#menus-panels-and-confirmation-dialogs) backed by
+panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) backed by
 the [ten-minute memory
 cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache). While the
 instructions load, the editor's frame is a shared skeleton block at the field's

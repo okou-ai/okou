@@ -41,9 +41,9 @@ access revocation) and the
   `Zoom out`, `Fit image`, pan directions, adjacent pages) and keyboard arrow
   paging/panning.
 - **Image details:** On the settled image, place `Image details` (`info`) first
-  in the [action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  in the [action menu](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs).
   Open the shared adaptive panel with the filename and scrollable
-  [read-only detail cards](../shared/components.md#read-only-detail-cards).
+  [read-only detail cards](../../../mobile/design/shared/components.md#read-only-detail-cards).
   Allow inspection in preview-only mode without granting export. Dismiss back
   to the same image, zoom, and position, restoring keyboard focus to the menu
   trigger. Keep details open when a sent attachment switches from its local

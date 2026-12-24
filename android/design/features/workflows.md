@@ -5,11 +5,11 @@
 Host the workflow catalog inside the `Workflows` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching name,
 purpose, or command), [segmented directory
-rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
+rows](../../../mobile/design/shared/components.md#tool-directories-and-actions), and [ten-minute
 catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `list-filter` [secondary-filter
-menu](../shared/components.md#search-bars-and-filters).
+menu](../../../mobile/design/shared/components.md#search-bars-and-filters).
 
 Search, detail and chat share one command list per authorized workspace.
 Search loads the full catalog. Chat reuses that request and can show cached

@@ -8,7 +8,7 @@ Full-window interactive remote desktop and terminal sessions live in
 Host the Computers directory inside the `Computers` category of [Workspace
 search](workspace-search.md) using the shared search bar (matching device
 display names and connection names), [segmented directory
-rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
+rows](../../../mobile/design/shared/components.md#tool-directories-and-actions), and [ten-minute
 catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache).
 Refresh an open directory once on foreground return, and invalidate immediately
 after realtime remote-device updates, owned host-presence changes, resync, or
@@ -16,7 +16,7 @@ conversation approval card changes.
 
 - Expose a scope filter (`All` / `My computers` / `Shared with me`) inside the
   trailing `list-filter`
-  [secondary-filter menu](../shared/components.md#search-bars-and-filters),
+  [secondary-filter menu](../../../mobile/design/shared/components.md#search-bars-and-filters),
   tinting the filter button when narrowed to `My computers` or `Shared with me`.
 - **Default `All` (blank query):** Show `My computers` (with linked owned
   computers `used / limit` in the section heading when a workspace limit
@@ -58,7 +58,7 @@ conversation approval card changes.
 
 When the member can access the workspace directory and the query is blank in
 `All` or `My computers`, offer a trailing `Connect`
-[`TextButton`](../shared/components.md#tool-directories-and-actions) with
+[`TextButton`](../../../mobile/design/shared/components.md#tool-directories-and-actions) with
 `plus` beside the `My computers` heading (keeping this heading when only shared
 computers exist in `All`). In the empty directory, offer `Connect a computer`
 below the empty message instead. Keep either action visible but disabled until
@@ -66,7 +66,7 @@ the workspace is ready. Keep search and `Shared with me` focused on their
 results.
 
 Open `Connect a computer` in the
-[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+[shared adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs).
 Confirm the current list before showing installation steps. If the member has
 reached the workspace computer limit, explain that they need to remove a
 computer first (counting each owned computer with a connection once, separately
@@ -123,7 +123,7 @@ Material filled card at the large (`20dp`) radius in `CardFill`, `16dp` padding:
   `arrow-up-right` (hidden while failed or when workspace concurrency is
   unlimited) opening the workspace Computers web page via [Authenticated
   first-party in-app
-  WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+  WebView](../../../mobile/design/shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
   (falling back to Custom Tabs and showing `Couldn’t open a browser.` on launch
   failure).
 - **Concurrency summary:** Top-aligned tabular-digit KPIs (`headlineSmall`
@@ -203,7 +203,7 @@ A chat that could not open says so inside the identity card.
   preserving any existing draft and destination and leaving sending and access
   decisions to the member.
 - **System usage** opens the [shared adaptive
-  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) for
+  panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) for
   computers advertising resource monitoring. Require an online connection for
   owned computers and check shared access when opening. Show CPU usage, used and
   total memory, used and total home disk and download and upload rates. Use a
@@ -219,7 +219,7 @@ A chat that could not open says so inside the identity card.
 allow`, until when a timed grant lasts, `Partial access` (some services
   allowed), or `Blocked`.
 - The row opens the [shared adaptive
-  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) with
+  panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs) with
   grouped rows: `Ask every time` (or stopping the
   current access and asking again), the workspace-permitted durations, each with
   a chevron, and `Block access`. Asking and blocking apply at once.
