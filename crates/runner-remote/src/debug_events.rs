@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use runner_network::axiom_ingest::{AxiomIngest, IngestFailure, IngestItem};
+use runner_network::axiom_ingest::{
+    AXIOM_EDGE_ORIGIN, AxiomIngest, IngestFailure, IngestItem, edge_ingest_url,
+};
 use runner_rpc_proto::debug_events::{MAX_BATCH_BYTES, MAX_BATCH_EVENTS, RPC_TIMEOUT, read_batch};
 use runner_rpc_proto::{ErrorCode, Response, ResponseWriter};
 use runner_types::ids::RunId;
@@ -71,7 +73,7 @@ impl Sink {
         if token.is_empty() || !matches!(suffix.as_str(), "prod" | "dev") {
             return None;
         }
-        let url = format!("https://api.axiom.co/v1/datasets/vm0-agent-run-events-{suffix}/ingest");
+        let url = edge_ingest_url(AXIOM_EDGE_ORIGIN, &format!("vm0-agent-run-events-{suffix}"));
         match Self::start(url, token) {
             Ok(runtime) => Some(runtime),
             Err(_) => {

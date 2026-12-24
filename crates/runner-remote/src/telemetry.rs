@@ -9,7 +9,7 @@ mod tests;
 pub use host::HostSink;
 
 use crate::guest_rpc::{Scope, standard_request_deadline};
-use runner_network::axiom_ingest::AxiomIngest;
+use runner_network::axiom_ingest::{AXIOM_EDGE_ORIGIN, AxiomIngest, edge_ingest_url};
 use runner_rpc_proto::{Delivery, ErrorCode, Request, Response, ResponseWriter};
 use runner_types::{ids::RunId, types::ExecutionContext};
 use sandbox::GuestRpcStream;
@@ -63,7 +63,7 @@ impl Sink {
             tracing::warn!("direct telemetry disabled: missing or invalid Axiom configuration");
             return None;
         }
-        Self::new("https://api.axiom.co", &token, &suffix, session_id)
+        Self::new(AXIOM_EDGE_ORIGIN, &token, &suffix, session_id)
             .map_err(|_| {
                 tracing::warn!("telemetry Axiom client initialization failed");
             })
@@ -78,7 +78,7 @@ impl Sink {
     ) -> Result<Self, reqwest::Error> {
         let destination = |dataset: &str| {
             AxiomIngest::new(
-                format!("{origin}/v1/datasets/vm0-{dataset}-{suffix}/ingest"),
+                edge_ingest_url(origin, &format!("vm0-{dataset}-{suffix}")),
                 token.to_owned(),
                 4 * 1024 * 1024,
                 runner_network::network_logs::NETWORK_LOG_UPLOAD_MAX_BATCH_ENTRIES + 1,

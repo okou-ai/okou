@@ -16,12 +16,20 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListAuth } from "./chat-list-test-helpers.ts";
 import { RUN_PATH, RUN_THREAD_ID } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
-const sink = vi.hoisted(() => {
-  return vi.fn<(_dataset: string, events: Record<string, unknown>[]) => void>();
+const { clientOptions, sink } = vi.hoisted(() => {
+  return {
+    clientOptions: vi.fn<(options: Record<string, unknown>) => void>(),
+    sink: vi.fn<
+      (_dataset: string, events: Record<string, unknown>[]) => void
+    >(),
+  };
 });
 vi.mock("@axiomhq/js", () => {
   return {
     Axiom: class {
+      constructor(options: Record<string, unknown>) {
+        clientOptions(options);
+      }
       ingest = sink;
       async flush() {}
     },
@@ -58,6 +66,9 @@ test("indexeddb-client-001 Opening a workspace emits a successful duration witho
         "okou.client.runtime": "window",
       }),
     }),
+  );
+  expect(clientOptions).toHaveBeenCalledWith(
+    expect.objectContaining({ edge: "us-east-1.aws.edge.axiom.co" }),
   );
   expect(JSON.stringify(events)).not.toMatch(/chat-list-(?:user|org)-789/u);
 });

@@ -40,7 +40,7 @@ pub(crate) fn init_with_base_url(
     let guard_tx = tx.clone();
     let client = reqwest::Client::new();
     let url = format!(
-        "{}/v1/datasets/vm0-web-logs-{suffix}/ingest",
+        "{}/v1/ingest/vm0-web-logs-{suffix}",
         base_url.trim_end_matches('/')
     );
     let token = token.to_owned();

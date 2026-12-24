@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::axiom_ingest::{AxiomIngest, IngestFailure, IngestGuard, IngestItem};
+use crate::axiom_ingest::{
+    AXIOM_EDGE_ORIGIN, AxiomIngest, IngestFailure, IngestGuard, IngestItem, edge_ingest_url,
+};
 
 const PREFIX: &str = "VM0_SUBSCRIPTION_LLM_USAGE_V1 ";
 const MAX_RECORD_BYTES: usize = 4096;
@@ -30,8 +32,10 @@ impl SubscriptionUsageSink {
         if token.is_empty() || !matches!(suffix.as_str(), "prod" | "dev") {
             return None;
         }
-        let url =
-            format!("https://api.axiom.co/v1/datasets/vm0-subscription-llm-usage-{suffix}/ingest");
+        let url = edge_ingest_url(
+            AXIOM_EDGE_ORIGIN,
+            &format!("vm0-subscription-llm-usage-{suffix}"),
+        );
         let Ok(ingest) = AxiomIngest::new(url, token, 256 * 1024, 256, report_ingest_failure)
         else {
             tracing::warn!("subscription usage Axiom client initialization failed");
@@ -84,7 +88,7 @@ mod tests {
         let server = MockServer::start_async().await;
         let row =
             r#"{"run_id":"run-1","subscription_account_id":"account-1","cache_write_tokens":null}"#;
-        let ingest_endpoint = "/v1/datasets/vm0-subscription-llm-usage-dev/ingest";
+        let ingest_endpoint = "/v1/ingest/vm0-subscription-llm-usage-dev";
         let receipt = server
             .mock_async(|when, then| {
                 when.method(POST)
@@ -98,7 +102,7 @@ mod tests {
             })
             .await;
         let ingest = AxiomIngest::new(
-            server.url(ingest_endpoint),
+            edge_ingest_url(&server.base_url(), "vm0-subscription-llm-usage-dev"),
             "test-token".to_owned(),
             4096,
             10,

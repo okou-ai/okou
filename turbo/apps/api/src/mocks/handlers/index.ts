@@ -5,7 +5,7 @@ export const handlers: readonly HttpHandler[] = [
     return new HttpResponse(null, { status: 503 });
   }),
   http.post(
-    "https://api.axiom.co/v1/datasets/:dataset/ingest",
+    "https://us-east-1.aws.edge.axiom.co/v1/ingest/:dataset",
     async ({ request }) => {
       const body: unknown = await request.json();
       const ingested = Array.isArray(body) ? body.length : 0;

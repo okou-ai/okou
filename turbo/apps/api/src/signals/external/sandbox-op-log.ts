@@ -1,5 +1,6 @@
 import { Axiom } from "@axiomhq/js";
 
+import { AXIOM_EDGE_DOMAIN } from "../../lib/axiom-fetch";
 import { env } from "../../lib/env";
 import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
@@ -34,7 +35,10 @@ interface UnlinkedOperationAttrs extends OperationTimingAttrs {
 }
 
 const telemetryAxiomClient = singleton((): Axiom => {
-  return new Axiom({ token: env("AXIOM_TOKEN_TELEMETRY") });
+  return new Axiom({
+    token: env("AXIOM_TOKEN_TELEMETRY"),
+    edge: AXIOM_EDGE_DOMAIN,
+  });
 });
 const L = logger("SandboxOpLog");
 
