@@ -232,28 +232,33 @@ no transcript notice.
 ## Sent attachments
 
 Sent attachments sit end-aligned above the user text bubble without a fill, `8`
-apart. For historical annotated images carrying both an original and a rendered
+apart, using the shared
+[result card, `200 × 180` tile, and consecutive-image stack](conversation-cards.md#result-cards)
+layout. For historical annotated images carrying both an original and a rendered
 copy ID, both platforms project the rendered copy ID with the last extension
 replaced by `.annotated.png` (keeping any leading dot) and `image/png` media
-type so redactions survive viewing, copying, and sharing. For
-[one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
-show the wrapping filename with `This run only` in muted supporting text as
-static content, omitting thumbnails, paging, and file actions while keeping the
-approval card independent.
+type so redactions survive viewing, copying, and sharing.
 
 - **Android:**
+  - **One-run Gmail attachments:** For
+    [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
+    show the wrapping filename with `This run only` in muted supporting text as
+    static content, omitting thumbnails, paging, and file actions while keeping
+    the approval card independent.
   - **Annotated images:** Show only the marked PNG from the first frame using
     the rendered file as received (or the `.annotated.png` copy projection above
-    for older two-ID messages) across the
-    [attachment grid](composer.md#attachments), phone and detail-pane viewers,
-    image details, sharing, and permitted file actions, showing the same
-    filename in summaries. If a file carries marks without a distinct copy ID,
-    show only its filename, omit the image and file actions, and exclude the
-    message from link sharing.
-  - **Failed thumbnail recovery & focus:** For any failed sent image thumbnail,
-    keep the tile in place with a centered `refresh-cw` icon button labeled
-    `Try again`; the rest of the tile still opens the
-    [image viewer](media-viewers.md#image-viewer). Retry the same file
+    for older two-ID messages) across
+    [sent attachment tiles and stacks](composer.md#attachments), phone and
+    detail-pane viewers, image details, sharing, and permitted file actions,
+    showing the same filename in summaries. If a file carries marks without a
+    distinct copy ID, show only its filename, omit the image and file actions,
+    and exclude the message from link sharing.
+  - **Failed thumbnail recovery & focus:** For any standalone failed sent image
+    tile, keep the tile in place with a centered `refresh-cw` icon button
+    labeled `Try again`; the rest of the tile still opens the
+    [image viewer](media-viewers.md#image-viewer) (multi-image stacks act as one
+    control without per-tile retry buttons; opening a picture repairs its
+    thumbnail). Retry the same file
     regardless of its name. After the viewer loads that image, restore its
     failed thumbnail on Back (including when swiped from a neighboring image),
     keeping healthy thumbnails and pending reads. If access is revoked while
@@ -266,7 +271,8 @@ approval card independent.
 - **iOS:** Displays sent images, videos, and files above the user bubble with
   direct preview opening in the shared viewers and Quick Look, applying the same
   `.annotated.png` rendered-copy substitution for historical annotated images
-  while omitting inline thumbnail retry buttons.
+  while omitting inline thumbnail retry buttons and not separating one-run Gmail
+  sent files into static `This run only` rows.
 
 ## Reading and live history
 

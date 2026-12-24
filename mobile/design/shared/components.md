@@ -230,7 +230,7 @@ Shared floating-control roles:
   the circular control. The account avatar fills its own target with no circle
   behind it.
 - **Search bar & media overlays:** The search capsule, fullscreen/status
-  capsules, pager edge loader, attachment remove buttons, and hold-to-record
+  capsules, pager edge loader, and hold-to-record
   targets use the floating control surface (video Play badges instead use the
   fixed `55%` black scrim / white glyph media overlay per
   [color exceptions](foundations.md#color-exceptions)).

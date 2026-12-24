@@ -7,7 +7,9 @@ Full-window interactive remote desktop and terminal sessions live in
 
 Both platforms group linked devices under `My computers` (showing linked owned
 computers `used / limit` in the section heading when a workspace limit applies)
-above `Shared with me`, probe live online/offline presence only for owned
+above `Shared with me`—sorting entries within each section by recent session
+access (tie-breaking by numeric display name)—probe live online/offline presence
+only for owned
 computers while the directory or detail is visible and resumed (never probing
 owner host presence for `Shared with me` computers, and isolating per-host
 failures so rows degrade cleanly to their last-seen timestamp), and render one
@@ -71,8 +73,6 @@ sharing, and general computer access controls off the phone entry.
     Composer `+` → `Computers` (in an active workspace chat composer), with
     pull-to-refresh and foreground refresh.
   - Does not include directory search, scope filtering, or Okou Cloud Computers.
-    Entries within `My computers` and `Shared with me` sort by recent session
-    access.
   - Offline or status-unavailable owned cards replace session buttons with a
     full-width `Check connection` (when offline) or `Try again` (when status
     unavailable) retry button. Tapping a session button while reachability is
@@ -383,7 +383,8 @@ iOS, outdated computers surface the Help card message
 
 ## Verification
 
-- Verify `My computers` (`used / limit`) above `Shared with me`, owned host live
+- Verify `My computers` (`used / limit`) above `Shared with me`, recent-access
+  sorting within each section, owned host live
   presence probing (never probing shared hosts), isolated per-host degradation,
   the `20`-radius computer card (including the Mac mini vs. standard Mac
   illustrations), Android host (`smartphone` glyph, hidden
@@ -404,7 +405,7 @@ iOS, outdated computers surface the Help card message
   RTL layouts (no amber outside a primary commit, green online dot, centered
   identity card, stacked session buttons at large font sizes).
 - On iOS: verify Settings → Connections → `Computers` and Composer `+` →
-  `Computers` entry, recent-access sorting, offline `Check connection` /
+  `Computers` entry, offline `Check connection` /
   `Try again` buttons and 3s `Checking connection…` +
   `Cancel` wait state, pushed `Connect a computer` flow (Mac + Linux Web
   guidance), detail `View only` launch button, inline `Live usage` dashboard

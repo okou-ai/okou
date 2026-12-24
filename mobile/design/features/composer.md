@@ -645,14 +645,15 @@ cold starts.
     `Open with` (windows `< 480dp` tall move the filename into the panel header
     so save confirmation cannot cover it). Discard pending taps if another
     screen or Share selection takes over.
-  - **Card styling, GIF badge & sent grid:** Borderless `FloatingControl` chips
-    (`14dp` corners, `240sp` wide) with a scrim and spinner over the `40dp`
-    thumbnail while uploading, and a compact `GIF` badge `6dp` from
-    bottom-start on uploaded animated image draft cards (hidden while upload or
-    error overlay shows). Sent attachments cap at `85%` width (`4:3` single
-    image `<= 180dp` tall, 2-column grid `<= 160dp` each for multiple images
-    with `8dp` bottom-start `GIF` badges and merged `Animated image` TalkBack
-    state descriptions, followed by files).
+  - **Card styling, GIF badge & sent attachments:** Borderless `FloatingControl`
+    chips (`14dp` corners, `240sp` wide) with a scrim and spinner over the
+    `40dp` thumbnail while uploading, and a compact `GIF` badge flush at
+    bottom-start on uploaded animated image draft thumbnails (hidden while
+    upload or error overlay shows). Sent attachments render in authored order
+    using the shared
+    [result card, `200 × 180` tile, and consecutive-image stack](conversation-cards.md#result-cards)
+    layout, adding `8dp` bottom-start `GIF` badges and merged `Animated image`
+    TalkBack state descriptions on animated sent images.
   - **Limits & skip-failed confirmation:** Enforces `512 MiB` per file
     (`File exceeds 512 MiB`). Temporary upload errors show `Waiting to upload…`
     during bounded retry; exhaustion shows `Upload failed` in `Error` followed
