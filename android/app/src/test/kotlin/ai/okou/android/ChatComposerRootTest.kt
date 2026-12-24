@@ -390,7 +390,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         app.fixture.chats.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
-                promptEventWire("input", 1, "Check the invoice"),
+                promptEventWire("invoice-request", 1, "Check the invoice"),
                 replyEventWire(
                     "output",
                     2,
