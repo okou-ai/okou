@@ -409,7 +409,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert result.returncode == expected_rc, (workflow_name, access, secret, result.returncode, result.stderr)
         assert (runner / 'gmd-avd-url').exists() == expects_url, (workflow_name, access, secret)
         assert (runner / 'request').exists() == expects_url, (workflow_name, access, secret)
-validation_jobs = ('module-tests', 'lint', 'build-test', 'instrumentation', 'release-smoke', 'play-bundle')
+validation_jobs = ('module-tests', 'lint', 'app-jvm-tests', 'instrumentation', 'release-smoke', 'play-bundle')
 for consumer in [android[name] for name in validation_jobs] + [android['instrumentation-avd'], capture_job, job, manual_job]:
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
@@ -558,7 +558,7 @@ expected_gradle_steps = {
         'Run Spotless and module tests',
     ),
     'lint': ('Run source checks and Debug lint',),
-    'build-test': ('Run Debug JVM test shard',),
+    'app-jvm-tests': ('Run Debug JVM test shard',),
     'instrumentation': ('Run Debug device test shard',),
     'release-smoke': ('Smoke-test the optimized Release APK',),
     'play-bundle': ('Verify the unsigned Play bundle',),
@@ -1058,12 +1058,12 @@ assert selection['permissions']['pull-requests'] == 'read'
 assert selection['outputs']['skip'] == '${{ steps.' + release_step['id'] + '.outputs.skip }}'
 assert selection['outputs']['play-needed'] == '${{ steps.changes.outputs.play-needed }}'
 assert selection['outputs']['shallow-discovery'] == '${{ steps.changes.outputs.shallow-discovery }}'
-build_steps = android['module-tests']['steps']
-shallow = next(step for step in build_steps if step.get('name') == 'Verify dependency discovery with shallow history')
-history = next(step for step in build_steps if step.get('name') == 'Fetch complete history for versioned builds')
+module_test_steps = android['module-tests']['steps']
+shallow = next(step for step in module_test_steps if step.get('name') == 'Verify dependency discovery with shallow history')
+history = next(step for step in module_test_steps if step.get('name') == 'Fetch complete history for versioned builds')
 assert shallow['if'] == "needs.detect.outputs.shallow-discovery == 'true'"
 assert 'if' not in history
-assert build_steps.index(shallow) < build_steps.index(history)
+assert module_test_steps.index(shallow) < module_test_steps.index(history)
 assert 'detect' in android['ci-gate-android']['needs']
 assert android['ci-gate-android']['if'] == 'always()'
 assert android['node']['needs'] == 'detect'
@@ -1883,21 +1883,21 @@ assert (pathlib.Path(os.environ["RUNNER_TEMP"]) / "gmd-avd-url").is_file()
                 assert (avd_root / 'avd/gradle-managed/restored').read_text() == 'ok'
             else:
                 assert not (work / 'restored.flag').exists()
-assert android['build-test']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2, 3, 4, 5]}}
+assert android['app-jvm-tests']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2, 3, 4, 5]}}
 assert android['instrumentation']['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
-jvm_steps = android['build-test']['steps']
+jvm_steps = android['app-jvm-tests']['steps']
 jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM test shard')
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
 assert 'continue-on-error' not in jvm_step
 assert set(validation_jobs) <= set(android['ci-gate-android']['needs'])
-build_step, = (step for step in build_steps if step.get('name') == 'Run Spotless and module tests')
+module_test_step, = (step for step in module_test_steps if step.get('name') == 'Run Spotless and module tests')
 lint_steps = android['lint']['steps']
 assert history not in lint_steps
 java, = (s for s in lint_steps if s.get('uses', '').startswith('actions/setup-java@'))
 sdk, = (s for s in lint_steps if s.get('name') == 'Install Android SDK')
-node_setup, = (s for s in build_steps + lint_steps if s.get('uses', '').startswith('actions/setup-node@'))
-pnpm, = (s for s in build_steps + lint_steps if s.get('uses', '').startswith('pnpm/action-setup@'))
-palette, = (s for s in build_steps + lint_steps if s.get('name') == 'Verify generated Android palette')
+node_setup, = (s for s in module_test_steps + lint_steps if s.get('uses', '').startswith('actions/setup-node@'))
+pnpm, = (s for s in module_test_steps + lint_steps if s.get('uses', '').startswith('pnpm/action-setup@'))
+palette, = (s for s in module_test_steps + lint_steps if s.get('name') == 'Verify generated Android palette')
 assert java['with']['java-version'] == '21'
 assert node_setup['with']['node-version-file'] == '.node-version'
 assert pnpm['with']['package_json_file'] == 'android/scripts/theme/package.json'
@@ -1907,10 +1907,10 @@ assert palette['run'].splitlines() == [
     'pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts',
     'node scripts/theme/generate.mjs --check',
 ]
-for step in (build_step, palette, lint_step):
+for step in (module_test_step, palette, lint_step):
     assert step['working-directory'] == 'android'
     assert 'if' not in step and 'continue-on-error' not in step
-core_count_step, = (step for step in build_steps if step.get('name') == 'Check core and feature JVM test class size')
+core_count_step, = (step for step in module_test_steps if step.get('name') == 'Check core and feature JVM test class size')
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
@@ -1943,7 +1943,7 @@ assert core_count_step['run'] == (
     'android/feature/updates/build/test-results/testDebugUnitTest '
     'android/feature/workflows/build/test-results/testDebugUnitTest'
 )
-assert build_steps.index(build_step) < build_steps.index(core_count_step)
+assert module_test_steps.index(module_test_step) < module_test_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']
 device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
 debug_artifact, = (step for job in (*android.values(), node) for step in job.get('steps', [])
@@ -2331,7 +2331,7 @@ fi
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
-    build_tasks = [
+    module_test_tasks = [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-artifacts:test',
         ':core:api-banking:test', ':core:api-browser:test', ':core:api-common:test',
         ':core:api-connectors:test', ':core:api-mail:test', ':core:api-push:test',
@@ -2354,7 +2354,7 @@ fi
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [
-        (build_step, build_tasks),
+        (module_test_step, module_test_tasks),
         (lint_step, [*script_checks, ':app:lintDebug', *module_lint]),
     ]:
         result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env, text=True, capture_output=True)
@@ -2367,7 +2367,7 @@ fi
         for heap in ('2304m', '3072m', '4g')
     }, local
     assert local[3:] == [
-        *build_tasks, ':app:testDebugUnitTest', *module_lint, ':app:lintDebug', ':app:assembleDebug',
+        *module_test_tasks, ':app:testDebugUnitTest', *module_lint, ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 
@@ -2537,9 +2537,9 @@ print(os.environ['QUEUED_BRANCH'])
     assert failed.returncode != 0, failed.stderr
 
     gate_env = dict(EVENT_NAME='pull_request', IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BYPASS_ANDROID_TEST='false', MODULE_TESTS='success', LINT='success', JVM='success', NODE='success',
+                    NEEDED='true', BYPASS_ANDROID_TEST='false', MODULE_TESTS='success', LINT='success', APP_JVM_TESTS='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
-    skipped = dict(MODULE_TESTS='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
+    skipped = dict(MODULE_TESTS='skipped', LINT='skipped', APP_JVM_TESTS='skipped', NODE='skipped',
                    INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
     for values, passed in [
         ({}, True),
@@ -2558,7 +2558,7 @@ print(os.environ['QUEUED_BRANCH'])
         ({'DETECT': 'failure'}, False),
         ({'MODULE_TESTS': 'failure'}, False),
         ({'LINT': 'failure'}, False),
-        ({'JVM': 'failure'}, False),
+        ({'APP_JVM_TESTS': 'failure'}, False),
         ({'NODE': 'failure'}, False),
         ({'NODE': 'skipped'}, False),
         ({'INSTRUMENTATION': 'cancelled'}, False),

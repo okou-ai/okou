@@ -797,7 +797,7 @@ job verifies the generated palette with pinned Node and pnpm, runs the parallel 
 with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
 Dependency discovery and the core and feature test-count checks stay in `module-tests`.
 Both jobs must pass when Android checks are selected.
-CI also runs six `build-test` shards on separate runners with two test JVMs each.
+CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
 All six run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
@@ -1075,7 +1075,7 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
-Build Cache artifacts across `module-tests`, `lint`, `build-test`, `instrumentation`,
+Build Cache artifacts across `module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
 14-day lifecycle prefix.
