@@ -412,15 +412,18 @@ precedence over a known rejection.
 
 ## Slash workflow suggestions
 
-In a connected Project, use the same authorized skill list as Web.
+Use the same authorized skill list as Web. Look up the confirmed Project
+by ID even if its cached row lacks connection or folder details.
 The server returns one skill per case-insensitive name. A workspace skill
 overrides a personal skill with the same name. Keep workflows separate.
 Use the selected destination for New Chat and the chat’s current Project
 for replies. Read on opening a slash query and filter locally. Discard the
 list when the workspace, target editor or visit changes. While results arrive,
 keep the list at the top until the user navigates or scrolls. Keep workflows
-available while skills load or if access fails. Show local text for
-`Loading skills` or `Couldn’t load skills`. Keep `+` actions separate from slash search.
+available while skills load or if access fails. Show `Loading skills` only
+when the connected folder is known. An unavailable workspace (404) keeps
+the ordinary workflow picker. Show `Couldn’t load skills` for other read
+failures. Keep `+` actions separate from slash search.
 
 Use the same popup and short-window search for all slash results. When a
 workflow and both skill scopes share `/review`, offer the workflow and the

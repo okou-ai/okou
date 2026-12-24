@@ -219,9 +219,26 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    fun unavailableWorkspaceKeepsTheOrdinaryWorkflowPicker() {
+        val requested = CountDownLatch(1)
+        app.fixture.chats.interceptCommandPath(SKILLS) {
+            requested.countDown()
+            errorResponse("NOT_FOUND", "Unavailable", 404)
+        }
+        openProjectChat()
+        input().performClick().performTextInput("Use /other")
+        awaitConversation { requested.count == 0L }
+        waitExists(hasText("No matching workflows"))
+        input().performTextReplacement("Use /rev")
+        awaitMatch(hasText("/review") and hasClickAction()).performClick()
+        input().assertIsFocused().assertTextContains("Use /review ")
+        assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
+    }
+
+    @Test
     fun deniedSkillsLeaveTheWorkflowAndDraftEditable() {
         app.fixture.chats.interceptCommandPath(SKILLS) {
-            errorResponse("NOT_FOUND", "Unavailable", 404)
+            errorResponse("FORBIDDEN", "Unavailable", 403)
         }
         openProjectChat()
         input().performClick().performTextInput("Use /rev")

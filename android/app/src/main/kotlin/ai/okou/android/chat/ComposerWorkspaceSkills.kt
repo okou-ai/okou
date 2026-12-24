@@ -24,8 +24,11 @@ internal sealed interface ComposerSkills {
     data class Loaded(val skills: List<ComposerSkill>) : ComposerSkills
 }
 
-// The Desktop workspace is the connected Project, independent of organization identity.
-internal fun ChatListUiState.skillWorkspace(target: ComposerTarget, entry: ComposerEntry): String? {
+// A cached Project may lack folder metadata. The skills endpoint determines availability.
+internal fun ChatListUiState.skillWorkspace(
+    target: ComposerTarget,
+    entry: ComposerEntry,
+): ConfirmedProject? {
     if (entry.destinationUnavailable) return null
     val threadId = entry.createdThreadId ?: target.threadId
     val projectId =
@@ -37,13 +40,8 @@ internal fun ChatListUiState.skillWorkspace(target: ComposerTarget, entry: Compo
             entry.sendDestination != null -> entry.sendDestination.projectId
             else -> target.projectId
         } ?: return null
-    val project = projects.firstOrNull { it.id == projectId } ?: return null
-    return projectId.takeIf {
-        project.connectionId != null &&
-            project.path != null &&
-            project.archived != true &&
-            !projectList.isDeleting(it)
-    }
+    if (projectList.isDeleting(projectId)) return null
+    return projects.firstOrNull { it.id == projectId && it.archived != true }
 }
 
 @Composable
@@ -57,11 +55,15 @@ internal fun rememberComposerSkills(
     if (!rememberDestinationResumed()) return null
     val chats by context.collectAsStateWithLifecycle()
     val target = editor.target
-    val id = chats.skillWorkspace(target, entry) ?: return null
+    val project = chats.skillWorkspace(target, entry) ?: return null
+    val id = project.id
     // The response contains the entire index. Query changes only re-filter it locally.
     var skills by
         remember(model, editor, slashStart, id) {
-            mutableStateOf<ComposerSkills>(ComposerSkills.Loading)
+            mutableStateOf<ComposerSkills?>(
+                if (project.connectionId != null && project.path != null) ComposerSkills.Loading
+                else null,
+            )
         }
     LaunchedWhileInteractive(model, editor, slashStart, id) {
         if (model.currentSkillWorkspace(target) == id) {

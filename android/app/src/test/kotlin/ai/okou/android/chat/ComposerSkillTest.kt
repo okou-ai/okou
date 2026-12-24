@@ -71,7 +71,7 @@ internal class ComposerSkillTest {
     }
 
     @Test
-    fun connectedProjectFollowsMembershipAndExplicitNewChatDestination() {
+    fun confirmedProjectFollowsMembershipAndDestinationEvenWithoutCachedFolderMetadata() {
         val project =
             ProjectRecord(
                 CHAT_PROJECT,
@@ -113,8 +113,8 @@ internal class ComposerSkillTest {
             )
         val chat = ComposerTarget(CHAT_IN_PROJECT)
         val newChat = ComposerTarget(projectId = CHAT_PROJECT)
-        assertEquals(CHAT_PROJECT, state.skillWorkspace(chat, ComposerEntry()))
-        assertEquals(CHAT_PROJECT, state.skillWorkspace(newChat, ComposerEntry()))
+        assertEquals(CHAT_PROJECT, state.skillWorkspace(chat, ComposerEntry())?.id)
+        assertEquals(CHAT_PROJECT, state.skillWorkspace(newChat, ComposerEntry())?.id)
         assertNull(
             state.skillWorkspace(newChat, ComposerEntry(sendDestination = DraftSendDestination())),
         )
@@ -123,12 +123,15 @@ internal class ComposerSkillTest {
                 .copy(inFlightProjectMoves = mapOf(CHAT_IN_PROJECT to setOf(CHAT_PROJECT)))
                 .skillWorkspace(chat, ComposerEntry()),
         )
-        assertNull(
+        val cached = row.copy(connectionId = null, path = null)
+        assertEquals(
+            cached,
             state
-                .copy(
-                    projectList = ProjectListUiState(rows = listOf(row.copy(connectionId = null))),
-                )
+                .copy(projectList = ProjectListUiState(rows = listOf(cached)))
                 .skillWorkspace(chat, ComposerEntry()),
+        )
+        assertNull(
+            state.copy(projectList = ProjectListUiState()).skillWorkspace(chat, ComposerEntry()),
         )
     }
 

@@ -106,10 +106,10 @@ internal constructor(
 
     internal fun currentSkillWorkspace(target: ComposerTarget): String? {
         if (!connection.canUseRemote()) return null
-        return skillContext?.value?.skillWorkspace(target, uiState.value.entry(target))
+        return skillContext?.value?.skillWorkspace(target, uiState.value.entry(target))?.id
     }
 
-    internal suspend fun readSkills(projectId: String): ComposerSkills =
+    internal suspend fun readSkills(projectId: String): ComposerSkills? =
         try {
             val result = connection.service.projectSkills(projectId)
             if (result.projectId != projectId) throw ApiFailure.IncompatibleResponse()
@@ -131,7 +131,8 @@ internal constructor(
         } catch (failure: ApiFailure) {
             if (connection.current() && failure.isWorkspaceSessionFailure())
                 connection.onFailure(failure)
-            ComposerSkills.Failed
+            // Projects without an available workspace return 404, as in the Web picker.
+            if (failure is ApiFailure.Http && failure.status == 404) null else ComposerSkills.Failed
         }
 
     internal fun reportVoiceFailure(error: Exception): Boolean {
