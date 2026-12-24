@@ -34,11 +34,7 @@ import {
 import { diagnostic, isImageFailure } from "./diagnostic.ts";
 import type { ImageEvent } from "./image-recovery.ts";
 import { i18n } from "../../../i18n/index.ts";
-import {
-  createTargetDirectory,
-  pageTarget,
-  type TargetDirectory,
-} from "../cdp/targets.ts";
+import { createTargetDirectory, pageTarget } from "../cdp/targets.ts";
 import { CreatedTabFault, createTabCreation } from "../cdp/tabs.ts";
 import {
   changesMembership,
@@ -265,7 +261,7 @@ interface SelectedSessionHost {
   >;
   readonly sink: FrameSink;
   readonly intent$: Computed<ViewerIntent>;
-  readonly directory: TargetDirectory;
+  readonly assertTabMember$: Command<Promise<void>, [string, AbortSignal]>;
   readonly nativeHost: NativeInputHost;
   readonly settings$: Computed<CaptureSettings>;
   readonly failed$: Command<
@@ -286,7 +282,7 @@ function createSelectedSession(
   authority: SessionAuthority,
   host: SelectedSessionHost,
 ) {
-  const { sink, directory, nativeHost, settings$, failed$, started$ } = host;
+  const { sink, nativeHost, settings$, failed$, started$ } = host;
   const { alive$, admitted$ } = authority;
   const scope = createPresentationScope(attached, alive$, host.intent$);
   const active$ = computed((get) => {
@@ -363,7 +359,7 @@ function createSelectedSession(
     attached,
     alive$,
     waitForAdmission$,
-    directory,
+    assertTabMember$: host.assertTabMember$,
     geometry,
     frameCurrent: frameLease.current,
     settings$,
@@ -402,7 +398,7 @@ interface SessionRefreshNodes {
   readonly attached: AttachedSelection;
   readonly alive$: Computed<boolean>;
   readonly waitForAdmission$: Command<Promise<void>, [AbortSignal]>;
-  readonly directory: TargetDirectory;
+  readonly assertTabMember$: SelectedSessionHost["assertTabMember$"];
   readonly geometry: DisplayViewport;
   readonly frameCurrent: () => boolean;
   readonly settings$: Computed<CaptureSettings>;
@@ -486,8 +482,14 @@ function createSessionRestart(
 }
 
 function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
-  const { attached, alive$, stream, waitForAdmission$, directory, geometry } =
-    nodes;
+  const {
+    attached,
+    alive$,
+    stream,
+    waitForAdmission$,
+    assertTabMember$,
+    geometry,
+  } = nodes;
   const refreshIntent$ = state<RefreshIntent | null>(null);
   const restartExclusive$ = createSessionRestart(nodes, refreshIntent$);
   const refresh$ = command(
@@ -527,7 +529,7 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
       if (!get(alive$)) {
         throw cancelled();
       }
-      await set(directory.assertMember$, attached.owner.targetId, signal);
+      await set(assertTabMember$, attached.owner.targetId, signal);
       signal.throwIfAborted();
       if (!get(alive$)) {
         throw cancelled();
@@ -542,7 +544,7 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
       if (boundary === null || !get(alive$)) {
         throw cancelled();
       }
-      await set(directory.assertMember$, attached.owner.targetId, signal);
+      await set(assertTabMember$, attached.owner.targetId, signal);
       signal.throwIfAborted();
       if (!get(alive$)) {
         throw cancelled();
@@ -1398,7 +1400,6 @@ function createSelectedSessionsGraph(
     | "connected$"
     | "captureStartedState$"
     | "captureUpdated$"
-    | "directory$"
     | "nativeHost"
     | "model"
     | "selectedOwner$"
@@ -1423,7 +1424,6 @@ function createSelectedSessionsGraph(
     authorityRevoked$,
     connected$,
     settings$,
-    directory$,
     nativeHost,
   } = context;
   const captureStarted$ = command(
@@ -1445,20 +1445,18 @@ function createSelectedSessionsGraph(
   // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const selectedSession$: Computed<SelectedSession | null> = computed((get) => {
     const attached = get(attachedState$);
-    const directory = get(directory$);
-    if (!attached || !directory) {
+    const discovery = get(get(links$).discovery$);
+    if (!attached || !discovery) {
       return null;
     }
     const alive$ = computed((get) => {
       return get(connected$) && get(selectedOwner$) === attached.owner;
     });
     const admitted$ = computed((get) => {
-      const discovery = get(get(links$).discovery$);
       return (
         get(alive$) &&
         get(authority$) &&
         !get(authorityRevoked$) &&
-        !!discovery &&
         get(discovery.admitted$) &&
         get(discovery.selectedTargetId$) === attached.owner.targetId
       );
@@ -1470,7 +1468,7 @@ function createSelectedSessionsGraph(
         waitForAdmission$: get(links$).waitForAdmission$,
         sink,
         intent$: context.model.intent$,
-        directory,
+        assertTabMember$: discovery.assertTabMember$,
         nativeHost,
         settings$,
         failed$: get(links$).captureFailed$,

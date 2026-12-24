@@ -737,6 +737,34 @@ test("Closing three tabs together leaves one blank when their window checks over
   expect(remote.targets).toStrictEqual([blank]);
   expect(errors.reports).toStrictEqual([]);
 });
+test.each(["New tab", "Close Example"])(
+  "Resuming while the cancelled %s cleans up its marked tab keeps Example usable",
+  async (action) => {
+    const errors = context.mocks.sentry();
+    const visibility = context.mocks.browser.visibilityState("visible");
+    const remote = await openWindow();
+    initSentry();
+    const creation = remote.holdNextNative("createTab");
+    await userEvent.click(
+      action === "New tab" ? newTabButton() : screen.getByLabelText(action),
+    );
+    await creation.received;
+    visibility.changeTo("hidden");
+    await screen.findByText("Viewing paused");
+    visibility.changeTo("visible");
+    await act(async () => {
+      await creation.release();
+    });
+    await waitFor(() => {
+      selected("Example");
+      expect(input()).toBeEnabled();
+      expect(newTabButton()).toBeEnabled();
+      expect(screen.getByLabelText("Close Example")).toBeEnabled();
+    });
+    expect(remote.targets).toStrictEqual([primary, sibling]);
+    expect(errors.reports).toStrictEqual([]);
+  },
+);
 test("Closing Example elsewhere while its replacement navigates leaves the new tab usable", async () => {
   const errors = context.mocks.sentry();
   const remote = await openWindow(0, [primary]);
