@@ -257,11 +257,14 @@ internal fun ComposerDraft.messageParts(): List<JsonObject>? {
 // both use the original structured message, including mentions inside quoted notes.
 private fun JsonObject.restoreComputerMention(): JsonObject? {
     if (stringField("type") != "text" || "remoteDeviceId" !in this) return this
-    if (keys != setOf("type", "text", "remoteDeviceId")) return null
+    if (size != (if ("chromeProfiles" in this) 4 else 3)) return null
     val text = stringField("text")?.takeIf { it.startsWith('@') } ?: return null
-    val target =
-        ComposerMentionTarget.Computer(stringField("remoteDeviceId") ?: return null, text.drop(1))
-    return target.takeIf(ComposerMentionTarget::isValidMention)?.messagePart()
+    return buildJsonObject {
+        put("type", JsonPrimitive("remote_device"))
+        put("deviceId", this@restoreComputerMention.getValue("remoteDeviceId"))
+        put("nameSnapshot", JsonPrimitive(text.drop(1)))
+        this@restoreComputerMention["chromeProfiles"]?.let { put("chromeProfiles", it) }
+    }
 }
 
 internal fun ComposerDraft.structuredContent(): EditableDraftContent? {

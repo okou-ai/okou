@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import kotlinx.serialization.json.JsonArray
+import ai.okou.android.remotedevices.ChromeProfile
 import kotlinx.serialization.json.JsonObject
 
 // Keep the target alongside HistoryBlock.title (the literal public snapshot). Two identical
@@ -10,9 +10,8 @@ sealed interface HistoryInlineReference {
 
     data class Project(val projectId: String) : HistoryInlineReference
 
-    data class Computer(val deviceId: String, val profiles: List<Profile>) : HistoryInlineReference
-
-    data class Profile(val profileId: String, val name: String)
+    data class Computer(val deviceId: String, val profiles: List<ChromeProfile>) :
+        HistoryInlineReference
 
     data class Artifact(val artifactId: String) : HistoryInlineReference
 
@@ -25,11 +24,14 @@ sealed interface HistoryInlineReference {
         HistoryInlineReference
 }
 
-internal fun HistoryBlock.referenceLabel(): String {
-    val profiles = (inlineReference as? HistoryInlineReference.Computer)?.profiles
-    if (profiles.isNullOrEmpty()) return title.orEmpty()
-    return title.orEmpty() + profiles.joinToString(prefix = " · ", separator = " · ") { it.name }
-}
+internal fun String.withProfileNames(profiles: List<ChromeProfile>): String =
+    if (profiles.isEmpty()) this
+    else this + profiles.joinToString(prefix = " · ", separator = " · ") { it.name }
+
+internal fun HistoryBlock.referenceLabel(): String =
+    title
+        .orEmpty()
+        .withProfileNames((inlineReference as? HistoryInlineReference.Computer)?.profiles.orEmpty())
 
 internal fun JsonObject.inlineReferenceBlock(): HistoryBlock =
     validatedReference() ?: HistoryBlock(HistoryBlockKind.Unsupported, toString())
@@ -57,26 +59,10 @@ private fun JsonObject.validatedReference(): HistoryBlock? {
             )
         }
         "remote_device" -> {
-            if (size != (if ("chromeProfiles" in this) 4 else 3)) return null
-            val profiles =
-                if ("chromeProfiles" in this) {
-                    val list = this["chromeProfiles"] as? JsonArray ?: return null
-                    if (list.size !in 1..32) return null
-                    list.map {
-                        val profile = it as? JsonObject ?: return null
-                        if (profile.size != 2) return null
-                        val id =
-                            profile.stringField("profileId")?.takeIf(::isStrictUuid) ?: return null
-                        val name =
-                            profile.stringField("name")?.takeIf { value ->
-                                value.isNotEmpty() && value.hasAtMostCodePoints(80)
-                            } ?: return null
-                        HistoryInlineReference.Profile(id, name)
-                    }
-                } else emptyList()
+            val device = mentionTarget() as? ComposerMentionTarget.Computer ?: return null
             block(
-                label("nameSnapshot", 120) ?: return null,
-                HistoryInlineReference.Computer(uuid("deviceId") ?: return null, profiles),
+                device.nameSnapshot,
+                HistoryInlineReference.Computer(device.deviceId, device.chromeProfiles),
             )
         }
         "artifact" -> {

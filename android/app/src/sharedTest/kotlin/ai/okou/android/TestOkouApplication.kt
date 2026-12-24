@@ -337,6 +337,7 @@ open class TestOkouApplication : OkouApplication() {
             override val memberConfirmations = fixture?.memberConfirmations
             override val remoteDevices = fixture?.remoteDevices
             override val remoteDeviceDirectory = remoteDeviceDirectoryService
+            override val chromeProfileDiscovery = fixture?.chromeProfileDiscovery
             override val proactivePreferences = proactivePreferencesService
 
             override suspend fun usagePackCredits() =

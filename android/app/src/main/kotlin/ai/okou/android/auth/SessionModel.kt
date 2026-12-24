@@ -17,6 +17,7 @@ import ai.okou.android.chat.ChatHistoryWarming
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
+import ai.okou.android.chat.ChromeProfileSource
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerMentions
 import ai.okou.android.chat.ComposerWorkspaceFiles
@@ -1169,6 +1170,10 @@ class SessionModel(
                                     entries.realtime.changes,
                                     authorized = { current(ticket, snapshot) },
                                     sessionFailure = { workspaceFailure(ticket, snapshot, it) },
+                                    chrome =
+                                        owner.chromeProfileDiscovery?.let {
+                                            ChromeProfileSource(featureSwitches, it)
+                                        },
                                 ),
                             workflowCatalog = entries.workflows?.repository,
                             workspaceFiles =

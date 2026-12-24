@@ -49,7 +49,7 @@ conversation approval card changes.
   sentence when `All` or `My computers` has no linked computers (the cloud card
   stays below it in `All`), `No shared computers` when `Shared with me` is empty
   (offering `Show all computers` to reset scope to `All`), and `No matching
-  computers` with `Clear search` when a search returns no matches. Recovery
+computers` with `Clear search` when a search returns no matches. Recovery
   actions are tonal buttons, as in every empty state; `Connect a computer` in
   the empty directory is the page's one commit and takes the filled primary
   button.
@@ -134,12 +134,12 @@ Material filled card at the large (`20dp`) radius in `CardFill`, `16dp` padding:
   using `running` sky (working for you), `quietMark` grey (other members)
   and the neutral `fillSelected` track (available capacity; its legend dot adds
   an `OutlineVariant` hairline), plus workspace isolation copy (`Each cloud
-  computer runs in an isolated environment.`). On unlimited workspaces, omit
+computer runs in an isolated environment.`). On unlimited workspaces, omit
   `Available now`, the activity bar, and the busy callout. When all finite slots
   are busy (`Available now` is `0`), display a status banner:
   a `TonalFill` card at the `16dp` chat radius, a muted `16dp`
   `clock` glyph and one `bodySmall` muted sentence, never a coloured fill: `All
-  cloud computers are busy. New messages wait until a slot opens.`
+cloud computers are busy. New messages wait until a slot opens.`
 - **Manage limit** is an ink (`OnSurface`) text action, never amber.
 - **My active chats:** List the current member’s locally synchronized running
   chats below the Cloud Computers card (staying visible even while cloud
@@ -201,7 +201,10 @@ A chat that could not open says so inside the identity card.
   [computer mention](composer.md#at-sign-mention-suggestions). Offer it for
   owned and shared devices with a linked connection, even when offline, while
   preserving any existing draft and destination and leaving sending and access
-  decisions to the member.
+  decisions to the member. [Chrome profiles](composer.md#at-sign-mention-suggestions)
+  are optional. Choosing profiles in the composer uses existing Computer Control
+  on a supported Mac. Opening a computer or starting a chat never requests
+  Chrome profiles or changes access.
 - **System usage** opens the [shared adaptive
   panel](../shared/components.md#menus-panels-and-confirmation-dialogs) for
   computers advertising resource monitoring. Require an online connection for

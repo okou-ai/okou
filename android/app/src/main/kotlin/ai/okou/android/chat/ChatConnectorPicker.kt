@@ -81,7 +81,8 @@ internal fun ChatConnectorOptionsButton(
     visualization: VisualizationSelection?,
     visualizationEnabled: Boolean,
     templateEnabled: Boolean,
-    selectTemplate: (ComposerMentionTarget.Template) -> Boolean,
+    optionsInput: ComposerTextEdit?,
+    editFromOptions: ((ComposerTextEdit) -> ComposerTextEdit) -> Boolean,
     defaultModel: DefaultModelSettings? = null,
     modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
@@ -195,6 +196,14 @@ internal fun ChatConnectorOptionsButton(
         )
     }
     if (!open || dismissOptionsToken > 0 || dismissChatOptions) return
+    // A discovery visit is transient. Restoring the sheet must never dial a computer.
+    var profileRequest by
+        remember(composer, target, editorBlockId) { mutableStateOf<ChromeProfileRequest?>(null) }
+    val computers = chromeProfileMentions(composer.mentionSource, optionsInput)
+    val request = profileRequest
+    val profiles = request?.let {
+        chromeProfileResult(composer, target, editorBlockId, optionsInput, it)
+    }
     val optionsScroll = rememberScrollState()
     val focusedModel = rememberSettingsChoiceFocus()
     val showingModels = page == ComposerOptionsPage.ModelList && modelPicker != null
@@ -203,7 +212,7 @@ internal fun ChatConnectorOptionsButton(
         page == ComposerOptionsPage.Visualization && target.suggestionId == null
     val configuring = page == ComposerOptionsPage.TemplateSettings
     val showingTemplates = page == ComposerOptionsPage.Templates || configuring
-    val showingSubpage = showingModel || showingVisualization || showingTemplates
+    val showingSubpage = showingModel || showingVisualization || showingTemplates || request != null
     val templatePicker =
         if (showingTemplates && templates != null) rememberTemplatePickerState(templates) else null
     if (showingTemplates && templates != null && templateEnabled) {
@@ -224,7 +233,10 @@ internal fun ChatConnectorOptionsButton(
             return
         val theme = presentation.theme ?: item.themes.firstOrNull()
         if (theme != null && theme !in item.themes) return
-        if (!selectTemplate(item.reference(presentation.pptx, theme))) {
+        if (
+            !composer.uiState.value.canInsertTemplate(target) ||
+                !editFromOptions { it.insertTemplate(item.reference(presentation.pptx, theme)) }
+        ) {
             feedbackScope.launch { feedback.showFeedbackFailure(insertionFailed) }
             return
         }
@@ -246,6 +258,11 @@ internal fun ChatConnectorOptionsButton(
         val current = presentation
         // A release can arrive after the page changes and before the modal recomposes.
         if (current.page != page) return
+        if (request != null) {
+            profileRequest = null
+            restoreEntry = ComposerOptionsPage.ChromeProfiles
+            return
+        }
         // The model list opens from the page the composer opened, so Back returns there first.
         if (current.direct && page != ComposerOptionsPage.ModelList) {
             close()
@@ -276,16 +293,27 @@ internal fun ChatConnectorOptionsButton(
     }
     val title =
         when {
+            request != null -> stringResource(R.string.composer_chrome_profiles)
             showingTemplates -> stringResource(R.string.composer_templates)
             showingModels -> stringResource(SettingsR.string.settings_model_list)
             showingModel -> stringResource(R.string.composer_model_settings)
             showingVisualization -> stringResource(R.string.visualization_title)
             else -> stringResource(R.string.chat_options_title)
         }
-    val currentSheetPage = if (showingSubpage) page else ComposerOptionsPage.Options
+    val currentSheetPage =
+        when {
+            request != null -> ComposerOptionsPage.ChromeProfiles
+            showingSubpage -> page
+            else -> ComposerOptionsPage.Options
+        }
     val pageContent: @Composable ColumnScope.(ComposerOptionsPage) -> Unit = { entryPage ->
         when (entryPage) {
             ComposerOptionsPage.Closed -> Unit
+            ComposerOptionsPage.ChromeProfiles ->
+                if (request != null && profiles != null)
+                    ChromeProfilePage(request.computer.nameSnapshot, profiles) {
+                        profileRequest = ChromeProfileRequest(request.mention, request.destination)
+                    }
             ComposerOptionsPage.Templates -> {
                 val picker = retainLivePageContent(page == entryPage, templatePicker)
                 if (templates != null && picker != null) {
@@ -370,6 +398,33 @@ internal fun ChatConnectorOptionsButton(
                             }
                         },
                     canAttach = canPickAttachments,
+                    profiles =
+                        if (computers.isEmpty()) null
+                        else {
+                            { ->
+                                computers.forEachIndexed { index, mention ->
+                                    val name = mention.target.title
+                                    ComposerPageRow(
+                                        stringResource(R.string.composer_chrome_profiles),
+                                        if (computers.size == 1) name else "${index + 1} · $name",
+                                        Modifier,
+                                        enabled = editingEnabled && !workspacePreparing,
+                                        restoreFocus =
+                                            restoreEntry == ComposerOptionsPage.ChromeProfiles &&
+                                                index == 0,
+                                        onFocusRestored = { restoreEntry = null },
+                                        onOpen = {
+                                            val destination =
+                                                composer.uiState.value
+                                                    .entry(target)
+                                                    .mentionDestination(target)
+                                            profileRequest =
+                                                ChromeProfileRequest(mention, destination)
+                                        },
+                                    )
+                                }
+                            }
+                        },
                     clearDraft =
                         clearDraft?.let {
                             {
@@ -459,6 +514,7 @@ internal fun ChatConnectorOptionsButton(
                 ComposerOptionsPage.Closed,
                 ComposerOptionsPage.Options -> 0
                 ComposerOptionsPage.Model,
+                ComposerOptionsPage.ChromeProfiles,
                 ComposerOptionsPage.Templates,
                 ComposerOptionsPage.Visualization -> 1
                 ComposerOptionsPage.TemplateSettings,
@@ -467,7 +523,32 @@ internal fun ChatConnectorOptionsButton(
         },
         title = title,
         actions =
-            if (configuring)
+            if (request != null && profiles?.choices != null)
+                ({
+                    val choices = profiles.choices
+                    OkouActionButton(
+                        label = stringResource(R.string.composer_chrome_apply),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = choices.selected != choices.saved,
+                        onClick = {
+                            if (
+                                profileRequest === request &&
+                                    choices.current() &&
+                                    editFromOptions {
+                                        it.selectProfiles(request.mention, choices.selected)
+                                    }
+                            ) {
+                                profileRequest = null
+                                presentation =
+                                    presentation.copy(
+                                        page = ComposerOptionsPage.Closed,
+                                        restoreEditor = true,
+                                    )
+                            }
+                        },
+                    )
+                })
+            else if (configuring)
                 ({
                     OkouActionButton(
                         label = stringResource(R.string.composer_template_insert),
@@ -480,7 +561,7 @@ internal fun ChatConnectorOptionsButton(
                     )
                 })
             else null,
-        pinActions = configuring,
+        pinActions = configuring || request != null,
         onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
         pageRetainedScroll = { entryPage ->
@@ -602,6 +683,7 @@ internal fun ComposerAddPage(
     clearDraft: (() -> Unit)?,
     canAttach: Boolean = true,
     templates: (@Composable () -> Unit)? = null,
+    profiles: (@Composable () -> Unit)? = null,
     visualization: (@Composable () -> Unit)? = null,
     model: (@Composable () -> Unit)? = null,
 ) {
@@ -630,8 +712,9 @@ internal fun ComposerAddPage(
                     Modifier.testTag("chat-options-files"),
                     enabled = canAttach,
                 )
-            if (templates != null || model != null || visualization != null)
+            if (templates != null || profiles != null || model != null || visualization != null)
                 ComposerAddDivider(pickPhotos != null || pickFiles != null)
+            profiles?.invoke()
             templates?.invoke()
             model?.invoke()
             visualization?.invoke()
@@ -640,6 +723,7 @@ internal fun ComposerAddPage(
                     pickPhotos != null ||
                         pickFiles != null ||
                         templates != null ||
+                        profiles != null ||
                         model != null ||
                         visualization != null,
                 )
