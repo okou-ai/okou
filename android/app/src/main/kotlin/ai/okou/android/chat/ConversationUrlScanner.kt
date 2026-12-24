@@ -363,8 +363,7 @@ internal fun classifyConversationActionUrl(
 }
 
 private fun remoteItems(raw: String): List<RemoteBatchItem>? {
-    val rows =
-        runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
+    val rows = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonArray ?: return null
     if (rows.size !in 1..MaxRemoteBatchItems) return null
     val seen = mutableSetOf<Pair<String, RemoteDeviceService>>()
     return rows.map { row ->

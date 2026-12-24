@@ -587,7 +587,7 @@ internal constructor(
                     try {
                         ensureDirectory()
                         val bytes =
-                            json
+                            OkouPersistenceJson
                                 .encodeToString<Map<String, ConversationAnchor>>(positions)
                                 .encodeToByteArray()
                         val output = readingFile.startWrite()
