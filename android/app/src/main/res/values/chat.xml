@@ -13,6 +13,7 @@
     <string name="chat_mark_all_read">Mark all as read</string>
     <string name="chat_mark_all_read_failed">Couldn’t mark chats as read.</string>
     <string name="chat_filter">Filter</string>
+    <string name="chat_return">Back to chat</string>
     <string name="chat_unread">Unread</string>
     <string name="chat_has_draft">Has draft</string>
     <string name="chat_archived">Archived</string>

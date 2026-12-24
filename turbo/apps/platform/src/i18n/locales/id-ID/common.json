@@ -2210,6 +2210,7 @@
         "resultStopped": "{{succeeded}} selesai · {{remaining}} belum terkirim",
         "resultStoppedAwaiting": "{{succeeded}} selesai · {{failed}} gagal · {{awaitingConfirmation}} Menunggu konfirmasi pengiriman · {{remaining}} belum terkirim",
         "resultStoppedFailed": "{{succeeded}} selesai · {{failed}} gagal · {{remaining}} belum terkirim",
+        "resultWithSkipped": "{{summary}} · {{skipped}} dilewati",
         "search": "Cari berdasarkan subjek atau pengirim",
         "selectAll": "Pilih semua",
         "selected": "{{quantity}} dipilih",
@@ -2234,6 +2235,7 @@
       "reconnectProvider": "Sambungkan ulang {{provider}}",
       "reconnectToAccess": "Sambungkan ulang {{provider}} untuk mengakses email: {{subject}}",
       "refreshStatus": "Perbarui status",
+      "reviewUnavailable": "Tinjauan ini tidak tersedia di ruang kerja ini.",
       "sendingDescription": "Pengiriman belum dapat dikonfirmasi. Periksa Outlook sebelum mencoba lagi.",
       "sentToast": "Email terkirim",
       "status": {
@@ -2244,6 +2246,7 @@
         "sending": "Mengirim",
         "sent": "Terkirim"
       },
+      "switchFailed": "Tidak dapat beralih ruang kerja. Coba lagi.",
       "toRecipients": "Ke: {{recipients}}",
       "unavailable": "Email ini tidak lagi tersedia."
     },

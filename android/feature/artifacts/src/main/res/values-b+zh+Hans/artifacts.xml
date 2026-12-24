@@ -191,7 +191,6 @@
     <string name="artifact_details">详情</string>
     <string name="artifact_details_kind">类型</string>
     <string name="artifact_details_created">创建时间</string>
-    <string name="artifact_details_access">访问权限</string>
     <string name="artifact_details_source">来源对话</string>
     <string name="artifact_website_no_cover">此网站没有可用的预览</string>
 </resources>

@@ -2226,6 +2226,7 @@
         "resultStopped": "{{succeeded}} abgeschlossen · {{remaining}} nicht gesendet",
         "resultStoppedAwaiting": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{awaitingConfirmation}} Sendebestätigung ausstehend · {{remaining}} nicht gesendet",
         "resultStoppedFailed": "{{succeeded}} abgeschlossen · {{failed}} fehlgeschlagen · {{remaining}} nicht gesendet",
+        "resultWithSkipped": "{{summary}} · {{skipped}} übersprungen",
         "search": "Nach Betreff oder Absender suchen",
         "selectAll": "Alle auswählen",
         "selected": "{{quantity}} ausgewählt",
@@ -2250,6 +2251,7 @@
       "reconnectProvider": "{{provider}} erneut verbinden",
       "reconnectToAccess": "{{provider}} erneut verbinden, um auf E-Mail zuzugreifen: {{subject}}",
       "refreshStatus": "Status aktualisieren",
+      "reviewUnavailable": "Diese Überprüfung ist in diesem Arbeitsbereich nicht verfügbar.",
       "sendingDescription": "Der Versand konnte nicht bestätigt werden. Prüfen Sie Outlook, bevor Sie es erneut versuchen.",
       "sentToast": "E-Mail gesendet",
       "status": {
@@ -2260,6 +2262,7 @@
         "sending": "Wird gesendet",
         "sent": "Gesendet"
       },
+      "switchFailed": "Der Arbeitsbereich konnte nicht gewechselt werden. Versuche es erneut.",
       "toRecipients": "An: {{recipients}}",
       "unavailable": "Diese E-Mail ist nicht mehr verfügbar."
     },

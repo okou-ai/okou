@@ -13,6 +13,7 @@
     <string name="chat_mark_all_read">Tout marquer comme lu</string>
     <string name="chat_mark_all_read_failed">Impossible de marquer les discussions comme lues.</string>
     <string name="chat_filter">Filtrer</string>
+    <string name="chat_return">Retour au chat</string>
     <string name="chat_unread">Non lues</string>
     <string name="chat_has_draft">Brouillon disponible</string>
     <string name="chat_archived">Archivées</string>

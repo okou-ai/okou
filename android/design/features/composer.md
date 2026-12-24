@@ -304,8 +304,9 @@ a card with `All photos` and `Choose Files`, and, while the draft holds
 anything, `Clear draft` in a card of its own. The app asks for no photo
 permission, so the strip shows no recent photos; `All photos` opens the system
 picker. Workflows are reached by typing `/`.
-[`Templates`](#templates) and [`Visualization`](#visualization) appear as value
-rows. For You omits both.
+[`Templates`](#templates) and [`Visualization`](#visualization) follow as value
+rows, with the `grid_view` and `bar_chart` glyphs in the icon slot of the rows
+around them. For You omits both.
 
 `Model` appears here only in a window too narrow and too short for the
 composer's own model mark. Its pages, `Templates` and `Visualization` stay in the same
@@ -365,8 +366,8 @@ In new chats, replies and forks, open `Visualization` (`bar_chart`) for the
 current message: two grouped lists with trailing checks, as the model page marks
 its own, in one scrolling page. Under `Output format`, choose one of `No preference`,
 `Presentation`, `Website`, `Spreadsheet` and `Report`. Under `Chart types`, check
-any combination. Apply each change to this draft immediately. `Clear selections`
-removes both choices. Opening, choosing or leaving never submits the message.
+any combination. Apply each change to this draft immediately. `Clear selections`,
+its label on the rows' text edge, removes both choices. Opening, choosing or leaving never submits the message.
 
 Show the selected format and charts in selection order above the composer, on a
 flat `ComposerFill` row: a single-line `labelLarge` action with `bar_chart` and

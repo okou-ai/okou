@@ -2254,6 +2254,7 @@
         "resultStopped": "{{succeeded}} concluídos · {{remaining}} não enviados",
         "resultStoppedAwaiting": "{{succeeded}} concluídos · {{failed}} com falha · {{awaitingConfirmation}} Aguardando confirmação de envio · {{remaining}} não enviados",
         "resultStoppedFailed": "{{succeeded}} concluídos · {{failed}} com falha · {{remaining}} não enviados",
+        "resultWithSkipped": "{{summary}} · {{skipped}} ignorados",
         "search": "Buscar por assunto ou remetente",
         "selectAll": "Selecionar tudo",
         "selected": "{{quantity}} selecionados",
@@ -2278,6 +2279,7 @@
       "reconnectProvider": "Reconectar {{provider}}",
       "reconnectToAccess": "Reconecte o {{provider}} para acessar o e-mail: {{subject}}",
       "refreshStatus": "Atualizar status",
+      "reviewUnavailable": "Esta revisão não está disponível neste espaço de trabalho.",
       "sendingDescription": "Não foi possível confirmar o envio. Confira o Outlook antes de tentar novamente.",
       "sentToast": "E-mail enviado",
       "status": {
@@ -2288,6 +2290,7 @@
         "sending": "Enviando",
         "sent": "Enviado"
       },
+      "switchFailed": "Não foi possível trocar de espaço de trabalho. Tente novamente.",
       "toRecipients": "Para: {{recipients}}",
       "unavailable": "Este e-mail não está mais disponível."
     },

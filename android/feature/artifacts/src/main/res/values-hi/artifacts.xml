@@ -199,7 +199,6 @@
     <string name="artifact_details">जानकारी</string>
     <string name="artifact_details_kind">प्रकार</string>
     <string name="artifact_details_created">बनाया गया</string>
-    <string name="artifact_details_access">ऐक्सेस</string>
     <string name="artifact_details_source">मूल बातचीत</string>
     <string name="artifact_website_no_cover">इस वेबसाइट के लिए कोई झलक उपलब्ध नहीं है</string>
 </resources>

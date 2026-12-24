@@ -124,8 +124,10 @@ function DraftRecipients({ draft }: { readonly draft: GmailReview["draft"] }) {
 export function GmailSendReview({
   review$,
   visibleDraft,
+  onDeny,
 }: {
   readonly review$: Computed<GmailReview | null>;
+  readonly onDeny?: (requestId: string) => Promise<void>;
   readonly visibleDraft?: VisibleDraft;
 }) {
   const { t } = useTranslation();
@@ -154,7 +156,12 @@ export function GmailSendReview({
       choices={choices}
       action={action}
       choose={(choice) => {
-        detach(choose(choice), Reason.DomCallback);
+        detach(
+          onDeny && choice === choices.deny.value
+            ? onDeny(approval.requestId)
+            : choose(choice),
+          Reason.DomCallback,
+        );
       }}
       busy={false}
     />

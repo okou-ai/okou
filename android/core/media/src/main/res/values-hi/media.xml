@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">पूर्वावलोकन छोटा करें</string>
     <string name="artifact_preview_expand">पूर्वावलोकन बड़ा करें</string>
     <string name="artifact_preview_loading">प्रीव्यू लोड हो रहा है…</string>
+    <string name="artifact_details_access">ऐक्सेस</string>
     <string name="artifact_preview_only">केवल पूर्वावलोकन</string>
     <string name="artifact_preview_source_unavailable">स्रोत उपलब्ध नहीं है</string>
     <string name="artifact_preview_unavailable">अभी पूर्वावलोकन लोड नहीं हो पा रहा है</string>

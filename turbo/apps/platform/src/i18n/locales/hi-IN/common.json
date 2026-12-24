@@ -2226,6 +2226,7 @@
         "resultStopped": "{{succeeded}} पूरे · {{remaining}} नहीं भेजे गए",
         "resultStoppedAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा · {{remaining}} नहीं भेजे गए",
         "resultStoppedFailed": "{{succeeded}} पूरे · {{failed}} विफल · {{remaining}} नहीं भेजे गए",
+        "resultWithSkipped": "{{summary}} · {{skipped}} छोड़े गए",
         "search": "विषय या भेजने वाले से खोजें",
         "selectAll": "सभी चुनें",
         "selected": "{{quantity}} चुने गए",
@@ -2250,6 +2251,7 @@
       "reconnectProvider": "{{provider}} को पुनः कनेक्ट करें",
       "reconnectToAccess": "ईमेल तक पहुँचने के लिए {{provider}} को पुनः कनेक्ट करें: {{subject}}",
       "refreshStatus": "स्थिति रीफ़्रेश करें",
+      "reviewUnavailable": "इस वर्कस्पेस में यह समीक्षा उपलब्ध नहीं है।",
       "sendingDescription": "भेजने की पुष्टि नहीं हो सकी। दोबारा कोशिश करने से पहले Outlook देखें।",
       "sentToast": "ईमेल भेजा गया",
       "status": {
@@ -2260,6 +2262,7 @@
         "sending": "भेजा जा रहा है",
         "sent": "भेजा"
       },
+      "switchFailed": "वर्कस्पेस नहीं बदला जा सका। फिर से कोशिश करें।",
       "toRecipients": "प्रति: {{recipients}}",
       "unavailable": "यह ईमेल अब उपलब्ध नहीं है."
     },

@@ -35,6 +35,7 @@ import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { everyRecipientBounced } from "../../signals/chat-page/gmail-bounce-access.ts";
 import {
   deleteStandaloneMailDraft$,
   gmailReviewId,
@@ -61,6 +62,7 @@ export function mailSendClass(google: boolean) {
 type DeleteMailDraftCommand = typeof deleteStandaloneMailDraft$;
 
 interface MailDraftPanelProps {
+  readonly unavailableMessage?: ReactNode;
   readonly signals: MailDraftSignals;
   readonly onClose?: () => void;
   readonly deleteDraft$?: DeleteMailDraftCommand;
@@ -346,20 +348,6 @@ function MailBounceLines({
   );
 }
 
-function everyRecipientBounced(
-  draft: MailDraft,
-  bounces: readonly MailBounce[],
-): boolean {
-  const bounced = new Set(
-    bounces.map((bounce) => {
-      return bounce.recipient.toLowerCase();
-    }),
-  );
-  return [...draft.to, ...draft.cc, ...draft.bcc].every((recipient) => {
-    return bounced.has(recipient.toLowerCase());
-  });
-}
-
 /** One line for an email every recipient of which bounced. */
 function MailBounceSummary({
   bounces,
@@ -422,7 +410,7 @@ export function MailBounceNotice({
       </div>
     );
   }
-  const everyone = everyRecipientBounced(draft, bounces);
+  const everyone = everyRecipientBounced(draft);
   const lead = everyone ? [] : bounces.slice(0, BOUNCE_LINES_SHOWN - 1);
   const folded = bounces.slice(lead.length);
   return (
@@ -1750,6 +1738,7 @@ function MailDraftDetail({
 
 export function MailDraftPanel({
   signals,
+  unavailableMessage,
   onClose,
   deleteDraft$,
   showCloseButton = true,
@@ -1773,6 +1762,8 @@ export function MailDraftPanel({
           draftLoadable.state === "hasError" &&
           isGmailDraftTimeout(draftLoadable.error) ? (
             <MailDraftTimeout signals={signals} />
+          ) : draftLoadable.state === "hasData" && unavailableMessage ? (
+            unavailableMessage
           ) : (
             t(($) => {
               return $.chat.mail.unavailable;

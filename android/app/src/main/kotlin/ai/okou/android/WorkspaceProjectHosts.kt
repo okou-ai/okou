@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -133,6 +134,7 @@ internal fun WorkspaceChatListPane(
     forYouVisible: Boolean,
     shareEpoch: Int,
     startupRecovery: (@Composable () -> Unit)?,
+    ground: () -> Color,
     snackbar: SnackbarHostState,
     onOpenChat: (ConfirmedChat) -> Unit,
     onOpenProvisionalChat: (ProvisionalChat) -> Unit,
@@ -217,6 +219,7 @@ internal fun WorkspaceChatListPane(
             cachedRowsOpen = cachedStartupChats != null,
             startupPending = chats == null && startupRecovery == null,
             startupRecovery = startupRecovery,
+            ground = ground,
             retryLoad = { chats?.retryListReads() },
             forYou = ForYouEntry(forYouUnreadCount ?: 0, wide && forYouVisible, onOpenForYou),
             barLeading = barLeading,

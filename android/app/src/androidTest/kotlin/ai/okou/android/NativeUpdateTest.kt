@@ -366,15 +366,19 @@ class NativeUpdateTest {
             val avatar =
                 app.pkgSelector().descStartsWith(app.getString(R.string.auth_switch_workspace))
             val filterAction = app.pkgDesc(R.string.chat_filter)
+            val returnAction = app.pkgDesc(R.string.chat_return)
             val settingsAction = app.pkgDesc(R.string.settings)
             val moreAction = app.pkgDesc(UiR.string.chat_more_actions)
-            // The header holds the workspace and the filter; Settings, New Message and Search share
-            // the bottom bar. Both stand on the rows' page edge.
+            // The header holds the workspace, and the filter with the way back to the chat in one
+            // capsule; Settings, New Message and Search share the bottom bar. Both stand on the
+            // rows' page edge.
             val filterBounds = button(filterAction).visibleBounds
+            val returnBounds = button(returnAction).visibleBounds
             val settingsBounds = button(settingsAction).visibleBounds
             val newMessageBounds = button(app.pkgText(R.string.chat_new_message)).visibleBounds
             assertGap(24, button(avatar).visibleBounds.left)
-            assertGap(24, device.displayWidth - filterBounds.right)
+            assertGap(0, returnBounds.left - filterBounds.right)
+            assertGap(24, device.displayWidth - returnBounds.right)
             assertTrue(filterBounds.bottom < searchBounds.top)
             assertGap(24, settingsBounds.left)
             assertGap(12, newMessageBounds.left - settingsBounds.right)

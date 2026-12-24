@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">Réduire l’aperçu</string>
     <string name="artifact_preview_expand">Agrandir l’aperçu</string>
     <string name="artifact_preview_loading">Chargement de l’aperçu…</string>
+    <string name="artifact_details_access">Accès</string>
     <string name="artifact_preview_only">Aperçu uniquement</string>
     <string name="artifact_preview_source_unavailable">Source indisponible</string>
     <string name="artifact_preview_unavailable">Impossible de charger l’aperçu pour le moment</string>

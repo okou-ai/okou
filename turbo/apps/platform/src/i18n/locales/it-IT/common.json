@@ -2254,6 +2254,7 @@
         "resultStopped": "{{succeeded}} completate · {{remaining}} non inviate",
         "resultStoppedAwaiting": "{{succeeded}} completate · {{failed}} non riuscite · {{awaitingConfirmation}} In attesa della conferma di invio · {{remaining}} non inviate",
         "resultStoppedFailed": "{{succeeded}} completate · {{failed}} non riuscite · {{remaining}} non inviate",
+        "resultWithSkipped": "{{summary}} · {{skipped}} ignorati",
         "search": "Cerca per oggetto o mittente",
         "selectAll": "Seleziona tutto",
         "selected": "{{quantity}} selezionate",
@@ -2278,6 +2279,7 @@
       "reconnectProvider": "Riconnetti {{provider}}",
       "reconnectToAccess": "Riconnetti {{provider}} per accedere all'e-mail: {{subject}}",
       "refreshStatus": "Aggiorna stato",
+      "reviewUnavailable": "Questa revisione non è disponibile in questo spazio di lavoro.",
       "sendingDescription": "Non è stato possibile confermare l’invio. Controlla Outlook prima di riprovare.",
       "sentToast": "E-mail inviata",
       "status": {
@@ -2288,6 +2290,7 @@
         "sending": "Invio in corso",
         "sent": "Inviato"
       },
+      "switchFailed": "Impossibile cambiare spazio di lavoro. Riprova.",
       "toRecipients": "A: {{recipients}}",
       "unavailable": "Questa email non è più disponibile."
     },

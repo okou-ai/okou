@@ -32,11 +32,9 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ProjectGitStatus,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.ChatReplyModelAvatar,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
-    FeatureSwitchKey.WorkspacePanelShortcut,
     FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.SmoothMailDraftExpansion,
     FeatureSwitchKey.RealtimeDrafts,
@@ -76,6 +74,8 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.TemplateUsage, "internal"],
     [FeatureSwitchKey.HolidayTemplates, "released"],
+    [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
+    [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -304,9 +304,6 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
-      "beta",
-    );
-    expect(metadata[FeatureSwitchKey.ChatReplyModelAvatar].rolloutStage).toBe(
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");

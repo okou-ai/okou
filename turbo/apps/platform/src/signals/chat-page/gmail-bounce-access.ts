@@ -16,18 +16,36 @@ import {
   getOnlyAvailableBuiltinConnectorStatusBrowserAuthMethodDetail,
 } from "../okou-page/settings/connectors.ts";
 
+export function everyRecipientBounced(draft: MailDraft): boolean {
+  if (!draft.bounces?.length) {
+    return false;
+  }
+  const bounced = new Set(
+    draft.bounces.map((bounce) => {
+      return bounce.recipient.toLowerCase();
+    }),
+  );
+  return [...draft.to, ...draft.cc, ...draft.bcc].every((recipient) => {
+    return bounced.has(recipient.toLowerCase());
+  });
+}
+
 // Avoid probing historical chat cards. The API enforces the actual schedule.
 const CHECK_WINDOW_MS = 24 * 60 * 60 * 1000;
 function pendingSentMessage(draft: MailDraft | null) {
   if (
     draft?.provider !== "gmail" ||
     draft.status !== "sent" ||
-    draft.bounces?.length ||
     draft.accessStatus === "reconnect"
   ) {
     return null;
   }
   if (!draft.sentAt || Date.parse(draft.sentAt) + CHECK_WINDOW_MS <= now()) {
+    return null;
+  }
+  // A preview awaiting read approval has no recipient list. Let the API
+  // decide from the pending check without requesting access to the message.
+  if (draft.detailAvailable && everyRecipientBounced(draft)) {
     return null;
   }
   return draft.sentGmailMessageId;

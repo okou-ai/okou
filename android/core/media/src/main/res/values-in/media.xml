@@ -40,6 +40,7 @@
     <string name="artifact_preview_collapse">Perkecil pratinjau</string>
     <string name="artifact_preview_expand">Perbesar pratinjau</string>
     <string name="artifact_preview_loading">Memuat pratinjau…</string>
+    <string name="artifact_details_access">Akses</string>
     <string name="artifact_preview_only">Hanya pratinjau</string>
     <string name="artifact_preview_source_unavailable">Sumber tidak tersedia</string>
     <string name="artifact_preview_unavailable">Pratinjau untuk sementara tidak dapat dimuat</string>
