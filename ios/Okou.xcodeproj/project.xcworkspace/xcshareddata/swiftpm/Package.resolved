@@ -140,7 +140,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/okou-ai/textual.git",
       "state" : {
-        "revision" : "118e6617b58dc38c63ea14fb992471f61973332c"
+        "revision" : "0067361b45a7923258697ad5119a89e66d29be60"
       }
     }
   ],
