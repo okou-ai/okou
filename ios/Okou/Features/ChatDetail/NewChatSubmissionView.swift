@@ -104,7 +104,8 @@ struct NewChatSubmissionView: View {
       .frame(maxWidth: .infinity)
     }
     .messageAttachmentPreview(viewer: submission.viewer)
-    .messageArtifactPreview(viewer: submission.viewer.artifacts, markdown: submission.viewer.artifacts.markdown)
+    .messageArtifactPreview(
+      viewer: submission.viewer.artifacts, markdown: submission.viewer.artifacts.markdown)
   }
 }
 

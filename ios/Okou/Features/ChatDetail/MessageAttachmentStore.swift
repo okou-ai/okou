@@ -32,7 +32,8 @@ final class MessageAttachmentStore {
   private var closed = false
 
   init(
-    commands: ChatCommands, artifacts: MessageArtifactStore, didFail: @escaping @MainActor (Error) -> Void
+    commands: ChatCommands, artifacts: MessageArtifactStore,
+    didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.commands = commands
     self.artifacts = artifacts

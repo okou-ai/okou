@@ -50,8 +50,9 @@ final class MessageAttachmentVideoTests: XCTestCase {
     let denied = Mutex(false)
     let grant = Mutex("play")
     let fixture = ChatHTTPFixture.api { request in
-      guard matchesChatRequest(
-        request, method: "GET", path: "/api/web/file-url", query: ["file_id": movie.id])
+      guard
+        matchesChatRequest(
+          request, method: "GET", path: "/api/web/file-url", query: ["file_id": movie.id])
       else { throw URLError(.unsupportedURL) }
       if denied.withLock({ $0 }) {
         return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Access revoked")

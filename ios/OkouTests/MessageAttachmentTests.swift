@@ -104,7 +104,8 @@ final class MessageAttachmentTests: XCTestCase {
 extension ChatHTTPFixture {
   @MainActor func attachmentViewer(commands: ChatCommands) -> MessageAttachmentStore {
     let artifacts = MessageArtifactStore(
-      service: commands.artifacts, webURL: baseURL, markdown: MessageMarkdownCache(baseURL: baseURL),
+      service: commands.artifacts, webURL: baseURL,
+      markdown: MessageMarkdownCache(baseURL: baseURL),
       graph: makeTestWorkspaceGraph(), didFail: { _ in })
     return MessageAttachmentStore(commands: commands, artifacts: artifacts, didFail: { _ in })
   }

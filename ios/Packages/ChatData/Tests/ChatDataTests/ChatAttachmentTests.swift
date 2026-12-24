@@ -323,11 +323,13 @@ final class ChatAttachmentTests: XCTestCase {
       let handle = try FileHandle(forWritingTo: source)
       defer { try? handle.close() }
       try handle.truncate(atOffset: UInt64(size))
-      let upload = ChatAttachment(id: id, filename: "Serve.mov", contentType: "video/quicktime", size: size)
+      let upload = ChatAttachment(
+        id: id, filename: "Serve.mov", contentType: "video/quicktime", size: size)
       let retained = try ChatAttachmentFile.retaining(
         source, filename: upload.filename, attachmentID: id)
       commands.artifacts.retainUpload(retained, attachment: upload)
-      return ChatArtifact(source: .file(id), filename: upload.filename, contentType: upload.contentType)
+      return ChatArtifact(
+        source: .file(id), filename: upload.filename, contentType: upload.contentType)
     }
 
     let first = try finishVideo("first")

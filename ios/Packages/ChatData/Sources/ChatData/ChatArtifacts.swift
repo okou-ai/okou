@@ -303,7 +303,8 @@ public struct ChatArtifacts: Sendable {
 
   func retainUpload(_ file: ChatAttachmentFile, attachment: ChatAttachment) {
     let artifact = ChatArtifact(
-      source: .file(attachment.id), filename: attachment.filename, contentType: attachment.contentType)
+      source: .file(attachment.id), filename: attachment.filename,
+      contentType: attachment.contentType)
     files.insert(file, for: artifact.id, uploadedKind: artifact.kind)
   }
 
