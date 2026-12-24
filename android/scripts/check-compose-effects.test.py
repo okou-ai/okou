@@ -652,6 +652,132 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.assertTrue(any("openWebLink" in item and "EXTERNAL_INTENT_ALLOWED" in item for item in findings))
         self.assertTrue(any("LocalConfiguration.current.locales[0]" in item for item in findings))
 
+    def test_rejects_unaudited_infinite_animation_frame_loops_and_aliases(self) -> None:
+        self.main_source(
+            "DirectLoops.kt",
+            "suspend fun BadA() { withInfiniteAnimationFrameMillis { it } }\n"
+            "suspend fun BadB() { withInfiniteAnimationFrameNanos<Unit> { } }\n"
+            "fun BadC() { rememberInfiniteTransition(label = \"spin\") }\n"
+            "fun BadD() { val fn = ::withInfiniteAnimationFrameMillis }\n"
+            "fun BadE() { `rememberInfiniteTransition`(label = \"escaped\") }\n",
+        )
+        self.main_source(
+            "QualifiedLoops.kt",
+            "suspend fun Q1() { androidx.compose.animation.core.withInfiniteAnimationFrameMillis { it } }\n"
+            "suspend fun Q2() { androidx.compose.animation.core.withInfiniteAnimationFrameNanos { it } }\n"
+            "fun Q3() { androidx.compose.animation.core.rememberInfiniteTransition(label = \"q\") }\n",
+        )
+        self.main_source(
+            "AliasedLoops.kt",
+            "import androidx.compose.animation.core.withInfiniteAnimationFrameMillis as frameMs\n"
+            "import androidx.compose.animation.core.withInfiniteAnimationFrameNanos\n"
+            "    as frameNs\n"
+            "import androidx.compose.animation.core.rememberInfiniteTransition as animLoop\n"
+            "suspend fun UseAliases(obj: Any) {\n"
+            "    frameMs { it }\n"
+            "    frameNs { it }\n"
+            "    animLoop(label = \"alias\")\n"
+            "    val ref = ::frameMs\n"
+            "    val ignoredMember = obj.frameMs\n"
+            "}\n",
+        )
+        # Same filename outside its allowlisted module/path must still be rejected.
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouShimmer.kt",
+            "suspend fun UnlistedShimmer() { withInfiniteAnimationFrameMillis { it } }\n",
+        )
+        findings = MODULE.violations(self.root)
+        self.assertEqual(16, len(findings), findings)
+        for item in findings:
+            self.assertIn("INFINITE_ANIMATION_ALLOWED", item)
+            self.assertIn("rememberReducedMotion()", item)
+            self.assertIn("delay()", item)
+        for expected in (
+            "DirectLoops.kt:1:",
+            "DirectLoops.kt:2:",
+            "DirectLoops.kt:3:",
+            "DirectLoops.kt:4:",
+            "DirectLoops.kt:5:",
+            "QualifiedLoops.kt:1:",
+            "QualifiedLoops.kt:2:",
+            "QualifiedLoops.kt:3:",
+            "AliasedLoops.kt:1:",
+            "AliasedLoops.kt:2:",
+            "AliasedLoops.kt:4:",
+            "AliasedLoops.kt:6:",
+            "AliasedLoops.kt:7:",
+            "AliasedLoops.kt:8:",
+            "AliasedLoops.kt:9:",
+            "OkouShimmer.kt:1:",
+        ):
+            self.assertTrue(any(expected in item for item in findings), (expected, findings))
+        self.assertFalse(any("AliasedLoops.kt:10:" in item for item in findings), findings)
+
+    def test_allows_audited_infinite_animations_wildcards_comments_strings_and_non_matching_names(
+        self,
+    ) -> None:
+        self.main_source(
+            "chat/ChatRunningWave.kt",
+            "import androidx.compose.animation.core.withInfiniteAnimationFrameNanos\n"
+            "suspend fun Wave() { while (true) withInfiniteAnimationFrameNanos { it } }\n",
+        )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouShimmer.kt",
+            "suspend fun Shimmer() { withInfiniteAnimationFrameMillis { it } }\n",
+            module="core/ui",
+        )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouRunningSpinner.kt",
+            "suspend fun Spinner() { withInfiniteAnimationFrameMillis { it } }\n",
+            module="core/ui",
+        )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouLiveWaveform.kt",
+            "suspend fun LiveWave() { withInfiniteAnimationFrameNanos { it } }\n",
+            module="core/ui",
+        )
+        self.main_source(
+            "chat/VoicePlayback.kt",
+            "suspend fun Voice() { withInfiniteAnimationFrameMillis { it } }\n",
+        )
+        self.write_source(
+            "app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt",
+            "suspend fun Specimen() { withInfiniteAnimationFrameNanos { it } }\n",
+        )
+        self.main_source(
+            "foryou/ForYouDeck.kt",
+            "fun Deck() { rememberInfiniteTransition(label = \"deck\") }\n",
+        )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouLoadingMark.kt",
+            "fun Mark() { rememberInfiniteTransition(label = \"mark\") }\n",
+            module="core/ui",
+        )
+        self.main_source(
+            "SafeAnimation.kt",
+            "import androidx.compose.runtime.*\n"
+            "import androidx.compose.animation.core.*\n"
+            "// withInfiniteAnimationFrameMillis withInfiniteAnimationFrameNanos rememberInfiniteTransition\n"
+            "/* nested /* rememberInfiniteTransition() */ withInfiniteAnimationFrameNanos {} */\n"
+            'val s1 = "withInfiniteAnimationFrameMillis rememberInfiniteTransition"\n'
+            'val s2 = """withInfiniteAnimationFrameNanos"""\n'
+            "fun Safe(transition: InfiniteTransition) {\n"
+            "    val spec = infiniteRepeatable<Float>(tween(100))\n"
+            "    val a = myWithInfiniteAnimationFrameMillis()\n"
+            "    val b = withInfiniteAnimationFrameNanosCompat()\n"
+            "    val c = rememberInfiniteTransitionState()\n"
+            "}\n",
+        )
+        self.write_source(
+            "app/src/test/kotlin/ai/okou/android/AnimationTest.kt",
+            "suspend fun test() {\n"
+            "    withInfiniteAnimationFrameMillis { it }\n"
+            "    withInfiniteAnimationFrameNanos { it }\n"
+            "    rememberInfiniteTransition(label = \"test\")\n"
+            "}\n",
+        )
+        self.assert_findings(0)
+
 
 if __name__ == "__main__":
     unittest.main()
