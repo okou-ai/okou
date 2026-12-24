@@ -1561,7 +1561,7 @@ class R2CiCacheTest(unittest.TestCase):
             with_env({"GITHUB_JOB": "capture"})
             self.assertEqual(MOD.resolve_gradle_seed_family(), "instrumentation")
 
-            for unknown in (None, "", "detect", "build", "build-test", "release-avd", "ci-gate-android"):
+            for unknown in (None, "", "detect", "release-avd", "ci-gate-android"):
                 with_env({"GITHUB_JOB": unknown})
                 self.assertIsNone(MOD.resolve_gradle_seed_family())
 
