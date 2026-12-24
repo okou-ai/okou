@@ -371,10 +371,11 @@ private class OkouShimmerNode(
         val wantsTracking = attached && animate
         if (wantsTracking) {
             if (layoutRectHandle == null) {
-                layoutRectHandle = registerOnLayoutRectChanged(0L, 0L) { bounds ->
-                    val position = bounds.positionInRoot
-                    updateOrigin(position.x.toFloat(), position.y.toFloat())
-                }
+                layoutRectHandle =
+                    registerOnLayoutRectChanged(0L, 0L) { bounds ->
+                        val position = bounds.positionInRoot
+                        updateOrigin(position.x.toFloat(), position.y.toFloat())
+                    }
             }
         } else {
             layoutRectHandle?.unregister()
