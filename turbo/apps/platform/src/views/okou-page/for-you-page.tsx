@@ -439,7 +439,6 @@ type SuggestionSession = NonNullable<
   ReturnType<typeof suggestionSession$.read>
 >;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.deck.suggestions[].unavailable$
 function useForYouDeck(session: SuggestionSession) {
   const page = useGet(session.page$);
   const preview = useLastResolved(forYouPreview$);
