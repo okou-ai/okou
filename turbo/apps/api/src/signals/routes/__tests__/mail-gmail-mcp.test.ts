@@ -4,8 +4,10 @@ import { mockNow } from "../../../lib/time";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
 import {
   CRON_HEADERS,
+  REPORT_TYPE,
   bounceCheck,
   checked,
+  deliveryStatus,
   gmailBounceThread,
 } from "./helpers/mail-bounce";
 import { randomUUID } from "node:crypto";
@@ -27,6 +29,7 @@ const {
   chats,
   accounts,
   GMAIL,
+  base64Url,
   gmailDraftResource,
   mail,
   as,
@@ -67,7 +70,10 @@ async function mcpMember(
   return { actor, threadId, mcp, linkFrom };
 }
 
-function mockGmailMcp(requireApproval = false) {
+function mockGmailMcp(
+  requireApproval = false,
+  toRecipients = ["recipient@example.com"],
+) {
   const calls: { token: string | null; tool: string; args: unknown }[] = [];
   server.use(
     http.post("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
@@ -111,7 +117,7 @@ function mockGmailMcp(requireApproval = false) {
         messageId,
         threadId: draftId + "-thread",
         subject: "Attachment review",
-        toRecipients: ["recipient@example.com"],
+        toRecipients,
         plaintextBody: "Please review the attachment.",
       };
       return HttpResponse.json({
@@ -627,9 +633,9 @@ test("bounce checks follow the mailbox owner's remediation setting at each sched
   ).toHaveLength(1);
 });
 
-test("bounce setup asks to reconnect an insufficient Gmail grant and never bypasses denied mailbox access", async () => {
+async function sendForBounceCheck(recipients?: string[]) {
   const { actor, mcp, linkFrom } = await mcpMember();
-  const calls = mockGmailMcp();
+  const calls = mockGmailMcp(false, recipients);
   const { mailDraftId } = (await accept(linkFrom(mcp.connectionId), [200]))
     .body;
   await accept(
@@ -640,14 +646,132 @@ test("bounce setup asks to reconnect an insufficient Gmail grant and never bypas
     }),
     [200],
   );
-  const oauth = await connectGmail(actor, { grantedScope: "" });
-  const grant = () => {
+  const grant = (authorizedConnectionId?: string) => {
     return mail.gmailBounceAccess({
       headers: as(actor),
       params: { mailDraftId },
-      body: { sentMessageId: "sent" },
+      body: { sentMessageId: "sent", authorizedConnectionId },
     });
   };
+  return { actor, calls, grant };
+}
+
+test("after a partial bounce, restoring access only affects the remaining scheduled checks", async () => {
+  const start = Date.parse("2026-11-04T08:00:00Z");
+  mockNow(start);
+  const first = "first@example.com";
+  const second = "second@example.com";
+  const { actor, calls, grant } = await sendForBounceCheck([first, second]);
+  const oauth = await connectGmail(actor);
+  const threadId = draftId + "-thread";
+  const { threadMessage, bounceReport } = gmailBounceThread(threadId);
+  const reports = ["dsn-first"];
+  const tokens: (string | null)[] = [];
+  server.use(
+    http.get(GMAIL + "/threads/" + threadId, ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      return HttpResponse.json({
+        id: threadId,
+        messages: [
+          threadMessage("sent", ["SENT"], start, {
+            "Message-ID": "<sent@example.com>",
+            To: first + ", " + second,
+          }),
+          ...reports.map((id) => {
+            return threadMessage(id, ["INBOX"], start + 5000, {
+              "Content-Type": REPORT_TYPE,
+              "In-Reply-To": "<sent@example.com>",
+            });
+          }),
+        ],
+      });
+    }),
+    http.get(GMAIL + "/messages/:id", ({ params }) => {
+      const recipient = params.id === "dsn-first" ? first : second;
+      return HttpResponse.json(
+        bounceReport(String(params.id), {
+          data: base64Url(
+            deliveryStatus([
+              "Final-Recipient: rfc822; " + recipient,
+              "Action: failed",
+              "Status: 5.1.1",
+            ]),
+          ),
+        }),
+      );
+    }),
+  );
+  const check = () => {
+    return bounceCheck(cron.check({ headers: CRON_HEADERS }));
+  };
+  mockNow(start + 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, bounced: 1 }));
+  const gmail = { kind: "builtin", connectorSlug: "gmail" } as const;
+  expect((await accept(grant(), [200])).body.kind).toBe("ready");
+  await access.applyPermissions(actor, {
+    target: gmail,
+    mode: "patch",
+    grants: [{ permission: "threads.read", action: "deny" }],
+  });
+  await accept(grant(), [404]);
+  mockNow(start + 10 * 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, skipped: 1 }));
+  await access.applyPermissions(actor, {
+    target: gmail,
+    mode: "replace",
+    grants: [],
+  });
+
+  // The OAuth fixture returns invalid_grant when the first token expires.
+  mockNow(start + 60 * 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, failed: 1 }));
+  expect((await accept(grant(), [200])).body).toStrictEqual({
+    kind: "connect",
+    email: "sender@example.com",
+    account: { intent: "reconnect", connectionId: oauth.connectionId },
+  });
+  await accept(
+    accounts.delete({
+      headers: as(actor),
+      params: { connectionId: oauth.connectionId },
+      body: { target: gmail },
+    }),
+    [200],
+  );
+  expect((await accept(grant(), [200])).body).toStrictEqual({
+    kind: "connect",
+    email: "sender@example.com",
+    account: { intent: "add" },
+  });
+  // Restore access just before the six-hour check. Neither missed check is replayed.
+  mockNow(start + (6 * 60 - 1) * 60_000);
+  const restored = await connectGmail(actor);
+  expect((await accept(grant(restored.connectionId), [200])).body.kind).toBe(
+    "ready",
+  );
+  await expect(check()).resolves.toStrictEqual(checked({}));
+  expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
+
+  reports.push("dsn-second");
+  mockNow(start + 6 * 60 * 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({ due: 1, bounced: 1 }));
+  await accept(grant(), [404]);
+  mockNow(start + 24 * 60 * 60_000);
+  await expect(check()).resolves.toStrictEqual(checked({}));
+  expect(tokens).toStrictEqual([
+    "Bearer " + oauth.token,
+    "Bearer " + restored.token,
+  ]);
+  expect(
+    calls.filter((call) => {
+      return call.tool === "send_message";
+    }),
+  ).toHaveLength(1);
+});
+
+test("bounce setup asks to reconnect an insufficient Gmail grant and never bypasses denied mailbox access", async () => {
+  const { actor, calls, grant } = await sendForBounceCheck();
+  const oauth = await connectGmail(actor, { grantedScope: "" });
   expect((await accept(grant(), [200])).body).toStrictEqual({
     kind: "connect",
     email: "sender@example.com",
