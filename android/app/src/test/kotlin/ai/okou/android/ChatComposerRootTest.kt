@@ -21,6 +21,7 @@ import ai.okou.android.chat.plainText
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.preferences.MemberPreferences
+import android.app.Activity
 import android.content.Intent
 import android.os.Looper
 import androidx.activity.ComponentDialog
@@ -381,6 +382,44 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         val sent = remote.inputs.single()
         assertEquals(CHAT_PERSONAL, sent.str("threadId"))
         assertEquals("continue", sent.str("prompt"))
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun choosingAFileFromAReplyBlocksSendUntilThePickerReturns() {
+        app.fixture.chats.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(
+                promptEventWire("input", 1, "Check the invoice"),
+                replyEventWire(
+                    "output",
+                    2,
+                    "[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)",
+                ),
+                completedEventWire(seq = 3),
+            ),
+        )
+        openPersonalChat()
+        val choose = hasTestTag("gmail-attachment-choose-file")
+        val pick = awaitMatch(choose and isEnabled())
+        val draft = "Keep this while choosing a file"
+        input().performTextInput(draft)
+        clickBeforeNextFrame(pick, sendButton())
+        node(choose).assertIsNotEnabled()
+        input().assertTextContains(draft)
+        compose.activityRule.scenario.onActivity { activity ->
+            val launch = checkNotNull(shadowOf(activity).nextStartedActivityForResult)
+            assertEquals(Intent.ACTION_OPEN_DOCUMENT, launch.intent.action)
+            assertTrue(
+                activity.activityResultRegistry.dispatchResult(
+                    launch.requestCode,
+                    Activity.RESULT_CANCELED,
+                    null,
+                ),
+            )
+        }
+        node(choose).assertIsEnabled()
+        sendPreservedDraft(draft)
     }
 
     @Test

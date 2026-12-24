@@ -157,6 +157,7 @@ internal fun WorkspaceState.isInputVisible(
     val composer = models.composer
     if (target != page || composer?.replyFork != fork || composer?.draftPreviewVisit != null)
         return false
+    if (attachmentPicker?.active == true) return false
     val names = models.namePresentation
     if (
         names?.editor != null ||

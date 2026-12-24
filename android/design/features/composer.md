@@ -573,6 +573,8 @@ confirmations and automatic sending of a voice clip. The clip stays in the
 draft. This also applies when a deleted project’s draft returns to the
 workspace. Opening a draft attachment preview immediately blocks sending
 and retrying, including when a reply fork shows the preview in a dialog.
+Launching the camera, photo picker or file picker also blocks these actions
+until it returns, including when launched directly from a message card.
 Returning to a draft keeps its unsent content. Leaving after submission lets
 that send finish for its original destination.
 

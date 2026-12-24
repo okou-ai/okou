@@ -1267,6 +1267,7 @@ private fun WorkspaceConversationTranscriptHost(
                         composerDraftKey,
                         attachmentPickerSharing,
                         attachmentPicker,
+                        attachmentPicker?.active,
                         state,
                     ) {
                         conversationAttachmentPickerAction(
