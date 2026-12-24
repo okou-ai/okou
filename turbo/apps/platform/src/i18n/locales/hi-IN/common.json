@@ -2382,15 +2382,15 @@
       "collapseWorkHistory": "कार्य इतिहास संक्षिप्त करें",
       "creditUsage": "क्रेडिट उपयोग",
       "done": {
-        "allDone": "सब हो गया - {{time}}",
+        "allDone": "सब हो गया — {{time}}",
         "default": "हो गया",
-        "delivered": "{{time}} पर वितरित किया गया",
-        "doneAndDusted": "हो गया और झाड़ दिया गया - {{time}}",
-        "finished": "आपकी सेवा में, {{time}} पर समाप्त",
+        "delivered": "नतीजा भेज दिया गया — {{time}}",
+        "doneAndDusted": "सब निपट गया — {{time}}",
+        "finished": "काम पूरा, आगे बताइए — {{time}}",
         "missionComplete": "मिशन पूरा, {{time}}",
-        "signedOff": "{{time}} पर हस्ताक्षर किया गया",
-        "wrap": "वह एक आवरण था - {{time}}",
-        "wrappedUp": "{{time}} पर समाप्त हुआ"
+        "signedOff": "काम खत्म हुआ — {{time}}",
+        "wrap": "बस, हो गया — {{time}}",
+        "wrappedUp": "काम पूरा हुआ — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} घं॰ {{minutes}} मि॰",
@@ -2412,24 +2412,24 @@
       "fastModeOn": "तेज़ मोड चालू",
       "fastModeWillBeOff": "तेज़ मोड बंद होगा",
       "fastModeWillBeOn": "तेज़ मोड चालू होगा",
-      "justNow": "बस अब",
+      "justNow": "अभी-अभी",
       "keepGoing": "जारी रखें",
-      "keepGoingAt": "चलते रहें · {{timestamp}}",
+      "keepGoingAt": "जारी रखें · {{timestamp}}",
       "modelChangedTo": "मॉडल को {{model}} में बदल दिया गया है",
-      "modelWorkedFor": "{{model}} ने {{duration}} तक काम किया",
-      "modelWorkingFor": "{{model}} {{duration}} से काम कर रहा है",
+      "modelWorkedFor": "{{model}} · कुल समय {{duration}}",
+      "modelWorkingFor": "{{model}} · {{duration}} से काम जारी है",
       "relatedArtifactCount_one": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifactCount_other": "{{formattedCount}} आर्टिफ़ैक्ट",
       "relatedArtifacts": "संबंधित आर्टिफ़ैक्ट",
-      "selectedModelAppliesAfterCurrentRun": "आपका चुना हुआ {{model}} मॉडल इस रन के बाद लागू होगा",
+      "selectedModelAppliesAfterCurrentRun": "अगली बार {{model}} का इस्तेमाल होगा",
       "speedChangedTo": "गति बदलकर {{speed}} की गई",
       "thinking": {
         "default": "सोच रहा हूँ..."
       },
       "ultrafastModelName": "{{model}} · बेहद तेज़",
       "viewLogs": "रन लॉग देखें",
-      "workedFor": "{{duration}} के लिए काम किया",
-      "workingFor": "{{duration}} से काम जारी"
+      "workedFor": "कुल समय {{duration}}",
+      "workingFor": "{{duration}} से काम जारी है"
     },
     "sharing": {
       "accessNote": "केवल आप ही पहुँच बदल सकते हैं।",
@@ -5563,7 +5563,7 @@
         "limitReached": "सीमा पूरी हो गई",
         "lowUsage": "सदस्यता का उपयोग: 20% से कम शेष",
         "modelWeeklyLimit": "{{model}} साप्ताहिक सीमा",
-        "resetTimeUnavailable": "रीसेट समय अनुपलब्ध",
+        "resetTimeUnavailable": "रीसेट का समय उपलब्ध नहीं है",
         "updated": "{{date}} को अपडेट किया गया",
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
@@ -5797,12 +5797,12 @@
         "ownPlan": "अपने प्लान से चलाएं",
         "reconnectAccount": "फिर से कनेक्ट करें",
         "status": {
-          "connected": "जुड़े हुए",
+          "connected": "कनेक्ट है",
           "fiveHour": "5 घंटे",
           "fiveHourShort": "5h",
-          "left": "{{percent}} बायां",
-          "modelWeekly": "{{model}} साप्ताहिक",
-          "stale": "ध्यान",
+          "left": "{{percent}} बाकी",
+          "modelWeekly": "{{model}} की साप्ताहिक सीमा",
+          "stale": "फिर से कनेक्ट करना होगा",
           "week": "सप्ताह",
           "weekShort": "स"
         },
@@ -5842,14 +5842,14 @@
         "ultrafastUsage": "आपके Codex कोटे का अधिक उपयोग होता है।"
       },
       "reset": {
-        "confirmDescription": "अपनी वर्तमान उपयोग विंडो को रीसेट करने के लिए एक Codex रीसेट का उपयोग करें। आपके पास {{remaining}} है।",
+        "confirmDescription": "मौजूदा सभी अवधियों का उपयोग रीसेट हो जाएगा। इसके लिए एक Codex रीसेट खर्च होगा। {{remaining}}।",
         "progress": "रीसेट किया जा रहा है...",
-        "remaining_one": "{{value}} रीसेट बचे हैं",
+        "remaining_one": "{{value}} रीसेट बचा है",
         "remaining_other": "{{value}} रीसेट बचे हैं",
-        "remainingUnavailable": "रीसेट उपलब्ध नहीं हैं",
+        "remainingUnavailable": "बचे हुए रीसेट की संख्या पता नहीं चल सकी",
         "remainingUnknown": "रीसेट —",
-        "remainingWithExpiry_one": "{{value}} रीसेट बचा है · {{expiry}} समाप्त",
-        "remainingWithExpiry_other": "{{value}} रीसेट बचे हैं · {{expiry}} समाप्त",
+        "remainingWithExpiry_one": "{{value}} रीसेट बचा है · {{expiry}} खत्म होगा",
+        "remainingWithExpiry_other": "{{value}} रीसेट बचे हैं · {{expiry}} खत्म होंगे",
         "title": "Codex उपयोग रीसेट करें?"
       },
       "toasts": {
@@ -5860,15 +5860,15 @@
         "resetUnneeded": "Codex उपयोग को अभी रीसेट की आवश्यकता नहीं है"
       },
       "usage": {
-        "inDays": "{{days}}d में",
-        "inDaysHours": "{{days}}d {{hours}}h में",
-        "inHours": "{{hours}}h में",
-        "inHoursMinutes": "{{hours}}h {{minutes}}m में",
-        "inLessThanMinute": "<1 मी में",
-        "inMinutes": "{{minutes}}m में",
-        "resetsAt": "{{date}} को रीसेट करता है",
-        "resetsRaw": "{{value}} को रीसेट करता है",
-        "resetsRelative": "{{relative}} रीसेट करता है",
+        "inDays": "{{days}} दिन में",
+        "inDaysHours": "{{days}} दिन {{hours}} घंटे में",
+        "inHours": "{{hours}} घंटे में",
+        "inHoursMinutes": "{{hours}} घंटे {{minutes}} मिनट में",
+        "inLessThanMinute": "एक मिनट से कम में",
+        "inMinutes": "{{minutes}} मिनट में",
+        "resetsAt": "{{date}} को रीसेट होगा",
+        "resetsRaw": "रीसेट का समय {{value}}",
+        "resetsRelative": "{{relative}} रीसेट होगा",
         "resetTimePassed": "रीसेट का समय बीत गया",
         "resetTimePassedTitle": "रीसेट का समय बीत गया"
       }

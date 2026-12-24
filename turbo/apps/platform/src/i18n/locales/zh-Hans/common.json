@@ -2368,13 +2368,13 @@
       "done": {
         "allDone": "全部搞定 — {{time}}",
         "default": "完成",
-        "delivered": "{{time}}交付完成",
+        "delivered": "已交付 — {{time}}",
         "doneAndDusted": "大功告成 — {{time}}",
-        "finished": "{{time}}已完工，随时待命",
-        "missionComplete": "任务完成，{{time}}",
-        "signedOff": "{{time}}收工",
-        "wrap": "顺利收官 — {{time}}",
-        "wrappedUp": "{{time}}已收尾"
+        "finished": "已完成，随时可以继续 — {{time}}",
+        "missionComplete": "任务完成 — {{time}}",
+        "signedOff": "收工啦 — {{time}}",
+        "wrap": "顺利完成 — {{time}}",
+        "wrappedUp": "处理完毕 — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} 小时 {{minutes}} 分钟",
@@ -2399,21 +2399,21 @@
       "justNow": "刚刚",
       "keepGoing": "继续",
       "keepGoingAt": "继续 · {{timestamp}}",
-      "modelChangedTo": "模型已切换为{{model}}",
+      "modelChangedTo": "已切换到 {{model}}",
       "modelWorkedFor": "{{model}} 用时 {{duration}}",
-      "modelWorkingFor": "{{model}} 已工作 {{duration}}",
+      "modelWorkingFor": "{{model}} 已运行 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 个成果",
       "relatedArtifactCount_other": "{{formattedCount}} 个成果",
       "relatedArtifacts": "相关成果",
-      "selectedModelAppliesAfterCurrentRun": "下次运行将使用{{model}}",
+      "selectedModelAppliesAfterCurrentRun": "下次运行将使用 {{model}}",
       "speedChangedTo": "速度已切换至 {{speed}}",
       "thinking": {
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · 极速",
       "viewLogs": "查看运行日志",
-      "workedFor": "共工作 {{duration}}",
-      "workingFor": "已工作 {{duration}}"
+      "workedFor": "用时 {{duration}}",
+      "workingFor": "已运行 {{duration}}"
     },
     "sharing": {
       "accessNote": "只有你能修改权限。",
@@ -5535,7 +5535,7 @@
         "limitReached": "额度已用尽",
         "lowUsage": "订阅用量：剩余额度低于 20%",
         "modelWeeklyLimit": "{{model}} 每周额度",
-        "resetTimeUnavailable": "重置时间不可用",
+        "resetTimeUnavailable": "暂时无法获取重置时间",
         "updated": "更新于 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
@@ -5759,9 +5759,9 @@
         "creditsLabel": "{{provider}} 积分",
         "creditsUnlimited": "不限量",
         "disconnectAccount": "断开账号连接",
-        "disconnectDescription": "这会把账号从 Okou 中移除，但不会取消你在该服务商处的订阅。",
+        "disconnectDescription": "断开连接后，Okou 会移除这个账号。你在服务商处的订阅不会被取消。",
         "disconnecting": "正在断开…",
-        "disconnectTitle": "断开{{account}}？",
+        "disconnectTitle": "要断开与 {{account}} 的连接吗？",
         "loadError": "无法加载你的账号。",
         "loadingAccounts": "正在加载账号…",
         "managePlans": "管理套餐",
@@ -5773,8 +5773,8 @@
           "fiveHour": "5 小时",
           "fiveHourShort": "5h",
           "left": "剩余 {{percent}}",
-          "modelWeekly": "{{model}} 每周",
-          "stale": "需处理",
+          "modelWeekly": "{{model}} 每周额度",
+          "stale": "需要重新连接",
           "week": "本周",
           "weekShort": "周"
         },
@@ -5814,11 +5814,11 @@
         "ultrafastUsage": "会消耗更多 Codex 额度。"
       },
       "reset": {
-        "confirmDescription": "消耗一次 Codex 重置额度，重置当前的用量周期。你还有{{remaining}}。",
+        "confirmDescription": "本次操作会重置当前各周期的用量，并扣除一次 Codex 重置额度。{{remaining}}。",
         "progress": "正在重置…",
         "remaining_one": "还剩 {{value}} 次重置",
         "remaining_other": "还剩 {{value}} 次重置",
-        "remainingUnavailable": "剩余重置次数不可用",
+        "remainingUnavailable": "无法获取剩余重置次数",
         "remainingUnknown": "重置 —",
         "remainingWithExpiry_other": "还剩 {{value}} 次重置 · {{expiry}}过期",
         "title": "重置 Codex 用量？"
@@ -5837,8 +5837,8 @@
         "inHoursMinutes": "{{hours}} 小时 {{minutes}} 分钟后",
         "inLessThanMinute": "1 分钟内",
         "inMinutes": "{{minutes}} 分钟后",
-        "resetsAt": "{{date}}重置",
-        "resetsRaw": "{{value}}重置",
+        "resetsAt": "将于 {{date}} 重置",
+        "resetsRaw": "重置时间为 {{value}}",
         "resetsRelative": "{{relative}}重置",
         "resetTimePassed": "重置时间已过",
         "resetTimePassedTitle": "重置时间已过"
