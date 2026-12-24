@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1032.3](https://github.com/okou-ai/okou/compare/core-v8.1032.2...core-v8.1032.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** attribute artifact referrals in plausible ([#59248](https://github.com/okou-ai/okou/issues/59248)) ([bb38702](https://github.com/okou-ai/okou/commit/bb387024c640d614c73b843487b56b06abc7c431))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.109.2
+
 ## [8.1032.2](https://github.com/okou-ai/okou/compare/core-v8.1032.1...core-v8.1032.2) (2026-12-24)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.52.3](https://github.com/okou-ai/okou/compare/desktop-v1.52.2...desktop-v1.52.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** forward shortcuts to the focused remote desktop ([#59262](https://github.com/okou-ai/okou/issues/59262)) ([4d23344](https://github.com/okou-ai/okou/commit/4d23344d841bca15e474d1185fe9ddfaf436d7b8))
+* **desktop:** preserve terminal control during automatic recovery ([#59277](https://github.com/okou-ai/okou/issues/59277)) ([755f3e9](https://github.com/okou-ai/okou/commit/755f3e9f0c98c31d6047c4ef1f5e0944871a724d))
+
 ## [1.52.2](https://github.com/okou-ai/okou/compare/desktop-v1.52.1...desktop-v1.52.2) (2026-12-24)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.213.1](https://github.com/okou-ai/okou/compare/android-v0.213.0...android-v0.213.1) (2026-12-24)
+
+
+### Refactoring
+
+* **android:** host chat, reply fork and for you input in the workspace ([#59051](https://github.com/okou-ai/okou/issues/59051)) ([2d67ef1](https://github.com/okou-ai/okou/commit/2d67ef15950a7506761e7db2b2c331f50d748a36))
+
 ## [0.213.0](https://github.com/okou-ai/okou/compare/android-v0.212.0...android-v0.213.0) (2026-12-24)
 
 
