@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.4](https://github.com/okou-ai/okou/compare/api-v3.112.3...api-v3.112.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* omit sender attribution in integration dms to yourself ([#59093](https://github.com/okou-ai/okou/issues/59093)) ([123dd51](https://github.com/okou-ai/okou/commit/123dd51325caea8d4ea9d0ff7c803c348781c4de))
+
 ## [3.112.3](https://github.com/okou-ai/okou/compare/api-v3.112.2...api-v3.112.3) (2026-12-24)
 
 

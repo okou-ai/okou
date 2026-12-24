@@ -14,6 +14,14 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1354.2](https://github.com/okou-ai/okou/compare/app-v0.1354.1...app-v0.1354.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **app:** align mobile composer tags with the send button ([#59027](https://github.com/okou-ai/okou/issues/59027)) ([6ecf37d](https://github.com/okou-ai/okou/commit/6ecf37dd768a764c5941a31fd3d0e0c0190921b7))
+* **app:** show the 60-minute verification window in workspace settings ([#58979](https://github.com/okou-ai/okou/issues/58979)) ([c27ed25](https://github.com/okou-ai/okou/commit/c27ed257915ec278461224f8db3878025cf26b92))
+
 ## [0.1354.1](https://github.com/okou-ai/okou/compare/app-v0.1354.0...app-v0.1354.1) (2026-12-24)
 
 

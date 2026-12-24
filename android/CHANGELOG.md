@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.209.0](https://github.com/okou-ai/okou/compare/android-v0.208.0...android-v0.209.0) (2026-12-24)
+
+
+### Features
+
+* **android:** mention workspace files and folders in project chats ([#59075](https://github.com/okou-ai/okou/issues/59075)) ([b1372aa](https://github.com/okou-ai/okou/commit/b1372aaa9289a4760b4ba85c41ff1d970696cd4c))
+* **android:** open bound references and links in user messages ([#59078](https://github.com/okou-ai/okou/issues/59078)) ([97855db](https://github.com/okou-ai/okou/commit/97855db6ada1aca5ced9634b8355ea9de00ca56a))
+* **android:** show reply thumbnails below the preview ([#59082](https://github.com/okou-ai/okou/issues/59082)) ([1dcc1c8](https://github.com/okou-ai/okou/commit/1dcc1c86615f64e95ebcfa065430cb0a04304d2e))
+* **android:** unify app updates for google play and website installs ([#58995](https://github.com/okou-ai/okou/issues/58995)) ([d7ac819](https://github.com/okou-ai/okou/commit/d7ac819203eb3e697d22397fdcc02b821e313747))
+
+
+### Performance Improvements
+
+* **android:** reuse conversation day labels while streaming replies ([#59128](https://github.com/okou-ai/okou/issues/59128)) ([348c264](https://github.com/okou-ai/okou/commit/348c264c95779ef2c302bd53d7df656644d97c1f))
+
 ## [0.208.0](https://github.com/okou-ai/okou/compare/android-v0.207.0...android-v0.208.0) (2026-12-24)
 
 

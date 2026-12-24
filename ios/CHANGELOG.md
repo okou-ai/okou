@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.129.4](https://github.com/okou-ai/okou/compare/ios-v0.129.3...ios-v0.129.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** open workflow sources in web automation settings ([#59117](https://github.com/okou-ai/okou/issues/59117)) ([7183ec6](https://github.com/okou-ai/okou/commit/7183ec67cdeed6c588ce9e61822dd197645e642d))
+
 ## [0.129.3](https://github.com/okou-ai/okou/compare/ios-v0.129.2...ios-v0.129.3) (2026-12-23)
 
 
