@@ -2059,7 +2059,10 @@ const third = batchMailId(3);
 
 async function reviewBatch(
   route: (typeof routes)[number],
-  { enabled = true, interruptDenial = false } = {},
+  {
+    enabled = true,
+    denial = "complete",
+  }: { enabled?: boolean; denial?: "complete" | "interrupt" | "fail" } = {},
 ) {
   const ids = [first, second, third];
   const mailbox = installBatchMailApi(
@@ -2088,7 +2091,12 @@ async function reviewBatch(
       }
       answers.push([id, body.answer.choice]);
       if (body.answer.choice === "DENY_ONCE") {
-        return interruptDenial ? never() : respond(204);
+        if (denial === "fail") {
+          return respond(403, {
+            error: { code: "FORBIDDEN", message: "Mail access denied" },
+          });
+        }
+        return denial === "interrupt" ? never() : respond(204);
       }
       sent.push(id);
       const updated: MailDraft = {
@@ -2351,7 +2359,7 @@ test("An exclusion while another draft is loading survives an interrupted review
 test("Deny takes effect even when the response is interrupted by a reload", async () => {
   const { panel, reload, requests, answers, sent } = await reviewBatch(
     "standalone",
-    { interruptDenial: true },
+    { denial: "interrupt" },
   );
   selectMail(panel, 1);
   selectMail(panel, 3);
@@ -2369,6 +2377,43 @@ test("Deny takes effect even when the response is interrupted by a reload", asyn
   expect(answers).toStrictEqual([[second, "DENY_ONCE"]]);
   expect(sent).toStrictEqual([]);
 });
+
+test.each(routes)(
+  "%s keeps a denied draft excluded after a failed response, a selection change and a reload",
+  async (route) => {
+    const { panel, reload, requests, answers, sent, mailbox } =
+      await reviewBatch(route, { denial: "fail" });
+    selectMail(panel, 1);
+    selectMail(panel, 3);
+    await confirmOne(panel, 2);
+    await answerReview(2, "Deny");
+    await within(panel).findByText("0 completed · 1 failed");
+    expect(selection(panel, 2)).not.toBeChecked();
+    await expect(findBatchSendButton(panel, "Send")).resolves.toBeDisabled();
+
+    selectMail(panel, 3);
+    await findBatchSendButton(panel, "Send 1 email");
+    const restored = await reload();
+    await findBatchSendButton(restored, "Send 1 email");
+    expect(selection(restored, 1)).not.toBeChecked();
+    expect(selection(restored, 2)).not.toBeChecked();
+    expect(selection(restored, 3)).toBeChecked();
+    expect(requests).toStrictEqual([second]);
+    expect(answers).toStrictEqual([[second, "DENY_ONCE"]]);
+    expect(sent).toStrictEqual([]);
+
+    await confirmOne(restored, 3);
+    await answerReview(3, "Allow and continue");
+    await findBatchStatus(restored, third, "Sent");
+    expect(requests).toStrictEqual([second, third]);
+    expect(answers).toStrictEqual([
+      [second, "DENY_ONCE"],
+      [third, "ALLOW_ONCE"],
+    ]);
+    expect(sent).toStrictEqual([third]);
+    expect(mailbox.sends).toStrictEqual([]);
+  },
+);
 
 test("A previous send finishing in the background cannot overwrite another review's exclusions", async () => {
   const previous = batchMailUrl(context, [first], "First review");

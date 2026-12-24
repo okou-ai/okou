@@ -127,7 +127,7 @@ export function GmailSendReview({
   onDeny,
 }: {
   readonly review$: Computed<GmailReview | null>;
-  readonly onDeny?: (requestId: string) => void;
+  readonly onDeny?: (requestId: string) => Promise<void>;
   readonly visibleDraft?: VisibleDraft;
 }) {
   const { t } = useTranslation();
@@ -156,10 +156,12 @@ export function GmailSendReview({
       choices={choices}
       action={action}
       choose={(choice) => {
-        if (choice === choices.deny.value) {
-          onDeny?.(approval.requestId);
-        }
-        detach(choose(choice), Reason.DomCallback);
+        detach(
+          onDeny && choice === choices.deny.value
+            ? onDeny(approval.requestId)
+            : choose(choice),
+          Reason.DomCallback,
+        );
       }}
       busy={false}
     />

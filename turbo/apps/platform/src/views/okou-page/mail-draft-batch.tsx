@@ -1009,16 +1009,20 @@ function MailDraftBatchResult({
 
 function BatchApproval({ signals }: BatchProps) {
   const signal = useViewSignal();
-  const recordDenial = useSet(signals.recordDenial$);
+  const remediation = useGoogleRemediation();
+  const denyApproval = useSet(signals.denyApproval$);
+  function deny(requestId: string) {
+    return denyApproval(requestId, signal);
+  }
+
   return (
     <GmailSendReview
       review$={signals.approval$}
-      onDeny={(requestId) => {
-        detach(recordDenial(requestId, signal), Reason.DomCallback);
-      }}
+      onDeny={remediation ? deny : undefined}
     />
   );
 }
+
 function MailDraftBatchFooter({
   signals,
   confirming,

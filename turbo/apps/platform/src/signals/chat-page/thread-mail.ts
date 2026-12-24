@@ -623,23 +623,34 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     return active ? get(active.approval$) : null;
   });
 
-  // A reload can interrupt the denial response. Record the user's exclusion
-  // at the click, but leave the operation and its result to Google.
-  const recordDenial$ = command(
+  const denyApproval$ = command(
     async ({ get, set }, requestId: string, signal: AbortSignal) => {
-      const draft = get(activeDraft$);
+      signal.throwIfAborted();
+      const review = get(approval$);
       if (
-        remember$ &&
-        draft &&
-        get(pending$)?.action === "send" &&
-        get(approval$)?.approval.requestId === requestId
+        !review?.workspaceApproval ||
+        review.approval.requestId !== requestId
       ) {
-        await set(
+        return;
+      }
+      const choice = review.workspaceApproval.deny.value;
+      const draft = get(activeDraft$);
+      if (!remember$ || !draft || get(pending$)?.action !== "send") {
+        await review.choose(choice);
+        signal.throwIfAborted();
+        return;
+      }
+      // A failed or interrupted denial must not reselect the draft on the
+      // next edit or reload. The provider response still owns the outcome.
+      set(selection.deselectIds$, [draft.mailDraftId]);
+      await Promise.all([
+        set(
           remember$,
           { type: "deselect", mailDraftId: draft.mailDraftId },
           signal,
-        );
-      }
+        ),
+        review.choose(choice),
+      ]);
     },
   );
 
@@ -698,7 +709,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     confirm$,
     running$,
     approval$,
-    recordDenial$,
+    denyApproval$,
     // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.gmailAttachments.files$
     activeDraft$: computed((get) => {
       return get(activeDraft$);
