@@ -2209,6 +2209,7 @@
         "resultStopped": "{{succeeded}}개 완료 · {{remaining}}개 미전송",
         "resultStoppedAwaiting": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{awaitingConfirmation}} 전송 확인 대기 중 · {{remaining}}개 미전송",
         "resultStoppedFailed": "{{succeeded}}개 완료 · {{failed}}개 실패 · {{remaining}}개 미전송",
+        "resultWithSkipped": "{{summary}} · {{skipped}}개 건너뜀",
         "search": "제목 또는 보낸 사람 검색",
         "selectAll": "모두 선택",
         "selected": "{{quantity}}개 선택됨",

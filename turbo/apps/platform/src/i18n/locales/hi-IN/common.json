@@ -2225,6 +2225,7 @@
         "resultStopped": "{{succeeded}} पूरे · {{remaining}} नहीं भेजे गए",
         "resultStoppedAwaiting": "{{succeeded}} पूरे · {{failed}} विफल · {{awaitingConfirmation}} भेजने की पुष्टि की प्रतीक्षा · {{remaining}} नहीं भेजे गए",
         "resultStoppedFailed": "{{succeeded}} पूरे · {{failed}} विफल · {{remaining}} नहीं भेजे गए",
+        "resultWithSkipped": "{{summary}} · {{skipped}} छोड़े गए",
         "search": "विषय या भेजने वाले से खोजें",
         "selectAll": "सभी चुनें",
         "selected": "{{quantity}} चुने गए",

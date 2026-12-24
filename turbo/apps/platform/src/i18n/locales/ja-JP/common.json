@@ -2209,6 +2209,7 @@
         "resultStopped": "{{succeeded}} 件完了 · {{remaining}} 件未送信",
         "resultStoppedAwaiting": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{awaitingConfirmation}} 送信確認待ち · {{remaining}} 件未送信",
         "resultStoppedFailed": "{{succeeded}} 件完了 · {{failed}} 件失敗 · {{remaining}} 件未送信",
+        "resultWithSkipped": "{{summary}} · {{skipped}} 件スキップ",
         "search": "件名または送信者で検索",
         "selectAll": "すべて選択",
         "selected": "{{quantity}} 件選択中",

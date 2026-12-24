@@ -189,6 +189,7 @@ function MailDraftBatchSelection({
   const expanded = useGet(signals.expanded$);
   const pending = useGet(signals.pending$);
   const selectAll = useSet(signals.selectAll$);
+  const signal = useViewSignal();
   const expand = useSet(signals.expand$);
   const hasDrafts = members.some((member) => {
     return member.status === "draft";
@@ -233,7 +234,7 @@ function MailDraftBatchSelection({
             className={BATCH_CHECKBOX_CLASS_NAME}
             aria-label={selectAllLabel}
             onCheckedChange={(checked) => {
-              selectAll(checked);
+              detach(selectAll(checked, signal), Reason.DomCallback);
             }}
           />
           <span className="truncate text-xs text-muted-foreground">
@@ -595,6 +596,7 @@ function MailDraftBatchEmailHeader({
   const { t } = useTranslation();
   const policy = useGet(signals.selectionPolicy$);
   const initial = useLastLoadable(signals.initialSelection$);
+  const signal = useViewSignal();
   const pending = useGet(signals.pending$);
   const select = useSet(signals.select$);
   const { ready, sent, discarded } = state;
@@ -631,7 +633,10 @@ function MailDraftBatchEmailHeader({
             { subject },
           )}
           onCheckedChange={(checked) => {
-            select(row.mailDraftId, checked);
+            detach(
+              select(row.mailDraftId, checked, signal),
+              Reason.DomCallback,
+            );
           }}
         />
       )}
@@ -961,8 +966,16 @@ function batchSendProgress<Row extends MailDraftBatchRow>(
   return { total, done };
 }
 
-function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
+function MailDraftBatchResult({
+  result,
+  google,
+}: {
+  readonly result: MailResult;
+  readonly google: boolean;
+}) {
+  const showSkipped = google && result.skipped > 0;
   const clean =
+    !showSkipped &&
     result.failed === 0 &&
     result.awaitingConfirmation === 0 &&
     result.notStarted === 0;
@@ -987,15 +1000,24 @@ function MailDraftBatchResult({ result }: { readonly result: MailResult }) {
           )}
         />
       )}
-      <span className="min-w-0 truncate">
-        <MailResultText result={result} />
+      <span className={cn("min-w-0", !showSkipped && "truncate")}>
+        <MailResultText result={result} showSkipped={showSkipped} />
       </span>
     </span>
   );
 }
 
 function BatchApproval({ signals }: BatchProps) {
-  return <GmailSendReview review$={signals.approval$} />;
+  const signal = useViewSignal();
+  const recordDenial = useSet(signals.recordDenial$);
+  return (
+    <GmailSendReview
+      review$={signals.approval$}
+      onDeny={(requestId) => {
+        detach(recordDenial(requestId, signal), Reason.DomCallback);
+      }}
+    />
+  );
 }
 function MailDraftBatchFooter({
   signals,
@@ -1040,7 +1062,7 @@ function MailDraftBatchFooter({
   if (progress) {
     status = <BatchFooterProgress {...progress} />;
   } else if (result && pending === null) {
-    status = <MailDraftBatchResult result={result} />;
+    status = <MailDraftBatchResult result={result} google={google} />;
   } else if (count === null) {
     status = <Skeleton className="h-4 w-16" />;
   } else {
