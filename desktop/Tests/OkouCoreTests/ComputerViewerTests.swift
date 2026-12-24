@@ -35,7 +35,8 @@ private actor Wire {
 final class ComputerViewerTests: XCTestCase {
   private let host = "50000000-0000-0000-0000-000000000001"
   private let session = "40000000-0000-0000-0000-000000000002"
-  private let format = DesktopFormat(width: 1280, height: 720, codec: 1, pixelScroll: true)
+  private let format = DesktopFormat(
+    width: 1280, height: 720, codec: 1, pixelScroll: true, localCursor: false)
 
   private func device(shared: Bool = false, v3: Bool = true)
     -> RemoteDeviceDirectory.DevicesElement
@@ -139,8 +140,10 @@ final class ComputerViewerTests: XCTestCase {
     let format = try await channel.negotiate(pixelScroll: true)
     XCTAssertEqual(format.width, 1280)
     XCTAssertEqual(format.height, 720)
+    XCTAssertFalse(format.localCursor)
     try await channel.receivePicture(
       first: true, displaySwitch: true,
+      cursor: { _ in XCTFail("Unexpected shape") },
       display: { bytes, key in
         XCTAssertTrue(key)
         await wire.write(bytes)
@@ -160,17 +163,128 @@ final class ComputerViewerTests: XCTestCase {
     for bytes: [UInt8] in [[2, 0, 0, 0, 1, 42], [1, 1, 0, 0, 1], [4, 0, 0, 0, 16]] {
       do {
         try await Wire(Data(bytes)).channel.receivePicture(
-          first: true, displaySwitch: false, display: { _, _ in XCTFail("Unexpected picture") },
+          first: true, displaySwitch: false, cursor: { _ in XCTFail("Unexpected shape") },
+          display: { _, _ in XCTFail("Unexpected picture") },
           acknowledge: { XCTFail("Unexpected acknowledgement") })
         XCTFail("Expected a valid key frame")
       } catch ComputerFailure.invalidVideo {}
     }
   }
 
-  private func viewer(_ wire: Wire, control: Bool = true) -> ComputerInput {
-    ComputerInput(format: format, control: control, write: wire.channel.write) {
+  private func viewer(_ wire: Wire, control: Bool = true, format: DesktopFormat? = nil)
+    -> ComputerInput
+  {
+    ComputerInput(format: format ?? self.format, control: control, write: wire.channel.write) {
       XCTFail("Unexpected disconnect")
     }
+  }
+
+  private func cursorShape(width: Int = 12) throws -> Data {
+    let image = try XCTUnwrap(
+      NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 16, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0))
+    image.setColor(.black, atX: 3, y: 5)
+    return Data([3, 5]) + (try XCTUnwrap(image.representation(using: .png, properties: [:])))
+  }
+
+  func testLocalCursorAndClicksDoNotWaitForTheNextPicture() async throws {
+    _ = NSApplication.shared
+    let wire = Wire(Data([5, 0, 2, 208, 1, 1]))
+    let format = try await wire.channel.negotiate(pixelScroll: true)
+    let input = viewer(wire, format: format)
+    input.present()
+    let changed = XCTestExpectation(description: "AppKit receives the shape before video resumes")
+    var cursor: NSCursor?
+    input.trackCursor {
+      cursor = $0
+      if cursor != nil { changed.fulfill() }
+    }
+
+    // Withhold the next frame on a real mux stream until the click has gone out.
+    let pipe = Pipe()
+    let writer = pipe.fileHandleForWriting
+    func length(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).bigEndian) { Data($0) } }
+    let shape = try cursorShape()
+    let packet = Data([3]) + length(shape.count) + shape
+    try writer.write(contentsOf: length(1) + length(packet.count) + packet)
+    let channel = try await ComputerChannel.muxStream(pipe.fileHandleForReading)
+    let picture = Task {
+      try await channel.receivePicture(
+        first: false, displaySwitch: false, cursor: { await input.receiveCursor($0) },
+        display: { data, key in
+          XCTAssertFalse(key)
+          XCTAssertEqual(data, Data([42]))
+        }, acknowledge: { await input.acknowledge() })
+    }
+    let result = await XCTWaiter.fulfillment(of: [changed], timeout: 3)
+    XCTAssertEqual(result, .completed)
+    XCTAssertEqual(cursor?.image.size, NSSize(width: 12, height: 16))
+    XCTAssertEqual(cursor?.hotSpot, NSPoint(x: 3, y: 5))
+    let layout = DesktopViewport().layout(
+      in: CGSize(width: 640, height: 480), pixels: CGSize(width: 1280, height: 720), backing: 2)
+    let (x, y) = try XCTUnwrap(layout.hostPoint(CGPoint(x: 100, y: 320), dragging: false))
+    input.pointer(x: x, y: y, buttons: 1, move: false)
+    input.pointer(x: x, y: y, buttons: 0, move: false)
+    await input.flush()
+    let before = await wire.output
+    XCTAssertEqual(
+      before,
+      [
+        Data([0, 0, 0, 0]), Data([1, 1]), Data([3, 1, 0, 200, 0, 200]),
+        Data([3, 0, 0, 200, 0, 200]),
+      ])
+    try writer.write(contentsOf: length(6) + Data([2, 0, 0, 0, 1, 42]))
+    try writer.close()
+    _ = try await picture.value
+    await input.flush()
+    let after = await wire.output
+    XCTAssertEqual(after, before + [Data([0])])
+  }
+
+  func testCursorFollowsFocusAndControlAndRejectsInvalidShapes() async throws {
+    _ = NSApplication.shared
+    let wire = Wire(Data([5, 0, 2, 208, 1, 1]))
+    let format = try await wire.channel.negotiate(pixelScroll: true)
+    let input = viewer(wire, control: false, format: format)
+    let shape = try cursorShape()
+    var cursor: NSCursor?
+    let show: (NSCursor?) -> Void = { cursor = $0 }
+    input.present()
+    input.trackCursor(show)
+    input.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    input.control(true)
+    input.trackCursor(show)
+    input.trackCursor(show)
+    let reset = [
+      Data([0]), Data([3, 5, 0]), try cursorShape(width: 129), try cursorShape(width: 3),
+    ]
+    for invalid in reset {
+      input.receiveCursor(shape)
+      XCTAssertEqual(cursor?.hotSpot, NSPoint(x: 3, y: 5))
+      input.receiveCursor(invalid)
+      XCTAssertEqual(cursor, .arrow)
+    }
+    input.trackCursor(nil)
+    input.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    input.trackCursor(show)
+    input.receiveCursor(shape)
+    input.control(false)
+    input.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    let embedded = viewer(wire)
+    embedded.present()
+    embedded.trackCursor(show)
+    embedded.receiveCursor(shape)
+    XCTAssertNil(cursor)
+    await input.flush()
+    await embedded.flush()
+    let sent = await wire.output
+    XCTAssertEqual(
+      sent, [Data([0, 0, 0, 0]), Data([1, 1]), Data([1, 0]), Data([1, 1]), Data([1, 0])])
   }
 
   func testPhysicalKeysRoundTripWithinTheScreenProtocolLimit() {
@@ -348,9 +462,13 @@ final class ComputerViewerTests: XCTestCase {
         ]))
     }
     let wire = Wire()
-    let input = viewer(wire)
+    let input = viewer(
+      wire,
+      format: DesktopFormat(
+        width: 1280, height: 720, codec: 1, pixelScroll: true, localCursor: true))
     _ = try input.configure(catalog(1, 0, 1))
     input.present()
+    input.trackCursor { _ in }
     input.key(0xffeb, down: true)
     await input.flush()
     input.select(2)
@@ -365,6 +483,7 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertFalse(input.controlling)
     input.present()
     XCTAssertTrue(input.controlling)
+    input.trackCursor { _ in }
     XCTAssertThrowsError(try input.configure(catalog(2, 1, 1)))
     XCTAssertThrowsError(try input.configure(catalog(3, 1, 3)))
     await input.flush()
@@ -372,8 +491,9 @@ final class ComputerViewerTests: XCTestCase {
     XCTAssertEqual(
       result,
       [
-        Data([6, 0, 0, 0, 1]), Data([2, 1, 0, 0, 255, 235]), Data([2, 0, 0, 0, 255, 235]),
-        Data([4, 0, 0, 0, 2]), Data([6, 0, 0, 0, 2]),
+        Data([6, 0, 0, 0, 1]), Data([1, 1]), Data([2, 1, 0, 0, 255, 235]),
+        Data([2, 0, 0, 0, 255, 235]), Data([1, 0]), Data([4, 0, 0, 0, 2]),
+        Data([6, 0, 0, 0, 2]), Data([1, 1]),
       ])
   }
 }

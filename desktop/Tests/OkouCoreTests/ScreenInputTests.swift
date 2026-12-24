@@ -27,7 +27,8 @@ final class ScreenInputTests: XCTestCase {
 
     let receiver = Receiver()
     let viewer = ComputerInput(
-      format: DesktopFormat(width: 800, height: 600, codec: 1, pixelScroll: true),
+      format: DesktopFormat(
+        width: 800, height: 600, codec: 1, pixelScroll: true, localCursor: false),
       control: true, write: { await receiver.receive($0) },
       disconnected: { XCTFail("Unexpected disconnect") })
     viewer.present()
