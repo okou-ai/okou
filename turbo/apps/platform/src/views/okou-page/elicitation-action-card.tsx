@@ -706,11 +706,11 @@ function GrantDuration({
 }) {
   const { t } = useTranslation();
   const duration = useGet(grant.duration$);
-  const setDuration = useSet(grant.duration$);
+  const selectDuration = useSet(grant.selectDuration$);
   return (
     <PermissionGrantDurationSelect
       value={duration}
-      onValueChange={setDuration}
+      onValueChange={selectDuration}
       disabled={disabled}
       ariaLabel={t(($) => {
         return $.chat.permissions.duration;
