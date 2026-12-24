@@ -3,6 +3,7 @@ import ChatDataTestSupport
 import ChatDomain
 import SwiftUI
 import Synchronization
+import UniformTypeIdentifiers
 import XCTest
 
 @testable import Okou
@@ -165,25 +166,44 @@ final class NativeEntryTests: XCTestCase {
   }
 
   func testPastingTheSamePhotoProviderTwiceProducesOneUploadAndKeepsTheCaption() async throws {
-    let fixture = AttachmentFlowFixture(
-      attachment: .init(
-        id: AttachmentFlowFixture.fileID, filename: "photo.png", contentType: "image/png", size: 42,
-        url: "artifact://photo"))
+    // Give the native paste bridge an existing file so provider delivery needs no image encoding.
+    let size = CGSize(width: 240, height: 180)
+    let bytes = UIGraphicsImageRenderer(size: size).pngData { context in
+      UIColor.green.setFill()
+      context.fill(CGRect(origin: .zero, size: size))
+    }
+    let file = try CacheTestDirectory(owner: self).file("photo.png", contents: bytes)
+    let image = NSItemProvider()
+    image.suggestedName = file.lastPathComponent
+    image.registerFileRepresentation(
+      forTypeIdentifier: UTType.png.identifier, fileOptions: .openInPlace, visibility: .all
+    ) { complete in
+      complete(file, false, nil)
+      return nil
+    }
+    let upload = DraftRequest(expectation(description: "Pasted photo reached storage"))
+    let photo = ChatAttachment(
+      id: AttachmentFlowFixture.fileID, filename: file.lastPathComponent,
+      contentType: "image/png", size: bytes.count, url: "artifact://photo")
+    let fixture = AttachmentFlowFixture(storage: { await upload.intercept() }, attachment: photo)
     let chat = fixture.conversation()
-    defer { chat.close() }
+    defer {
+      upload.release()
+      chat.close()
+    }
     let view = try await focus(chat)
     view.insertText("identify")
-    let preview = UIGraphicsImageRenderer(size: CGSize(width: 3, height: 3)).image { context in
-      UIColor.green.setFill()
-      context.fill(CGRect(x: 0, y: 0, width: 3, height: 3))
-    }
-    let image = NSItemProvider(object: preview)
     view.paste(itemProviders: [image, image])
+    await fulfillment(of: [upload.sent], timeout: 3)
+    XCTAssertEqual(view.text, "identify")
+    upload.release()
     try await waitForBusinessResult(watching: chat.composer) {
-      chat.attachmentDraft.uploaded.count == 1 && chat.attachmentDraft.importingCount == 0
+      chat.attachmentDraft.isReady && !chat.attachmentDraft.items.isEmpty
     }
+    XCTAssertEqual(chat.attachmentDraft.uploaded, [photo])
     XCTAssertEqual(chat.attachmentDraft.items.count, 1)
     XCTAssertEqual(chat.draft, "identify")
+    XCTAssertEqual(fixture.state.value.withLock { $0.preparations.count }, 1)
     XCTAssertEqual(fixture.state.value.withLock { $0.uploads }, 1)
   }
 
