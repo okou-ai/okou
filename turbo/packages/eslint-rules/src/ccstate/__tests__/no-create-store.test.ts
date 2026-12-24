@@ -11,6 +11,29 @@ const ruleTester = new RuleTester();
 ruleTester.run("no-create-store", rule, {
   valid: [
     {
+      name: "allows the Store local to each HTTP invocation",
+      options: [{ entryPoint: "honoSignalHandler" }],
+      code: `
+        import { createStore } from "ccstate";
+        export function honoSignalHandler() {
+          return async () => { const store = createStore(); };
+        }
+      `,
+    },
+    {
+      name: "allows one creation site for isolated launches in the tail handler",
+      options: [{ entryPoint: "tail" }],
+      code: `
+        import { createStore } from "ccstate";
+        async function tail(ids) {
+          return invoke(() => {
+            for (const id of ids) { const store = createStore(); }
+          });
+        }
+      `,
+    },
+
+    {
       code: `
         import { command, state, type Store } from "ccstate";
 
@@ -135,6 +158,37 @@ ruleTester.run("no-create-store", rule, {
     },
   ],
   invalid: [
+    {
+      name: "entry point permission does not extend to helpers, forwarding or a second site",
+      options: [{ entryPoint: "tail" }],
+      code: `
+        import { createStore } from "ccstate";
+        function tail() {
+          function helper() { const isolated = createStore(); }
+          const nested = () => { const store = createStore(); };
+          const factory = createStore;
+          const store = createStore();
+          const another = createStore();
+        }
+        function fetch() { const store = createStore(); }
+        export { createStore };
+      `,
+      errors: [4, 5, 6, 8, 10, 11].map((line) => {
+        return { messageId: "noCreateStore" as const, line };
+      }),
+    },
+    {
+      name: "a matching nested name cannot grant a business helper permission",
+      options: [{ entryPoint: "tail" }],
+      code: `
+        import { createStore } from "ccstate";
+        function unrelated() {
+          function tail() { const store = createStore(); }
+        }
+      `,
+      errors: [{ messageId: "noCreateStore" }],
+    },
+
     {
       name: "reports a module-level store",
       code: `

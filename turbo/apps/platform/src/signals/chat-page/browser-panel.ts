@@ -18,7 +18,7 @@ function createBrowserPanel(id: string, signal: AbortSignal) {
   });
   return {
     presence,
-    viewer: createBrowserSessionSignals(id, viewerRequested$, onInput$, signal),
+    viewer: createBrowserSessionSignals(id, viewerRequested$, onInput$),
   };
 }
 export const browserPanel$ = computed((get) => {

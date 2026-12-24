@@ -242,23 +242,6 @@ export const subscribeChatThreadRealtime$ = command(
   },
 );
 
-export function createRemoteChatThreadDraft(threadId: string) {
-  const optimisticCreateUnsettled$ =
-    optimisticChatThreadCreateUnsettled(threadId);
-  return computed(async (get) => {
-    if (get(optimisticCreateUnsettled$)) {
-      return null;
-    }
-    const result = await accept(
-      get(apiClient$)(chatThreadDraftContract).get({
-        params: { id: threadId },
-      }),
-      [200],
-    );
-    return chatThreadDraftSchema.parse(result.body);
-  });
-}
-
 // A receipt may refer to the editing branch. The canonical API snapshot
 // can have the same revision but include another device's edits.
 function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
@@ -579,7 +562,7 @@ function createLiveDraft(
       }
     },
   );
-  return { withRealtime, publish$ };
+  return { withRealtime, publish$, read$ };
 }
 
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
@@ -590,12 +573,28 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   const changes$ = state(0);
   const creating$ =
     threadId === null ? null : optimisticChatThreadCreateUnsettled(threadId);
-  const { withRealtime, publish$ } = createLiveDraft(draft, threadId, {
+  const { withRealtime, publish$, read$ } = createLiveDraft(draft, threadId, {
     snapshot$: state<DraftSnapshot | null>(null),
     queuedRemote$: state<ChatThreadDraft | null>(null),
     pendingWrite$,
     dirty$,
     changes$,
+  });
+  // The non-realtime path reads only after the composer has ruled out local
+  // input. Reuse a read within that lifetime, never across different panes.
+  const initialReads = new WeakMap<AbortSignal, Promise<ChatThreadDraft>>();
+  const readInitial$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    if (creating$ && get(creating$)) {
+      return Promise.resolve(null);
+    }
+    const current = initialReads.get(signal);
+    if (current) {
+      return current;
+    }
+    const request = set(read$, signal);
+    initialReads.set(signal, request);
+    return request;
   });
   const write$ = command(
     async ({ get, set }, action: "save" | "clear", signal: AbortSignal) => {
@@ -684,6 +683,7 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
   );
   const writes = scheduleDraftWrites({ write$, changes$, dirty$, sending$ });
   return {
+    readInitial$,
     withRealtime(load$: Parameters<typeof withRealtime>[1]) {
       return withRealtime(writes.queueDraftSync$, load$);
     },

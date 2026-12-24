@@ -4,7 +4,13 @@ import { HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import {
+  chatThreadDraftContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import { modelsV2Contract } from "@okouai/api-contracts/contracts/models";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { platformRealtimeTokenContract } from "@okouai/api-contracts/contracts/realtime";
@@ -22,7 +28,10 @@ import {
 } from "../../../signals/__tests__/test-helpers.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import { accountModels } from "./chat-account-model-fixture.ts";
-import { composerModelTrigger } from "./chat-composer-test-helpers.ts";
+import {
+  composerModelTrigger,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
 import {
   findButton,
   RUN_THREAD_ID,
@@ -66,6 +75,39 @@ test("a signed-out connector redirect starts no billing or model reads", async (
   ).toBeInTheDocument();
   expect(requests).toStrictEqual([]);
 });
+
+test.each([
+  ["indicators", chatThreadsContract.indicators, RUN_PATH],
+  ["composer workflows", workflowsCollectionContract.composer, RUN_PATH],
+  ["thread draft", chatThreadDraftContract.get, RUN_PATH],
+  ["workspace draft", composerDraftContract.get, "/"],
+] as const)(
+  "disposing the app cancels a pending %s read without closing the document",
+  async (_label, route, path) => {
+    const app = createTestRuntime(context);
+    mockChatLifecycle(app, { threadId: RUN_THREAD_ID });
+    const started = app.mocks.deferred<AbortSignal>();
+    app.mocks.api(route, ({ request, never }) => {
+      started.resolve(request.signal);
+      return never();
+    });
+    const page = await startPage({
+      context: app,
+      host: "app.okou.ai",
+      path,
+      featureSwitches: { [FeatureSwitchKey.RealtimeDrafts]: false },
+    });
+    await page.content;
+    if (route === workflowsCollectionContract.composer) {
+      await fill(await findComposerEditor(), "/");
+    }
+    const request = await started.promise;
+    expect(request.aborted).toBeFalsy();
+    app.dispose();
+    expect(window._okou?.rootSignal).toMatchObject({ aborted: false });
+    expect(request.aborted).toBeTruthy();
+  },
+);
 
 test("disposing an app cancels the billing and model refreshes while the document stays open", async () => {
   const app = createTestRuntime(context);

@@ -27,7 +27,7 @@ import {
   type CardSignalsRegistry,
 } from "./card-signal-map.ts";
 import { createGmailBounceAccess } from "./gmail-bounce-access.ts";
-import { onRef } from "../utils.ts";
+import { createDemandReader, onRef } from "../utils.ts";
 import {
   createTextPreviewComputedFromBlob,
   type TextPreviewComputed,
@@ -187,76 +187,107 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   readonly send$: Command<Promise<void>, [string | undefined, AbortSignal]>;
 }
 
-// The registry retains provider outcomes across history traversal. Bind its
-// reads separately so an old selection can never keep a request alive.
-function mailReads(signal?: AbortSignal) {
-  return {
-    async draft(client: ApiClientFactory, mailDraftId: string) {
-      signal?.throwIfAborted();
-      const response = await accept(
-        client(mailContract).getDraft({
-          params: { mailDraftId },
-          fetchOptions: { signal },
-        }),
-        [200, 404],
-        signal,
-        {
-          expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
-          showExpectedErrorToast: false,
-        },
-      );
-      return response.status === 200 ? response.body.mailDraft : null;
-    },
-    batch(client: ApiClientFactory, batchId: string, appSignal: AbortSignal) {
-      const owner = signal ?? appSignal;
-      owner.throwIfAborted();
-      return accept(
-        client(mailContract).getBatch({
-          params: { batchId },
-          fetchOptions: { signal: owner },
-        }),
-        [200, 404],
-        owner,
-      );
-    },
-    async list(client: ApiClientFactory, threadId: string) {
-      const response = await accept(
-        client(mailContract).listThreadMail({
-          params: { threadId },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-      );
-      return response.body.mails;
-    },
-    attachment(
-      client: ApiClientFactory,
-      mailDraftId: string,
-      partId: string,
-      draft: MailDraft,
-    ) {
-      return accept(
-        client(mailContract).getAttachment({
-          params: { mailDraftId, partId },
-          fetchOptions: {
-            signal,
-            // A replacement Gmail message can reuse the previous MIME part ID.
-            cache:
-              draft.provider === "gmail" &&
-              (draft.status === "draft" || draft.status === "queued")
-                ? "no-cache"
-                : "default",
-          },
-        }),
-        [200, 404],
-        signal,
-      );
-    },
-  };
+interface MailRead {
+  readonly client: ApiClientFactory;
+  readonly id: string;
 }
 
-export type MailReads = ReturnType<typeof mailReads>;
+async function readMailDraft({ client, id }: MailRead, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const response = await accept(
+    client(mailContract).getDraft({
+      params: { mailDraftId: id },
+      fetchOptions: { signal },
+    }),
+    [200, 404],
+    signal,
+    {
+      expectedErrors: { 409: [GMAIL_DRAFT_READ_TIMEOUT_CODE] },
+      showExpectedErrorToast: false,
+    },
+  );
+  return response.status === 200 ? response.body.mailDraft : null;
+}
+
+const openDraftReader$ = createDemandReader(readMailDraft);
+const openBatchReader$ = createDemandReader(
+  async ({ client, id }: MailRead, signal) => {
+    const response = await accept(
+      client(mailContract).getBatch({
+        params: { batchId: id },
+        fetchOptions: { signal },
+      }),
+      [200, 404],
+      signal,
+    );
+    return response.status === 200 ? response.body : null;
+  },
+);
+const openListReader$ = createDemandReader(
+  async ({ client, id }: MailRead, signal) => {
+    const response = await accept(
+      client(mailContract).listThreadMail({
+        params: { threadId: id },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    return response.body.mails;
+  },
+);
+
+const openMailReads$ = command(({ set }, signal: AbortSignal) => {
+  return {
+    draft: set(openDraftReader$, signal),
+    batch: set(openBatchReader$, signal),
+    list: set(openListReader$, signal),
+  };
+});
+type MailReads = ReturnType<typeof openMailReads$.write>;
+
+// Chat previews can outlive a route. A panel binds its own shorter lifetime
+// without losing provider outcomes when the member navigates back.
+const appReads$ = state<MailReads | null>(null);
+export const setupMailReads$ = command(({ set }, signal: AbortSignal) => {
+  set(appReads$, set(openMailReads$, signal));
+});
+const sharedReads$ = computed((get) => {
+  const reads = get(appReads$);
+  if (!reads) {
+    throw new Error("Mail reads require application bootstrap");
+  }
+  return reads;
+});
+
+const openAttachmentReader$ = createDemandReader(
+  async (
+    {
+      client,
+      id,
+      partId,
+      draft,
+    }: MailRead & { partId: string; draft: MailDraft },
+    signal,
+  ) => {
+    return await accept(
+      client(mailContract).getAttachment({
+        params: { mailDraftId: id, partId },
+        fetchOptions: {
+          signal,
+          // A replacement Gmail message can reuse the previous MIME part ID.
+          cache:
+            draft.provider === "gmail" &&
+            (draft.status === "draft" || draft.status === "queued")
+              ? "no-cache"
+              : "default",
+        },
+      }),
+      [200, 404],
+      signal,
+    );
+  },
+);
 
 export type MailDraftCardSignalsRegistry = CardSignalsRegistry<
   MailDraftDescriptor,
@@ -285,7 +316,9 @@ function createAttachmentPreviews(
   draft$: Computed<Promise<MailDraft | null>>,
 ): Pick<MailDraftSignals, "attachmentPreviews$" | "setAttachmentScopeRef$"> {
   const attachmentObjectUrls = new Map<string, string>();
-  const attachmentScope$ = state<ReturnType<typeof mailReads> | null>(null);
+  const attachmentScope$ = state<ReturnType<
+    typeof openAttachmentReader$.write
+  > | null>(null);
   let loadVersion = 0;
   const revokeAttachmentObjectUrls = () => {
     for (const url of attachmentObjectUrls.values()) {
@@ -326,12 +359,12 @@ function createAttachmentPreviews(
       );
       const responses = await Promise.all(
         partIds.map(async (partId) => {
-          const response = await reads.attachment(
+          const response = await reads.request({
             client,
-            descriptor.mailDraftId,
+            id: descriptor.mailDraftId,
             partId,
             draft,
-          );
+          });
           return { partId, response };
         }),
       );
@@ -373,7 +406,7 @@ function createAttachmentPreviews(
   );
   const setAttachmentScopeRef$ = onRef(
     command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      set(attachmentScope$, mailReads(signal));
+      set(attachmentScope$, set(openAttachmentReader$, signal));
       signal.addEventListener(
         "abort",
         () => {
@@ -549,9 +582,9 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
       // revision even if the list that selected it has already unmounted.
       const [read] = await Promise.allSettled([
         canContinueBatch
-          ? mailReads(signal).draft(
-              get(apiClient$),
-              context.descriptor.mailDraftId,
+          ? readMailDraft(
+              { client: get(apiClient$), id: context.descriptor.mailDraftId },
+              signal,
             )
           : get(draft$),
       ]);
@@ -749,7 +782,7 @@ export function createMailDraftSignals(
   descriptor: MailDraftDescriptor,
   threadId?: string,
   limitReads: LimitFunction = pLimit(MAX_CONCURRENT_DRAFT_READS),
-  reads$?: MailDraftCardSignalsRegistry["reads$"],
+  reads$: MailDraftCardSignalsRegistry["reads$"] = sharedReads$,
   writes = createMailWriteState(),
 ): MailDraftSignals {
   const draftReloadVersion$ = state(0);
@@ -765,9 +798,9 @@ export function createMailDraftSignals(
       return approved;
     }
     const client = get(apiClient$);
-    const reads = reads$ ? get(reads$) : mailReads();
+    const reads = get(reads$);
     return await limitReads(() => {
-      return reads.draft(client, descriptor.mailDraftId);
+      return reads.draft.request({ client, id: descriptor.mailDraftId });
     });
   });
 
@@ -922,9 +955,9 @@ export function createMailDraftCardSignalsRegistry(
     );
   });
 
-  const requests$ = state(mailReads());
+  const requests$ = state<MailReads | null>(null);
   const reads$ = computed((get) => {
-    return get(requests$);
+    return get(requests$) ?? get(sharedReads$);
   });
   const registry = createCardSignalsRegistry(
     (descriptor: MailDraftDescriptor) => {
@@ -948,7 +981,7 @@ export function createMailDraftCardSignalsRegistry(
     ...registry,
     reads$,
     bindReads$: command(({ set }, signal: AbortSignal) => {
-      set(requests$, mailReads(signal));
+      set(requests$, set(openMailReads$, signal));
     }),
   };
 }

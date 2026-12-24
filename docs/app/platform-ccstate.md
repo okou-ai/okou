@@ -110,6 +110,14 @@ to the page. A cancel action may call `set(reset$)` without starting work.
 A parentless attempt needs an explicit owner that cancels the last attempt.
 Long-running loops always need a parent.
 
+For an initial read that a command already knows it needs, await the load
+command with the owner's signal. When the read must stay lazy, declare
+`createDemandReader(load)` in the owning factory and open it from setup,
+selection or mount with `set(openReader$, signal)`. The computed reads its
+reactive inputs and calls `reader.request(input)`. Only the command passes
+the signal to the loader. Independent requests can overlap, so keep any
+concurrency limits and stale-result checks at the relevant resource boundary.
+
 Await or return finite work. At a DOM callback that cannot await, use
 `detach(save(signal), Reason.DomCallback)`. An empty catch or `void` leaves
 the work outside [test teardown](app-testing.md#test-context-and-cleanup).

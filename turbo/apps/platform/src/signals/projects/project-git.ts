@@ -10,7 +10,7 @@ import {
   fetchNodeJson,
   errorCode,
 } from "../node-tunnel-transport.ts";
-import { onDomEventFn } from "../utils.ts";
+import { createDemandReader, onDomEventFn } from "../utils.ts";
 
 const headSchema = object({
   branch: string().nullable(),
@@ -69,6 +69,44 @@ function createRevision() {
   return { revision$, reload$ };
 }
 
+type GitRequest = (
+  path: string,
+  signal: AbortSignal,
+) => Promise<Awaited<ReturnType<typeof fetchNodeJson>> | null>;
+
+const openStatusReader$ = createDemandReader(
+  async (
+    { folder, request }: { folder: Folder; request: GitRequest },
+    signal,
+  ): Promise<GitStatus | GitStatusError> => {
+    const query = new URLSearchParams({ path: folder.path });
+    const response = await request(
+      "/v1/fs/git/status?" + query.toString(),
+      signal,
+    );
+    if (!response) {
+      return "offline";
+    }
+    if (response.status === 200) {
+      return statusSchema.parse(response.body);
+    }
+    if (response.status === 404 || response.status === 405) {
+      return "unsupported";
+    }
+    switch (errorCode(response.body)) {
+      case "not_repository": {
+        return "notRepository";
+      }
+      case "too_large": {
+        return "tooLarge";
+      }
+      default: {
+        return "failed";
+      }
+    }
+  },
+);
+
 // The panel owns one independent connection across file selections.
 const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
   const { revision$, reload$ } = createRevision();
@@ -105,36 +143,12 @@ const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
     const response = await request(path, AbortSignal.any([owner, signal]));
     return response?.status === 200 ? response.body : null;
   }
-  const query = new URLSearchParams({ path: folder.path });
-  async function read(): Promise<GitStatus | GitStatusError> {
-    const response = await request(
-      "/v1/fs/git/status?" + query.toString(),
-      signal,
-    );
-    if (!response) {
-      return "offline";
-    }
-    if (response.status === 200) {
-      return statusSchema.parse(response.body);
-    }
-    if (response.status === 404 || response.status === 405) {
-      return "unsupported";
-    }
-    switch (errorCode(response.body)) {
-      case "not_repository": {
-        return "notRepository";
-      }
-      case "too_large": {
-        return "tooLarge";
-      }
-      default: {
-        return "failed";
-      }
-    }
-  }
+  const statuses = set(openStatusReader$, signal);
   const status$ = computed(async (get): Promise<GitStatus | GitStatusError> => {
     get(revision$);
-    return get(disconnected$) ? "offline" : await read();
+    return get(disconnected$)
+      ? "offline"
+      : await statuses.request({ folder, request });
   });
   return { folder, status$, reload$, fileRequest };
 });
