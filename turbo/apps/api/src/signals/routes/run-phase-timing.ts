@@ -37,9 +37,8 @@ const mark$ = command(async ({ get, set }, signal: AbortSignal) => {
     throw new Error("Phase marks require Run authentication");
   }
   const mark = body.data;
-  const telemetrySignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
   await settleIncludingAbort(
-    recordRunPhaseMark(auth, mark, receivedAt, telemetrySignal),
+    recordRunPhaseMark(auth, mark, receivedAt, signal),
   );
   signal.throwIfAborted();
   return {

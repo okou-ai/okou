@@ -68,6 +68,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -86,6 +87,7 @@ internal fun withDraftComposer(
     draft: EditableComposerDraft = EditableComposerDraft(),
     wrapService: (ChatComposerService) -> ChatComposerService = { it },
     workspaceFiles: ComposerWorkspaceFiles? = null,
+    mentionSource: ComposerMentions? = null,
     block: (ChatComposerModel) -> Unit,
 ) {
     val fixture = ComposerApiFixture()
@@ -124,16 +126,19 @@ internal fun withDraftComposer(
                     {},
                     {},
                     mentionSource =
-                        workspaceFiles?.let {
-                            ComposerMentions(
-                                chats = MutableStateFlow(ChatListUiState()),
-                                computers = null,
-                                artifacts = fixture.service.artifacts,
-                                invalidations = it.changes,
-                                authorized = it.authorized,
-                                sessionFailure = it.onFailure,
-                            )
-                        },
+                        mentionSource
+                            ?: workspaceFiles?.let {
+                                ComposerMentions(
+                                    directory =
+                                        MutableStateFlow(ChatListUiState())
+                                            .composerMentionDirectory(),
+                                    loadComputers = null,
+                                    loadArtifacts = null,
+                                    invalidations = emptyFlow(),
+                                    authorized = it.authorized,
+                                    sessionFailure = it.onFailure,
+                                )
+                            },
                     workspaceFiles = workspaceFiles,
                 ),
             )

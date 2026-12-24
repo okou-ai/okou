@@ -8,10 +8,7 @@ import {
   type SkillImportProvider,
 } from "./skill-import.ts";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.open$
-const dialog$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(rootVersion$);
+function createSkillImportDialog() {
   const open$ = state(false);
   const provider$ = state<SkillImportProvider>("claudeCode");
   const promptShown$ = state(false);
@@ -19,11 +16,44 @@ const dialog$ = computed((get) => {
     const provider = get(provider$);
     return createSkillImportSignals({ provider });
   });
-  return { open$, provider$, promptShown$, signals$ };
+  return {
+    signals$,
+    isOpen$: computed((get) => {
+      return get(open$);
+    }),
+    provider$: computed((get) => {
+      return get(provider$);
+    }),
+    promptShown$: computed((get) => {
+      return get(promptShown$);
+    }),
+    open$: command(({ set }) => {
+      set(promptShown$, false);
+      set(open$, true);
+    }),
+    close$: command(({ set }) => {
+      set(open$, false);
+      set(reloadWorkflowData$);
+    }),
+    selectProvider$: command(({ get, set }, provider: SkillImportProvider) => {
+      if (get(provider$) !== provider) {
+        set(provider$, provider);
+      }
+    }),
+    setPromptShown$: command(({ set }, shown: boolean) => {
+      set(promptShown$, shown);
+    }),
+  };
+}
+
+const dialog$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  get(rootVersion$);
+  return createSkillImportDialog();
 });
 
 export const skillImportDialogOpen$ = computed((get) => {
-  return get(get(dialog$).open$);
+  return get(get(dialog$).isOpen$);
 });
 export const skillImportDialogProvider$ = computed((get) => {
   return get(get(dialog$).provider$);
@@ -36,29 +66,21 @@ export const skillImportDialogSignals$ = computed((get) => {
 });
 
 export const openSkillImportDialog$ = command(({ get, set }) => {
-  const owner = get(dialog$);
-  set(owner.promptShown$, false);
-  set(owner.open$, true);
+  set(get(dialog$).open$);
 });
 
 export const closeSkillImportDialog$ = command(({ get, set }) => {
-  const owner = get(dialog$);
-  set(owner.open$, false);
-  set(reloadWorkflowData$);
+  set(get(dialog$).close$);
 });
 
 export const selectSkillImportProvider$ = command(
   ({ get, set }, provider: SkillImportProvider) => {
-    const owner = get(dialog$);
-    if (get(owner.provider$) === provider) {
-      return;
-    }
-    set(owner.provider$, provider);
+    set(get(dialog$).selectProvider$, provider);
   },
 );
 
 export const setSkillImportPromptShown$ = command(
   ({ get, set }, shown: boolean) => {
-    set(get(dialog$).promptShown$, shown);
+    set(get(dialog$).setPromptShown$, shown);
   },
 );

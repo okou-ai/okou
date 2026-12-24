@@ -14,6 +14,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { readWorkflowRecap } from "@okouai/api-contracts/validators/workflow-recap";
 import { beforeEach, expect, test } from "vitest";
+import { requestDeadline } from "../../../__tests__/deadline";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { createDeferredPromise } from "../../utils";
@@ -375,33 +376,27 @@ test("workflow-recap-005 saves the edit and clears a stale recap when the OpenRo
     [201],
   );
   const params = { workflowId: created.body.id };
-  const deadline = new AbortController();
-  const timeout = new DOMException("Workflow recap deadline", "TimeoutError");
-  context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
-    if (milliseconds !== 8000) {
-      return undefined;
-    }
-    context.mocks.abortSignal.timeout.mockReset();
-    return deadline.signal;
-  });
+  const deadline = requestDeadline(8000);
   let openRouterSignal: AbortSignal | undefined;
   server.use(
     http.post(OPENROUTER_URL, ({ request }) => {
       openRouterSignal = request.signal;
-      deadline.abort(timeout);
+      deadline.expire();
       return openRouterTextResponse(JSON.stringify(revised));
     }),
   );
 
-  const updated = await accept(
-    details.update({
-      headers,
-      params,
-      body: { instruction: "Updated after timeout" },
-    }),
-    [200],
-  );
-  expect(openRouterSignal?.reason).toBe(timeout);
+  const updated = await deadline.run(() => {
+    return accept(
+      details.update({
+        headers,
+        params,
+        body: { instruction: "Updated after timeout" },
+      }),
+      [200],
+    );
+  });
+  expect(openRouterSignal?.reason).toBe(deadline.timeout);
   expect(updated.body.instruction).toBe("Updated after timeout");
   expect(updated.body.recap).toBeNull();
   const persisted = await accept(details.get({ headers, params }), [200]);

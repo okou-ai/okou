@@ -4,6 +4,7 @@ import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, test } from "vitest";
 
+import { requestDeadline } from "../../../__tests__/deadline";
 import { testContext } from "../../../__tests__/test-context";
 import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 
@@ -783,55 +784,27 @@ test(
       });
       const run = await connectorRun(fixture, connector.id);
 
-      // Hang OIDC discovery until the bounded refresh-identity AbortSignal fires.
-      // Own the deferred with context.signal so TimeoutError is observed by the
-      // abort listener rather than reported as an unhandled deferred rejection.
-      const deadline: { controller?: AbortController } = {};
-      const timeout = new DOMException(
-        "Refresh identity discovery deadline",
-        "TimeoutError",
-      );
-      context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
-        if (milliseconds !== 2000) {
-          return undefined;
-        }
-        context.mocks.abortSignal.timeout.mockReset();
-        deadline.controller = new AbortController();
-        return deadline.controller.signal;
-      });
-      let discoveryAborted = false;
+      const deadline = requestDeadline(2000);
+      let discovery: Request | undefined;
       server.use(
         http.get(
           "https://custom-oauth.example.test/.well-known/openid-configuration",
           ({ request }) => {
-            if (!deadline.controller) {
-              return HttpResponse.error();
-            }
-            const stalled = createDeferredPromise<Response>(context.signal);
-            const onAbort = () => {
-              discoveryAborted = true;
-              if (!stalled.settled()) {
-                stalled.resolve(HttpResponse.error());
-              }
-            };
-            if (request.signal.aborted) {
-              onAbort();
-            } else {
-              request.signal.addEventListener("abort", onAbort, { once: true });
-            }
-            deadline.controller.abort(timeout);
-            return stalled.promise;
+            discovery = request;
+            deadline.expire();
+            return HttpResponse.error();
           },
           { once: true },
         ),
       );
 
-      const refreshed = await run.authorize(true);
+      const refreshed = await deadline.run(() => {
+        return run.authorize(true);
+      });
       expect(refreshed).toMatchObject(
         authorizedWith("custom-oauth-refreshed-access-token"),
       );
-      expect(discoveryAborted).toBeTruthy();
-      expect(deadline.controller?.signal.reason).toBe(timeout);
+      expect(discovery?.signal.reason).toBe(deadline.timeout);
       await expect(accountOf(fixture, connector.id)).resolves.toMatchObject(
         connectedAs("stalled-initial"),
       );

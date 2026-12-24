@@ -587,7 +587,7 @@ const syncCurrentChatThreadDocumentTitle$ = command(
 );
 
 export const registerOptimisticChatThreadEvent$ = command(
-  ({ set }, input: OptimisticChatThreadEventInput) => {
+  ({ get, set }, input: OptimisticChatThreadEventInput) => {
     const event: OptimisticChatThreadEvent = {
       title: null,
       selectedModel: null,
@@ -597,16 +597,13 @@ export const registerOptimisticChatThreadEvent$ = command(
       createdAt: nowDate().toISOString(),
       ...input,
     };
-    set(threadEdits.edits$, (events) => {
-      if (
-        events.some((existing) => {
-          return existing.id === event.id;
-        })
-      ) {
-        return events;
-      }
-      return [...events, event];
-    });
+    if (
+      !get(threadEdits.edits$).some((existing) => {
+        return existing.id === event.id;
+      })
+    ) {
+      set(threadEdits.append$, event);
+    }
     set(syncVisibleGitFolders$);
   },
 );

@@ -1,6 +1,6 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import { number, object, string, type infer as Infer } from "zod";
 
 import { captureNodeResourceStartup } from "../lib/posthog.ts";
@@ -34,12 +34,11 @@ export type ResourceSample = Infer<typeof snapshot> & {
   readonly network: IrohSessionStats | undefined;
   readonly traffic: readonly Traffic[];
 };
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-function createViewer() {
-  return state<
-    { id: string; sample: ResourceSample | null | undefined } | undefined
-  >(undefined);
+interface ResourceViewer {
+  readonly id: string;
+  readonly sample: ResourceSample | null | undefined;
 }
+
 // The node emits one JSON data line per event. A frame can span network chunks.
 async function* samples(body: ReadableStream<Uint8Array>) {
   const decoder = new TextDecoder();
@@ -68,7 +67,7 @@ const readResources$ = command(
   async (
     { set },
     id: string,
-    viewer$: ReturnType<typeof createViewer>,
+    viewer$: State<ResourceViewer | undefined>,
     signal: AbortSignal,
   ) => {
     const started = monotonicNow();
@@ -125,7 +124,7 @@ const readResources$ = command(
 );
 
 export function createResourceMonitor() {
-  const viewer$ = createViewer();
+  const viewer$ = state<ResourceViewer | undefined>(undefined);
   const resetViewer$ = resetSignal();
   const mountResources$ = onRef(
     command(({ get, set }, element: HTMLElement, parent: AbortSignal) => {

@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import type { BrowserSignals } from "./browser.ts";
 import { detach, Reason, waitForBrowserPaint } from "../utils.ts";
 
@@ -133,13 +133,18 @@ function selectedCandidate(
     : null;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.mount$
-function createFocusState(
-  nodes$: Computed<ToolbarNodes | null>,
-  sources: FocusSources,
-) {
-  const mount$ = state<ToolbarMount | null>(null);
-  const request$ = state<FocusRequest | null>(null);
+interface FocusState {
+  readonly nodes$: Computed<ToolbarNodes | null>;
+  readonly sources: FocusSources;
+  readonly mount$: State<ToolbarMount | null>;
+  readonly request$: State<FocusRequest | null>;
+}
+
+interface FocusGraph extends FocusState {
+  readonly handoff$: Computed<BrowserFocusHandoff | null>;
+}
+
+function createFocusHandoff({ sources, mount$, request$ }: FocusState) {
   // Only semantic inventory/admission changes can wake a projection handoff;
   // titles, pixels and numeric tab widths do not change its identity.
   const hasTargets$ = computed((get) => {
@@ -174,7 +179,7 @@ function createFocusState(
   const overflow$ = computed((get) => {
     return get(sources.tabLayout$).overflow;
   });
-  const handoff$ = computed((get): BrowserFocusHandoff | null => {
+  return computed((get): BrowserFocusHandoff | null => {
     const request = get(request$);
     if (
       !request ||
@@ -223,9 +228,7 @@ function createFocusState(
     }
     return { ...identity, kind: "toolbar", destination: "new-tab" };
   });
-  return { nodes$, sources, mount$, request$, handoff$ };
 }
-type FocusGraph = ReturnType<typeof createFocusState>;
 
 function createFocusCancellation(graph: FocusGraph) {
   const { mount$, request$ } = graph;
@@ -593,7 +596,13 @@ export function createToolbarFocus(
   nodes$: Computed<ToolbarNodes | null>,
   sources: FocusSources,
 ) {
-  const graph = createFocusState(nodes$, sources);
+  const focus: FocusState = {
+    nodes$,
+    sources,
+    mount$: state(null),
+    request$: state(null),
+  };
+  const graph = { ...focus, handoff$: createFocusHandoff(focus) };
   const requests = createFocusRequests(graph);
   const applyDestination$ = createFocusCommit(graph, requests);
   const pending$ = state<BrowserFocusHandoff | null>(null);

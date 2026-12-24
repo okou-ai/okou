@@ -8,7 +8,7 @@ import { delay } from "signal-timers";
 import { number, object, string } from "zod";
 
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
-import { nowDate } from "../../lib/time";
+import { deadlineAfter, nowDate } from "../../lib/time";
 import { rootSignal$ } from "../context/root";
 import { db$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely$ } from "../external/realtime";
@@ -150,7 +150,7 @@ async function refreshAccessToken(
   while (true) {
     const attemptSignal = AbortSignal.any([
       refreshSignal,
-      AbortSignal.timeout(OAUTH_REFRESH_TIMEOUT_MS),
+      deadlineAfter(OAUTH_REFRESH_TIMEOUT_MS),
     ]);
     const result = await settle(
       attemptRefreshAccessToken(client, refreshToken, attemptSignal),

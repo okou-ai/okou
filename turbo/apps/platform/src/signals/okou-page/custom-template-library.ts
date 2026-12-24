@@ -27,16 +27,45 @@ type ConfirmedTemplateChange = Pick<
  * be undone by an older catalog response. A new identity or app root releases
  * these records; they do not retain catalogs, images or detail resources.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-const confirmedTemplateChangesState$ = computed((get) => {
+function createConfirmedTemplateChanges() {
+  const changes$ = state<ReadonlyMap<string, ConfirmedTemplateChange>>(
+    new Map(),
+  );
+  return {
+    changes$: computed((get) => {
+      return get(changes$);
+    }),
+    confirmUpdate$: command(({ set }, template: UserTemplateSummary) => {
+      const { id, title, visibility, updatedAt } = template;
+      set(changes$, (changes) => {
+        const previous = changes.get(id);
+        if (
+          previous === null ||
+          (previous !== undefined &&
+            Date.parse(previous.updatedAt) > Date.parse(updatedAt))
+        ) {
+          return changes;
+        }
+        return new Map(changes).set(id, { id, title, visibility, updatedAt });
+      });
+    }),
+    confirmDeletion$: command(({ set }, templateId: string) => {
+      set(changes$, (changes) => {
+        return new Map(changes).set(templateId, null);
+      });
+    }),
+  };
+}
+
+const confirmedTemplateChanges$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
-  return state<ReadonlyMap<string, ConfirmedTemplateChange>>(new Map());
+  return createConfirmedTemplateChanges();
 });
 
 /** Also project onto retained view data while its next request is pending. */
 export const projectCustomTemplate$ = computed((get) => {
-  const changes = get(get(confirmedTemplateChangesState$));
+  const changes = get(get(confirmedTemplateChanges$).changes$);
   return <T extends UserTemplateSummary>(template: T): T | null => {
     const change = changes.get(template.id);
     if (change === null) {
@@ -217,7 +246,7 @@ export const updateCustomTemplate$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const client = get(apiClient$)(userTemplatesContract);
-    const changesState = get(confirmedTemplateChangesState$);
+    const changes = get(confirmedTemplateChanges$);
     const result = await accept(
       client.update({
         params: { templateId: args.templateId },
@@ -227,18 +256,7 @@ export const updateCustomTemplate$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(changesState, (changes) => {
-      const { id, title, visibility, updatedAt } = result.body;
-      const previous = changes.get(id);
-      if (
-        previous === null ||
-        (previous !== undefined &&
-          Date.parse(previous.updatedAt) > Date.parse(updatedAt))
-      ) {
-        return changes;
-      }
-      return new Map(changes).set(id, { id, title, visibility, updatedAt });
-    });
+    set(changes.confirmUpdate$, result.body);
   },
 );
 
@@ -281,7 +299,7 @@ export const cancelDeleteCustomTemplate$ = command(({ set }) => {
 export const deleteCustomTemplate$ = command(
   async ({ get, set }, templateId: string, signal: AbortSignal) => {
     const client = get(apiClient$)(userTemplatesContract);
-    const changesState = get(confirmedTemplateChangesState$);
+    const changes = get(confirmedTemplateChanges$);
     await accept(
       client.delete({
         params: { templateId },
@@ -290,9 +308,7 @@ export const deleteCustomTemplate$ = command(
       [204],
     );
     signal.throwIfAborted();
-    set(changesState, (changes) => {
-      return new Map(changes).set(templateId, null);
-    });
+    set(changes.confirmDeletion$, templateId);
     if (get(openCustomTemplateId$) === templateId) {
       set(internalOpenTemplate$, null);
     }

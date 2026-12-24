@@ -1,4 +1,11 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import {
   createDeferredPromise,
   detach,
@@ -94,7 +101,25 @@ type LaneWaiter = CaptureLane & {
   readonly grant: () => boolean;
 };
 
-type CaptureState = ReturnType<typeof createCaptureState>;
+interface CaptureAtoms {
+  readonly ownerActive$: State<boolean>;
+  readonly disposed$: State<boolean>;
+  readonly halted$: State<boolean>;
+  readonly accepting$: State<boolean>;
+  readonly revision$: State<number>;
+  readonly pendingFrame$: State<CaptureFrame | null>;
+  readonly presentingFrame$: State<CaptureFrame | null>;
+  readonly desired$: State<CaptureSettings>;
+  readonly applied$: State<CaptureSettings | null>;
+  readonly native$: State<NativeCapture>;
+  readonly detachedState$: State<boolean>;
+  readonly reservation$: State<object | null>;
+  readonly navigationRevision$: State<number>;
+  readonly navigating$: State<ReadonlySet<string>>;
+  readonly navigationListeners$: State<ReadonlySet<(done: boolean) => void>>;
+}
+
+type CaptureState = CaptureAtoms & ReturnType<typeof createCaptureSignals>;
 type CaptureObservation = ReturnType<typeof createCaptureObservation>;
 type CaptureLaneCommands = ReturnType<typeof createCaptureLane>;
 type CaptureCore = ReturnType<typeof createCaptureCore>;
@@ -105,35 +130,23 @@ type CaptureConfiguration = ReturnType<typeof createCaptureConfiguration>;
 type CaptureExclusive = ReturnType<typeof createCaptureExclusive>;
 type CaptureCleanup = ReturnType<typeof createCaptureCleanup>;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.started$
-function createCaptureState(owner: ScreencastOwner, settings: CaptureSettings) {
-  const started$ = state(false);
-  const ownerActive$ = state(false);
-  const disposed$ = state(false);
-  const halted$ = state(false);
-  const accepting$ = state(false);
-  const revision$ = state(0);
-  const pendingFrame$ = state<CaptureFrame | null>(null);
-  const presentingFrame$ = state<CaptureFrame | null>(null);
+function createCaptureSignals(owner: ScreencastOwner, atoms: CaptureAtoms) {
+  const {
+    ownerActive$,
+    disposed$,
+    halted$,
+    accepting$,
+    revision$,
+    pendingFrame$,
+    presentingFrame$,
+    native$,
+    detachedState$,
+  } = atoms;
   const invalidateFrames$ = command(({ get, set }) => {
     set(revision$, get(revision$) + 1);
     set(pendingFrame$, null);
     set(presentingFrame$, null);
   });
-  const desired$ = state(settings);
-  const applied$ = state<CaptureSettings | null>(null);
-  const native$ = state<NativeCapture>({ kind: "stopped" });
-  const resetFirstFrame$ = resetSignal();
-  const detachedState$ = state(false);
-  const lane$ = state<CaptureLane | null>(null);
-  const reservation$ = state<object | null>(null);
-  const laneWaiters$ = state<readonly LaneWaiter[]>([]);
-  const navigationRevision$ = state(0);
-  const navigating$ = state<ReadonlySet<string>>(new Set());
-  const navigationListeners$ = state<ReadonlySet<(done: boolean) => void>>(
-    new Set(),
-  );
-
   const alive$ = computed((get) => {
     return (
       get(ownerActive$) &&
@@ -150,26 +163,8 @@ function createCaptureState(owner: ScreencastOwner, settings: CaptureSettings) {
   });
 
   return {
-    started$,
-    ownerActive$,
-    disposed$,
-    halted$,
-    accepting$,
-    revision$,
-    pendingFrame$,
-    presentingFrame$,
     invalidateFrames$,
-    desired$,
-    applied$,
-    native$,
-    resetFirstFrame$,
-    detachedState$,
-    lane$,
-    reservation$,
-    laneWaiters$,
-    navigationRevision$,
-    navigating$,
-    navigationListeners$,
+    resetFirstFrame$: resetSignal(),
     alive$,
     acceptingFrames$,
     stopped$,
@@ -238,8 +233,9 @@ function createCaptureObservation(owner: ScreencastOwner, graph: CaptureState) {
   return { counters, reset, recordDrop$, snapshot$ };
 }
 
-function createCaptureLane(graph: CaptureState) {
-  const { lane$, laneWaiters$ } = graph;
+function createCaptureLane() {
+  const lane$ = state<CaptureLane | null>(null);
+  const laneWaiters$ = state<readonly LaneWaiter[]>([]);
   const releaseLane$ = command(({ get, set }, identity: object) => {
     if (get(lane$)?.owner !== identity) {
       return;
@@ -740,10 +736,10 @@ function createCaptureLifecycle(
     accepting$,
     invalidateFrames$,
     disposed$,
-    started$,
     desired$,
     navigating$,
   } = graph;
+  const started$ = state(false);
   const { navigationSettled$, reconcile$, quiesce$ } = ports;
   const abort$ = command(({ set }) => {
     set(ownerActive$, false);
@@ -1193,9 +1189,26 @@ export function createScreencast(
   owner: ScreencastOwner,
   settings: CaptureSettings,
 ) {
-  const graph = createCaptureState(owner, settings);
+  const atoms: CaptureAtoms = {
+    ownerActive$: state(false),
+    disposed$: state(false),
+    halted$: state(false),
+    accepting$: state(false),
+    revision$: state(0),
+    pendingFrame$: state(null),
+    presentingFrame$: state(null),
+    desired$: state(settings),
+    applied$: state(null),
+    native$: state({ kind: "stopped" }),
+    detachedState$: state(false),
+    reservation$: state(null),
+    navigationRevision$: state(0),
+    navigating$: state(new Set()),
+    navigationListeners$: state(new Set()),
+  };
+  const graph = { ...atoms, ...createCaptureSignals(owner, atoms) };
   const observation = createCaptureObservation(owner, graph);
-  const lane = createCaptureLane(graph);
+  const lane = createCaptureLane();
   const core = createCaptureCore(owner, graph);
   const stop = createCaptureStop(owner, graph);
   const observeFirstFrame$ = createCaptureReadiness(

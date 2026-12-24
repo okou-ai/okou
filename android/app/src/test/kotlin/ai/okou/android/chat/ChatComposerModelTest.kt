@@ -2302,7 +2302,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val defaults = DefaultModelState(DefaultModelRecord(confirmed), options = options)
             model.edit(homeTarget, "Use the current model's effort")
             model.editDraftModel(homeTarget, defaults.draftDefaults())
-            runStep { model.send(homeTarget, options) }
+            runStep { model.send(homeTarget, options.asDraftModelPolicy()) }
             assertEquals(ReasoningEffort.LOW, service.creates.single().reasoningEffort)
         }
 

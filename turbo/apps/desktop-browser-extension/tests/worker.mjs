@@ -87,6 +87,22 @@ test("only snapshot elements on the selected tab can reach the debugger", async 
                   { name: "url", value: "https://example.org/hidden" },
                 ],
               },
+              {
+                nodeId: "11",
+                role: { value: "checkbox" },
+                properties: [
+                  {
+                    name: "checked",
+                    value: {
+                      type: "tristate",
+                      value: "mixed",
+                      sources: [{ text: "private source" }],
+                    },
+                  },
+                  { name: "description", value: { value: "private text" } },
+                  { name: "disabled", value: { value: "private value" } },
+                ],
+              },
             ],
           };
         }
@@ -116,6 +132,9 @@ test("only snapshot elements on the selected tab can reach the debugger", async 
   assert.equal(ax.nodes[0].name.value, "City");
   assert.equal(ax.nodes[0].value, undefined);
   assert.equal(ax.nodes[0].properties, undefined);
+  assert.deepEqual(ax.nodes[1].properties, [
+    { name: "checked", value: { type: "tristate", value: "mixed" } },
+  ]);
   await assert.rejects(
     driver.execute("DOM.resolveNode", { backendNodeId: 13 }),
   );

@@ -6,6 +6,7 @@ import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.HistoryInlineReference
+import ai.okou.android.chat.MentionDestination
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.messagePart
 import ai.okou.android.chat.projectUserMessageBlocks
@@ -437,8 +438,9 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             captureOwners()
             val model = checkNotNull(editor)
             val newChat = ComposerTarget()
+            val projectDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
             awaitConversation {
-                model.skillContext?.value?.projects?.isNotEmpty() == true &&
+                model.skillWorkspaces?.current(projectDest) != null &&
                     model.uiState.value.journal != null
             }
             compose.runOnIdle {

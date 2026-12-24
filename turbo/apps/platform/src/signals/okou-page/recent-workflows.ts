@@ -3,7 +3,7 @@ import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows
 import { command, computed, state, type Computed } from "ccstate";
 import { array, string, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
+import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { readEndedWithExpiredSession } from "../api-client-base.ts";
 import {
   authenticatedSessionKey,
@@ -44,7 +44,6 @@ function normalizeWorkflowIds(ids: readonly string[]): string[] {
 
 // Only the current session/root retains readiness and its ordered writes. Token
 // refreshes do not replace this graph; switching identity does.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.readiness$
 const recentWorkflowOwner$ = computed(async (get) => {
   const sessionKey = get(authenticatedSessionKey$);
   get(rootVersion$);
@@ -61,26 +60,14 @@ const recentWorkflowOwner$ = computed(async (get) => {
     }
   };
   assertCurrent();
-  return {
+  return createRecentWorkflowOwner(
+    createClient,
     assertCurrent,
-    client: createClient(workflowsCollectionContract, {
-      getTokenGuard: () => {
-        assertCurrent();
-        return assertCurrent;
-      },
-    }),
-    storageKey: `recent-workflows:${orgId}:${userId}`,
-    storage: localStorageSignals(`recent-workflows:${orgId}:${userId}`),
-    readiness$: state<Promise<void> | undefined>(undefined),
-    expiredAt$: state<number | undefined>(undefined),
-    writes$: state<Promise<void> | undefined>(undefined),
-    revision$: state(0),
-  };
+    `recent-workflows:${orgId}:${userId}`,
+  );
 });
 
-type RecentWorkflowOwner = Awaited<
-  ReturnType<typeof recentWorkflowOwner$.read>
->;
+type RecentWorkflowOwner = ReturnType<typeof createRecentWorkflowOwner>;
 
 const isActiveRecentWorkflowOwner$ = command(
   async (
@@ -128,7 +115,7 @@ const synchronizeRecentWorkflows$ = command(
     const request = owner.client.recent({ fetchOptions: { signal } });
     if (await readEndedWithExpiredSession(request)) {
       signal.throwIfAborted();
-      set(owner.expiredAt$, get(clerkResourceVersion$));
+      set(owner.markExpired$);
     }
     const response = await accept(request, [200], signal, {
       showErrorToast: false,
@@ -161,33 +148,95 @@ const synchronizeRecentWorkflows$ = command(
   },
 );
 
-const initializeRecentWorkflows$ = command(
-  ({ get, set }, owner: RecentWorkflowOwner, signal: AbortSignal) => {
-    const previous = get(owner.readiness$);
-    // After an accepted use, the ordered writes own recency. Restarting the
-    // initial read could overwrite a local promotion with an older baseline.
-    const expiredAt = get(owner.expiredAt$);
-    if (
-      previous &&
-      (expiredAt === undefined ||
-        get(owner.revision$) > 0 ||
-        expiredAt === get(clerkResourceVersion$))
-    ) {
-      return previous;
-    }
-    set(owner.expiredAt$, undefined);
-    const readiness = set(synchronizeRecentWorkflows$, owner, signal);
-    set(owner.readiness$, readiness);
-    return readiness;
-  },
-);
+function createRecentWorkflowOwner(
+  createClient: ApiClientFactory,
+  assertCurrent: () => void,
+  storageKey: string,
+) {
+  const readiness$ = state<Promise<void> | undefined>(undefined);
+  const expiredAt$ = state<number | undefined>(undefined);
+  const writes$ = state<Promise<void> | undefined>(undefined);
+  const revision$ = state(0);
+  const storage = localStorageSignals(storageKey);
+  const initialize$ = command(
+    ({ get, set }, signal: AbortSignal): Promise<void> => {
+      const previous = get(readiness$);
+      // After an accepted use, the ordered writes own recency. Restarting the
+      // initial read could overwrite a local promotion with an older baseline.
+      const expiredAt = get(expiredAt$);
+      if (
+        previous &&
+        (expiredAt === undefined ||
+          get(revision$) > 0 ||
+          expiredAt === get(clerkResourceVersion$))
+      ) {
+        return previous;
+      }
+      set(expiredAt$, undefined);
+      const readiness = set(synchronizeRecentWorkflows$, owner, signal);
+      set(readiness$, readiness);
+      return readiness;
+    },
+  );
+  const recordUse$ = command(
+    (
+      { get, set },
+      workflowIds: readonly string[],
+      signal: AbortSignal,
+    ): Promise<void> => {
+      const readiness = set(initialize$, signal);
+      const revision = get(revision$) + 1;
+      set(revision$, revision);
+      const ids = normalizeWorkflowIds(workflowIds);
+      set(
+        storage.set$,
+        JSON.stringify([
+          ...new Set([...ids, ...set(readLocalRecentWorkflows$, owner)]),
+        ]),
+      );
+      set(recentWorkflowStorage.clear$);
+      const write = set(
+        persistRecentWorkflowUse$,
+        owner,
+        { workflowIds: ids, revision },
+        get(writes$) ?? readiness,
+        signal,
+      );
+      set(writes$, write);
+      return write;
+    },
+  );
+  const owner = {
+    assertCurrent,
+    client: createClient(workflowsCollectionContract, {
+      getTokenGuard: () => {
+        assertCurrent();
+        return assertCurrent;
+      },
+    }),
+    storageKey,
+    storage,
+    readiness$: computed((get) => {
+      return get(readiness$);
+    }),
+    revision$: computed((get) => {
+      return get(revision$);
+    }),
+    markExpired$: command(({ get, set }) => {
+      set(expiredAt$, get(clerkResourceVersion$));
+    }),
+    initialize$,
+    recordUse$,
+  };
+  return owner;
+}
 
 /** Share the initial history read with any accepted use already in flight. */
 export const setupRecentWorkflowSync$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const owner = await get(recentWorkflowOwner$);
     signal.throwIfAborted();
-    await set(initializeRecentWorkflows$, owner, signal);
+    await set(owner.initialize$, signal);
   },
 );
 
@@ -306,29 +355,7 @@ export const recordRecentWorkflowUse$ = command(
     ) {
       throw new DOMException("Workflow recency owner changed", "AbortError");
     }
-    const { workflowIds } = use;
     owner.assertCurrent();
-    const readiness = set(initializeRecentWorkflows$, owner, signal);
-    const revision = get(owner.revision$) + 1;
-    set(owner.revision$, revision);
-    set(
-      owner.storage.set$,
-      JSON.stringify([
-        ...new Set([
-          ...normalizeWorkflowIds(workflowIds),
-          ...set(readLocalRecentWorkflows$, owner),
-        ]),
-      ]),
-    );
-    set(recentWorkflowStorage.clear$);
-    const write = set(
-      persistRecentWorkflowUse$,
-      owner,
-      { workflowIds: normalizeWorkflowIds(workflowIds), revision },
-      get(owner.writes$) ?? readiness,
-      signal,
-    );
-    set(owner.writes$, write);
-    await write;
+    await set(owner.recordUse$, use.workflowIds, signal);
   },
 );

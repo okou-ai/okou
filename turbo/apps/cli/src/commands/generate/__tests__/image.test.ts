@@ -14,6 +14,8 @@ import { server } from "../../../mocks/server";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { createGenerateCommand } from "../index";
 import { imageCommand } from "../image";
+import { createImageGenerateCommand } from "../../shared/image-generate";
+import { controlledDeadline } from "../../../test-fixtures/deadline";
 import {
   ablyRealtimeFake,
   ablyTokenExchangeHandler,
@@ -987,30 +989,14 @@ describe("okou generate image command", () => {
     ["refresh", 15 * 60 * 1000],
     ["query", 15 * 60 * 1000],
   ] as const)(
-    "bounds and cancels a stalled %s request at %i ms without losing the receipt",
+    "cancels a stalled %s at %i ms without losing the receipt",
     async (phase, deadlineMs) => {
-      const deadline = new AbortController();
-      const realTimeout = AbortSignal.timeout;
-      const timeout = vi
-        .spyOn(AbortSignal, "timeout")
-        .mockImplementation((ms) => {
-          return ms === deadlineMs ? deadline.signal : realTimeout(ms);
-        });
-      const started = deferred<void>();
-      const aborted = deferred<void>();
+      const deadline = controlledDeadline(deadlineMs);
       let submissions = 0;
       let refreshes = 0;
       let queries = 0;
-      async function stall(request: Request): Promise<Response> {
-        request.signal.addEventListener(
-          "abort",
-          () => {
-            aborted.resolve();
-          },
-          { once: true },
-        );
-        started.resolve();
-        await aborted.promise;
+      function stall(request: Request): Response {
+        deadline.expire(request);
         return new HttpResponse(null, { status: 503 });
       }
       server.use(
@@ -1042,36 +1028,28 @@ describe("okou generate image command", () => {
           return stall(request);
         }),
       );
-      try {
-        const finished = expect(
-          generateCommand.parseAsync([
-            "node",
-            "okou",
-            "image",
-            "--raw-prompt",
-            "A fox",
-            "--wait",
-          ]),
-        ).rejects.toThrow("process.exit called");
-        await started.promise;
-        expect(timeout).toHaveBeenCalledWith(15 * 60 * 1000);
-        expect(timeout).toHaveBeenCalledWith(60_000);
-        deadline.abort(new DOMException("Request timed out", "TimeoutError"));
-        await finished;
-        await aborted.promise;
-        expect(submissions).toBe(1);
-        expect(refreshes).toBe(1);
-        expect(queries).toBe(phase === "query" ? 1 : 0);
-        expect(mockConsoleLog).not.toHaveBeenCalled();
-        const stderr = mockConsoleError.mock.calls.flat().join("\n");
-        expect(stderr).toContain(
-          `okou generate get ${IMAGE_GENERATION_ID} --refresh --json`,
-        );
-        expect(stderr).toContain("do not submit another job");
-        expect(stderr).toContain("504");
-      } finally {
-        timeout.mockRestore();
-      }
+      await expect(
+        createImageGenerateCommand(deadline.start).parseAsync([
+          "node",
+          "okou",
+          "--raw-prompt",
+          "A fox",
+          "--wait",
+        ]),
+      ).rejects.toThrow("process.exit called");
+      deadline.expectCancelled(
+        phase === "refresh" ? [900_000, 60_000] : [900_000, 60_000, 60_000],
+      );
+      expect(submissions).toBe(1);
+      expect(refreshes).toBe(1);
+      expect(queries).toBe(phase === "query" ? 1 : 0);
+      expect(mockConsoleLog).not.toHaveBeenCalled();
+      const stderr = mockConsoleError.mock.calls.flat().join("\n");
+      expect(stderr).toContain(
+        `okou generate get ${IMAGE_GENERATION_ID} --refresh --json`,
+      );
+      expect(stderr).toContain("do not submit another job");
+      expect(stderr).toContain("504");
     },
   );
 

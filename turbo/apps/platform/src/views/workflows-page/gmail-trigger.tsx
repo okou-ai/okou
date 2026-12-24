@@ -45,7 +45,7 @@ export function useGmailMailbox(
   const load = useLoadable(form.options$);
   const mounted = useSet(form.mount$);
   const id = useGet(form.selectedId$);
-  const select = useSet(form.selectedId$);
+  const select = useSet(form.selectMailbox$);
   if (!visible) {
     return {
       field: null,

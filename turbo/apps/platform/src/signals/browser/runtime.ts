@@ -189,10 +189,29 @@ function createFrameRateSource(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.recoveryTarget$
-function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
+interface RuntimeAtoms {
+  readonly installed$: State<NativeLease | null>;
+  readonly presentedFrame$: State<PresentedFrame | null>;
+  readonly retiring$: State<ReadonlySet<NativeLease>>;
+  readonly recoveryObserver$: State<(() => void) | null>;
+  readonly toolbarNotification$: State<{ readonly changed: () => void } | null>;
+  readonly confirmedRequest$: State<
+    Promise<BrowserConnection | null> | undefined
+  >;
+  readonly liveConnection$: State<BrowserConnection | null>;
+  readonly generation$: State<number>;
+  readonly observer$: State<object | null>;
+  readonly recovery$: State<RecoveryAttempt | null>;
+  readonly documentHidden$: State<boolean>;
+  readonly changeNotification$: State<DeferredPromise<void> | null>;
+  readonly recoveryTarget$: State<RecoveryTarget | null>;
+}
+
+function createRecoveryIntent(
+  model: ReturnType<typeof createViewerSignals>,
+  recoveryTarget$: State<RecoveryTarget | null>,
+) {
   const resetAutomatic$ = resetSignal();
-  const recoveryTarget$ = state<RecoveryTarget | null>(null);
   // Cancelling a pending operation retires the current fault. It does not
   // start a new acquisition when a tab action leaves the selection intact.
   const retiredFailure$ = state<object | null>(null);
@@ -211,25 +230,39 @@ function createRecoveryIntent(model: ReturnType<typeof createViewerSignals>) {
     set(acquisition$, {});
     set(cancelAutomatic$);
   });
+  const resumeAutomatic$ = command(({ get, set }) => {
+    // Only a retryable failure needs to be reconsidered on resume.
+    if (get(model.snapshot$).error?.transient) {
+      set(retiredFailure$, null);
+    }
+  });
   return {
     resetAutomatic$,
-    recoveryTarget$,
-    retiredFailure$,
-    acquisition$,
+    retiredFailure$: computed((get) => {
+      return get(retiredFailure$);
+    }),
+    acquisition$: computed((get) => {
+      return get(acquisition$);
+    }),
     beginAcquisition$,
     cancelAutomatic$,
+    resumeAutomatic$,
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.recoveryTarget$
-function createRuntimeState(
+function createRuntimeSignals(
   connection$: Computed<Promise<BrowserConnection | null>>,
+  atoms: RuntimeAtoms,
 ) {
-  const installed$ = state<NativeLease | null>(null);
-  const addressConnection$ = state<BrowserConnection | null>(null);
-  const presentedFrame$ = state<PresentedFrame | null>(null);
-  const retiring$ = state<ReadonlySet<NativeLease>>(new Set());
-  const recoveryObserver$ = state<(() => void) | null>(null);
+  const {
+    installed$,
+    recoveryObserver$,
+    toolbarNotification$,
+    confirmedRequest$,
+    liveConnection$,
+    documentHidden$,
+    changeNotification$,
+  } = atoms;
   const recoveryChanged$ = command(({ get }) => {
     get(recoveryObserver$)?.();
   });
@@ -249,10 +282,6 @@ function createRuntimeState(
     const lease = get(installed$);
     return lease !== null && get(lease.controller.connected$);
   });
-  // Functions written directly to state are updaters, not stored callbacks.
-  const toolbarNotification$ = state<{ readonly changed: () => void } | null>(
-    null,
-  );
   const toolbarChanged$ = command(({ get }) => {
     get(toolbarNotification$)?.changed();
   });
@@ -263,18 +292,9 @@ function createRuntimeState(
     connectedSource$,
     { changed$: recoveryChanged$, toolbarChanged$ },
   );
-  const confirmedRequest$ = state<
-    Promise<BrowserConnection | null> | undefined
-  >(undefined);
-  const liveConnection$ = state<BrowserConnection | null>(null);
-  const generation$ = state(0);
-  const observer$ = state<object | null>(null);
-  const recovery$ = state<RecoveryAttempt | null>(null);
   const resetRecovery$ = resetSignal();
-  const documentHidden$ = state(document.hidden);
   const resetNativeOwner$ = resetSignal();
   const resetObservation$ = resetSignal();
-  const changeNotification$ = state<DeferredPromise<void> | null>(null);
   const connectionChanged$ = command(({ get, set }) => {
     set(resetObservation$);
     const notification = get(changeNotification$);
@@ -308,24 +328,11 @@ function createRuntimeState(
   return {
     connection$,
     model,
-    confirmedRequest$,
-    liveConnection$,
-    generation$,
-    observer$,
-    recovery$,
     resetRecovery$,
-    recoveryObserver$,
     recoveryChanged$,
-    toolbarNotification$,
-    ...createRecoveryIntent(model),
-    installed$,
-    addressConnection$,
-    presentedFrame$,
-    retiring$,
-    documentHidden$,
+    ...createRecoveryIntent(model, atoms.recoveryTarget$),
     resetNativeOwner$,
     resetObservation$,
-    changeNotification$,
     connectionChanged$,
     authority$,
     pending$,
@@ -333,7 +340,7 @@ function createRuntimeState(
     frameRate,
   };
 }
-type RuntimeState = ReturnType<typeof createRuntimeState>;
+type RuntimeState = RuntimeAtoms & ReturnType<typeof createRuntimeSignals>;
 
 /** Observes accepted pixels, independently of live input or request lifecycle. */
 function createFrameObservations(
@@ -686,6 +693,7 @@ function createNativeMount(context: RuntimeState, graph: RuntimeGraph) {
   const { model, paused$ } = context;
   const { retireLease$, native } = graph;
   const observations = createNativeObservations(context, graph);
+  const addressConnection$ = state<BrowserConnection | null>(null);
   return command(
     async (
       { get, set },
@@ -703,14 +711,14 @@ function createNativeMount(context: RuntimeState, graph: RuntimeGraph) {
       );
       const [setup] = await Promise.allSettled([
         (async () => {
-          const addressConnection = get(context.addressConnection$);
+          const addressConnection = get(addressConnection$);
           if (
             addressConnection &&
             !sameRecoveryBinding(addressConnection, lease.identity.connection)
           ) {
             set(model.detachAddress$);
           }
-          set(context.addressConnection$, lease.identity.connection);
+          set(addressConnection$, lease.identity.connection);
           set(model.transition$, { type: "reset" });
           set(
             native.bind$,
@@ -1158,9 +1166,8 @@ function createRootObservation(
       }
       if (paused) {
         set(context.cancelAutomatic$);
-      } else if (get(context.model.snapshot$).error?.transient) {
-        // Only a retryable failure needs to be reconsidered on resume.
-        set(context.retiredFailure$, null);
+      } else {
+        set(context.resumeAutomatic$);
       }
       // Suspend the request observation, not the native owner or the caller's
       // recovery receipt. Resume rejoins that same root's readiness work.
@@ -1778,7 +1785,23 @@ export function createBrowserRuntime(
   reloadConnection$: Command<void, []>,
   onPageInput$?: Command<void, []>,
 ): BrowserSignals {
-  const context = createRuntimeState(connection$);
+  const atoms: RuntimeAtoms = {
+    installed$: state(null),
+    presentedFrame$: state(null),
+    retiring$: state(new Set()),
+    recoveryObserver$: state(null),
+    // Functions written directly to state are updaters, not stored callbacks.
+    toolbarNotification$: state(null),
+    confirmedRequest$: state(undefined),
+    liveConnection$: state(null),
+    generation$: state(0),
+    observer$: state(null),
+    recovery$: state(null),
+    documentHidden$: state(document.hidden),
+    changeNotification$: state(null),
+    recoveryTarget$: state(null),
+  };
+  const context = { ...atoms, ...createRuntimeSignals(connection$, atoms) };
   const graph = createDOMGraph(context, onPageInput$);
   const lifecycle = createNativeLifecycle(context, graph);
   const tabStripNodes$ = computed((get) => {

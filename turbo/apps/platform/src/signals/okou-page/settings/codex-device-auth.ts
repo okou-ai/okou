@@ -95,13 +95,12 @@ const start$ = command(
 );
 
 const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
-  set(dialog.flow$, { status: "idle" });
   const session = await set(start$, signal);
   signal.throwIfAborted();
-  set(dialog.flow$, session);
+  set(dialog.showPending$, session);
 
   const expire = () => {
-    set(dialog.flow$, {
+    set(dialog.showFailure$, {
       status: "expired",
       message: i18n.t(($) => {
         return $.settings.models.deviceAuth.codex.expired;
@@ -129,7 +128,7 @@ const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
       );
       loopSignal.throwIfAborted();
       if (completion.status !== 200) {
-        set(dialog.flow$, {
+        set(dialog.showFailure$, {
           status: "error",
           message: codexDeviceAuthErrorMessage(
             completion.body.error,
@@ -143,7 +142,7 @@ const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
         return true;
       }
 
-      set(dialog.flow$, {
+      set(dialog.showPending$, {
         ...session,
         errorMessage: completion.body.errorMessage,
       });
@@ -162,8 +161,7 @@ const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
 export const runCodexDeviceAuthPersonal$ = command(
   async ({ set }, parentSignal: AbortSignal) => {
     const signal = set(dialog.reset$, parentSignal);
-    const operation = set(execute$, signal);
-    set(dialog.internalOperation$, operation);
+    const operation = set(dialog.run$, execute$, signal);
     const completed = await operation.finally(() => {
       set(reloadThirdPartySubscriptions$);
     });
@@ -182,7 +180,7 @@ export const runCodexDeviceAuthPersonal$ = command(
 
 export const openCodexDeviceAuthDialogPersonal$ = command(
   async ({ set }, args: PersonalDeviceAuthArgs, signal: AbortSignal) => {
-    set(dialog.dialog$, args);
+    set(dialog.open$, args);
     await set(runCodexDeviceAuthPersonal$, signal);
   },
 );

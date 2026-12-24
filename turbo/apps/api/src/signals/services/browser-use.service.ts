@@ -51,7 +51,7 @@ import {
 
 import { env } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { nowDate } from "../../lib/time";
+import { deadlineAfter, nowDate } from "../../lib/time";
 import { mapConcurrent } from "../../lib/map-concurrent";
 import {
   createDeferredPromise,
@@ -1259,7 +1259,7 @@ function restorableBrowserUseTabUrls(
 function browserUseCdpSignal(signal: AbortSignal): AbortSignal {
   return AbortSignal.any([
     signal,
-    AbortSignal.timeout(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS),
+    deadlineAfter(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS),
   ]);
 }
 
@@ -1298,7 +1298,7 @@ async function withBrowserUseCdpDeadline<T>(
   signal: AbortSignal,
   operation: (cdpSignal: AbortSignal) => Promise<T>,
 ): Promise<T> {
-  const timeoutSignal = AbortSignal.timeout(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS);
+  const timeoutSignal = deadlineAfter(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS);
   const result = await settleIncludingAbort(
     operation(AbortSignal.any([signal, timeoutSignal])),
   );

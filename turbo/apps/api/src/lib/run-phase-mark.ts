@@ -33,5 +33,10 @@ export async function recordRunPhaseMark(
     writeNativeTelemetry(dataset, event);
     return;
   }
-  await ingestAxiomDirect(dataset, [event], signal);
+  // The completion callback already bounds both its identity lookup and delivery.
+  const deliverySignal =
+    mark.phase === "completion-callback"
+      ? signal
+      : AbortSignal.any([signal, AbortSignal.timeout(5000)]);
+  await ingestAxiomDirect(dataset, [event], deliverySignal);
 }
