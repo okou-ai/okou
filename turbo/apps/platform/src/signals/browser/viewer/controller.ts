@@ -103,6 +103,7 @@ interface FaviconDocument {
   readonly wanted: boolean;
   readonly waiting: boolean;
   readonly ready: boolean;
+  readonly request?: object;
 }
 interface RetirementReceipts {
   readonly input: PromiseSettledResult<void>;
@@ -279,8 +280,53 @@ interface SelectedSessionHost {
   readonly sessionChanged$: Command<void, [SelectionOwner]>;
 }
 
+/** Navigation and DOM readiness replace the document and invalidate its pending read. */
+function createSessionFavicon(alive$: Computed<boolean>) {
+  const document$ = state<FaviconDocument>({
+    wanted: true,
+    waiting: false,
+    ready: false,
+  });
+  const beginRead$ = command(({ get, set }) => {
+    const document = get(document$);
+    if (!document.wanted) {
+      return null;
+    }
+    const request = {};
+    set(document$, {
+      wanted: false,
+      waiting: !document.ready,
+      ready: document.ready,
+      request,
+    });
+    return request;
+  });
+  const finishRead$ = command(({ get, set }, request: object) => {
+    if (!get(alive$) || get(document$).request !== request) {
+      return false;
+    }
+    set(document$, { wanted: false, waiting: false, ready: true });
+    return true;
+  });
+  const navigated$ = command(({ set }, restored: boolean) => {
+    set(document$, { wanted: restored, waiting: !restored, ready: restored });
+  });
+  const domReady$ = command(({ get, set }) => {
+    const document = get(document$);
+    if (document.ready) {
+      return false;
+    }
+    set(document$, {
+      ready: true,
+      waiting: false,
+      wanted: document.waiting || document.wanted,
+    });
+    return true;
+  });
+  return { beginRead$, finishRead$, navigated$, domReady$ };
+}
+
 /** Published attachment identity is stable even while initialization is pending. */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
 function createSelectedSession(
   attached: AttachedSelection,
   authority: SessionAuthority,
@@ -319,11 +365,16 @@ function createSelectedSession(
     nativeHost,
     navigation,
   );
-  const failure$ = state<unknown>(null);
-  const favicon$ = state<FaviconDocument>({
-    wanted: true,
-    waiting: false,
-    ready: false,
+  const failureState$ = state<unknown>(null);
+  const failure$ = computed((get) => {
+    return get(failureState$);
+  });
+  const recordFailure$ = command(({ set }, error: unknown) => {
+    set(failureState$, error);
+  });
+  const beginImageRetry$ = command(({ set }) => {
+    set(failureState$, null);
+    set(readiness.transition$, "capture-pending");
   });
   const captureFailed$ = command(
     async ({ set }, error: unknown, signal: AbortSignal): Promise<void> => {
@@ -382,7 +433,9 @@ function createSelectedSession(
     frameLease,
     readiness,
     failure$,
-    favicon$,
+    recordFailure$,
+    beginImageRetry$,
+    favicon: createSessionFavicon(alive$),
     waitForAdmission$,
     prepareRetry$,
     refresh$,
@@ -647,84 +700,49 @@ interface ControllerLinks {
   readonly dispose$: Command<void, []>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
-function createControllerAtoms(canvas: HTMLCanvasElement) {
+function createControllerResources(canvas: HTMLCanvasElement) {
   const resetOwner$ = resetSignal();
   const resetSelection$ = resetSignal();
   const resetReloadReceipt$ = resetSignal();
   const resetCreate$ = resetSignal();
   const sink = createCanvasRenderer(canvas);
-  const clientState$ = state<CdpClient | null>(null);
-  const nativeState$ = state<OkouBrowserClient | null>(null);
-  const closingState$ = state(false);
-  const disconnectingState$ = state(false);
-  const closedState$ = state<PromiseSettledResult<void> | null>(null);
-  const framesState$ = state<CdpClient | null>(null);
-  const connectedState$ = state(false);
-  const disposedState$ = state(false);
-  const startedState$ = state(false);
-  const bootstrapping$ = state(true);
-  const chosenOnce$ = state(false);
   const selection = createSelectionLifecycle();
-  const crashedSelection$ = state<PageCrash | null>(null);
-  const retirements$ = state<ReadonlyMap<string, Retirement>>(new Map());
-  const wakeListeners$ = state<ReadonlySet<() => void>>(new Set());
-  const displaySize$ = state<DisplaySize | null>(null);
-  const captureSize$ = state<DisplaySize | null>(null);
-  const captureStartedState$ = state<CaptureSettings | null>(null);
-  const captureUpdated$ = state(-Infinity);
-  const captureChange$ = state<CaptureChange | null>(null);
-  const captureScheduled$ = state(false);
-  const faviconPending$ = state<object | null>(null);
-  const faviconAvailable$ = state(true);
-  const targetRevision$ = state(0);
-  const extensionRevision$ = state(0);
-  const readinessFailure$ = state<unknown>(null);
-  const authorityRevoked$ = state(false);
-  // Keep the original left neighbors until either destruction or the close
-  // reply removes the tab from discovery.
-  const closingTargets$ = state<ReadonlyMap<string, ReadonlySet<string>>>(
-    new Map(),
-  );
-  const creationOwner$ = state<object | null>(null);
   return {
     resetOwner$,
     resetSelection$,
     resetReloadReceipt$,
     resetCreate$,
     sink,
-    clientState$,
-    nativeState$,
-    closingState$,
-    disconnectingState$,
-    closedState$,
-    framesState$,
-    connectedState$,
-    disposedState$,
-    startedState$,
-    bootstrapping$,
-    chosenOnce$,
     selection,
-    crashedSelection$,
     selectedOwner$: selection.owner$,
     attachedState$: selection.attachment$,
-    retirements$,
-    wakeListeners$,
-    displaySize$,
-    captureSize$,
-    captureStartedState$,
-    captureUpdated$,
-    captureChange$,
-    captureScheduled$,
-    faviconPending$,
-    faviconAvailable$,
-    targetRevision$,
-    extensionRevision$,
-    readinessFailure$,
-    authorityRevoked$,
-    closingTargets$,
-    creationOwner$,
   };
+}
+
+/** Private inputs to the controller's command and computed builders. */
+interface ControllerAtoms {
+  readonly clientState$: State<CdpClient | null>;
+  readonly nativeState$: State<OkouBrowserClient | null>;
+  readonly closingState$: State<boolean>;
+  readonly disconnectingState$: State<boolean>;
+  readonly closedState$: State<PromiseSettledResult<void> | null>;
+  readonly framesState$: State<CdpClient | null>;
+  readonly connectedState$: State<boolean>;
+  readonly disposedState$: State<boolean>;
+  readonly bootstrapping$: State<boolean>;
+  readonly chosenOnce$: State<boolean>;
+  readonly crashedSelection$: State<PageCrash | null>;
+  readonly retirements$: State<ReadonlyMap<string, Retirement>>;
+  readonly displaySize$: State<DisplaySize | null>;
+  readonly captureSize$: State<DisplaySize | null>;
+  readonly captureStartedState$: State<CaptureSettings | null>;
+  readonly captureUpdated$: State<number>;
+  readonly targetRevision$: State<number>;
+  readonly extensionRevision$: State<number>;
+  readonly readinessFailure$: State<unknown>;
+  readonly authorityRevoked$: State<boolean>;
+  readonly closingTargets$: State<ReadonlyMap<string, ReadonlySet<string>>>;
+  readonly creationOwner$: State<object | null>;
 }
 
 function createTabOpeningGraph(
@@ -776,19 +794,19 @@ interface ControllerOwner {
   readonly frameCleared$: Command<void, []>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.clientState$
-function createControllerState(
+function createControllerSignals(
   model: ViewerSignals,
   connection: BrowserConnection,
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
+  atoms: ControllerAtoms,
 ) {
   const { authority$, nativeHost, preferredTargetId } = owner;
-  const atoms = createControllerAtoms(canvas);
+  const resources = createControllerResources(canvas);
   // A sent reload belongs to the selected tab across temporary loss of visibility
   // or authority. A new selection must release it before recovering another tab.
   const selectionChanged$ = command(({ set }) => {
-    set(atoms.resetReloadReceipt$);
+    set(resources.resetReloadReceipt$);
     set(owner.selectionChanged$);
   });
   const {
@@ -797,7 +815,6 @@ function createControllerState(
     disposedState$,
     captureSize$,
     captureStartedState$,
-    wakeListeners$,
   } = atoms;
   const connected$ = computed((get) => {
     return get(connectedState$) && !get(disposedState$);
@@ -829,6 +846,7 @@ function createControllerState(
     const started = get(captureStartedState$);
     return !started || !sameCaptureSettings(started, get(settings$));
   });
+  const wakeListeners$ = state<ReadonlySet<() => void>>(new Set());
   const wake$ = command(({ get, set }) => {
     const listeners = get(wakeListeners$);
     set(wakeListeners$, new Set());
@@ -892,7 +910,7 @@ function createControllerState(
     frameCleared$: owner.frameCleared$,
     authority$,
     nativeHost,
-    ...atoms,
+    ...resources,
     connected$,
     available$,
     crashed$,
@@ -906,7 +924,8 @@ function createControllerState(
     tabOpening: createTabOpeningGraph(model, creation$),
   };
 }
-type ControllerState = ReturnType<typeof createControllerState>;
+type ControllerState = ControllerAtoms &
+  ReturnType<typeof createControllerSignals>;
 type ControllerContext<Keys extends keyof ControllerState> = Pick<
   ControllerState,
   Keys
@@ -1250,7 +1269,7 @@ function createCaptureRecoveryGraph(
         return;
       }
       const fault = diagnostic(error);
-      set(selected.failure$, error);
+      set(selected.recordFailure$, error);
       set(selected.presentation.cancel$);
       if (!isImageFailure(fault)) {
         set(readinessFailure$, error);
@@ -1314,7 +1333,6 @@ function createCaptureRecoveryGraph(
   return { captureFailed$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedSession$.result.failure$
 function createSelectedSessionsGraph(
   context: ControllerContext<
     | "attachedState$"
@@ -1367,7 +1385,6 @@ function createSelectedSessionsGraph(
       set(get(links$).scheduleCapture$);
     },
   );
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const selectedSession$: Computed<SelectedSession | null> = computed((get) => {
     const attached = get(attachedState$);
     const directory = get(directory$);
@@ -1508,9 +1525,7 @@ function createDisplayGraph(
 type CaptureContext = ControllerContext<
   | "assertAvailable$"
   | "available$"
-  | "captureChange$"
   | "capturePending$"
-  | "captureScheduled$"
   | "captureStartedState$"
   | "captureUpdated$"
   | "displaySize$"
@@ -1532,12 +1547,12 @@ function createCaptureGraph(
     displaySize$,
     captureStartedState$,
     captureUpdated$,
-    captureChange$,
-    captureScheduled$,
     settings$,
     capturePending$,
     assertAvailable$,
   } = context;
+  const captureChange$ = state<CaptureChange | null>(null);
+  const captureScheduled$ = state(false);
   const resetCaptureDeadline$ = resetSignal();
   const cancelCapture$ = command(({ set }) => {
     set(resetCaptureDeadline$);
@@ -2537,7 +2552,7 @@ function createSelectionAttempt(
       if (get(selectedOwner$) === owner && !get(disposedState$)) {
         const selected = get(get(links$).selectedSession$);
         if (selected && get(model.imageRecovery$)) {
-          set(selected.failure$, completion.reason);
+          set(selected.recordFailure$, completion.reason);
           set(wake$);
         } else {
           set(readinessFailure$, completion.reason);
@@ -2668,33 +2683,30 @@ function createSelectionGraph(
 }
 
 function createFaviconGraph(
-  context: ControllerContext<"faviconAvailable$" | "faviconPending$" | "model">,
+  context: ControllerContext<"model">,
   links$: ControllerDependencies<"selectedSession$">,
 ): Pick<ControllerLinks, "refreshFavicon$"> {
-  const { model, faviconPending$, faviconAvailable$ } = context;
+  const { model } = context;
+  const faviconPending$ = state<object | null>(null);
+  const faviconAvailable$ = state(true);
   const refreshFavicon$ = command(
     async (
       { get, set },
       selected: SelectedSession,
       signal: AbortSignal,
     ): Promise<void> => {
-      const document = get(selected.favicon$);
       if (
         signal.aborted ||
         !get(selected.readiness.usable$) ||
-        !document.wanted ||
         !get(faviconAvailable$) ||
         get(faviconPending$)
       ) {
         return;
       }
-      const request = {};
-      const readingDocument = {
-        ...document,
-        wanted: false,
-        waiting: !document.ready,
-      };
-      set(selected.favicon$, readingDocument);
+      const request = set(selected.favicon.beginRead$);
+      if (!request) {
+        return;
+      }
       set(faviconPending$, request);
       using _request = {
         [Symbol.dispose]: () => {
@@ -2715,37 +2727,21 @@ function createFaviconGraph(
         readFavicon(selected.attached.client, selected.attached.sessionId),
       ]);
       signal.throwIfAborted();
-      if (result.status === "fulfilled") {
+      if (result.status === "rejected") {
+        const error: unknown = result.reason;
         if (
-          get(selected.alive$) &&
-          get(selected.favicon$) === readingDocument &&
-          result.value !== undefined
+          !(error instanceof CdpFault) ||
+          error.code === undefined ||
+          error.code === -32_601
         ) {
-          set(selected.favicon$, {
-            wanted: false,
-            waiting: false,
-            ready: true,
-          });
-          set(model.setFavicon$, {
-            targetId: selected.attached.owner.targetId,
-            url: result.value,
-          });
+          set(faviconAvailable$, false);
         }
-        return;
       }
-      const error: unknown = result.reason;
-      if (
-        !(error instanceof CdpFault) ||
-        error.code === undefined ||
-        error.code === -32_601
-      ) {
-        set(faviconAvailable$, false);
-      }
-      if (get(selected.alive$) && get(selected.favicon$) === readingDocument) {
-        set(selected.favicon$, { wanted: false, waiting: false, ready: true });
+      const url = result.status === "fulfilled" ? result.value : null;
+      if (url !== undefined && set(selected.favicon.finishRead$, request)) {
         set(model.setFavicon$, {
           targetId: selected.attached.owner.targetId,
-          url: null,
+          url,
         });
       }
     },
@@ -2780,11 +2776,7 @@ function createSessionEvent(
       set(selected.stream.navigationFinished$, params.frame.id);
       if (!params.frame.parentId) {
         const restored = params.type === "BackForwardCacheRestore";
-        set(selected.favicon$, {
-          wanted: restored,
-          waiting: !restored,
-          ready: restored,
-        });
+        set(selected.favicon.navigated$, restored);
         set(model.setFavicon$, {
           targetId: selected.attached.owner.targetId,
           url: null,
@@ -2813,14 +2805,8 @@ function createSessionEvent(
     }
     if (
       event.method === "Page.domContentEventFired" &&
-      !get(selected.favicon$).ready
+      set(selected.favicon.domReady$)
     ) {
-      const document = get(selected.favicon$);
-      set(selected.favicon$, {
-        ready: true,
-        waiting: false,
-        wanted: document.waiting || document.wanted,
-      });
       detachBrowser(
         set(
           get(links$).refreshFavicon$,
@@ -3703,7 +3689,6 @@ function createConnectionGraph(
     | "preferredTargetId"
     | "resetOwner$"
     | "selectedOwner$"
-    | "startedState$"
     | "waitEvent$"
     | "wake$"
   >,
@@ -3724,13 +3709,13 @@ function createConnectionGraph(
   const {
     model,
     disposedState$,
-    startedState$,
     bootstrapping$,
     selectedOwner$,
     readinessFailure$,
     connected$,
     wake$,
   } = context;
+  const startedState$ = state(false);
   const bootstrap$ = createConnectionBootstrap(context, links$);
   const start$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -4349,7 +4334,6 @@ function createImageRetryGraph(
   >,
 ): Pick<ControllerLinks, "retryImage$"> {
   const { model, selectedOwner$, framesState$, assertAvailable$ } = context;
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selected.failure$
   const retryStartingGraph$ = computed((get) => {
     const selected = get(get(links$).selectedSession$);
     const image = get(model.imageRecovery$);
@@ -4405,8 +4389,7 @@ function createImageRetryGraph(
           if (settled?.owner !== image.owner || settled.phase !== "ready") {
             throw cancelled();
           }
-          set(selected.failure$, null);
-          set(selected.readiness.transition$, "capture-pending");
+          set(selected.beginImageRetry$);
           set(get(links$).imageEvent$, {
             type: "image-retrying",
             owner: image.owner,
@@ -4651,7 +4634,6 @@ function createVisibilitySettingsGraph(
   const authorized$ = computed((get) => {
     return get(authority$) && !get(authorityRevoked$);
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const retainable$ = computed((get): SelectedSession | null => {
     const selected = get(get(links$).selectedSession$);
     return selected &&
@@ -4779,7 +4761,6 @@ function createAuthoritySettingsGraph(
     nativeHost,
     wake$,
   } = context;
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.failure$
   const retainableSession$ = computed((get): SelectedSession | null => {
     const selected = get(get(links$).selectedSession$);
     return selected &&
@@ -5090,8 +5071,40 @@ export function createBrowserController(
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
 ) {
-  const context = createControllerState(model, connection, canvas, owner);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.selectedSession$.result.failure$
+  const atoms: ControllerAtoms = {
+    clientState$: state(null),
+    nativeState$: state(null),
+    closingState$: state(false),
+    disconnectingState$: state(false),
+    closedState$: state(null),
+    framesState$: state(null),
+    connectedState$: state(false),
+    disposedState$: state(false),
+    bootstrapping$: state(true),
+    chosenOnce$: state(false),
+    crashedSelection$: state(null),
+    retirements$: state(new Map()),
+    displaySize$: state(null),
+    captureSize$: state(null),
+    captureStartedState$: state(null),
+    captureUpdated$: state(-Infinity),
+    targetRevision$: state(0),
+    extensionRevision$: state(0),
+    readinessFailure$: state(null),
+    authorityRevoked$: state(false),
+    // Keep the original left neighbors until either destruction or the close
+    // reply removes the tab from discovery.
+    closingTargets$: state(new Map()),
+    creationOwner$: state(null),
+  };
+  return createControllerGraph({
+    ...atoms,
+    ...createControllerSignals(model, connection, canvas, owner, atoms),
+  });
+}
+
+function createControllerGraph(context: ControllerState) {
+  const { model } = context;
   const links$: Computed<ControllerLinks> = computed(() => {
     return graph;
   });
