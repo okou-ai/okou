@@ -136,7 +136,39 @@ test.each([
     );
   },
 );
+
+const developerTarget = "https://app.okou.ai/onboarding?flow=developer";
+const developerSignup =
+  "/sign-up?" + new URLSearchParams({ redirect_url: developerTarget });
+
+test("An active session continues to developer onboarding without signing up again", async () => {
+  await startPage({
+    context,
+    host: appHost,
+    path: developerSignup,
+    auth: { user: { id: "member-erin", fullName: "Erin Ward" } },
+  });
+  await waitFor(() => {
+    expect(window.location.href).toBe(developerTarget);
+  });
+});
+
+test("Signed-out developers keep the onboarding destination through sign-up", async () => {
+  await visit(developerSignup);
+  const form = await screen.findByTestId("clerk-sign-up");
+  expect(formDestination(form).href).toBe(developerTarget);
+});
+
 test.each([
+  ["an ordinary signup", "/sign-up"],
+  ["a developer invitation", developerSignup + "&__clerk_ticket=invite-test"],
+  [
+    "a developer link with an extra action",
+    "/sign-up?" +
+      new URLSearchParams({
+        redirect_url: developerTarget + "&skipOnboarding=true",
+      }),
+  ],
   ["an invitation", "/sign-up?__clerk_ticket=invite-test"],
   [
     "a sibling-site return",

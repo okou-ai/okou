@@ -4573,6 +4573,14 @@
         "continue": "Continua",
         "notNow": "Non ora"
       },
+      "computer": {
+        "copy": "Installa Okou sul Mac o sul computer Linux e accedi con questo account per lavorare sui file locali. Puoi farlo anche più tardi.",
+        "hint": "Dopo la connessione, crea un progetto da una cartella locale o digita @ per scegliere il computer.",
+        "mention": "Menziona il tuo computer",
+        "project": "Crea un progetto locale",
+        "registered": "{{name}} è collegato al tuo account",
+        "title": "Collega il tuo computer"
+      },
       "documentTitles": {
         "experience": "Scegli come iniziare",
         "industry": "Scegli il tuo ambito",
@@ -4582,6 +4590,8 @@
       },
       "experience": {
         "copy": "Inizia subito con Okou o collega un piano Codex o Claude Code che hai già.",
+        "developerCopy": "Collega il tuo abbonamento per eseguire le attività con il tuo piano. Puoi farlo anche più tardi.",
+        "developerTitle": "Quale agente di programmazione usi?",
         "no": "Inizia con Okou",
         "noCopy": "Ricevi aiuto con la tua prima attività.",
         "title": "Come vuoi iniziare con Okou?",
@@ -5821,7 +5831,8 @@
           "reconnectAction": "Riconnetti ChatGPT",
           "reconnectTitle": "Riconnetti Codex",
           "signIn": "Accedi con ChatGPT"
-        }
+        },
+        "planUsageNotice": "Le attività eseguite con questo piano rientrano nei suoi limiti di utilizzo e non consumano crediti Okou."
       },
       "personal": {
         "accountFallback": "Account {{number}}",

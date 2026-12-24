@@ -26,6 +26,7 @@ import {
 
 type ClaudeCodeDeviceAuthDialogState = {
   open: boolean;
+  showPlanUsageNotice: boolean;
   mode: "connect" | "reconnect";
 };
 
@@ -103,6 +104,7 @@ function ClaudeCodeDeviceAuthDialogView({
       close={close}
       iconType="claude-code-oauth-token"
       title={title}
+      showPlanUsageNotice={dialog.showPlanUsageNotice}
     >
       <ClaudeCodeDeviceAuthBody
         flow={flow}

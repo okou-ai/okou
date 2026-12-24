@@ -4500,6 +4500,14 @@
         "continue": "继续",
         "notNow": "暂不"
       },
+      "computer": {
+        "copy": "在 Mac 或 Linux 电脑上安装 Okou，用当前账号登录，就能处理本地文件。也可以稍后再设置。",
+        "hint": "连接后，你可以用本地文件夹创建项目，或在输入框里输入 @ 选择电脑。",
+        "mention": "提及你的电脑",
+        "project": "创建本地项目",
+        "registered": "已将 {{name}} 关联到你的账号",
+        "title": "连接你的电脑"
+      },
       "documentTitles": {
         "experience": "选择开始方式",
         "industry": "选择你的领域",
@@ -4509,6 +4517,8 @@
       },
       "experience": {
         "copy": "你可以直接使用 Okou，也可以连接已有的 Codex 或 Claude Code 订阅。",
+        "developerCopy": "绑定已有订阅，任务就能使用你套餐里的额度。也可以稍后再绑定。",
+        "developerTitle": "你用的是哪个编程助手？",
         "no": "直接使用 Okou",
         "noCopy": "让 Okou 帮你完成第一个任务。",
         "title": "你想怎样开始使用 Okou？",
@@ -5739,7 +5749,8 @@
           "reconnectAction": "重新连接 ChatGPT",
           "reconnectTitle": "重新连接 Codex",
           "signIn": "使用 ChatGPT 登录"
-        }
+        },
+        "planUsageNotice": "使用此订阅运行任务会占用订阅额度，不会消耗 Okou 积分。"
       },
       "personal": {
         "accountFallback": "账号 {{number}}",

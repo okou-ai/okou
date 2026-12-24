@@ -158,6 +158,39 @@ function ComputerLimitNotice({
   );
 }
 
+export function ComputerInstallOptions({
+  downloadUrl = OKOU_DESKTOP_DOWNLOAD_URL,
+}: {
+  readonly downloadUrl?: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="grid min-w-0 gap-4">
+      <figure className="flex justify-center rounded-xl bg-muted p-4">
+        <img
+          src={computerUseInstallIllustrationImg}
+          alt=""
+          width={216}
+          height={132}
+          className="h-32 w-auto object-contain"
+        />
+      </figure>
+      <div className="flex flex-wrap items-center gap-2">
+        <Laptop size={18} aria-hidden />
+        <h3 className="text-sm font-medium">
+          {t(($) => {
+            return $.remoteDevices.mac;
+          })}
+        </h3>
+        <DesktopDownload downloadUrl={downloadUrl} />
+      </div>
+      <div className="border-t border-divider pt-4">
+        <LinuxInstall />
+      </div>
+    </div>
+  );
+}
+
 function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
   const { t } = useTranslation();
   const allowance = useLastResolved(computerAllowance$);
@@ -180,29 +213,7 @@ function InstallNode({ downloadUrl }: { readonly downloadUrl: string }) {
         </DialogTitle>
       </DialogHeader>
       <DialogBody>
-        <div className="grid min-w-0 gap-4">
-          <figure className="flex justify-center rounded-xl bg-muted p-4">
-            <img
-              src={computerUseInstallIllustrationImg}
-              alt=""
-              width={216}
-              height={132}
-              className="h-32 w-auto object-contain"
-            />
-          </figure>
-          <div className="flex flex-wrap items-center gap-2">
-            <Laptop size={18} aria-hidden />
-            <h3 className="text-sm font-medium">
-              {t(($) => {
-                return $.remoteDevices.mac;
-              })}
-            </h3>
-            <DesktopDownload downloadUrl={downloadUrl} />
-          </div>
-          <div className="border-t border-divider pt-4">
-            <LinuxInstall />
-          </div>
-        </div>
+        <ComputerInstallOptions downloadUrl={downloadUrl} />
       </DialogBody>
     </>
   );

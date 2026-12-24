@@ -16,6 +16,7 @@ import {
 } from "../okou-page/settings/codex-device-auth.ts";
 import {
   sourcesFirstDraft$,
+  sourcesFirstFlow$,
   type SubscriptionProvider,
 } from "./onboarding-sources-first-state.ts";
 
@@ -109,7 +110,7 @@ export const onboardingSubscriptionStatus$ = computed(
 
 export const connectOnboardingSubscription$ = command(
   async (
-    { set },
+    { get, set },
     provider: SubscriptionProvider,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -117,18 +118,14 @@ export const connectOnboardingSubscription$ = command(
 
     // Provider commands own account invalidation for start/run, close,
     // completion and owner cancellation, including retries outside onboarding.
+    const args = {
+      mode: "connect",
+      showPlanUsageNotice: get(sourcesFirstFlow$).developer,
+    } as const;
     if (provider === "codex") {
-      await set(
-        openCodexDeviceAuthDialogPersonal$,
-        { mode: "connect" },
-        signal,
-      );
+      await set(openCodexDeviceAuthDialogPersonal$, args, signal);
     } else {
-      await set(
-        openClaudeCodeDeviceAuthDialogPersonal$,
-        { mode: "connect" },
-        signal,
-      );
+      await set(openClaudeCodeDeviceAuthDialogPersonal$, args, signal);
     }
   },
 );

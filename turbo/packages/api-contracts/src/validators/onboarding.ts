@@ -93,6 +93,10 @@ export const onboardingStartingPromptOutputSchema = object({
 });
 
 export const onboardingDraftAnswersSchema = object({
+  flow: zEnum(["source_first", "developer"]).optional(),
+  /** Stable across refreshes. Never store the upload credential or prompt. */
+  skillImportKey: uuid().optional(),
+  skillImportOutcome: zEnum(["imported", "skipped"]).optional(),
   industry: onboardingIndustrySchema.nullable(),
   experienced: boolean().nullable(),
   provider: onboardingSubscriptionProviderSchema.nullable(),

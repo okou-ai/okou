@@ -66,6 +66,8 @@ export type SkillImportLimits = zInfer<typeof skillImportLimitsSchema>;
  */
 export const skillImportSessionRequestSchema = object({
   provider: workflowImportSourceSchema,
+  /** Group uploads for the same onboarding draft across credential renewals. */
+  onboardingImportKey: uuid().optional(),
 });
 export type SkillImportSessionRequest = zInfer<
   typeof skillImportSessionRequestSchema
