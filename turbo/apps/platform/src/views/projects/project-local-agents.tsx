@@ -560,7 +560,7 @@ function HooksSetupEmptyState({
               })}
         </p>
         <details className="mt-1 w-full text-xs text-muted-foreground">
-          <summary className="cursor-pointer select-none hover:text-foreground">
+          <summary className="cursor-default select-none hover:text-foreground">
             {t(($) => {
               return $.projectGit.desktopTerminalFallback;
             })}

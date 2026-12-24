@@ -216,10 +216,6 @@ export function classifyHooksSetup(hooks: HooksHealth): HooksSetupState {
   return "missing";
 }
 
-export function hasAnyReadyHook(hooks: HooksHealth): boolean {
-  return classifyHooksSetup(hooks) === "ready";
-}
-
 const MAX_SSE_BUFFER_BYTES = 262_144;
 
 async function* parseSseEvents<T>(
