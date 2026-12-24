@@ -14,6 +14,68 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1358.0](https://github.com/okou-ai/okou/compare/app-v0.1357.4...app-v0.1358.0) (2026-12-24)
+
+
+### Features
+
+* add svc:local-agent and local panel coding agent status and approvals ([#59411](https://github.com/okou-ai/okou/issues/59411)) ([945e959](https://github.com/okou-ai/okou/commit/945e959145ee75cf48a445d5e6e954ea2ecb4b11))
+* **app:** add new year templates and a shared holiday studio ([#59174](https://github.com/okou-ai/okou/issues/59174)) ([3059573](https://github.com/okou-ai/okou/commit/3059573704622c1942a2e56df749a31b22070354))
+* **core:** enable google oauth remediation by default for staff ([#59299](https://github.com/okou-ai/okou/issues/59299)) ([7ab5544](https://github.com/okou-ai/okou/commit/7ab55443324af910f55a8d68db618a5f49c02faa))
+* **core:** enable reply model logos and the workspace panel shortcut for everyone ([#59316](https://github.com/okou-ai/okou/issues/59316)) ([6e09d7d](https://github.com/okou-ai/okou/commit/6e09d7d7a1107126377750e2f968234bb08f61dc))
+* sort computers by recent personal access on web, ios and android ([#59347](https://github.com/okou-ai/okou/issues/59347)) ([f9b2694](https://github.com/okou-ai/okou/commit/f9b2694aa01582d64884694ea2eba8fd04e4841d))
+
+
+### Bug Fixes
+
+* **app:** bind mail actions to the draft shown in the panel ([#59333](https://github.com/okou-ai/okou/issues/59333)) ([abb9f92](https://github.com/okou-ai/okou/commit/abb9f921481eab4698cd652cc16c15e725f71995))
+* **app:** navigate directly to chat from workflow create button ([#59346](https://github.com/okou-ai/okou/issues/59346)) ([2042212](https://github.com/okou-ai/okou/commit/204221235f1bfbb8260d28add2a3a220a71a7a9f))
+* **app:** preserve gmail batch selections across reloads ([#59288](https://github.com/okou-ai/okou/issues/59288)) ([b4f4f0a](https://github.com/okou-ai/okou/commit/b4f4f0a4203675536434d116d51fcad673a1acfd))
+* **app:** retry standalone email reviews after a workspace switch ([#59282](https://github.com/okou-ai/okou/issues/59282)) ([6ec7a63](https://github.com/okou-ai/okou/commit/6ec7a63355a3775f84b4822f045768745b25e211))
+* **app:** separate gmail approval details from forwarding results ([#59292](https://github.com/okou-ai/okou/issues/59292)) ([13dadbd](https://github.com/okou-ai/okou/commit/13dadbd006a507761afe9dd98e91c8d8f38b780a))
+* **app:** show holiday website templates in a responsive grid ([#59398](https://github.com/okou-ai/okou/issues/59398)) ([36ca475](https://github.com/okou-ai/okou/commit/36ca475125c964a8f498aaca26f8c059ec641332))
+* **app:** unblock composer send during active IME composition ([#59345](https://github.com/okou-ai/okou/issues/59345)) ([0c82b82](https://github.com/okou-ai/okou/commit/0c82b828207e7c115ec68fc591721ea21fa59e2c))
+* **ccstate:** bind lazy reads to their owners and restrict api store creation ([#59332](https://github.com/okou-ai/okou/issues/59332)) ([1687e06](https://github.com/okou-ai/okou/commit/1687e06b1be43eb4a96f6d5e81f59a223fb18643))
+* **chat:** fit tall phone screenshots in inline galleries ([#59338](https://github.com/okou-ai/okou/issues/59338)) ([c4d8495](https://github.com/okou-ai/okou/commit/c4d8495aa536e9c223c95bc51d68a2b46cd32040))
+* **chat:** preserve inline media and render explicit image layouts across clients ([#59410](https://github.com/okou-ai/okou/issues/59410)) ([bb203e0](https://github.com/okou-ai/okou/commit/bb203e0165408d7dc0d673be68bbc73ed2d1cc78))
+* **chat:** reuse full-size previews when switching gallery images ([#59400](https://github.com/okou-ai/okou/issues/59400)) ([5bd3628](https://github.com/okou-ai/okou/commit/5bd3628d01ac76d0be6840950e1bf640fea95127))
+* **mail:** offer gmail access for remaining recipients after a partial bounce ([#59280](https://github.com/okou-ai/okou/issues/59280)) ([88bae31](https://github.com/okou-ai/okou/commit/88bae319a8fa4d00de0f157f01d3b1a2d0ae6165))
+* **platform:** isolate project state and ignore stale refreshes ([#59438](https://github.com/okou-ai/okou/issues/59438)) ([63710fa](https://github.com/okou-ai/okou/commit/63710faa2f49d2e61693e4642658c6aa3b01cee3)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+
+
+### Refactoring
+
+* **app:** keep browser input state private to each owner ([#59432](https://github.com/okou-ai/okou/issues/59432)) ([2de81d0](https://github.com/okou-ai/okou/commit/2de81d08e8fab84ea4af0dc31200f8673722cfc0)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep chat connector state private to each card and target ([#59413](https://github.com/okou-ai/okou/issues/59413)) ([439bf8f](https://github.com/okou-ai/okou/commit/439bf8fb7142a3c8c40408a1e9da51f88269adbe))
+* **app:** keep chat history, usage, drafts and project fold state private ([#59422](https://github.com/okou-ai/okou/issues/59422)) ([e5d8e71](https://github.com/okou-ai/okou/commit/e5d8e71efcfdc29c67ce37a75a7d5550d2035558)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep composer options and template preview state private ([#59350](https://github.com/okou-ai/okou/issues/59350)) ([5608dc3](https://github.com/okou-ai/okou/commit/5608dc3de0f85656d835457e7c20425ce9acdb3d)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep gmail previews and draft selection state private ([#59414](https://github.com/okou-ai/okou/issues/59414)) ([c5f9355](https://github.com/okou-ai/okou/commit/c5f9355d03db63dc54710540f64891924c42a6d9)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep transcript row models and page measurements private ([#59421](https://github.com/okou-ai/okou/issues/59421)) ([9dd07ec](https://github.com/okou-ai/okou/commit/9dd07ec2776ca0a29c86b70b917ff60dff03c8f2)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **app:** keep workflow gmail mailbox state private ([#59434](https://github.com/okou-ai/okou/issues/59434)) ([d912c35](https://github.com/okou-ai/okou/commit/d912c35851ade6794afd52d102380454954c2aef)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* omit placeholder rows for empty expanded projects on web, ios, and android ([#59275](https://github.com/okou-ai/okou/issues/59275)) ([1b3cf34](https://github.com/okou-ai/okou/commit/1b3cf34125ccd1247da498cd500d12f23f35f849))
+* **platform:** keep artifact sharing state private to each preview ([#59419](https://github.com/okou-ai/okou/issues/59419)) ([c7fe1dd](https://github.com/okou-ai/okou/commit/c7fe1ddd6783d769aa38ebcc0d8bc6f0303d54cb)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep attachment download progress private per transfer ([#59423](https://github.com/okou-ai/okou/issues/59423)) ([0ecda7a](https://github.com/okou-ai/okou/commit/0ecda7a1f0a53318c4e30bbbc3ad2618f58480ef)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep browser runtime and frame state private ([#59440](https://github.com/okou-ai/okou/issues/59440)) ([9991931](https://github.com/okou-ai/okou/commit/99919317cb807a40533e0b78728b3f885ccb8d44)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep chat browser card state private ([#59436](https://github.com/okou-ai/okou/issues/59436)) ([28546ea](https://github.com/okou-ai/okou/commit/28546ead4bb833e15f37b64f4be264ea61a627ea))
+* **platform:** keep chat resource and preview state private ([#59416](https://github.com/okou-ai/okou/issues/59416)) ([e0bef57](https://github.com/okou-ai/okou/commit/e0bef5746642d9145431437f973d781403d10ad9)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep elicitation grant and validation state private ([#59294](https://github.com/okou-ai/okou/issues/59294)) ([8c56a26](https://github.com/okou-ai/okou/commit/8c56a26f633276ef350fb113c0e6aaae559c7eca)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** keep page and dialog state private to each owner ([#59437](https://github.com/okou-ai/okou/issues/59437)) ([0052d89](https://github.com/okou-ai/okou/commit/0052d89a8a432cf335c70d89809730c2cc691a16)) [#59208](https://github.com/okou-ai/okou/issues/59208)
+* **platform:** replace shared request deadlines with owner cancellation ([#59370](https://github.com/okou-ai/okou/issues/59370)) ([f926c5b](https://github.com/okou-ai/okou/commit/f926c5b49edaa0f64fa8117b92278aa6a74ccd35)) [#59357](https://github.com/okou-ai/okou/issues/59357)
+
+
+### Performance Improvements
+
+* **platform:** refresh run estimates and data exports over ably ([#59354](https://github.com/okou-ai/okou/issues/59354)) ([0b0efec](https://github.com/okou-ai/okou/commit/0b0efecbecb2f771e2f27a583cc1bb65fb039646))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.0
+    * @okouai/core bumped to 8.1033.0
+    * @okouai/ui bumped to 1.34.12
+
 ## [0.1357.4](https://github.com/okou-ai/okou/compare/app-v0.1357.3...app-v0.1357.4) (2026-12-24)
 
 
