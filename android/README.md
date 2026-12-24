@@ -1085,7 +1085,7 @@ Build Cache artifacts across `module-tests`, `lint`, `app-jvm-tests`, `instrumen
 hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>.zip`.
 
 `start-gradle-proxy` returns immediately while the daemon downloads the job's
-L1 seed archive (`build`, `lint`, `build-test`, `instrumentation`,
+L1 seed archive (`module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke`, or `play-bundle`; `capture` reads `instrumentation.zip`
 read-only) in the background during Git history fetch and SDK setup. After
 validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`

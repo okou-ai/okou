@@ -47,9 +47,9 @@ GRADLE_SEED_PREFIX = "android-gradle-dependencies/gradle-cache-seed-v1"
 MAVEN_PREFIX = "android-gradle-dependencies/maven-central-v1"
 GRADLE_SEED_WRITER_JOBS = frozenset(
     {
-        "build-test",
+        "app-jvm-tests",
         "instrumentation",
-        "build",
+        "module-tests",
         "lint",
         "release-smoke",
         "play-bundle",
@@ -57,7 +57,7 @@ GRADLE_SEED_WRITER_JOBS = frozenset(
 )
 GRADLE_SEED_SHARDED_JOBS = frozenset(
     {
-        "build-test",
+        "app-jvm-tests",
         "instrumentation",
     }
 )

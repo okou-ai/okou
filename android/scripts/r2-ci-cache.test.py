@@ -1554,14 +1554,14 @@ class R2CiCacheTest(unittest.TestCase):
                     os.environ[key] = val
 
         try:
-            for job in ("build-test", "instrumentation", "build", "lint", "release-smoke", "play-bundle"):
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke", "play-bundle"):
                 with_env({"GITHUB_JOB": job})
                 self.assertEqual(MOD.resolve_gradle_seed_family(), job)
 
             with_env({"GITHUB_JOB": "capture"})
             self.assertEqual(MOD.resolve_gradle_seed_family(), "instrumentation")
 
-            for unknown in (None, "", "detect", "release-avd", "ci-gate-android"):
+            for unknown in (None, "", "detect", "build", "build-test", "release-avd", "ci-gate-android"):
                 with_env({"GITHUB_JOB": unknown})
                 self.assertIsNone(MOD.resolve_gradle_seed_family())
 
@@ -1571,14 +1571,14 @@ class R2CiCacheTest(unittest.TestCase):
                 "GITHUB_REPOSITORY": "okou-ai/okou",
                 "GITHUB_WORKFLOW_REF": "okou-ai/okou/.github/workflows/android.yml@refs/heads/main",
             }
-            for job in ("build-test", "instrumentation"):
+            for job in ("app-jvm-tests", "instrumentation"):
                 with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": "0"})
                 self.assertTrue(MOD.is_gradle_seed_writer(), job)
                 for bad_shard in (None, "", "1", "5", "invalid"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
                     self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
 
-            for job in ("build", "lint", "release-smoke", "play-bundle"):
+            for job in ("module-tests", "lint", "release-smoke", "play-bundle"):
                 for shard in (None, "", "0"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
                     self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))
@@ -1586,27 +1586,27 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertFalse(MOD.is_gradle_seed_writer(), job)
 
             for label, override in (
-                ("pr-event", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_JOB": "build"}),
-                ("merge-group", {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_JOB": "build"}),
-                ("dispatch", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_JOB": "build"}),
-                ("other-ref", {"GITHUB_REF": "refs/heads/feature", "GITHUB_JOB": "build"}),
+                ("pr-event", {"GITHUB_EVENT_NAME": "pull_request", "GITHUB_JOB": "module-tests"}),
+                ("merge-group", {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_JOB": "module-tests"}),
+                ("dispatch", {"GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_JOB": "module-tests"}),
+                ("other-ref", {"GITHUB_REF": "refs/heads/feature", "GITHUB_JOB": "module-tests"}),
                 ("capture-job", {"GITHUB_JOB": "capture"}),
                 (
                     "capture-workflow",
                     {
-                        "GITHUB_JOB": "build",
+                        "GITHUB_JOB": "module-tests",
                         "GITHUB_WORKFLOW_REF": "okou-ai/okou/.github/workflows/android-capture.yml@refs/heads/main",
                     },
                 ),
                 (
                     "other-repo-workflow",
                     {
-                        "GITHUB_JOB": "build",
+                        "GITHUB_JOB": "module-tests",
                         "GITHUB_WORKFLOW_REF": "fork/okou/.github/workflows/android.yml@refs/heads/main",
                     },
                 ),
-                ("missing-workflow-ref", {"GITHUB_JOB": "build", "GITHUB_WORKFLOW_REF": None}),
-                ("missing-repo", {"GITHUB_JOB": "build", "GITHUB_REPOSITORY": None}),
+                ("missing-workflow-ref", {"GITHUB_JOB": "module-tests", "GITHUB_WORKFLOW_REF": None}),
+                ("missing-repo", {"GITHUB_JOB": "module-tests", "GITHUB_REPOSITORY": None}),
             ):
                 with_env(base_main | override)
                 self.assertFalse(MOD.is_gradle_seed_writer(), label)
@@ -1626,7 +1626,7 @@ class R2CiCacheTest(unittest.TestCase):
         p1 = b"seeded-payload-1-" * 200
         p2 = b"seeded-payload-2-" * 150
         p3 = b"l2-only-payload-3-" * 100
-        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/build-test.zip"
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/app-jvm-tests.zip"
         # Include non-empty local extra bytes to verify Local File Header offset math.
         self.mock_r2.objects[seed_path] = self._build_seed_zip(
             [(k1, p1), (k2, p2)], local_extra=b"\xef\xbe\x04\x00test"
@@ -1643,7 +1643,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.release[seed_path] = release
 
         try:
-            with self.proxy(self.client, token, seed_family="build-test", seed_writer=False) as (proxy, port, _):
+            with self.proxy(self.client, token, seed_family="app-jvm-tests", seed_writer=False) as (proxy, port, _):
                 self.assertTrue(entered.wait(timeout=5))
                 self.assertEqual(proxy.snapshot_stats()["seed_state"], "loading")
 
@@ -1790,7 +1790,7 @@ class R2CiCacheTest(unittest.TestCase):
 
     def test_gradle_seed_drift_age_size_caps_and_main_writer_refresh(self) -> None:
         token = "f" * 32
-        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/build.zip"
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/module-tests.zip"
         now = datetime(2026, 12, 24, 12, 0, tzinfo=timezone.utc)
         fresh_lm = format_datetime(now - timedelta(days=1), usegmt=True)
         stale_lm = format_datetime(now - timedelta(days=7, minutes=1), usegmt=True)
@@ -1828,7 +1828,7 @@ class R2CiCacheTest(unittest.TestCase):
             with self.proxy(
                 c1,
                 token,
-                seed_family="build",
+                seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
                 seed_max_archive_bytes=950,
@@ -1867,7 +1867,7 @@ class R2CiCacheTest(unittest.TestCase):
             with self.proxy(
                 c2,
                 token,
-                seed_family="build",
+                seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
                 seed_max_archive_bytes=4096,
@@ -1897,7 +1897,7 @@ class R2CiCacheTest(unittest.TestCase):
             with self.proxy(
                 c3,
                 token,
-                seed_family="build",
+                seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
                 seed_max_archive_bytes=4096,
@@ -1932,7 +1932,7 @@ class R2CiCacheTest(unittest.TestCase):
                     with self.proxy(
                         c_age,
                         token,
-                        seed_family="build",
+                        seed_family="module-tests",
                         seed_writer=True,
                         seed_max_entry_bytes=100,
                         seed_max_archive_bytes=4096,
@@ -1954,7 +1954,7 @@ class R2CiCacheTest(unittest.TestCase):
             with self.proxy(
                 c_heal,
                 token,
-                seed_family="build",
+                seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
                 seed_max_archive_bytes=4096,
@@ -1992,7 +1992,7 @@ class R2CiCacheTest(unittest.TestCase):
                     with self.proxy(
                         cg,
                         token,
-                        seed_family="build",
+                        seed_family="module-tests",
                         seed_writer=writer,
                         seed_max_entry_bytes=100,
                         seed_max_archive_bytes=4096,
@@ -2019,7 +2019,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.path_status_overrides[("GET", seed_path)] = 503
         c_inflight = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
-            with self.proxy(c_inflight, token, seed_family="build", seed_writer=True) as (proxy, port, _):
+            with self.proxy(c_inflight, token, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
                 self.assertTrue(entered.wait(timeout=5))
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
@@ -2044,7 +2044,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.put_release[seed_path] = put_release
         c_conc = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
-            with self.proxy(c_conc, token, seed_family="build", seed_writer=True) as (proxy, port, _):
+            with self.proxy(c_conc, token, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
                 self._wait_seed_loader(proxy)
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
@@ -2097,7 +2097,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.objects.pop(seed_path, None)
         c_open = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
-            with self.proxy(c_open, token, seed_family="build", seed_writer=True) as (proxy, port, _):
+            with self.proxy(c_open, token, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
                 self._wait_seed_loader(proxy)
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
