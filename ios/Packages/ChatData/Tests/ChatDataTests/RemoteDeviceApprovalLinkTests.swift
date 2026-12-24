@@ -58,6 +58,34 @@ import Testing
   #expect(try choices() == [.oneHour, .twentyFourHours, .sevenDays, .always, .denied])
 }
 
+@Test func singleApprovalRequiresEveryUnexpiredGrantInItsOwnScope() throws {
+  let web = try #require(URL(string: "https://app.invalid"))
+  let thread = UUID()
+  let device = UUID()
+  func action(_ service: String) throws -> ChatRemoteDeviceApprovalAction {
+    let link =
+      "/chats/\(thread)?remoteConnectionApproval=\(device)&remoteService=\(service)&reason=Build&actionId=\(UUID())"
+    return try #require(
+      ChatRemoteDeviceApprovalAction.parse(link, webURL: web, threadID: thread.uuidString))
+  }
+  let control = try action("control")
+  let network = try action("network")
+  let json = """
+    {"id":"\(device)","displayName":"Build Mac","connections":[],"accessDurations":["1h"],
+     "services":[{"service":"exec","action":"allow","expiresAt":null},
+       {"service":"fs","action":"ask","expiresAt":null},
+       {"service":"forward","action":"allow","expiresAt":"2020-01-01T00:00:00Z"}]}
+    """
+  let decoder = JSONDecoder()
+  decoder.dateDecodingStrategy = .iso8601
+  let mac = try decoder.decode(ChatRemoteDevice.self, from: Data(json.utf8))
+  let expiration = Date(timeIntervalSince1970: 1_577_836_800)
+  #expect(mac.hasAccess(for: network, at: expiration.addingTimeInterval(-1)))
+  #expect(!mac.hasAccess(for: network, at: expiration))
+  #expect(network.choices(in: [mac]) == [.oneHour])
+  #expect(control.choices(in: [mac]) == [.oneHour])
+}
+
 @Test func batchApprovalMatchesOnlyItsOriginThreadAndServices() throws {
   let web = try #require(URL(string: "https://app.okou.ai"))
   let thread = UUID().uuidString
