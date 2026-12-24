@@ -26,6 +26,16 @@ struct ApprovalRequestBody {
     message: Option<String>,
 }
 
+fn refresh_hooks_health(hub: &Hub) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Ok(home) = crate::config::home_dir() {
+        let fresh = super::hooks::inspect_hooks(&home);
+        hub.set_hooks_health(fresh);
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let _ = hub;
+}
+
 pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
@@ -34,6 +44,7 @@ pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
 
     match (&method, path.as_str()) {
         (&Method::GET, "/v1/local-agent/summary") => {
+            refresh_hooks_health(&ctx.local_agent);
             serve_stream_or_json(ctx.local_agent.clone(), stream, move |hub| {
                 serde_json::to_value(hub.summary_snapshot()).unwrap_or(Value::Null)
             })
@@ -47,17 +58,14 @@ pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
                     "Missing path query parameter",
                 );
             };
+            refresh_hooks_health(&ctx.local_agent);
             serve_stream_or_json(ctx.local_agent.clone(), stream, move |hub| {
                 serde_json::to_value(hub.sessions_snapshot(&target)).unwrap_or(Value::Null)
             })
             .await
         }
         (&Method::GET, "/v1/local-agent/hooks") => {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            if let Ok(home) = crate::config::home_dir() {
-                let fresh = super::hooks::inspect_hooks(&home);
-                ctx.local_agent.set_hooks_health(fresh);
-            }
+            refresh_hooks_health(&ctx.local_agent);
             http::json_response(
                 StatusCode::OK,
                 &serde_json::to_value(ctx.local_agent.hooks_health()).unwrap_or(Value::Null),

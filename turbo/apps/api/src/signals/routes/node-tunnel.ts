@@ -216,7 +216,7 @@ const serviceForScope = Object.freeze({
   "svc:chrome-profiles": null,
   "svc:exec": "exec",
   "svc:fs": "fs",
-  "svc:local-agent": "fs",
+  "svc:local-agent": "exec",
   "svc:meta": "fs",
   "svc:resources": "resources",
   tcp: "forward",

@@ -303,6 +303,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     }
 
     // stdin closed: Desktop quit or crashed.
+    ctx.local_agent.drain_all_approvals();
     chrome.stop(&ctx);
     ctx.send_goaway("shutdown");
     tokio::time::sleep(SHUTDOWN_DRAIN).await;

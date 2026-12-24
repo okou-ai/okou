@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,6 +20,7 @@ const RESOLVED_HISTORY_MAX: usize = 128;
 const TRANSCRIPT_RETRY_ATTEMPTS: usize = 5;
 const TRANSCRIPT_RETRY_DELAY_MS: u64 = 50;
 const MAX_ACTIVITY_CHARS: usize = 240;
+const MAX_TRANSCRIPT_TAIL_BYTES: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResolveError {
@@ -514,7 +515,8 @@ fn apply_event(
             } else {
                 let (_, cmd) = extract_tool_and_command(env.harness, payload);
                 let label = if cmd.is_empty() {
-                    format!("subagent-{}", &conv_id[..conv_id.len().min(6)])
+                    let short: String = conv_id.chars().take(6).collect();
+                    format!("subagent-{short}")
                 } else {
                     cmd
                 };
@@ -551,6 +553,7 @@ fn apply_event(
     };
 
     if env.event == "SessionEnd" {
+        clear_session_approvals(inner, &key, observed_at_ms);
         inner.sessions.remove(&key);
         return (key, None);
     }
@@ -560,28 +563,7 @@ fn apply_event(
         env.event.as_str(),
         "PostToolBatch" | "PostToolUse" | "PostToolUseFailure" | "Stop" | "Interrupt"
     ) {
-        let stale_ids: Vec<String> = inner
-            .approvals
-            .iter()
-            .filter(|a| a.session_key == key)
-            .map(|a| a.snapshot.id.clone())
-            .collect();
-        for id in stale_ids {
-            if let Some(pos) = inner.approvals.iter().position(|a| a.snapshot.id == id) {
-                let mut rec = inner.approvals.remove(pos);
-                if let Some(tx) = rec.responder.take() {
-                    let _ = tx.send(ApprovalDecision::pass());
-                }
-                record_resolution(
-                    inner,
-                    rec.snapshot.id,
-                    rec.snapshot.harness,
-                    &rec.cwd,
-                    ResolutionOutcome::Terminal,
-                    observed_at_ms,
-                );
-            }
-        }
+        clear_session_approvals(inner, &key, observed_at_ms);
     }
 
     let record = inner
@@ -711,6 +693,31 @@ fn apply_event(
     (key, None)
 }
 
+fn clear_session_approvals(inner: &mut Inner, session_key: &str, observed_at_ms: u64) {
+    let stale_ids: Vec<String> = inner
+        .approvals
+        .iter()
+        .filter(|a| a.session_key == session_key)
+        .map(|a| a.snapshot.id.clone())
+        .collect();
+    for id in stale_ids {
+        if let Some(pos) = inner.approvals.iter().position(|a| a.snapshot.id == id) {
+            let mut rec = inner.approvals.remove(pos);
+            if let Some(tx) = rec.responder.take() {
+                let _ = tx.send(ApprovalDecision::pass());
+            }
+            record_resolution(
+                inner,
+                rec.snapshot.id,
+                rec.snapshot.harness,
+                &rec.cwd,
+                ResolutionOutcome::Terminal,
+                observed_at_ms,
+            );
+        }
+    }
+}
+
 fn str_field<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     value.get(key).and_then(Value::as_str)
 }
@@ -810,8 +817,18 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
 }
 
 fn read_last_assistant_summary(path: &str) -> Option<String> {
-    let file = File::open(Path::new(path)).ok()?;
-    let reader = BufReader::new(file);
+    let mut file = File::open(Path::new(path)).ok()?;
+    let len = file.metadata().ok().map_or(0, |m| m.len());
+    let seeked = len > MAX_TRANSCRIPT_TAIL_BYTES;
+    if seeked {
+        let _ = file.seek(SeekFrom::Start(len - MAX_TRANSCRIPT_TAIL_BYTES));
+    }
+    let mut reader = BufReader::new(file);
+    if seeked {
+        // Discard the partial first line after seeking into the tail window.
+        let mut discard = String::new();
+        let _ = reader.read_line(&mut discard);
+    }
     let mut last_text: Option<String> = None;
     for line in reader.lines().map_while(Result::ok) {
         let Ok(val) = serde_json::from_str::<Value>(&line) else {
@@ -1021,6 +1038,60 @@ mod tests {
         assert_eq!(
             snap.last_resolution.as_ref().map(|r| r.outcome),
             Some(ResolutionOutcome::Terminal)
+        );
+    }
+
+    #[tokio::test]
+    async fn session_end_releases_pending_approvals_and_handles_non_ascii_subagent_id() {
+        let hub = Hub::with_liveness_probe(|_| true);
+        let (_id, rx) = hub.register_approval(&env(
+            Harness::Claude,
+            "PermissionRequest",
+            json!({
+                "session_id": "c-end",
+                "cwd": "/tmp/proj",
+                "tool_name": "Bash",
+                "tool_input": { "command": "echo hi" }
+            }),
+        ));
+        hub.ingest_status(&env(
+            Harness::Claude,
+            "SessionEnd",
+            json!({
+                "session_id": "c-end",
+                "cwd": "/tmp/proj"
+            }),
+        ));
+        assert_eq!(rx.await.unwrap().decision, "pass");
+        let snap = hub.sessions_snapshot("/tmp/proj");
+        assert!(snap.approvals.is_empty());
+        assert!(snap.sessions.is_empty());
+
+        // Non-ASCII Antigravity subagent conversationId must not panic on UTF-8 slicing.
+        hub.ingest_status(&env(
+            Harness::Antigravity,
+            "PreInvocation",
+            json!({
+                "conversationId": "root-1",
+                "rootConversationId": "root-1",
+                "cwd": "/tmp/proj"
+            }),
+        ));
+        hub.ingest_status(&env(
+            Harness::Antigravity,
+            "PreToolUse",
+            json!({
+                "conversationId": "中文会话标识很长",
+                "rootConversationId": "root-1",
+                "cwd": "/tmp/proj"
+            }),
+        ));
+        let agy_snap = hub.sessions_snapshot("/tmp/proj");
+        assert_eq!(agy_snap.sessions.len(), 1);
+        assert_eq!(agy_snap.sessions[0].subagents.len(), 1);
+        assert_eq!(
+            agy_snap.sessions[0].subagents[0].name,
+            "subagent-中文会话标识"
         );
     }
 }

@@ -1812,3 +1812,34 @@ test("preserves deny reason draft and shows an error alert when an approval requ
     },
   ]);
 });
+
+test("renders failure state instead of hanging when Git status payload fails schema validation", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("BrokenRepo"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/broken",
+  };
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path }) {
+      if (path === "/v1/fs/git/status") {
+        return { status: 200, body: { unexpected: true } };
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+  });
+
+  await projectEditor(context, [local], {
+    path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
+  });
+
+  await expect(
+    screen.findByText("Could not read changes"),
+  ).resolves.toBeInTheDocument();
+  await expect(findFastControl("radio", /Changes/)).resolves.toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+});

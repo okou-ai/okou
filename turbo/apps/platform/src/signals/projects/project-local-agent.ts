@@ -3,7 +3,7 @@ import {
   NodeTunnelError,
   type NodeTunnelSession,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state, type Command, type State } from "ccstate";
+import { command, computed, state, type Computed, type State } from "ccstate";
 import {
   array,
   boolean,
@@ -20,6 +20,11 @@ import {
   postNodeLocalAgentJson,
 } from "../node-tunnel-transport.ts";
 import { onDomEventFn, resetSignal, setLoop } from "../utils.ts";
+
+export interface PanelTunnel {
+  readonly session: NodeTunnelSession;
+  readonly ensureFresh: () => Promise<void>;
+}
 
 const harnessSchema = zEnum(["claude", "codex", "antigravity"]);
 export type Harness = Infer<typeof harnessSchema>;
@@ -272,8 +277,9 @@ async function* readSseFrames(
   }
 }
 
-function isHostUnsupported(error: ControlRefused): boolean {
+export function isHostUnsupported(error: unknown): boolean {
   return (
+    error instanceof ControlRefused &&
     error.response.status === 409 &&
     error.response.body.error.code === "HOST_UNSUPPORTED"
   );
@@ -284,8 +290,8 @@ function isHostUnsupported(error: ControlRefused): boolean {
 // prompt instead of a retry loop until the node minimum version floor requires
 // node.local-agent.v1. Follow-up: agency-deployment-compatibility-cleanup.
 function isUnsupportedServiceError(error: unknown): boolean {
-  if (error instanceof ControlRefused) {
-    return isHostUnsupported(error);
+  if (isHostUnsupported(error)) {
+    return true;
   }
   if (error instanceof NodeTunnelError) {
     return (
@@ -333,14 +339,14 @@ async function openLocalAgentSse(
 }
 
 // ---------------------------------------------------------------------------
-// Sidebar summary SSE streams (one stream per unique visible connectionId)
+// Sidebar summary SSE streams (one stream per unique visible connectionId,
+// mirroring node-resources.ts: stops only on HOST_UNSUPPORTED / 404, pauses on hidden)
 // ---------------------------------------------------------------------------
 
 const summaryByConnection$ = state<
   ReadonlyMap<string, LocalAgentSummarySnapshot>
 >(new Map());
 const unsupportedSummaryConnections$ = state<ReadonlySet<string>>(new Set());
-const inactiveSummaryConnections$ = state<ReadonlySet<string>>(new Set());
 const summaryConnectionIds$ = state<readonly string[]>([]);
 const activeSummaryKey$ = state("");
 const resetSummaryStreams$ = resetSignal();
@@ -357,23 +363,6 @@ const markSummaryUnsupported$ = command(
   },
 );
 
-const markSummaryInactive$ = command(({ get, set }, connectionId: string) => {
-  const next = new Set(get(inactiveSummaryConnections$));
-  next.add(connectionId);
-  set(inactiveSummaryConnections$, next);
-});
-
-const reactivateSummary$ = command(({ get, set }, connectionId: string) => {
-  const inactive = get(inactiveSummaryConnections$);
-  if (!inactive.has(connectionId)) {
-    return;
-  }
-  const next = new Set(inactive);
-  next.delete(connectionId);
-  set(inactiveSummaryConnections$, next);
-  set(activeSummaryKey$, "");
-});
-
 const applySummarySnapshot$ = command(
   ({ get, set }, connectionId: string, snapshot: LocalAgentSummarySnapshot) => {
     const current = get(summaryByConnection$);
@@ -388,9 +377,9 @@ const applySummarySnapshot$ = command(
 
 async function consumeSummaryFrames(
   body: ReadableStream<Uint8Array>,
-  onSnapshot: (snapshot: LocalAgentSummarySnapshot) => boolean,
+  onSnapshot: (snapshot: LocalAgentSummarySnapshot) => void,
   signal: AbortSignal,
-): Promise<"ended" | "inactive" | "error"> {
+): Promise<"ended" | "error"> {
   const reader = readSseFrames(body)[Symbol.asyncIterator]();
   for (;;) {
     const [step] = await Promise.allSettled([reader.next()]);
@@ -402,9 +391,7 @@ async function consumeSummaryFrames(
       return "ended";
     }
     const snapshot = summarySnapshotSchema.parse(step.value.value);
-    if (!onSnapshot(snapshot)) {
-      return "inactive";
-    }
+    onSnapshot(snapshot);
   }
 }
 
@@ -419,10 +406,7 @@ const readSummaryConnection$ = command(
     ]);
     signal.throwIfAborted();
     if (acquired.status === "rejected") {
-      if (
-        acquired.reason instanceof ControlRefused &&
-        isHostUnsupported(acquired.reason)
-      ) {
+      if (isHostUnsupported(acquired.reason)) {
         set(markSummaryUnsupported$, connectionId);
         return true;
       }
@@ -430,7 +414,7 @@ const readSummaryConnection$ = command(
     }
     const { session, release } = acquired.value;
     const outcome = await (async (): Promise<
-      "ended" | "unsupported" | "inactive" | "error"
+      "ended" | "unsupported" | "error"
     > => {
       const opened = await openLocalAgentSse(
         session,
@@ -444,7 +428,6 @@ const readSummaryConnection$ = command(
         opened.body,
         (snapshot) => {
           set(applySummarySnapshot$, connectionId, snapshot);
-          return hasAnyReadyHook(snapshot.hooks);
         },
         signal,
       );
@@ -452,10 +435,6 @@ const readSummaryConnection$ = command(
     signal.throwIfAborted();
     if (outcome === "unsupported") {
       set(markSummaryUnsupported$, connectionId);
-      return true;
-    }
-    if (outcome === "inactive") {
-      set(markSummaryInactive$, connectionId);
       return true;
     }
     return false;
@@ -469,9 +448,8 @@ const syncSummaryLoops$ = command(({ get, set }, parent: AbortSignal) => {
     return;
   }
   const unsupported = get(unsupportedSummaryConnections$);
-  const inactive = get(inactiveSummaryConnections$);
   const ids = get(summaryConnectionIds$).filter((id) => {
-    return !unsupported.has(id) && !inactive.has(id);
+    return !unsupported.has(id);
   });
   const key = JSON.stringify(ids);
   if (key === get(activeSummaryKey$)) {
@@ -494,7 +472,6 @@ export const bindLocalAgentWorkspace$ = command(
   ({ set }, signal: AbortSignal) => {
     set(summaryByConnection$, new Map());
     set(unsupportedSummaryConnections$, new Set());
-    set(inactiveSummaryConnections$, new Set());
     set(summaryConnectionIds$, []);
     set(activeSummaryKey$, "");
     document.addEventListener(
@@ -511,7 +488,6 @@ export const bindLocalAgentWorkspace$ = command(
         set(activeSummaryKey$, "");
         set(summaryByConnection$, new Map());
         set(unsupportedSummaryConnections$, new Set());
-        set(inactiveSummaryConnections$, new Set());
       },
       { once: true },
     );
@@ -530,6 +506,8 @@ export const syncLocalAgentSummaryConnections$ = command(
 
 // ---------------------------------------------------------------------------
 // Panel-scoped /v1/local-agent/sessions SSE stream & approval actions
+// (constructed inside createLocalPanelSignals via computed, sharing the panel's
+// single dedicated Control lease)
 // ---------------------------------------------------------------------------
 
 async function consumePanelFrames(
@@ -553,24 +531,25 @@ async function consumePanelFrames(
 }
 
 function createApprovalCommands(
-  getSession: (owner: AbortSignal) => Promise<NodeTunnelSession | null>,
+  tunnel$: Computed<PanelTunnel | null>,
   expandedApprovalIdState$: State<string | null>,
   denyDraftState$: State<DenyDraft | null>,
 ) {
   const submitDecision$ = command(
     async (
-      { set },
+      { get, set },
       approvalId: string,
       body: { readonly decision: "allow" | "deny"; readonly message?: string },
       signal: AbortSignal,
     ) => {
-      const session = await getSession(signal);
-      signal.throwIfAborted();
-      if (!session) {
+      const tunnel = get(tunnel$);
+      if (!tunnel) {
         throw new Error("Local computer is offline");
       }
+      await tunnel.ensureFresh();
+      signal.throwIfAborted();
       const response = await postNodeLocalAgentJson(
-        session,
+        tunnel.session,
         `/v1/local-agent/approvals/${encodeURIComponent(approvalId)}`,
         body,
         signal,
@@ -641,16 +620,65 @@ function createApprovalCommands(
   };
 }
 
+function createPanelReads(
+  panelState$: State<LocalAgentPanelState>,
+  headApprovalState$: State<PendingApproval | null>,
+  firstAgentHasSessionsState$: State<boolean | null>,
+  expandedApprovalIdState$: State<string | null>,
+  denyDraftState$: State<DenyDraft | null>,
+) {
+  return {
+    kind$: computed((get) => {
+      return get(panelState$).kind;
+    }),
+    sessions$: computed((get): readonly LocalAgentSession[] => {
+      const current = get(panelState$);
+      return current.kind === "ready" ? current.snapshot.sessions : [];
+    }),
+    sessionCount$: computed((get) => {
+      const current = get(panelState$);
+      return current.kind === "ready" ? current.snapshot.sessions.length : 0;
+    }),
+    hooks$: computed((get): HooksHealth | null => {
+      const current = get(panelState$);
+      return current.kind === "ready" ? current.snapshot.hooks : null;
+    }),
+    headApproval$: computed((get) => {
+      return get(headApprovalState$);
+    }),
+    extraApprovalCount$: computed((get) => {
+      const current = get(panelState$);
+      return current.kind === "ready"
+        ? Math.max(0, current.snapshot.approvals.length - 1)
+        : 0;
+    }),
+    firstAgentHasSessions$: computed((get) => {
+      return get(firstAgentHasSessionsState$);
+    }),
+    expandedApprovalId$: computed((get) => {
+      return get(expandedApprovalIdState$);
+    }),
+    denyDraft$: computed((get) => {
+      return get(denyDraftState$);
+    }),
+  };
+}
+
 export function createLocalAgentPanel(
-  connectionId: string,
   path: string,
-  getSession: (owner: AbortSignal) => Promise<NodeTunnelSession | null>,
-  recordAgent$: Command<void, [boolean]>,
+  tunnel$: Computed<PanelTunnel | null>,
 ) {
   const panelState$ = state<LocalAgentPanelState>({ kind: "connecting" });
   const headApprovalState$ = state<PendingApproval | null>(null);
+  const firstAgentHasSessionsState$ = state<boolean | null>(null);
   const expandedApprovalIdState$ = state<string | null>(null);
   const denyDraftState$ = state<DenyDraft | null>(null);
+
+  const recordFirstAgent$ = command(({ get, set }, hasSessions: boolean) => {
+    if (get(firstAgentHasSessionsState$) === null) {
+      set(firstAgentHasSessionsState$, hasSessions);
+    }
+  });
 
   const applySnapshot$ = command(
     ({ get, set }, snapshot: LocalAgentSessionsSnapshot) => {
@@ -659,7 +687,7 @@ export function createLocalAgentPanel(
       if (!samePendingApproval(get(headApprovalState$), nextHead)) {
         set(headApprovalState$, nextHead);
       }
-      set(recordAgent$, snapshot.sessions.length > 0);
+      set(recordFirstAgent$, snapshot.sessions.length > 0);
     },
   );
 
@@ -667,21 +695,25 @@ export function createLocalAgentPanel(
     ({ set }, kind: "offline" | "unsupported") => {
       set(panelState$, { kind });
       set(headApprovalState$, null);
-      set(recordAgent$, false);
+      set(recordFirstAgent$, false);
     },
   );
 
-  const readOnce$ = command(
-    async ({ set }, signal: AbortSignal): Promise<boolean> => {
-      const session = await getSession(signal);
+  const readOnTunnelOnce$ = command(
+    async (
+      { set },
+      tunnel: PanelTunnel,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
+      const [fresh] = await Promise.allSettled([tunnel.ensureFresh()]);
       signal.throwIfAborted();
-      if (!session) {
+      if (fresh.status === "rejected") {
         set(setUnavailable$, "offline");
         return false;
       }
       const query = new URLSearchParams({ path });
       const opened = await openLocalAgentSse(
-        session,
+        tunnel.session,
         `/v1/local-agent/sessions?${query.toString()}`,
         signal,
       );
@@ -709,56 +741,42 @@ export function createLocalAgentPanel(
     },
   );
 
-  const start$ = command(({ set }, signal: AbortSignal) => {
-    set(reactivateSummary$, connectionId);
-    setLoop(
-      async () => {
-        return await set(readOnce$, signal);
-      },
-      5000,
-      signal,
-    );
-  });
-
-  const actions = createApprovalCommands(
-    getSession,
-    expandedApprovalIdState$,
-    denyDraftState$,
+  const streamOnTunnel$ = command(
+    ({ set }, tunnel: PanelTunnel, signal: AbortSignal) => {
+      setLoop(
+        async () => {
+          return await set(readOnTunnelOnce$, tunnel, signal);
+        },
+        5000,
+        signal,
+      );
+    },
   );
 
+  const markOffline$ = command(({ set }) => {
+    set(setUnavailable$, "offline");
+  });
+
+  const markUnsupported$ = command(({ set }) => {
+    set(setUnavailable$, "unsupported");
+  });
+
   return {
-    kind$: computed((get) => {
-      return get(panelState$).kind;
-    }),
-    sessions$: computed((get): readonly LocalAgentSession[] => {
-      const current = get(panelState$);
-      return current.kind === "ready" ? current.snapshot.sessions : [];
-    }),
-    sessionCount$: computed((get) => {
-      const current = get(panelState$);
-      return current.kind === "ready" ? current.snapshot.sessions.length : 0;
-    }),
-    hooks$: computed((get): HooksHealth | null => {
-      const current = get(panelState$);
-      return current.kind === "ready" ? current.snapshot.hooks : null;
-    }),
-    headApproval$: computed((get) => {
-      return get(headApprovalState$);
-    }),
-    extraApprovalCount$: computed((get) => {
-      const current = get(panelState$);
-      return current.kind === "ready"
-        ? Math.max(0, current.snapshot.approvals.length - 1)
-        : 0;
-    }),
-    expandedApprovalId$: computed((get) => {
-      return get(expandedApprovalIdState$);
-    }),
-    denyDraft$: computed((get) => {
-      return get(denyDraftState$);
-    }),
-    start$,
-    ...actions,
+    ...createPanelReads(
+      panelState$,
+      headApprovalState$,
+      firstAgentHasSessionsState$,
+      expandedApprovalIdState$,
+      denyDraftState$,
+    ),
+    streamOnTunnel$,
+    markOffline$,
+    markUnsupported$,
+    ...createApprovalCommands(
+      tunnel$,
+      expandedApprovalIdState$,
+      denyDraftState$,
+    ),
   };
 }
 

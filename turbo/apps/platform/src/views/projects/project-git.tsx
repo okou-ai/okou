@@ -468,6 +468,24 @@ function ReviewChangesBody({
   return null;
 }
 
+function resolveInitialTab(
+  result: ReturnType<typeof useLastLoadable<LocalPanelTab>>,
+): LocalPanelTab | null {
+  if (result.state === "hasData") {
+    return result.data;
+  }
+  return result.state === "hasError" ? "changes" : null;
+}
+
+function resolveGitStatus(
+  result: ReturnType<typeof useLastLoadable<GitStatus | GitStatusError>>,
+): GitStatus | GitStatusError | null {
+  if (result.state === "hasData") {
+    return result.data;
+  }
+  return result.state === "hasError" ? "failed" : null;
+}
+
 function Review({ project, reader }: { project: Project; reader: Reader }) {
   const { t } = useTranslation();
   const result = useLastLoadable(reader.status$);
@@ -475,13 +493,8 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
   const agentCount = useGet(reader.localAgent.sessionCount$);
   const explicitTab = useGet(explicitLocalTab$);
   const hasSelection = useGet(hasGitSelection$);
-  const initialTab = useGet(reader.initialTab$);
-  const status =
-    result.state === "hasData"
-      ? result.data
-      : result.state === "hasError"
-        ? "failed"
-        : null;
+  const initialTab = resolveInitialTab(useLastLoadable(reader.initialTab$));
+  const status = resolveGitStatus(result);
   const ready = typeof status === "object" ? status : null;
   const activeTab: LocalPanelTab | null =
     explicitTab ?? (hasSelection ? "changes" : initialTab);

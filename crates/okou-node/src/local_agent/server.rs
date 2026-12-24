@@ -47,31 +47,37 @@ pub fn listen(base: &Path, hub: Arc<Hub>) -> io::Result<tokio::task::JoinHandle<
     let listener = UnixListener::bind(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
 
-    if let Ok(home) = home_dir() {
-        drain_spool(&spool_path(&home), &hub);
+    let home = home_dir().ok();
+    if let Some(ref home_path) = home {
+        drain_spool(&spool_path(home_path), &hub);
     }
 
-    let gc_hub = hub.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(15));
-        loop {
-            interval.tick().await;
-            gc_hub.gc(now_ms());
-        }
-    });
-
     Ok(tokio::spawn(async move {
+        let mut gc_interval = tokio::time::interval(Duration::from_secs(15));
+        gc_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Consume the immediate first tick so GC and hook re-inspection run after 15s.
+        gc_interval.tick().await;
         loop {
-            match listener.accept().await {
-                Ok((stream, _)) => {
-                    let hub = hub.clone();
-                    tokio::spawn(async move {
-                        let _ = handle_client(stream, hub).await;
-                    });
+            tokio::select! {
+                _ = gc_interval.tick() => {
+                    hub.gc(now_ms());
+                    if let Some(ref home_path) = home {
+                        hub.set_hooks_health(super::hooks::inspect_hooks(home_path));
+                    }
                 }
-                Err(err) => {
-                    tracing::warn!(%err, "local-agent socket accept failed");
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                accepted = listener.accept() => {
+                    match accepted {
+                        Ok((stream, _)) => {
+                            let hub = hub.clone();
+                            tokio::spawn(async move {
+                                let _ = handle_client(stream, hub).await;
+                            });
+                        }
+                        Err(err) => {
+                            tracing::warn!(%err, "local-agent socket accept failed");
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                        }
+                    }
                 }
             }
         }
@@ -325,8 +331,9 @@ pub(crate) fn read_complete_json_from_reader<R: Read>(mut reader: R) -> String {
         let Some(slice) = chunk.get(..n) else {
             break;
         };
+        let base = buf.len();
         buf.extend_from_slice(slice);
-        for &b in slice {
+        for (offset, &b) in slice.iter().enumerate() {
             if in_string {
                 if escaped {
                     escaped = false;
@@ -346,6 +353,7 @@ pub(crate) fn read_complete_json_from_reader<R: Read>(mut reader: R) -> String {
                 b'}' | b']' => {
                     depth = depth.saturating_sub(1);
                     if started && depth == 0 {
+                        buf.truncate(base + offset + 1);
                         return String::from_utf8_lossy(&buf).into_owned();
                     }
                 }
@@ -371,9 +379,8 @@ mod tests {
     fn stops_reading_immediately_after_complete_json_object() {
         let input = br#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}trailing-unclosed-pipe"#;
         let out = read_complete_json_from_reader(Cursor::new(input));
-        assert!(out.starts_with(r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#));
-        let parsed: Value = serde_json::from_str(&out[..out.find("trailing").unwrap_or(out.len())])
-            .expect("valid json");
+        assert_eq!(out, r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#);
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
         assert_eq!(parsed["hookEventName"], "PreToolUse");
     }
 }

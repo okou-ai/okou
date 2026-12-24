@@ -225,7 +225,7 @@ fn inspect_claude(home: &Path, exe: &str) -> HookInstallStatus {
 
 pub fn install_claude(home: &Path, exe: &str) -> io::Result<()> {
     let path = claude_settings_path(home);
-    let mut root = read_json_object(&path).unwrap_or_default();
+    let mut root = read_json_object_or_empty_if_missing(&path)?;
     let hooks = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()))
@@ -318,7 +318,7 @@ fn inspect_codex(home: &Path, exe: &str) -> HookInstallStatus {
 
 pub fn install_codex(home: &Path, exe: &str) -> io::Result<()> {
     let path = codex_hooks_path(home);
-    let mut root = read_json_object(&path).unwrap_or_default();
+    let mut root = read_json_object_or_empty_if_missing(&path)?;
     let hooks = root
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()))
@@ -504,7 +504,7 @@ fn inspect_antigravity(home: &Path, exe: &str) -> HookInstallStatus {
 
 pub fn install_antigravity(home: &Path, exe: &str) -> io::Result<()> {
     let path = agy_hooks_path(home);
-    let mut root = read_json_object(&path).unwrap_or_default();
+    let mut root = read_json_object_or_empty_if_missing(&path)?;
     let mut bundle = Map::new();
     bundle.insert("enabled".into(), Value::Bool(true));
     for &event in ANTIGRAVITY_EVENTS {
@@ -521,7 +521,7 @@ pub fn install_antigravity(home: &Path, exe: &str) -> io::Result<()> {
 
     // Only attach statusLine when unset or already owned by Okou.
     let settings_path = agy_settings_path(home);
-    let mut settings = read_json_object(&settings_path).unwrap_or_default();
+    let mut settings = read_json_object_or_empty_if_missing(&settings_path)?;
     let existing_cmd = settings
         .get("statusLine")
         .and_then(|s| s.get("command"))
@@ -597,8 +597,9 @@ fn entry_has_okou_hook(entry: &Value) -> bool {
 
 fn read_json_object(path: &Path) -> io::Result<Map<String, Value>> {
     let raw = fs::read_to_string(path)?;
+    let trimmed = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
     let val: Value =
-        serde_json::from_str(&raw).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        serde_json::from_str(trimmed).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     match val {
         Value::Object(map) => Ok(map),
         _ => Err(io::Error::new(
@@ -608,14 +609,49 @@ fn read_json_object(path: &Path) -> io::Result<Map<String, Value>> {
     }
 }
 
+/// Only confirmed file absence permits initializing an empty config; unparseable
+/// or unreadable user settings must fail fast instead of being overwritten.
+fn read_json_object_or_empty_if_missing(path: &Path) -> io::Result<Map<String, Value>> {
+    match read_json_object(path) {
+        Ok(map) => Ok(map),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
+        Err(err) => Err(err),
+    }
+}
+
 fn write_json_atomic(path: &Path, value: &Value) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_added_extension("okou.tmp");
     let body = serde_json::to_string_pretty(value).map_err(|e| io::Error::other(e.to_string()))?;
-    fs::write(&tmp, format!("{body}\n"))?;
-    fs::rename(&tmp, path)
+    let serialized = format!("{body}\n");
+    if let Ok(existing) = fs::read_to_string(path)
+        && existing == serialized
+    {
+        return Ok(());
+    }
+    let existing_perms = fs::metadata(path).ok().map(|m| m.permissions());
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("hooks.json");
+    let tmp = path.with_file_name(format!(
+        ".{file_name}.okou.{}.{}.tmp",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    if let Err(err) = fs::write(&tmp, &serialized) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    if let Some(perms) = existing_perms {
+        let _ = fs::set_permissions(&tmp, perms);
+    }
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -663,5 +699,19 @@ mod tests {
         assert_eq!(inspect_claude(home, exe), HookInstallStatus::Missing);
         assert_eq!(inspect_codex(home, exe), HookInstallStatus::Missing);
         assert_eq!(inspect_antigravity(home, exe), HookInstallStatus::Missing);
+    }
+
+    #[test]
+    fn install_fails_fast_without_overwriting_unparseable_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let claude_path = claude_settings_path(home);
+        fs::create_dir_all(claude_path.parent().unwrap()).unwrap();
+        let jsonc = "// user comment\n{\"theme\": \"dark\",}\n";
+        fs::write(&claude_path, jsonc).unwrap();
+
+        let err = install_claude(home, "/usr/local/bin/okou-node").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read_to_string(&claude_path).unwrap(), jsonc);
     }
 }
