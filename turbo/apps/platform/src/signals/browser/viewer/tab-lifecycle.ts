@@ -45,15 +45,18 @@ interface TabClose {
 }
 
 type ClosingTargets = ReadonlyMap<string, TabClose>;
-type TabCandidate = State<string | undefined>;
+interface TabOpening {
+  readonly candidate$: State<string | undefined>;
+  readonly reset$?: ReturnType<typeof resetSignal>;
+}
 
 interface TabCreation {
   readonly selection: object;
-  readonly candidate$: TabCandidate;
 }
 
 interface PendingCreation {
   readonly request: TabCreation;
+  readonly candidate$: State<string | undefined>;
   readonly closeRequests: ReadonlySet<string>;
 }
 
@@ -61,7 +64,9 @@ interface TabActions extends TabContext {
   readonly links$: Computed<TabDependencies>;
   readonly creationOwner$: State<PendingCreation | null>;
   readonly isCurrentCreation$: Command<boolean, [TabCreation, string?]>;
-  readonly resetCreate$: ReturnType<typeof resetSignal>;
+  readonly resetSwitch$: ReturnType<typeof resetSignal>;
+  readonly resetPreparation$: Computed<ReturnType<typeof resetSignal> | null>;
+  readonly cancelSwitch$: Command<void, []>;
   readonly closingTargets$: State<ClosingTargets>;
   readonly tabs: ReturnType<typeof createWindowTabs>;
 }
@@ -92,13 +97,13 @@ function createWindowTabs(
   creation$: Computed<ReturnType<typeof createTabCreation> | null>,
   closingTargets$: State<ClosingTargets>,
 ) {
-  const openings$ = state<ReadonlyMap<TabCandidate, ReadonlySet<string>>>(
+  const openings$ = state<ReadonlyMap<TabOpening, ReadonlySet<string>>>(
     new Map(),
   );
   // The marker can identify a temporary page before native create replies.
   // Until it is unique, only previously known or confirmed pages are safe.
   const selectableTabIds$ = computed((get): ReadonlySet<string> => {
-    const openings = [...get(openings$)].map(([candidate$, known]) => {
+    const openings = [...get(openings$)].map(([{ candidate$ }, known]) => {
       return { candidate: get(candidate$), known };
     });
     const closing = get(closingTargets$);
@@ -145,17 +150,27 @@ function createWindowTabs(
     }
     return false;
   });
+  const cancelOpenings$ = command(({ get, set }, removedId?: string) => {
+    for (const opening of get(openings$).keys()) {
+      if (
+        opening.reset$ &&
+        (removedId === undefined || get(opening.candidate$) === removedId)
+      ) {
+        set(opening.reset$);
+      }
+    }
+  });
   const open$ = command(
-    async ({ get, set }, candidate$: TabCandidate, signal: AbortSignal) => {
+    async ({ get, set }, opening: TabOpening, signal: AbortSignal) => {
       // Known identities predate this opening even before membership settles.
       // Close decisions still require their current authoritative scope proof.
       const existing = get(model.knownTargetIds$);
-      set(openings$, new Map(get(openings$)).set(candidate$, existing));
+      set(openings$, new Map(get(openings$)).set(opening, existing));
       let confirmed: string | null = null;
       using _opening = {
         [Symbol.dispose]: () => {
           const openings = new Map(get(openings$));
-          openings.delete(candidate$);
+          openings.delete(opening);
           // Other pending creations can trust this page even without a unique marker.
           if (confirmed) {
             for (const [other, known] of openings) {
@@ -168,15 +183,16 @@ function createWindowTabs(
       confirmed = await set(
         get(creation$)!.open$,
         (id) => {
-          set(candidate$, id);
+          set(opening.candidate$, id);
         },
-        signal,
+        opening.reset$ ? set(opening.reset$, signal) : signal,
       );
       return confirmed;
     },
   );
   return {
     open$,
+    cancelOpenings$,
     selectableTabIds$,
     firstSelectableTabId$,
     selectionAfterLoss$,
@@ -302,7 +318,8 @@ function createTabCreationGraph(context: TabActions) {
   const {
     links$,
     model,
-    resetCreate$,
+    resetSwitch$,
+    resetPreparation$,
     clientState$,
     creationOwner$,
     assertAvailable$,
@@ -320,12 +337,14 @@ function createTabCreationGraph(context: TabActions) {
         throw cancelled();
       }
       const client = get(clientState$)!;
-      const operation = set(resetCreate$, client.signal, signal);
+      const control = AbortSignal.any([client.signal, signal]);
+      const operation = set(resetSwitch$, control);
       // Keep the marker identity through publication, after open$ has settled.
       const candidate$ = state<string | undefined>(undefined);
-      const creation = { selection: get(model.intent$).selection, candidate$ };
+      const creation = { selection: get(model.intent$).selection };
       set(creationOwner$, {
         request: creation,
+        candidate$,
         closeRequests: new Set<string>(),
       });
       set(model.beginAddressCreation$, creation);
@@ -347,7 +366,11 @@ function createTabCreationGraph(context: TabActions) {
         },
       };
       const [opened] = await Promise.allSettled([
-        set(tabs.open$, candidate$, operation),
+        set(
+          tabs.open$,
+          { candidate$, reset$: get(resetPreparation$)! },
+          control,
+        ),
       ]);
       if (signal.aborted) {
         if (opened.status === "fulfilled") {
@@ -425,7 +448,7 @@ function createReplacementGraph(context: TabActions) {
       const discovery = get(get(links$).discovery$)!;
       const client = get(clientState$)!;
       const candidate$ = state<string | undefined>(undefined);
-      const id = await set(tabs.open$, candidate$, signal);
+      const id = await set(tabs.open$, { candidate$ }, signal);
       set(replacement$, id);
       // The inventory is shared even if this close loses control.
       await set(discovery.refresh$, client.signal);
@@ -538,7 +561,10 @@ function createTabClosingGraph(context: TabActions) {
       // A close can start and even be refused before New tab learns its ID.
       // Record the user's choice before waiting for the window inventory.
       const creation = get(context.creationOwner$);
-      if (creation) {
+      if (creation && get(creation.candidate$) === targetId) {
+        // A refusal must leave a usable blank. Only abandon the switch here.
+        set(context.cancelSwitch$);
+      } else if (creation) {
         set(context.creationOwner$, {
           ...creation,
           closeRequests: new Set(creation.closeRequests).add(targetId),
@@ -651,6 +677,14 @@ export function createTabLifecycle(
     context;
   const closingTargets$ = state<ClosingTargets>(new Map());
   const creationOwner$ = state<PendingCreation | null>(null);
+  // A refused close can leave the blank preparing after its switch ends.
+  // Give each request its own lifetime, including across another New tab.
+  const request$ = computed((get) => {
+    return get(creationOwner$)?.request;
+  });
+  const resetPreparation$ = computed((get) => {
+    return get(request$) ? resetSignal() : null;
+  });
   const isCurrentCreation$ = command(
     ({ get }, request: TabCreation, createdId?: string) => {
       const current = get(creationOwner$);
@@ -662,17 +696,13 @@ export function createTabLifecycle(
       );
     },
   );
-  const resetCreate$ = resetSignal();
-  const cancelCreation$ = command(({ get, set }, removedId?: string) => {
+  const resetSwitch$ = resetSignal();
+  const cancelSwitch$ = command(({ get, set }) => {
     const creation = get(creationOwner$)?.request;
-    if (
-      !creation ||
-      (removedId !== undefined && get(creation.candidate$) !== removedId)
-    ) {
+    if (!creation) {
       return;
     }
-    // Release input now. The original native call still owns its receipt and cleanup.
-    set(resetCreate$);
+    set(resetSwitch$);
     set(creationOwner$, null);
     set(model.cancelAddressCreation$, creation);
   });
@@ -691,10 +721,24 @@ export function createTabLifecycle(
       : null;
   });
   const tabs = createWindowTabs(model, creation$, closingTargets$);
+  const cancelCreation$ = command(({ get, set }, removedId?: string) => {
+    const creation = get(creationOwner$);
+    if (removedId !== undefined) {
+      set(tabs.cancelOpenings$, removedId);
+      if (!creation || get(creation.candidate$) !== removedId) {
+        return;
+      }
+    } else if (creation) {
+      set(get(resetPreparation$)!);
+    }
+    set(cancelSwitch$);
+  });
   const actions: TabActions = {
     ...context,
     links$,
-    resetCreate$,
+    resetSwitch$,
+    resetPreparation$,
+    cancelSwitch$,
     creationOwner$,
     isCurrentCreation$,
     closingTargets$,
@@ -703,7 +747,8 @@ export function createTabLifecycle(
   const { closeTab$, cancelChecks$ } = createTabClosingGraph(actions);
   const revokeTabAdmission$ = command(({ set }) => {
     set(cancelChecks$);
-    set(cancelCreation$);
+    set(tabs.cancelOpenings$);
+    set(cancelSwitch$);
   });
   const isCloseSent$ = command(({ get }, targetId: string) => {
     return get(closingTargets$).get(targetId)?.phase === "sent";

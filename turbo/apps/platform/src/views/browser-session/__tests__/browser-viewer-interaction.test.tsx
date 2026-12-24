@@ -1423,13 +1423,34 @@ test.each(["before", "during"])(
     expect(errors.reports).toStrictEqual([]);
   },
 );
+async function refuseNewTabClose(remote: Remote) {
+  remote.failNext("Target.closeTarget", "Close refused");
+  click(await screen.findByLabelText("Close New tab"));
+  await screen.findByText(/The browser action could not be completed/);
+  await expectStreamingAt(home);
+}
+test("A refused close leaves the original page usable before the new tab receipt", async () => {
+  const remote = await localPair();
+  const receipt = await startCreation(remote);
+  const blank = created(remote);
+  await refuseNewTabClose(remote);
+  await sendTo(remote, "main", "before receipt");
+  click(newTabButton());
+  await expectStreamingAt("");
+  await act(async () => {
+    await receipt.release();
+  });
+  expect(remote.targets).toContain(blank);
+  expect(blank.url).toBe("about:blank");
+  expect(remote.targets).toHaveLength(4);
+  await sendTo(remote, remote.targets[3]!.targetId, "second blank");
+});
 test("A refused close during preparation cancels the switch to New tab", async () => {
   const remote = await localPair();
   const proof = await holdPreparedTabCheck(remote, newTabButton());
   await proof.received;
-  remote.failNext("Target.closeTarget", "Close refused");
-  click(await screen.findByLabelText("Close New tab"));
-  await screen.findByText(/The browser action could not be completed/);
+  await refuseNewTabClose(remote);
+  await sendTo(remote, "main", "before window reply");
   await act(async () => {
     await proof.release();
   });
@@ -1437,6 +1458,20 @@ test("A refused close during preparation cancels the switch to New tab", async (
   selected("Example");
   await sendTo(remote, "main", "after refusal");
   expect(created(remote).url).toBe("about:blank");
+});
+test("A refused close cancels the final lookup without reconnecting", async () => {
+  const advance = browserRecoveryClock(context.signal);
+  const { remote, info, errors } = await holdNewTabInfo();
+  await refuseNewTabClose(remote);
+  advance(30_001);
+  await sendTo(remote, "main", "after lookup deadline");
+  await act(async () => {
+    await info.release();
+  });
+  selected("Example");
+  expect(remote.connections()).toBe(1);
+  expect(created(remote).url).toBe("about:blank");
+  expect(errors.reports).toMatchObject([{ type: "exception" }]);
 });
 test("A current New tab failure reports the error and keeps the prepared blank", async () => {
   const { remote, info, errors } = await holdNewTabInfo();
