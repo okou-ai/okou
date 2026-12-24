@@ -863,7 +863,8 @@ internal fun ChatComposerField(
     LaunchedEffect(mentionOpen, mentionQuery) {
         mentionPosition?.requestScrollToItem(0)
     }
-    var voiceActive by remember(target.key) { mutableStateOf(false) }
+    // Read the live input in callbacks. A recording or conversion can start between frames.
+    var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
     // Opening the sheet can dismiss the IME and switch to the inline layout.
     val attachmentsOpen =
@@ -872,6 +873,7 @@ internal fun ChatComposerField(
         destinationPanel != null ||
             options.value.page != ComposerOptionsPage.Closed ||
             attachmentsOpen?.value == true ||
+            voiceInput?.capture?.holding == true ||
             compactWorkflow != null ||
             compactMention != null
 
@@ -893,7 +895,7 @@ internal fun ChatComposerField(
             uploadedAttachmentReturn == null &&
             restoreSuggestionKeyboard == null &&
             attachmentPicker?.active != true &&
-            !voiceActive
+            voiceInput?.busy != true
     }
     LaunchedEffect(imeVisible) {
         if (keyboardWasVisible && !imeVisible) {
@@ -965,6 +967,7 @@ internal fun ChatComposerField(
 
     fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
         val editor = activeEditor() ?: return false
+        if (voiceInput?.busy == true) return false
         synchronizeAll()
         val current = editor.uiState.value
         if (!sendContext.matchesDraft(current) || !current.canSend(target)) return false
@@ -1005,7 +1008,7 @@ internal fun ChatComposerField(
     val voiceBusy = voice?.input?.busy == true
     val latestVoiceBusy by rememberUpdatedState(onVoiceBusy)
     LaunchedEffect(voiceBusy) { latestVoiceBusy(voiceBusy) }
-    SideEffect { voiceActive = voiceBusy }
+    SideEffect { voiceInput = voice?.input }
     val recordingInPlace = voice?.input?.capture?.holding == false
     LaunchedEffect(recordingInPlace) { if (recordingInPlace) haptics(OkouHaptic.RecordStart) }
     val problem = (voice?.input?.error ?: 0) != 0 || state.attachments.any { it.failure != null }

@@ -101,6 +101,8 @@ take a recording.
   (`28dp`, new levels from the trailing edge) with the elapsed time, amber
   `Send recording`, and `Transcribe recording`, which inserts an editable
   transcript. While the text or the send is being prepared the tray says so.
+  Ignore late taps on the ordinary `Send` button as soon as recording or
+  conversion starts. Choosing `To text` must never send the original audio.
 - **Hold to record:** Expands a full-window circular recording surface from the
   mic button's screen position (dismissing the keyboard without shifting the
   mic or slide targets; RTL-mirrored). Place two large circular slide targets
