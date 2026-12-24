@@ -11,6 +11,9 @@ import ai.okou.android.chat.ComposerPrimaryButton
 import ai.okou.android.chat.ComposerPrimaryRole
 import ai.okou.android.chat.ComposerSuggestionPanel
 import ai.okou.android.chat.ComposerVoiceTray
+import ai.okou.android.chat.ComposerWorkflowCatalog
+import ai.okou.android.chat.ComposerWorkflowChoice
+import ai.okou.android.chat.ComposerWorkflowDirectory
 import ai.okou.android.chat.ComposerWorkflowRows
 import ai.okou.android.chat.ConversationGreeting
 import ai.okou.android.chat.OkouComposerSurface
@@ -25,9 +28,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.settings.ModelProvider
 import ai.okou.android.settings.modelProviderIcon
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -228,11 +228,11 @@ private fun MentionSample() {
 @Composable
 private fun WorkflowSample() {
     val state = remember {
-        WorkflowDirectoryState(
-            ComposerWorkflowSnapshot(
+        ComposerWorkflowDirectory(
+            ComposerWorkflowCatalog(
                 workflows =
                     listOf(
-                        ComposerWorkflow(
+                        ComposerWorkflowChoice(
                             id = "w1",
                             name = "error-review",
                             displayName = "Daily error review",

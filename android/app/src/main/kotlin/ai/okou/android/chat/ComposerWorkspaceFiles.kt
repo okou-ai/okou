@@ -80,8 +80,7 @@ internal fun workspaceMentions(
 
     // A cached inline snapshot can predate support for the Project's connection and root.
     // Resolve once for this token, independently of subsequent keystrokes.
-    val visit =
-        remember(editor, projectId, start) { mutableStateOf<WorkspaceFolderVisit?>(null) }
+    val visit = remember(editor, projectId, start) { mutableStateOf<WorkspaceFolderVisit?>(null) }
     var discovery by remember(visit) { mutableStateOf(pendingSearch) }
     LaunchedWhileInteractive(visit) {
         source.invalidations

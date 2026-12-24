@@ -53,7 +53,7 @@ internal data class ComposerArtifactMention(
 )
 
 internal data class ComposerArtifactMentionPage(
-    val projectId: String,
+    val projectId: String?,
     val items: List<ComposerArtifactMention>,
     val hasMore: Boolean,
 )
@@ -138,12 +138,11 @@ internal fun currentComposerMentionSource(
         val model = editor.model
         val target = editor.target
         val inputs = checkNotNull(model.mentionSource)
-        val catalog by
-            inputs.directory
-                .catalog(destination)
-                .collectAsStateWithLifecycle(
-                    initialValue = inputs.directory.currentCatalog(destination),
-                )
+        val catalogFlow =
+            remember(inputs.directory, destination) { inputs.directory.catalog(destination) }
+        val initialCatalog =
+            remember(inputs.directory, destination) { inputs.directory.currentCatalog(destination) }
+        val catalog by catalogFlow.collectAsStateWithLifecycle(initialValue = initialCatalog)
         val local =
             remember(catalog.projects, catalog.chats) {
                 ComposerMentionSource(catalog.projects, catalog.chats)

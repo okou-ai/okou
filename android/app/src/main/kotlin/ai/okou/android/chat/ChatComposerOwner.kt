@@ -2577,8 +2577,7 @@ internal class ChatComposerOwner(
             }
         }
         val canonical =
-            evidence
-                ?: op.connection.history?.current()?.takeIf { it.threadId == pending.threadId }
+            evidence ?: op.connection.history?.current()?.takeIf { it.threadId == pending.threadId }
         val receiptMessages = mutable.value.receiptMessages
         val namedProject =
             pending.firstInput?.request?.destination as? SendRequestVariant4DestinationVariant3

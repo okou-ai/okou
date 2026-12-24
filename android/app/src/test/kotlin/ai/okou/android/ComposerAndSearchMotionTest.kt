@@ -6,6 +6,9 @@ import ai.okou.android.chat.ComposerMentionRows
 import ai.okou.android.chat.ComposerMentionSource
 import ai.okou.android.chat.ComposerMentionTarget
 import ai.okou.android.chat.ComposerSuggestionPopup
+import ai.okou.android.chat.ComposerWorkflowCatalog
+import ai.okou.android.chat.ComposerWorkflowChoice
+import ai.okou.android.chat.ComposerWorkflowDirectory
 import ai.okou.android.chat.ComposerWorkflowRows
 import ai.okou.android.chat.MentionCandidate
 import ai.okou.android.chat.WorkflowCandidates
@@ -13,9 +16,6 @@ import ai.okou.android.chat.WorkflowMatch
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.animation.core.updateTransition
@@ -719,15 +719,15 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var workflowClicks = 0
         var mentionClicks = 0
         val workflow =
-            ComposerWorkflow(
+            ComposerWorkflowChoice(
                 id = "wf-1",
                 name = "release-check",
                 displayName = "Release check",
                 description = "Verify release readiness",
             )
         val workflowState =
-            WorkflowDirectoryState(
-                snapshot = ComposerWorkflowSnapshot(listOf(workflow), recent = emptyList()),
+            ComposerWorkflowDirectory(
+                snapshot = ComposerWorkflowCatalog(listOf(workflow), recent = emptyList()),
                 failed = false,
             )
         val workflowCandidates =

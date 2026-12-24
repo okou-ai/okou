@@ -227,13 +227,14 @@ private fun composerMentionCatalog(
 
 internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun catalog(destination: MentionDestination): Flow<ComposerMentionCatalog> =
-            map { it.projects to it.confirmedThreads }
-                .distinctUntilChanged()
-                .map { (projects, threads) ->
-                    composerMentionCatalog(projects, threads, destination)
-                }
-                .distinctUntilChanged()
+        override fun catalog(destination: MentionDestination): Flow<ComposerMentionCatalog> = map {
+            it.projects to it.confirmedThreads
+        }
+            .distinctUntilChanged()
+            .map { (projects, threads) ->
+                composerMentionCatalog(projects, threads, destination)
+            }
+            .distinctUntilChanged()
 
         override fun currentCatalog(destination: MentionDestination): ComposerMentionCatalog {
             val state = value
@@ -241,15 +242,18 @@ internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMent
         }
     }
 
-internal fun Flow<ChatChanges>.composerMentionInvalidations(): Flow<ComposerMentionInvalidation> =
-    map {
-            ComposerMentionInvalidation(
-                refreshDevices = it.resync || it.remoteDevices,
-                refreshAllArtifacts = it.resync,
-                artifactThreads = it.artifactThreads,
-            )
-        }
-        .filter { it.refreshDevices || it.refreshAllArtifacts || it.artifactThreads.isNotEmpty() }
+internal fun Flow<ChatChanges>.composerMentionInvalidations(): Flow<ComposerMentionInvalidation> {
+    val mapped = map {
+        ComposerMentionInvalidation(
+            refreshDevices = it.resync || it.remoteDevices,
+            refreshAllArtifacts = it.resync,
+            artifactThreads = it.artifactThreads,
+        )
+    }
+    return mapped.filter {
+        it.refreshDevices || it.refreshAllArtifacts || it.artifactThreads.isNotEmpty()
+    }
+}
 
 internal fun composerMentions(
     chats: StateFlow<ChatListUiState>,
@@ -266,9 +270,7 @@ internal fun composerMentions(
                 {
                     service.listDevices().mapNotNull {
                         if (!it.isLinkedComputer) null
-                        else
-                            ComposerMentionTarget.Computer(it.id, it.displayName)
-                                .takeIf(ComposerMentionTarget::isValidMention)
+                        else ComposerMentionTarget.Computer(it.id, it.displayName)
                     }
                 }
             },
@@ -307,9 +309,7 @@ internal fun composerWorkspaceFiles(
                 project.id == projectId &&
                     project.archived != true &&
                     host != null &&
-                    isStrictUuid(host) &&
-                    root != null &&
-                    root.startsWith('/')
+                    root != null
             ) {
                 ComposerWorkspaceFolder(host, root)
             } else null
