@@ -30,6 +30,7 @@ import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchWorkflowHit
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.startFork
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorPermissionSave

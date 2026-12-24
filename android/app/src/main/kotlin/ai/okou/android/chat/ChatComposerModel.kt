@@ -6,8 +6,6 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +16,32 @@ import java.io.File
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+
+internal data class ComposerHistoryEvidence(
+    val threadId: String? = null,
+    val persistedIds: Set<String> = emptySet(),
+    val pendingInputIds: Set<String> = emptySet(),
+    val hasConfirmedTranscript: Boolean = false,
+    val hasConfirmedCheckpoint: Boolean = false,
+) {
+    fun hasSettledInput(eventId: String): Boolean =
+        hasConfirmedTranscript && eventId in persistedIds && eventId !in pendingInputIds
+
+    fun hasConfirmedEvent(eventId: String): Boolean =
+        hasConfirmedCheckpoint && eventId in persistedIds
+}
+
+internal class ComposerHistory(
+    val current: () -> ComposerHistoryEvidence,
+    val updates: Flow<ComposerHistoryEvidence>,
+)
+
+internal data class ReplyForkOrigin(
+    val threadId: String,
+    val projectId: String?,
+    val runId: String,
+    val eventId: String,
+)
 
 internal class ComposerSendActions(
     val showOutgoingActivity: (threadId: String, sortEventId: String) -> Unit,
@@ -37,12 +61,12 @@ internal constructor(
     authorized: () -> Boolean,
     onFailure: (Exception) -> Unit,
     accepted: (String) -> Unit,
-    recovery: AssistantRecoveryModel? = null,
-    history: ConversationHistoryModel? = recovery?.history,
+    recovery: ComposerRecoveryAccess? = null,
+    history: ComposerHistory? = null,
     sendActions: ComposerSendActions? = null,
     onMessageAccepted: () -> Unit = {},
     internal val mentionSource: ComposerMentions? = null,
-    internal val workflowCatalog: WorkflowRepository? = null,
+    internal val workflows: ComposerWorkflows? = null,
     internal val workspaceFiles: ComposerWorkspaceFiles? = null,
     templateImageCategories: suspend () -> Boolean = { false },
 ) : ViewModel() {
@@ -64,8 +88,8 @@ internal constructor(
             recovery,
             history,
             sendActions,
-            workflowCatalog,
-            onMessageAccepted,
+            onWorkflowsAccepted = workflows?.let { it::recordUse } ?: {},
+            onMessageAccepted = onMessageAccepted,
         )
     internal val voiceService: VoiceService? =
         (service?.voiceService as? CanonicalVoiceService)?.withReadGate(connection::current)
@@ -168,14 +192,14 @@ internal constructor(
     init {
         if (history != null)
             viewModelScope.launch {
-                history.uiState.collect { state ->
-                    val threadId = state.thread?.id ?: return@collect
-                    val transcript = state.transcript ?: return@collect
-                    owner.reconcileMessages(connection, threadId, transcript)
-                    if (recovery != null)
-                        history.checkpoint(threadId)?.let {
-                            owner.reconcileRecovery(connection, it)
-                        }
+                history.updates.collect { evidence ->
+                    val threadId = evidence.threadId ?: return@collect
+                    if (evidence.hasConfirmedTranscript) {
+                        owner.reconcileMessages(connection, threadId, evidence)
+                    }
+                    if (recovery != null && evidence.hasConfirmedCheckpoint) {
+                        owner.reconcileRecovery(connection, threadId, evidence)
+                    }
                 }
             }
     }
@@ -209,12 +233,11 @@ internal constructor(
     }
 
     internal fun startFork(
-        thread: ConfirmedChat,
-        reply: HistoryMessage,
+        origin: ReplyForkOrigin,
         initialFeedback: ComposerFeedbackSelection? = null,
     ): Boolean {
-        if (replyFork != null || !reply.canFork()) return false
-        val target = owner.beginFork(connection, thread, reply, initialFeedback) ?: return false
+        if (replyFork != null || origin.runId.isBlank()) return false
+        val target = owner.beginFork(connection, origin, initialFeedback) ?: return false
         replyFork = target
         if (initialFeedback != null) {
             uiState.value.draft(target)?.feedbackBlocks?.lastOrNull()?.id?.let { blockId ->
@@ -353,9 +376,9 @@ internal constructor(
 
     internal fun send(
         target: ComposerTarget,
-        options: DefaultModelOptions?,
+        modelPolicy: DraftModelPolicy?,
         skip: AttachmentSkip? = null,
-    ) = owner.send(connection, target, options, skip)
+    ) = owner.send(connection, target, modelPolicy, skip)
 
     internal fun editDraftModel(target: ComposerTarget, selection: DraftModelSelection) =
         owner.editDraftModel(connection, target, selection)

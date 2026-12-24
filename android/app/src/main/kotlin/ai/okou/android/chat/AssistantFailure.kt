@@ -1,10 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.KnownRunFailureReason
-import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 import kotlinx.serialization.json.JsonObject
 
 sealed interface AssistantFailure {
@@ -321,13 +318,3 @@ private fun legacyProviderFailureReason(text: String): KnownRunFailureReason? {
     }
     return null
 }
-
-@OptIn(ExperimentalSerializationApi::class)
-@JsonIgnoreUnknownKeys
-@Serializable
-data class RecoverySelection(
-    val threadId: String,
-    val failureId: String,
-    val model: String?,
-    val priority: Boolean,
-)

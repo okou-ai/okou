@@ -19,8 +19,6 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.ChromeProfileSource
 import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerMentions
-import ai.okou.android.chat.ComposerWorkspaceFiles
 import ai.okou.android.chat.ConversationActionCards
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationSharingModel
@@ -31,7 +29,12 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.SearchRecentChatsStore
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
+import ai.okou.android.chat.composerHistory
+import ai.okou.android.chat.composerMentions
+import ai.okou.android.chat.composerRecovery
 import ai.okou.android.chat.composerSendActions
+import ai.okou.android.chat.composerWorkflows
+import ai.okou.android.chat.composerWorkspaceFiles
 import ai.okou.android.chat.reconcileWorkspaceProjectChildren
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorRealtimeInvalidation
@@ -1158,12 +1161,12 @@ class SessionModel(
                             { current(ticket, snapshot) },
                             { workspaceFailure(ticket, snapshot, it) },
                             chatModels::refreshAfterSend,
-                            recovery,
-                            history,
+                            recovery.composerRecovery(),
+                            history.composerHistory(),
                             sendActions = chats.composerSendActions(),
                             onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
                             mentionSource =
-                                ComposerMentions(
+                                composerMentions(
                                     chats.uiState,
                                     owner.remoteDeviceDirectory,
                                     owner.artifacts,
@@ -1175,10 +1178,10 @@ class SessionModel(
                                             ChromeProfileSource(featureSwitches, it)
                                         },
                                 ),
-                            workflowCatalog = entries.workflows?.repository,
+                            workflows = entries.workflows?.repository?.composerWorkflows(),
                             workspaceFiles =
                                 owner.workspaceFileSearch?.let { search ->
-                                    ComposerWorkspaceFiles(
+                                    composerWorkspaceFiles(
                                         owner::projectDetail,
                                         search,
                                         entries.realtime.changes,
