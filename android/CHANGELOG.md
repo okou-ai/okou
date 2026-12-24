@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.211.0](https://github.com/okou-ai/okou/compare/android-v0.210.0...android-v0.211.0) (2026-12-24)
+
+
+### Features
+
+* **app:** shorten onboarding for developer landing page visitors ([#58962](https://github.com/okou-ai/okou/issues/58962)) ([26c5ed0](https://github.com/okou-ai/okou/commit/26c5ed026e621d97d10e69d384db63d7c4125e62))
+
+
+### Documentation
+
+* align android and ios design docs around shared mobile contracts ([#59163](https://github.com/okou-ai/okou/issues/59163)) ([57122b7](https://github.com/okou-ai/okou/commit/57122b790082595e109998eb301938d9450a9364))
+
 ## [0.210.0](https://github.com/okou-ai/okou/compare/android-v0.209.0...android-v0.210.0) (2026-12-24)
 
 
