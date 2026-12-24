@@ -1,4 +1,4 @@
-name: Cleanup Web App build archives
+name: Cleanup Web App archives and source maps
 
 on:
   schedule:
@@ -16,14 +16,15 @@ jobs:
   cleanup:
     if: github.repository == 'okou-ai/okou' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # Allow the first asset inventory and its batch rechecks to run serially.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The collector reads current release tags and preview refs from origin.
           ref: main
           sparse-checkout: .github/scripts/artifacts
-      - name: Expire unreferenced Web App archives older than seven days
+      - name: Expire unreferenced archives and standalone source maps older than seven days
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}

@@ -1,4 +1,4 @@
-"""Run the archive collector against a local git remote and a simulated R2 bucket."""
+"""Run the App collector against a local git remote and a simulated R2 bucket."""
 
 import json
 import os
@@ -14,6 +14,7 @@ NOW = datetime.now(UTC)
 OLD = (NOW - timedelta(days=7, minutes=5)).isoformat()
 FRESH = (NOW - timedelta(days=7) + timedelta(minutes=5)).isoformat()
 FILES = ["dist.tar.gz", "manifest.json", "ready.json"]
+MAP = "okou-app/assets/index-AbCd1234.js.map"
 
 AWS = r"""import json, os, sys
 from pathlib import Path
@@ -27,10 +28,13 @@ objects = json.loads(store.read_text())
 mode = os.environ.get("FAULT")
 if sys.argv[2] == "list-objects-v2":
     prefix = option("--prefix")
-    assert not "okou-app/assets/".startswith(prefix)
+    assert prefix == "okou-app/assets/" or not "okou-app/assets/".startswith(prefix)
     start = option("--start-after", "")
     if start and mode == "republish":
         objects[start + "/ready.json"] = os.environ["FRESH"]
+        store.write_text(json.dumps(objects))
+    if start and mode == "republish-map":
+        objects[os.environ["MAP"]] = os.environ["FRESH"]
         store.write_text(json.dumps(objects))
     after = option("--continuation-token", start)
     keys = sorted(k for k in objects if k.startswith(prefix) and k > after)
@@ -45,7 +49,8 @@ if sys.argv[2] == "list-objects-v2":
         response["NextContinuationToken"] = page[-1]
     print(json.dumps(response))
 elif sys.argv[2] == "delete-objects":
-    items = json.loads(option("--delete"))["Objects"]
+    payload = Path(option("--delete").removeprefix("file://"))
+    items = json.loads(payload.read_text())["Objects"]
     assert 0 < len(items) <= 1000
     if mode == "partial":
         print(json.dumps({"Errors": [{"Key": items[0]["Key"], "Code": "AccessDenied"}]}))
@@ -84,6 +89,7 @@ class CleanupTest(unittest.TestCase):
             "R2_ACCOUNT_ID": "a" * 32,
             "PAGE_SIZE": "1000",
             "FRESH": FRESH,
+            "MAP": MAP,
         }
         aws = self.root / "aws"
         aws.write_text(f"#!{sys.executable} -ISB\n" + AWS)
@@ -127,6 +133,7 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(
             result.returncode == 0, success, result.stderr or result.stdout
         )
+        self.output = result.stdout
         return json.loads(self.store.read_text())
 
     def test_archive_boundaries_across_pages(self):
@@ -145,11 +152,12 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(self.collect(keep | old, "--apply", PAGE_SIZE="2"), keep)
 
     def test_manual_preview_and_scope_guards(self):
-        old = archive("a" * 40)
+        old = archive("a" * 40) | {MAP: OLD}
         self.assertEqual(self.collect(old), old)
         self.assertEqual(
             self.collect(old, "--dry-run", GITHUB_EVENT_NAME="workflow_dispatch"), old
         )
+        self.assertIn("Would delete 1 standalone source map, 10 bytes", self.output)
         for override in (
             {"GITHUB_EVENT_NAME": "workflow_dispatch"},
             {"GITHUB_REF": "refs/heads/feature"},
@@ -160,7 +168,7 @@ class CleanupTest(unittest.TestCase):
             )
 
     def test_incomplete_inventory_and_missing_release_refs(self):
-        old = archive("0" * 40) | archive("f" * 40)
+        old = archive("0" * 40) | archive("f" * 40) | {MAP: OLD}
         self.assertEqual(
             self.collect(
                 old, "--apply", success=False, PAGE_SIZE="2", FAULT="missing-token"
@@ -169,6 +177,44 @@ class CleanupTest(unittest.TestCase):
         )
         self.git("tag", "-d", "app-worker-v2.0.0")
         self.assertEqual(self.collect(old, "--apply", success=False), old)
+
+    def test_only_expired_hashed_maps_are_removed_from_shared_assets(self):
+        keep = {
+            **self.protected,
+            "okou-app/assets/index-AbCd1234.js": OLD,
+            "okou-app/assets/style-AbCd1234.css": OLD,
+            "okou-app/assets/font-AbCd1234.woff2": OLD,
+            "okou-app/assets/recent-AbCd1234.js.map": FRESH,
+            "okou-app/assets/runtime.js.map": OLD,
+            "okou-app/assets/vendor-short.js.map": OLD,
+            "okou-app/assets/index-AbCd1234.js.map.gz": OLD,
+            "okou-app/assets/nested/index-AbCd1234.js.map": OLD,
+            "okou-desktop/assets/index-AbCd1234.js.map": OLD,
+        }
+        old = {MAP: OLD, "okou-app/assets/vendor-1-Ab_C-123.css.map": OLD}
+        self.assertEqual(self.collect(keep | old, "--apply", PAGE_SIZE="2"), keep)
+
+    def test_map_inventory_failure_prevents_archive_deletions(self):
+        old = {
+            "okou-app/" + "0" * 40 + "/dist.tar.gz": OLD,
+            MAP: OLD,
+            "okou-app/assets/other.js": OLD,
+        }
+        self.assertEqual(
+            self.collect(
+                old, "--apply", PAGE_SIZE="1", FAULT="missing-token", success=False
+            ),
+            old,
+        )
+
+    def test_republished_map_survives_page_recheck(self):
+        first = {"okou-app/assets/a-AbCd1234.js.map": OLD}
+        self.assertEqual(
+            self.collect(
+                first | {MAP: OLD}, "--apply", PAGE_SIZE="1", FAULT="republish-map"
+            ),
+            {MAP: FRESH},
+        )
 
     def test_changed_build_is_retained(self):
         old = archive("e" * 40)
@@ -198,7 +244,10 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(self.collect(state, "--apply"), {})
 
     def test_multiple_batches(self):
-        old = {}
+        old = {
+            f"okou-app/assets/{'a' * 120}-{index:08d}.js.map": OLD
+            for index in range(1001)
+        }
         for index in range(501):
             old.update(archive(f"{index:040x}"))
         self.assertEqual(self.collect(old, "--apply"), {})

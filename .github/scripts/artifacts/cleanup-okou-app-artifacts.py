@@ -1,4 +1,4 @@
-"""Expire untagged Web App archives in the static R2 bucket.
+"""Expire unreferenced Web App archives and standalone source maps in static R2.
 
 Run from the checkout with git access to origin, AWS CLI v2, and the static
 R2 environment from cleanup-app-artifacts.yml. Defaults to preview. Only the
@@ -11,10 +11,14 @@ import os
 import re
 import subprocess
 from datetime import UTC, datetime, timedelta
+from tempfile import NamedTemporaryFile
 
 FILES = {"ready.json", "manifest.json", "dist.tar.gz"}
+ASSETS = "okou-app/assets/"
+# Match the hashed source maps published by publish-okou-app-assets.sh.
+SOURCE_MAP = re.compile(r"[\w.-]+-[\w-]{8,}\.\w+\.map", re.ASCII)
 HEX = "0123456789abcdef"
-# Split 'a' one digit deeper so no list ever traverses okou-app/assets/.
+# Keep archive listings separate from the shared asset inventory.
 PREFIXES = [f"okou-app/{c}" for c in HEX if c != "a"] + [f"okou-app/a{c}" for c in HEX]
 RELEASES = ("refs/tags/app-v", "refs/tags/app-worker-v")
 
@@ -79,28 +83,40 @@ def s3(operation, *args):
     return json.loads(result.stdout)
 
 
-def objects(prefix, first=None, last=None):
-    cursor = ["--start-after", f"okou-app/{first}"] if first else []
+def pages(prefix, start_after=None):
+    cursor = ["--start-after", start_after] if start_after else []
     seen = set()
     while True:
         page = s3("list-objects-v2", "--prefix", prefix, "--no-paginate", *cursor)
         rows = page.get("Contents", [])
-        if page["KeyCount"] != len(rows) or type(page["IsTruncated"]) is not bool:
+        if (
+            page["KeyCount"] != len(rows)
+            or len(rows) > 1000
+            or type(page["IsTruncated"]) is not bool
+        ):
             raise RuntimeError("Incomplete R2 inventory")
-        for row in rows:
-            key = row["Key"]
-            if not key.startswith(prefix):
-                raise RuntimeError("R2 returned an object outside the requested prefix")
-            if last and key.split("/", 2)[1] > last:
-                return
-            yield row
+        if any(not row["Key"].startswith(prefix) for row in rows):
+            raise RuntimeError("R2 returned an object outside the requested prefix")
+        token = page.get("NextContinuationToken")
+        if page["IsTruncated"] and (not token or token in seen):
+            raise RuntimeError("Invalid R2 inventory cursor")
+        yield rows
         if not page["IsTruncated"]:
             return
-        token = page.get("NextContinuationToken")
-        if not token or token in seen:
-            raise RuntimeError("Invalid R2 inventory cursor")
         seen.add(token)
         cursor = ["--continuation-token", token]
+
+
+def objects(prefix, first=None, last=None):
+    for rows in pages(prefix, f"okou-app/{first}" if first else None):
+        for row in rows:
+            if last and row["Key"].split("/", 2)[1] > last:
+                return
+            yield row
+
+
+def identity(row):
+    return datetime.fromisoformat(row["LastModified"]), row["ETag"], row["Size"]
 
 
 def expired(rows, cutoff):
@@ -110,13 +126,13 @@ def expired(rows, cutoff):
         if not match:
             continue
         sha, name = match.groups()
-        modified = datetime.fromisoformat(row["LastModified"])
+        version = identity(row)
         # A single fresh file or an unfamiliar layout protects the entire build,
         # even when the listing splits its files across pages.
-        if name not in FILES or modified >= cutoff:
+        if name not in FILES or version[0] >= cutoff:
             builds[sha] = None
         elif (build := builds.setdefault(sha, {})) is not None:
-            build[name] = (modified, row["ETag"], row["Size"])
+            build[name] = version
     return {sha: build for sha, build in builds.items() if build}
 
 
@@ -124,10 +140,54 @@ def delete(keys):
     if not keys:
         return
     body = {"Objects": [{"Key": key} for key in keys], "Quiet": False}
-    response = s3("delete-objects", "--delete", json.dumps(body))
+    # A page of long asset names can exceed the Linux argument length limit.
+    with NamedTemporaryFile(mode="w", encoding="utf-8") as payload:
+        json.dump(body, payload)
+        payload.flush()
+        response = s3("delete-objects", "--delete", f"file://{payload.name}")
     confirmed = {item["Key"] for item in response.get("Deleted", [])}
     if response.get("Errors") or confirmed != set(keys):
         raise RuntimeError("R2 did not confirm all deletions, stopping cleanup")
+
+
+def source_map_batches(cutoff):
+    after = None
+    for rows in pages(ASSETS):
+        batch = {}
+        for row in rows:
+            key = row["Key"]
+            if SOURCE_MAP.fullmatch(key.removeprefix(ASSETS)):
+                version = identity(row)
+                if version[0] < cutoff:
+                    batch[key] = version
+        if batch:
+            yield after, batch
+        if rows:
+            after = rows[-1]["Key"]
+
+
+def cleanup_source_maps(batches, apply):
+    count = size = skipped = 0
+    for after, batch in batches:
+        if apply:
+            # Re-read just this page. New keys can move candidates off the page.
+            # Leave those and any changed objects for the next daily inventory.
+            stable = [
+                row["Key"]
+                for row in next(pages(ASSETS, after))
+                if row["Key"] in batch and identity(row) == batch[row["Key"]]
+            ]
+            delete(stable)
+            skipped += len(batch) - len(stable)
+        else:
+            stable = list(batch)
+        count += len(stable)
+        size += sum(batch[key][2] for key in stable)
+    noun = "source map" if count == 1 else "source maps"
+    print(
+        f"{'Deleted' if apply else 'Would delete'} {count} standalone {noun}, "
+        f"{size} bytes. Skipped {skipped} changed or displaced maps."
+    )
 
 
 def remove_batch(prefix, batch, cutoff):
@@ -180,10 +240,11 @@ def cleanup(apply):
         or os.environ.get("GITHUB_REF") != "refs/heads/main"
         or os.environ.get("GITHUB_EVENT_NAME") != "schedule"
     ):
-        raise RuntimeError("Only scheduled cleanup on main may delete archives")
+        raise RuntimeError("Only scheduled cleanup on main may delete objects")
 
     cutoff = datetime.now(UTC) - timedelta(days=7)
     inventory = {prefix: expired(objects(prefix), cutoff) for prefix in PREFIXES}
+    map_batches = list(source_map_batches(cutoff))
     protected = protected_commits()
     print(
         f"Cutoff {cutoff.isoformat()}, {len(protected)} protected commits", flush=True
@@ -211,6 +272,7 @@ def cleanup(apply):
         f"{'Deleted' if apply else 'Would delete'} {count} builds, {files} objects, "
         f"{size} bytes. Skipped {changed} changed builds."
     )
+    cleanup_source_maps(map_batches, apply)
 
 
 if __name__ == "__main__":

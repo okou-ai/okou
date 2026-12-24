@@ -31,13 +31,19 @@ diagnostics and cleanup, and supply their distinct retry environment settings an
 artifact layouts. The helper copies one object, retries transient failures within
 that budget, and fails immediately when the object is permanently missing.
 
-Use **Run workflow** on [Cleanup Web App build archives](../../workflows/cleanup-app-artifacts.yml)
-on `main` to preview counts and bytes. Only the daily schedule applies deletions.
-The collector expires commit-scoped App archives after seven days without writes.
-It keeps App and App Worker release tags, current main, PR merge and merge queue
-refs, and unfamiliar layouts. Shared `okou-app/assets/` files can outlive any
-one build and are outside this policy. Missing readiness makes a subsequent
-CI run rebuild the archive. Disabling the schedule stops future cleanup.
+Use **Run workflow** on [Cleanup Web App archives and source maps](../../workflows/cleanup-app-artifacts.yml)
+on `main` to preview counts and bytes for each category. Only the daily schedule
+applies deletions. Disabling the schedule stops future cleanup.
+
+- Commit-scoped App archives expire after seven days without writes. The
+  collector keeps App and App Worker release tags, current main, PR merge and
+  merge queue refs, and unfamiliar layouts. A subsequent CI run rebuilds an
+  archive if its readiness marker is missing.
+- Standalone hashed source maps directly under `okou-app/assets/` expire when
+  their R2 last-modified time is more than seven days old. Reusing the same
+  hash leaves that timestamp unchanged. A browser may lose the mapping for an
+  older chunk. Shared JS, CSS, fonts and other runtime assets stay available.
+  Release jobs upload source maps to Sentry from the build archive.
 
 Run the retained affected suites in `../tests/` and the normal PR pipeline. Follow
 the [GitHub scripts standard](../../../docs/github-scripts.md) when changing paths,
