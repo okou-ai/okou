@@ -21,7 +21,14 @@ const documents = {
       <button>Publish</button>
     </form>
     <form><input type="search"><button>Send</button></form>
+    <output></output>
     <script>
+      const trace = document.querySelector("output");
+      trace.textContent = Array.from(document.querySelectorAll(":default"), el => el.type).join(",");
+      for (const name of ["focus", "blur", "keydown", "keypress", "beforeinput", "click", "submit", "keyup"])
+        window.addEventListener(name, e => {
+          trace.textContent += " " + name + "/" + (e.target.type || e.target.nodeName);
+        }, true);
       const title = document.querySelector("input");
       const other = document.querySelector("input[type=search]");
       title.onkeydown = e => {
@@ -269,14 +276,19 @@ function connectHost(base) {
       await replaceField(cdp, "textbox", value);
       await pressEnter(cdp);
     };
-    await enter("first");
-    await enter("cancel");
-    await enter("second");
-    if (
-      (await action("page.read", { tab })).title !==
-      "Draft Preview-first cancelled Preview-second"
-    )
-      throw Error("Chrome did not handle repeated Enter on the preview form");
+    try {
+      await enter("first");
+      await enter("cancel");
+      await enter("second");
+      if (
+        (await action("page.read", { tab })).title !==
+        "Draft Preview-first cancelled Preview-second"
+      )
+        throw Error("Chrome did not handle repeated Enter on the preview form");
+    } catch (error) {
+      const { title, text } = await action("page.read", { tab });
+      throw Error([error.message, navigator.userAgent, title, text].join("\n"));
+    }
 
     for (const change of ["redirect", "replace"]) {
       await compose();
