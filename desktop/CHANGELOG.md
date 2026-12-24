@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.54.0](https://github.com/okou-ai/okou/compare/desktop-v1.53.0...desktop-v1.54.0) (2026-12-24)
+
+
+### Features
+
+* **node,desktop,app:** manage local coding agent hooks in desktop and tailor web hints ([#59508](https://github.com/okou-ai/okou/issues/59508)) ([5f02c23](https://github.com/okou-ai/okou/commit/5f02c2340188bfff37b5519c27d8301f77653419))
+
+
+### Bug Fixes
+
+* **desktop:** limit clipboard reception to focused remote control ([#59488](https://github.com/okou-ai/okou/issues/59488)) ([367248c](https://github.com/okou-ai/okou/commit/367248c4b1da4f0f05e66685fd55a2937c285b2c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.53.0](https://github.com/okou-ai/okou/compare/desktop-v1.52.6...desktop-v1.53.0) (2026-12-24)
 
 

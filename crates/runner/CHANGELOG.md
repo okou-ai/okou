@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.286.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.285.0...runner-rs-v0.286.0) (2026-12-24)
+
+
+### Features
+
+* **runner:** record and upload network details only for debug runs ([#59458](https://github.com/okou-ai/okou/issues/59458)) ([3c14bf8](https://github.com/okou-ai/okou/commit/3c14bf803f9fcd7f27e6f276c9112740323bd665))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.285.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.18...runner-rs-v0.285.0) (2026-12-24)
 
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.131.1](https://github.com/okou-ai/okou/compare/ios-v0.131.0...ios-v0.131.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ios:** keep submitted drafts out of the composer during delivery recovery ([#59483](https://github.com/okou-ai/okou/issues/59483)) ([dc3e9f9](https://github.com/okou-ai/okou/commit/dc3e9f9223e5a4151e25b6c9eea9b8e4404bb69e))
+* **ios:** play video attachments from local or authorized urls ([#59482](https://github.com/okou-ai/okou/issues/59482)) ([837b018](https://github.com/okou-ai/okou/commit/837b018119a5a75bdd4d879358a22623ce78571e))
+
+
+### CI
+
+* **ios:** publish TestFlight without waiting for API readiness ([#59492](https://github.com/okou-ai/okou/issues/59492)) ([6c26e45](https://github.com/okou-ai/okou/commit/6c26e45be02ae251f929f25cc12a11c80b9ac5c2))
+* **ios:** use optimized per-file swift compilation for staging ([#59523](https://github.com/okou-ai/okou/issues/59523)) ([8941fa3](https://github.com/okou-ai/okou/commit/8941fa34dae23259047e699762782697b90a82fc))
+
 ## [0.131.0](https://github.com/okou-ai/okou/compare/ios-v0.130.3...ios-v0.131.0) (2026-12-24)
 
 
