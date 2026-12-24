@@ -95,6 +95,7 @@ const prepareWorkflowUpdateContent$ = command(
       ? await set(
           prepareRecapWrite$,
           {
+            operation: "update",
             recap: body.recap,
             recapOperationId: body.recapOperationId,
             definition: { ...definition, files, recap: workflow.recap },

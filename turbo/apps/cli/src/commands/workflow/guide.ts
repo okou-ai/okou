@@ -22,6 +22,16 @@ Choose the target
   --instruction or --instruction-file. Use --dir only for supplementary files.
   The CLI supplies SKILL.md. Verify with okou workflow view <workflow>.
 
+Include a workflow card
+- On create or when editing instructions or files, pass --recap-file ./recap.json
+  in the same command. Keep it outside --dir. Skip metadata and trigger changes.
+- Summarize the complete workflow in the user's language. On edit, keep the
+  saved recap language unless asked otherwise. Preserve approvals and outputs
+  in both the steps and bare Mermaid flowchart. Use only public connector slugs.
+  Omit secrets, account details and private links. Example JSON:
+  {"icon":"mail","steps":[{"title":"Review requests","connectors":["gmail"]},{"title":"Draft replies"}],"outputs":["Drafts"],"mermaid":"flowchart TD\\n  A[Review requests] --> B[Draft replies]"}
+- Chat displays the saved card. Confirm briefly without repeating the diagram.
+
 Manage automations
 - A triggered run executes the existing instructions. Do not recreate the
   automation or change its scope unless explicitly requested.
