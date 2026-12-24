@@ -19,6 +19,7 @@ let package = Package(
       path: "Okou/Core"),
     .target(
       name: "ScreenClipboard",
+      dependencies: ["OkouCore"],
       path: "ScreenHelper",
       exclude: ["Capture.swift"]),
     .target(

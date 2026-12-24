@@ -2,8 +2,6 @@ import AppKit
 import ApplicationServices
 import OkouCore
 
-/// The normal responder chain handles typing. Only the two explicitly routed
-/// system combinations need to be handled before macOS consumes them.
 final class RemoteSurface: NSView {
   let video = VideoSurface(frame: .zero)
   var viewport = DesktopViewport() { didSet { needsLayout = true } }
@@ -15,6 +13,9 @@ final class RemoteSurface: NSView {
     wantsLayer = true
     layer?.masksToBounds = true
     addSubview(video)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(menuOpened(_:)), name: NSMenu.didBeginTrackingNotification,
+      object: nil)
   }
 
   @available(*, unavailable)
@@ -52,29 +53,29 @@ final class RemoteSurface: NSView {
 
   weak var session: ViewerSession?
   private var input: ComputerInput? { session?.input }
+  private var engaged = false
   private var capturing = false
-  private var shortcuts = ViewerShortcutRouting(target: .local, sendTab: false, sendSpace: false)
+  private var target: ViewerShortcutTarget = .local
   private var tap: CFMachPort?
-  private var keys: [UInt16: UInt32] = [:]
-  private var modifiers: Set<UInt32> = []
+  private var monitor: Any?
   private var buttons: UInt8 = 0
   private var remainder = CGSize.zero
 
   override var acceptsFirstResponder: Bool { true }
   private var focused: Bool {
-    NSApp.isActive && window?.isKeyWindow == true && window?.firstResponder === self
+    engaged && NSApp.isActive && window?.isKeyWindow == true && window?.firstResponder === self
       && window?.attachedSheet == nil && input?.controlling == true && !panning
   }
 
+  var forwardsShortcuts: Bool { focused && target == .remote }
+
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if window == nil { suspend() } else { focus() }
-  }
-
-  override func becomeFirstResponder() -> Bool {
-    let accepted = super.becomeFirstResponder()
-    if accepted { Task { [weak self] in self?.installTap() } }
-    return accepted
+    if window == nil {
+      suspend()
+    } else if !(window?.firstResponder is NSTextView) {
+      focus()
+    }
   }
 
   override func resignFirstResponder() -> Bool {
@@ -83,43 +84,65 @@ final class RemoteSurface: NSView {
   }
 
   func focus() {
-    guard window?.isKeyWindow == true else { return }
-    window?.makeFirstResponder(self)
-    installTap()
+    guard let window, window.isKeyWindow, window.attachedSheet == nil,
+      window.firstResponder === self || window.makeFirstResponder(self)
+    else { return }
+    engaged = true
+    installCapture()
   }
 
+  @objc private func menuOpened(_ notification: Notification) { suspend() }
+
+  // AppKit can keep the same first responder across a trip to another app.
+  // Only a new interaction with the canvas should reclaim the keyboard.
   func suspend() {
+    engaged = false
+    resetCapture()
+    reportTarget()
+  }
+
+  private func resetCapture() {
     if let tap {
       CFMachPortInvalidate(tap)
       self.tap = nil
     }
+    if let monitor {
+      NSEvent.removeMonitor(monitor)
+      self.monitor = nil
+    }
     input?.release()
-    modifiers.removeAll()
-    keys.removeAll()
     buttons = 0
     lastPoint = nil
     remainder = .zero
   }
 
-  func updateCapture(controlling: Bool, hand: Bool, shortcuts: ViewerShortcutRouting) {
-    guard capturing != controlling || hand != panning || shortcuts != self.shortcuts else { return }
-    suspend()
+  func updateCapture(controlling: Bool, hand: Bool, target: ViewerShortcutTarget) {
+    guard capturing != controlling || hand != panning || target != self.target else { return }
+    resetCapture()
     capturing = controlling
     panning = hand
-    self.shortcuts = shortcuts
-    if !(window?.firstResponder is NSTextView) { focus() }
+    self.target = target
+    installCapture()
   }
 
-  private func installTap() {
-    guard focused, tap == nil else { return }
-    guard shortcuts.requiresCapture else {
-      Task { [weak self] in self?.session?.captureUnavailable = false }
-      return
+  private func reportTarget() {
+    // The representable may still be updating. Publish the current route after that pass.
+    Task { [weak self] in
+      guard let self, let session, session.surface === self else { return }
+      session.shortcutStatus = !forwardsShortcuts ? .local : (tap == nil ? .partial : .remote)
     }
-    guard AXIsProcessTrusted() else {
-      Task { [weak self] in self?.session?.captureUnavailable = true }
-      return
+  }
+
+  private func installCapture() {
+    defer { reportTarget() }
+    guard forwardsShortcuts, monitor == nil else { return }
+    // Intercept app commands before AppKit dispatches menu equivalents, including
+    // Command-key releases that the first responder does not normally receive.
+    monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
+      guard let self, event.window == nil || event.window === self.window else { return event }
+      return self.forward(event) ? nil : event
     }
+    guard AXIsProcessTrusted() else { return }
     let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
     let port = CGEvent.tapCreate(
       tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
@@ -128,137 +151,72 @@ final class RemoteSurface: NSView {
         let pass = Unmanaged.passUnretained(event)
         guard let context else { return pass }
         let view = Unmanaged<RemoteSurface>.fromOpaque(context).takeUnretainedValue()
-        let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
-        let flags = event.flags.rawValue
         let consumed = MainActor.assumeIsolated {
-          view.handleSystemShortcut(type, code: code, flags: CGEventFlags(rawValue: flags))
+          if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            view.disableTap()
+            return false
+          }
+          guard view.forwardsShortcuts, let key = NSEvent(cgEvent: event) else { return false }
+          return view.forward(key)
         }
         return consumed ? nil : pass
       }, userInfo: Unmanaged.passUnretained(self).toOpaque())
-    guard let port, let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
-      Task { [weak self] in self?.session?.captureUnavailable = true }
-      return
-    }
+    guard let port, let source = CFMachPortCreateRunLoopSource(nil, port, 0) else { return }
     tap = port
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     CGEvent.tapEnable(tap: port, enable: true)
-    Task { [weak self] in self?.session?.captureUnavailable = false }
   }
 
-  private func handleSystemShortcut(_ type: CGEventType, code: UInt16, flags: CGEventFlags) -> Bool
-  {
-    guard focused else { return false }
-    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-      suspend()
-      session?.captureUnavailable = true
-      return false
-    }
-    guard let shortcut = shortcuts.shortcut(for: code) else { return false }
-    if type == .keyUp {
-      guard keys[code] == shortcut.rawValue else { return false }
-      keyUp(code)
-      return true
-    }
-    // Let AppKit handle new shortcuts while it tracks a menu. Always finish a held key above.
-    guard type == .keyDown, RunLoop.current.currentMode != .eventTracking,
-      flags.contains(.maskCommand),
-      flags.intersection([.maskAlternate, .maskControl]).isEmpty,
-      shortcut == .switchApp || !flags.contains(.maskShift)
-    else { return false }
-    updateModifiers(flags.contains(.maskShift) ? [.command, .shift] : [.command])
-    keys[code] = shortcut.rawValue
-    input?.key(shortcut.rawValue, down: true)
-    return true
+  private func disableTap() {
+    if let tap { CFMachPortInvalidate(tap) }
+    tap = nil
+    buttons = 0
+    input?.release()
+    reportTarget()
   }
 
-  private static let modifierMap: [(NSEvent.ModifierFlags, UInt32)] = [
-    (.command, 0xffeb), (.shift, 0xffe1), (.option, 0xffe9), (.control, 0xffe3),
-  ]
-
-  private func updateModifiers(_ flags: NSEvent.ModifierFlags, releaseOnly: Bool = false) {
-    for (flag, symbol) in Self.modifierMap {
-      if flags.contains(flag) {
-        if !releaseOnly, modifiers.insert(symbol).inserted { input?.key(symbol, down: true) }
-      } else if modifiers.remove(symbol) != nil {
-        input?.key(symbol, down: false)
-      }
-    }
+  private func forward(_ event: NSEvent) -> Bool {
+    guard focused, RunLoop.current.currentMode != .eventTracking else { return false }
+    return input?.shortcut(event, target: target) == true
   }
 
   override func flagsChanged(with event: NSEvent) {
-    // A local shortcut must never press a stray modifier on the remote computer.
-    if focused { updateModifiers(event.modifierFlags, releaseOnly: true) }
+    if focused { input?.updateModifiers(event.modifierFlags, releaseOnly: true) }
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if window?.firstResponder === self, event.type == .keyDown,
+    if forward(event) { return true }
+    guard window?.firstResponder === self, event.type == .keyDown,
       event.modifierFlags.contains(.command),
       event.modifierFlags.intersection([.control, .option]).isEmpty,
       let mapping, input?.hasVideo == true
-    {
-      switch event.charactersIgnoringModifiers {
-      case "0": zoom(.fit)
-      case "1": zoom(.actual)
-      case "=", "+": zoom(.zoom(mapping.factor + 0.25))
-      case "-": zoom(.zoom(mapping.factor - 0.25))
-      default: return forwardShortcut(event)
-      }
-      return true
-    }
-    return forwardShortcut(event)
-  }
-
-  private func forwardShortcut(_ event: NSEvent) -> Bool {
-    guard focused, event.type == .keyDown, event.modifierFlags.contains(.command),
-      ![12, 13, 46, 48, 49].contains(event.keyCode)
     else { return super.performKeyEquivalent(with: event) }
-    return press(event)
-  }
-
-  override func keyDown(with event: NSEvent) {
-    if event.keyCode == 53 {
-      session?.hand = false
-      input?.control(false)
-      return
+    switch event.charactersIgnoringModifiers {
+    case "0": zoom(.fit)
+    case "1": zoom(.actual)
+    case "=", "+": zoom(.zoom(mapping.factor + 0.25))
+    case "-": zoom(.zoom(mapping.factor - 0.25))
+    default: return super.performKeyEquivalent(with: event)
     }
-    guard focused else { return }
-    if event.modifierFlags.contains(.command), [12, 13, 46, 48, 49].contains(event.keyCode) {
-      return
-    }
-    _ = press(event)
-  }
-
-  private func press(_ event: NSEvent) -> Bool {
-    guard let symbol = Self.symbol(event) else { return false }
-    updateModifiers(event.modifierFlags)
-    let key = keys[event.keyCode] ?? symbol
-    keys[event.keyCode] = key
-    input?.key(key, down: true)
     return true
   }
 
-  override func keyUp(with event: NSEvent) { keyUp(event.keyCode) }
-
-  private func keyUp(_ code: UInt16) {
-    if let key = keys.removeValue(forKey: code) { input?.key(key, down: false) }
+  override func keyDown(with event: NSEvent) {
+    if forward(event) { return }
+    if event.keyCode == 53 {
+      if !event.isARepeat,
+        event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+      {
+        session?.hand = false
+        input?.control(false)
+      }
+      return
+    }
+    if focused { input?.typeKey(event) }
   }
 
-  private static let special: [UInt16: UInt32] = [
-    36: 0xff0d, 48: 0xff09, 51: 0xff08, 76: 0xff8d, 115: 0xff50, 116: 0xff55, 117: 0xffff,
-    119: 0xff57, 121: 0xff56, 123: 0xff51, 124: 0xff53, 125: 0xff54, 126: 0xff52,
-    122: 0xffbe, 120: 0xffbf, 99: 0xffc0, 118: 0xffc1, 96: 0xffc2, 97: 0xffc3,
-    98: 0xffc4, 100: 0xffc5, 101: 0xffc6, 109: 0xffc7, 103: 0xffc8, 111: 0xffc9,
-  ]
-
-  private static func symbol(_ event: NSEvent) -> UInt32? {
-    if let special = special[event.keyCode] { return special }
-    let text =
-      event.modifierFlags.intersection([.command, .control, .option]).isEmpty
-      ? event.characters : event.charactersIgnoringModifiers
-    guard let text, text.unicodeScalars.count == 1, let scalar = text.unicodeScalars.first,
-      scalar.value >= 32, !(0xf700...0xf8ff).contains(scalar.value)
-    else { return nil }
-    return scalar.value < 256 ? scalar.value : 0x0100_0000 | scalar.value
+  override func keyUp(with event: NSEvent) {
+    if focused { input?.keyUp(event) }
   }
 
   private func location(_ event: NSEvent) -> (Int, Int)? {
@@ -271,7 +229,7 @@ final class RemoteSurface: NSView {
     guard let (x, y) = location(event) else { return }
     if down {
       buttons |= button
-      updateModifiers(event.modifierFlags)
+      input?.updateModifiers(event.modifierFlags)
     } else {
       buttons &= ~button
     }
