@@ -31,19 +31,29 @@ diagnostics and cleanup, and supply their distinct retry environment settings an
 artifact layouts. The helper copies one object, retries transient failures within
 that budget, and fails immediately when the object is permanently missing.
 
-Use **Run workflow** on [Cleanup Web App archives and source maps](../../workflows/cleanup-app-artifacts.yml)
+Use **Run workflow** on [Cleanup Web App and Desktop builds](../../workflows/cleanup-app-artifacts.yml)
 on `main` to preview counts and bytes for each category. Only the daily schedule
 applies deletions. Disabling the schedule stops future cleanup.
 
-- Commit-scoped App archives expire after seven days without writes. The
-  collector keeps App and App Worker release tags, current main, PR merge and
-  merge queue refs, and unfamiliar layouts. A subsequent CI run rebuilds an
-  archive if its readiness marker is missing.
+- Recognized builds under `okou-app/<sha>/` and `okou-desktop/<sha>/` expire
+  after seven days without writes. Tags, branch tips (including main and merge
+  queue branches) and PR merge refs protect the entire commit. Desktop packages
+  and their debug symbols expire together. Published update feeds and installers
+  live separately and stay available.
+- A one-time cleanup covers the retired Web App layout with individual files
+  under `okou-app/<sha>/assets/`. All files must be from July 2026 before
+  [the archive cutover](https://github.com/okou-ai/okou/pull/23991). The same
+  commit protections apply. Mixed layouts and unknown files keep the whole
+  directory. Later sweeps can finish interrupted work on this fixed set.
 - Standalone hashed source maps directly under `okou-app/assets/` expire when
   their R2 last-modified time is more than seven days old. Reusing the same
   hash leaves that timestamp unchanged. A browser may lose the mapping for an
   older chunk. Shared JS, CSS, fonts and other runtime assets stay available.
   Release jobs upload source maps to Sentry from the build archive.
+
+The collector inventories all categories before deleting anything. It removes
+`ready.json` first and rechecks payloads before deletion. A failed operation
+stops the job. The next run inventories remaining objects again.
 
 Run the retained affected suites in `../tests/` and the normal PR pipeline. Follow
 the [GitHub scripts standard](../../../docs/github-scripts.md) when changing paths,

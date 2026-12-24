@@ -1,4 +1,4 @@
-name: Cleanup Web App archives and source maps
+name: Cleanup Web App and Desktop builds
 
 on:
   schedule:
@@ -21,10 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The collector reads current release tags and preview refs from origin.
+          # The collector reads current tags, branch tips and PR merge refs from origin.
           ref: main
           sparse-checkout: .github/scripts/artifacts
-      - name: Expire unreferenced archives and standalone source maps older than seven days
+      - name: Clean up unreferenced builds and expired Web App source maps
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_STATIC_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_STATIC_SECRET_ACCESS_KEY }}

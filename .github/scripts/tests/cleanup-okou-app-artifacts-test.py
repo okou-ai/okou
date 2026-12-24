@@ -1,4 +1,4 @@
-"""Run the App collector against a local git remote and a simulated R2 bucket."""
+"""Run the build collector against a local git remote and a simulated R2 bucket."""
 
 import json
 import os
@@ -15,6 +15,7 @@ OLD = (NOW - timedelta(days=7, minutes=5)).isoformat()
 FRESH = (NOW - timedelta(days=7) + timedelta(minutes=5)).isoformat()
 FILES = ["dist.tar.gz", "manifest.json", "ready.json"]
 MAP = "okou-app/assets/index-AbCd1234.js.map"
+JULY = "2026-07-25T12:00:00Z"
 
 AWS = r"""import json, os, sys
 from pathlib import Path
@@ -58,7 +59,8 @@ elif sys.argv[2] == "delete-objects":
     for item in items:
         key = item["Key"]
         if not key.endswith("/ready.json"):
-            assert key.rsplit("/", 1)[0] + "/ready.json" not in objects
+            build = "/".join(key.split("/")[:2])
+            assert build + "/ready.json" not in objects
         del objects[key]
         if mode == "rebuild" and key.endswith("/ready.json"):
             objects[key.rsplit("/", 1)[0] + "/dist.tar.gz"] = os.environ["FRESH"]
@@ -71,6 +73,27 @@ else:
 
 def archive(sha, modified=OLD):
     return {f"okou-app/{sha}/{name}": modified for name in FILES}
+
+
+def desktop(sha, *packages):
+    return {
+        f"okou-desktop/{sha}/{name}": OLD
+        for name in (*packages, "manifest.json", "ready.json")
+    }
+
+
+def legacy_web(sha):
+    return {
+        f"okou-app/{sha}/{name}": JULY
+        for name in (
+            "index.html",
+            "manifest.json",
+            "ready.json",
+            "icons/icon-512.png",
+            "assets/main-AbCd1234.js",
+            "assets/main-AbCd1234.js.map",
+        )
+    }
 
 
 class CleanupTest(unittest.TestCase):
@@ -100,13 +123,16 @@ class CleanupTest(unittest.TestCase):
         for ref in (
             "refs/tags/app-v1.0.0",
             "refs/tags/app-worker-v2.0.0",
+            "refs/tags/desktop-v1.0.0",
+            "refs/tags/okou-desktop-v2.0.0",
+            "refs/heads/feature",
             "refs/pull/123/merge",
             "refs/heads/gh-readonly-queue/main/pr-25",
             "refs/heads/main",
         ):
             self.git("commit", "-qm", ref, "--allow-empty")
-            if ref == "refs/tags/app-v1.0.0":
-                self.git("tag", "-a", "app-v1.0.0", "-m", "App release")
+            if ref in ("refs/tags/app-v1.0.0", "refs/tags/okou-desktop-v2.0.0"):
+                self.git("tag", "-a", ref.removeprefix("refs/tags/"), "-m", "Release")
             else:
                 self.git("update-ref", ref, "HEAD")
             self.protected.update(archive(self.git("rev-parse", "HEAD")))
@@ -152,12 +178,19 @@ class CleanupTest(unittest.TestCase):
         self.assertEqual(self.collect(keep | old, "--apply", PAGE_SIZE="2"), keep)
 
     def test_manual_preview_and_scope_guards(self):
-        old = archive("a" * 40) | {MAP: OLD}
+        old = (
+            archive("a" * 40)
+            | legacy_web("b" * 40)
+            | desktop("c" * 40, "okou-app.tar.gz", "okou-dsyms.tar.gz")
+            | {MAP: OLD}
+        )
         self.assertEqual(self.collect(old), old)
         self.assertEqual(
             self.collect(old, "--dry-run", GITHUB_EVENT_NAME="workflow_dispatch"), old
         )
         self.assertIn("Would delete 1 standalone source map, 10 bytes", self.output)
+        self.assertIn("1 Desktop build, 4 objects, 40 bytes", self.output)
+        self.assertIn("1 July Web App build, 6 objects, 60 bytes", self.output)
         for override in (
             {"GITHUB_EVENT_NAME": "workflow_dispatch"},
             {"GITHUB_REF": "refs/heads/feature"},
@@ -168,15 +201,69 @@ class CleanupTest(unittest.TestCase):
             )
 
     def test_incomplete_inventory_and_missing_release_refs(self):
-        old = archive("0" * 40) | archive("f" * 40) | {MAP: OLD}
+        old = archive("0" * 40) | desktop("f" * 40, "app.tar.gz") | {MAP: OLD}
         self.assertEqual(
             self.collect(
                 old, "--apply", success=False, PAGE_SIZE="2", FAULT="missing-token"
             ),
             old,
         )
-        self.git("tag", "-d", "app-worker-v2.0.0")
-        self.assertEqual(self.collect(old, "--apply", success=False), old)
+        for tag in ("app-worker-v2.0.0", "desktop-v1.0.0", "okou-desktop-v2.0.0"):
+            self.git("tag", "-d", tag)
+            self.assertEqual(self.collect(old, "--apply", success=False), old)
+            self.git("tag", tag)
+
+    def test_desktop_archives_protect_releases_branches_and_unknown_files(self):
+        keep = {
+            **desktop("1" * 40, "okou-app.tar.gz", "okou-dsyms.tar.gz"),
+            "okou-desktop/" + "1" * 40 + "/okou-dsyms.tar.gz": FRESH,
+            **desktop("2" * 40, "okou-app.tar.gz", "custom.dmg"),
+            **desktop("v1.2.3", "okou-app.tar.gz"),
+            "desktop-updates/okou/manifest.json": OLD,
+            "okou-cli/" + "3" * 40 + "/package.tgz": OLD,
+            "okou-www/" + "3" * 40 + "/artifact.tar.gz": OLD,
+            "okou-ios/archives/" + "3" * 40 + "/archive.tar.gz": OLD,
+        }
+        for ref in ("desktop-v1.0.0", "okou-desktop-v2.0.0", "feature"):
+            sha = self.git("rev-parse", ref + "^{commit}")
+            keep.update(desktop(sha, "okou-app.tar.gz", "okou-dsyms.tar.gz"))
+        old = {
+            **desktop("3" * 40, "okou-app.tar.gz", "okou-dsyms.tar.gz"),
+            **desktop("4" * 40, "app.tar.gz", "okou-app.tar.gz"),
+            **desktop("5" * 40, "app.tar.gz"),
+            **desktop("6" * 40, "okou-app.tar.gz"),
+        }
+        self.assertEqual(self.collect(keep | old, "--apply", PAGE_SIZE="3"), keep)
+
+    def test_july_cleanup_is_limited_to_recognized_retired_trees(self):
+        keep = {
+            **legacy_web(self.git("rev-parse", "app-v1.0.0^{commit}")),
+            **legacy_web("1" * 40),
+            "okou-app/" + "1" * 40 + "/dist.tar.gz": JULY,
+            **legacy_web("2" * 40),
+            "okou-app/" + "2" * 40 + "/assets/nested/file-AbCd1234.js": JULY,
+            **legacy_web("3" * 40),
+            "okou-app/" + "3" * 40 + "/sw.js": "2026-07-30T08:40:01Z",
+            **legacy_web("4" * 40),
+            "okou-app/" + "4" * 40 + "/assets/main-AbCd1234.js": FRESH,
+            "okou-app/" + "5" * 40 + "/assets/main-AbCd1234.js": JULY,
+            "okou-app/assets/main-AbCd1234.js": JULY,
+        }
+        old = legacy_web("6" * 40)
+        self.assertEqual(self.collect(keep | old, "--apply", PAGE_SIZE="3"), keep)
+
+    def test_large_legacy_trees_resume_after_lost_marker_and_payload_receipts(self):
+        old = {}
+        for sha in ("a" * 40, "a" * 39 + "b"):
+            old.update(legacy_web(sha))
+            for index in range(540):
+                old[f"okou-app/{sha}/assets/chunk-{index:08d}.js"] = JULY
+        state = self.collect(old, "--apply", success=False, FAULT="lost-receipt")
+        self.assertEqual(
+            state, {k: v for k, v in old.items() if not k.endswith("/ready.json")}
+        )
+        state = self.collect(state, "--apply", success=False, FAULT="lost-receipt")
+        self.assertEqual(self.collect(state, "--apply"), {})
 
     def test_only_expired_hashed_maps_are_removed_from_shared_assets(self):
         keep = {

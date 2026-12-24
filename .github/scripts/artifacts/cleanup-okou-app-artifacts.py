@@ -1,4 +1,4 @@
-"""Expire unreferenced Web App archives and standalone source maps in static R2.
+"""Expire unreferenced Web App and Desktop builds and Web App source maps in R2.
 
 Run from the checkout with git access to origin, AWS CLI v2, and the static
 R2 environment from cleanup-app-artifacts.yml. Defaults to preview. Only the
@@ -13,14 +13,43 @@ import subprocess
 from datetime import UTC, datetime, timedelta
 from tempfile import NamedTemporaryFile
 
-FILES = {"ready.json", "manifest.json", "dist.tar.gz"}
+METADATA = {"ready.json", "manifest.json"}
+WEB_FILES = METADATA | {"dist.tar.gz"}
+DESKTOP_FILES = METADATA | {"app.tar.gz", "okou-app.tar.gz", "okou-dsyms.tar.gz"}
+BUILD_KEY = re.compile(r"((?:okou-app|okou-desktop)/[0-9a-f]{40})/(.*)", re.DOTALL)
+
+# The per-file Web App publisher was retired in #23991. Bound this backfill
+# to the original July objects even if a future publisher reuses their names.
+LEGACY_START = datetime(2026, 7, 1, tzinfo=UTC)
+LEGACY_END = datetime(2026, 7, 30, 8, 40, 1, tzinfo=UTC)
+LEGACY_FILES = METADATA | {
+    ".gitkeep",
+    "index.html",
+    "manifest.webmanifest",
+    "mockServiceWorker.js",
+    "robots.txt",
+    "sw.js",
+    "icons/icon-192.png",
+    "icons/icon-512.png",
+    "icons/icon-512-maskable.png",
+    "onboarding/zero-avatar-face.svg",
+    "onboarding/zero-avatar-hair.svg",
+    "onboarding/zero-avatar-head.svg",
+}
+LEGACY_ASSET = re.compile(
+    r"assets/[\w.-]+-[\w-]{8,}\.(?:js(?:\.map)?|css|ttf|woff2?)", re.ASCII
+)
 ASSETS = "okou-app/assets/"
 # Match the hashed source maps published by publish-okou-app-assets.sh.
 SOURCE_MAP = re.compile(r"[\w.-]+-[\w-]{8,}\.\w+\.map", re.ASCII)
 HEX = "0123456789abcdef"
 # Keep archive listings separate from the shared asset inventory.
-PREFIXES = [f"okou-app/{c}" for c in HEX if c != "a"] + [f"okou-app/a{c}" for c in HEX]
-RELEASES = ("refs/tags/app-v", "refs/tags/app-worker-v")
+PREFIXES = (
+    [f"okou-app/{c}" for c in HEX if c != "a"]
+    + [f"okou-app/a{c}" for c in HEX]
+    + ["okou-desktop/"]
+)
+RELEASES = ("app-v", "app-worker-v", "desktop-v", "okou-desktop-v")
 
 
 def protected_commits():
@@ -31,10 +60,9 @@ def protected_commits():
             "ls-remote",
             "--exit-code",
             "origin",
-            "refs/heads/main",
+            "refs/heads/*",
             "refs/pull/*/merge",
-            "refs/heads/gh-readonly-queue/main/*",
-            *(prefix + "*" for prefix in RELEASES),
+            "refs/tags/*",
         ],
         text=True,
         timeout=90,
@@ -46,9 +74,10 @@ def protected_commits():
             raise ValueError("Invalid git ref identity")
         refs[ref] = sha
     if "refs/heads/main" not in refs or not all(
-        any(ref.startswith(prefix) for ref in refs) for prefix in RELEASES
+        any(ref.startswith("refs/tags/" + prefix) for ref in refs)
+        for prefix in RELEASES
     ):
-        raise RuntimeError("Missing main or App release refs, refusing cleanup")
+        raise RuntimeError("Missing main or release refs, refusing cleanup")
     return set(refs.values())
 
 
@@ -107,38 +136,52 @@ def pages(prefix, start_after=None):
         cursor = ["--continuation-token", token]
 
 
-def objects(prefix, first=None, last=None):
-    for rows in pages(prefix, f"okou-app/{first}" if first else None):
-        for row in rows:
-            if last and row["Key"].split("/", 2)[1] > last:
-                return
-            yield row
-
-
 def identity(row):
     return datetime.fromisoformat(row["LastModified"]), row["ETag"], row["Size"]
 
 
-def expired(rows, cutoff):
+def inventory_builds(prefix, first=None, last=None):
+    # Keep every file for each commit, including unknown and recent files.
+    # A directory can span multiple pages.
     builds = {}
-    for row in rows:
-        match = re.fullmatch(r"okou-app/([0-9a-f]{40})/(.*)", row["Key"], re.DOTALL)
-        if not match:
-            continue
-        sha, name = match.groups()
-        version = identity(row)
-        # A single fresh file or an unfamiliar layout protects the entire build,
-        # even when the listing splits its files across pages.
-        if name not in FILES or version[0] >= cutoff:
-            builds[sha] = None
-        elif (build := builds.setdefault(sha, {})) is not None:
-            build[name] = version
-    return {sha: build for sha, build in builds.items() if build}
+    for rows in pages(prefix, first):
+        for row in rows:
+            match = BUILD_KEY.fullmatch(row["Key"])
+            if not match:
+                continue
+            path, name = match.groups()
+            if last and path > last:
+                return builds
+            builds.setdefault(path, {})[name] = identity(row)
+    return builds
+
+
+def eligible(path, files, cutoff):
+    if any(modified >= cutoff for modified, _, _ in files.values()):
+        return False
+    if path.startswith("okou-desktop/"):
+        return files.keys() <= DESKTOP_FILES
+    if files.keys() <= WEB_FILES:
+        return True
+    # Require the retired layout. Mixed archive/tree builds and unknown
+    # paths stay intact. A previous sweep may already have withdrawn ready.json.
+    return (
+        {"index.html", "manifest.json"} <= files.keys()
+        and any(name.startswith("assets/") for name in files)
+        and all(
+            LEGACY_START <= modified < LEGACY_END
+            and (name in LEGACY_FILES or LEGACY_ASSET.fullmatch(name))
+            for name, (modified, _, _) in files.items()
+        )
+    )
 
 
 def delete(keys):
-    if not keys:
-        return
+    for offset in range(0, len(keys), 1000):
+        delete_page(keys[offset : offset + 1000])
+
+
+def delete_page(keys):
     body = {"Objects": [{"Key": key} for key in keys], "Quiet": False}
     # A page of long asset names can exceed the Linux argument length limit.
     with NamedTemporaryFile(mode="w", encoding="utf-8") as payload:
@@ -190,41 +233,41 @@ def cleanup_source_maps(batches, apply):
     )
 
 
-def remove_batch(prefix, batch, cutoff):
+def remove_batch(prefix, batch):
     # A large first sweep can span new tags, previews and rebuilds.
     protected = protected_commits()
-    current = expired(objects(prefix, min(batch), max(batch)), cutoff)
+    current = inventory_builds(prefix, min(batch), max(batch))
     stable = {
-        sha: files
-        for sha, files in batch.items()
-        if sha not in protected and current.get(sha) == files
+        path: files
+        for path, files in batch.items()
+        if path.split("/")[1] not in protected and current.get(path) == files
     }
     markers = [
-        f"okou-app/{sha}/ready.json"
-        for sha, files in stable.items()
-        if "ready.json" in files
+        f"{path}/ready.json" for path, files in stable.items() if "ready.json" in files
     ]
     if markers:
         # Stop advertising availability before touching any payloads. A build
         # may start publishing again as soon as its marker disappears.
         delete(markers)
-        remaining = expired(objects(prefix, min(stable), max(stable)), cutoff)
-        for sha, files in stable.items():
+        remaining = inventory_builds(prefix, min(stable), max(stable))
+        for path, files in stable.items():
             expected = {
                 name: item for name, item in files.items() if name != "ready.json"
             }
-            if remaining.get(sha, {}) != expected:
+            if remaining.get(path, {}) != expected:
                 raise RuntimeError(
-                    "App archive changed after marker removal, stopping cleanup"
+                    "Build changed after marker removal, stopping cleanup"
                 )
-    delete(
-        [
-            f"okou-app/{sha}/{name}"
-            for sha, files in stable.items()
-            for name in files
-            if name != "ready.json"
-        ]
-    )
+    # Keep each tree together when it fits, so a stopped sweep leaves the
+    # next tree's identifying files intact for the next inventory.
+    pending = []
+    for path, files in stable.items():
+        keys = [f"{path}/{name}" for name in files if name != "ready.json"]
+        if len(pending) + len(keys) > 1000:
+            delete(pending)
+            pending = []
+        pending.extend(keys)
+    delete(pending)
     return stable
 
 
@@ -243,35 +286,50 @@ def cleanup(apply):
         raise RuntimeError("Only scheduled cleanup on main may delete objects")
 
     cutoff = datetime.now(UTC) - timedelta(days=7)
-    inventory = {prefix: expired(objects(prefix), cutoff) for prefix in PREFIXES}
+    inventory = {}
+    for prefix in PREFIXES:
+        inventory[prefix] = {
+            path: files
+            for path, files in inventory_builds(prefix).items()
+            if eligible(path, files, cutoff)
+        }
     map_batches = list(source_map_batches(cutoff))
     protected = protected_commits()
     print(
         f"Cutoff {cutoff.isoformat()}, {len(protected)} protected commits", flush=True
     )
-    count = files = size = changed = 0
+    selected = {"Web App": [], "July Web App": [], "Desktop": []}
+    changed = 0
     for prefix, builds in inventory.items():
-        candidates = sorted(builds.keys() - protected)
+        candidates = sorted(p for p in builds if p.split("/")[1] not in protected)
         if candidates:
             print(
                 f"{prefix}…: {len(candidates)} candidates, first {candidates[0]}",
                 flush=True,
             )
-        # At most 500 markers followed by 1,000 payloads per batch.
+        # Recheck up to 500 builds together, then split large payload lists.
         for offset in range(0, len(candidates), 500):
-            batch = {sha: builds[sha] for sha in candidates[offset : offset + 500]}
+            batch = {path: builds[path] for path in candidates[offset : offset + 500]}
             if apply:
-                stable = remove_batch(prefix, batch, cutoff)
+                stable = remove_batch(prefix, batch)
                 changed += len(batch) - len(stable)
                 batch = stable
-            count += len(batch)
-            for build in batch.values():
-                files += len(build)
-                size += sum(length for _, _, length in build.values())
-    print(
-        f"{'Deleted' if apply else 'Would delete'} {count} builds, {files} objects, "
-        f"{size} bytes. Skipped {changed} changed builds."
-    )
+            for path, files in batch.items():
+                if path.startswith("okou-desktop/"):
+                    selected["Desktop"].append(files)
+                elif "index.html" in files:
+                    selected["July Web App"].append(files)
+                else:
+                    selected["Web App"].append(files)
+    for kind, groups in selected.items():
+        count = sum(len(files) for files in groups)
+        size = sum(length for files in groups for _, _, length in files.values())
+        noun = "build" if len(groups) == 1 else "builds"
+        print(
+            f"{'Deleted' if apply else 'Would delete'} {len(groups)} {kind} {noun}, "
+            f"{count} objects, {size} bytes."
+        )
+    print(f"Skipped {changed} changed or newly protected builds.")
     cleanup_source_maps(map_batches, apply)
 
 
