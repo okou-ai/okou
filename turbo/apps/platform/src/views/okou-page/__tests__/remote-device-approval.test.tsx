@@ -1,4 +1,8 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
+import {
+  chatEventsContract,
+  type ChatEventSendBody,
+} from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import cardStyles from "./remote-device-approval-fixture.css?inline";
 import { ClerkRuntimeError } from "@clerk/shared/error";
@@ -2396,14 +2400,19 @@ test("a failed Control approval can be retried from the card without granting Ne
   await within(card).findByText(/Run commands/);
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Could not save the device change.");
-  click(await findFastControl("button", "Allow for 1 hour", card));
+  click(within(card).getByLabelText("Permission duration"));
+  click(await screen.findByRole("option", { name: "24 hours" }));
+  const retry = await findFastControl("button", "Allow for 24 hours", card);
+  expect(retry).toBeEnabled();
+  expect(requests).toHaveLength(1);
+  click(retry);
   await within(card).findByText("Device access granted");
   const approval = {
     service: "control",
     action: "approve",
     threadId: context.resourceId,
   };
-  expect(requests).toStrictEqual([approval, approval]);
+  expect(requests).toStrictEqual([approval, { ...approval, expiresIn: "24h" }]);
 });
 
 test.each(["offline", "denied"])(
@@ -2931,6 +2940,10 @@ function installRemoteBatch() {
     ]),
   };
   url.search = new URLSearchParams(request).toString();
+  const services: RemoteDeviceWireItem["services"] = [
+    { service: "exec", action: "ask", expiresAt: null },
+    { service: "forward", action: "ask", expiresAt: null },
+  ];
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -2940,10 +2953,7 @@ function installRemoteBatch() {
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [],
-          services: [
-            { service: "exec", action: "ask", expiresAt: null },
-            { service: "forward", action: "ask", expiresAt: null },
-          ],
+          services,
           accessDurations: ["1h", "24h"],
         },
       ],
@@ -2960,7 +2970,7 @@ function installRemoteBatch() {
       terminal: null,
     });
   });
-  return { url, request };
+  return { url, request, services };
 }
 
 test("one remote card reviews both services and submits a single selected duration", async () => {
@@ -3033,6 +3043,52 @@ test("an existing remote follow-up receipt prevents grants from a stale standalo
   click(await findFastControl("button", "Allow all 2 permissions"));
   await expect(screen.findByText("Follow-up revoked")).resolves.toBeVisible();
   expect(screen.queryByText("Allow all 2 permissions")).toBeNull();
+});
+
+test("a remote batch retries only the follow-up after the grant succeeds", async () => {
+  const { url, request, services } = installRemoteBatch();
+  const durations: string[] = [];
+  const sends: ChatEventSendBody[] = [];
+  context.mocks.api(remoteDevicesContract.approveBatch, ({ body, respond }) => {
+    durations.push(body.expiresIn);
+    for (const service of services) {
+      service.action = "allow";
+      service.expiresAt = new Date(now() + 24 * 3_600_000).toISOString();
+    }
+    return respond(204);
+  });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sends.push(body);
+    if (sends.length === 1) {
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Chat unavailable" },
+      });
+    }
+    return respond(201, { threadId: request.threadId });
+  });
+  await setupPage({ context, path: url.pathname + url.search });
+  const duration = await screen.findByLabelText("Permission duration");
+  expect(duration).toHaveTextContent("1 hour");
+  click(duration);
+  click(await screen.findByRole("option", { name: "24 hours" }));
+  expect(duration).toHaveTextContent("24 hours");
+  expect(durations).toStrictEqual([]);
+  click(await findFastControl("button", "Allow all 2 permissions"));
+  await screen.findByText(
+    "Device access was granted. The task could not continue.",
+  );
+  click(await findFastControl("button", "Continue task"));
+  await expect(
+    screen.findByText("Chat continued"),
+  ).resolves.toBeInTheDocument();
+
+  expect(durations).toStrictEqual(["24h"]);
+  const callback = {
+    threadId: request.threadId,
+    prompt: request.callbackPrompt,
+    clientEventId: request.actionId,
+  };
+  expect(sends).toMatchObject([callback, callback]);
 });
 
 test("a confirmed batch resumes the original chat once using its approval id", async () => {

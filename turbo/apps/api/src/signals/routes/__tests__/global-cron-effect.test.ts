@@ -207,6 +207,8 @@ import {
   workspaceCatalog,
 } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
+import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 
 async function prepareGlobalCase({ task }: TestContext) {
   // Count collected tests so each parameter row uses one slot.
@@ -812,7 +814,7 @@ describe("chat event search projection", () => {
         bdd.bootstrapLimitedFreeOnboarding(actor),
       ]);
       const { threadId, runId } = await fixture.sendChatRun(actor, {
-        prompt: "Hold the thread open while testing recall",
+        prompt: "检查 API 更新",
         model: null,
       });
 
@@ -828,6 +830,7 @@ describe("chat event search projection", () => {
 
       const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
       const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const survivingPrompt = `🧪 新 API 更新 ${secondKeyword}`;
       const firstEventId = randomUUID();
 
       await fixture.chat.requestSendEvent(
@@ -886,7 +889,7 @@ describe("chat event search projection", () => {
           actor,
           {
             threadId,
-            prompt: `Surviving ${secondKeyword} message`,
+            prompt: survivingPrompt,
           },
           [201],
         ),
@@ -954,6 +957,23 @@ describe("chat event search projection", () => {
           }),
         }),
       );
+
+      const [mixed, missingWord, single] = await Promise.all([
+        search("新 api"),
+        search("新 output"),
+        search("新"),
+      ]);
+      expect(mixed.body.results).toMatchObject([
+        {
+          matchedMessage: { content: survivingPrompt },
+          matchedRanges: [
+            { start: 3, end: 4 },
+            { start: 5, end: 8 },
+          ],
+        },
+      ]);
+      expect(missingWord.body.results).toStrictEqual([]);
+      expect(single.body.results).toStrictEqual([]);
     },
   );
 });
@@ -2239,13 +2259,35 @@ describe("Connector tool catalog promotion", () => {
     await checkRegionalFirewall(mixedRun);
     await checkMixedConnectors(mixedRun);
     clearMockNow();
-    await createConnectorBddApi(context).updateFeatureSwitches(team.actor, {
+    const directory = createConnectorBddApi(context);
+    await directory.updateFeatureSwitches(team.actor, {
       _googleOAuthRemediation: true,
     });
     const reviewed = await startTools(team);
     expect(reviewed.execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
       "1",
     );
+    // Both members have the same published Gmail bundle. Only the member
+    // outside remediation should receive it as an agent suggestion.
+    server.use(
+      http.post(OPENROUTER_URL, () => {
+        return openRouterTextResponse('{"slugs":["gmail"]}');
+      }),
+    );
+    for (const [run, skillAvailable] of [
+      [mixedRun, true],
+      [reviewed, false],
+    ] as const) {
+      const matches = await directory.searchConnectors(run.actor, "gmail");
+      expect(matches.connectors).toContainEqual(
+        expect.objectContaining({ slug: "gmail", skillAvailable }),
+      );
+      const hint = await connectorWhisper(context, {
+        authorization: "Bearer " + run.execution.sandboxToken,
+      });
+      expect(hint).toContain("okou mcp list --json");
+      expect(hint?.includes("include gmail")).toBe(skillAvailable);
+    }
     await createFirewallApi(context).requestFirewallAuth(
       { authorization: "Bearer " + reviewed.execution.firewallToken },
       {
@@ -4572,6 +4614,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     CLAUDE_MODEL,
     webhooksAgentCompleteApi,
     captureRunContextIngest,
+    enableDebugRun,
     sandboxHeaders,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
@@ -4589,6 +4632,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronCleanupSandboxesContract);
       const setup = await setupNativeRunMember();
+      await enableDebugRun(setup.actor);
       const ingest = captureRunContextIngest();
       const launched = await setup.launchChatRun({
         prompt: "A Run whose Runner stops sending heartbeats",

@@ -14,10 +14,10 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,18 +34,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 
 private val RoomForArrival = tween<IntOffset>(OkouMotion.chromeMillis, easing = OkouMotion.standard)
 private val ImmediatePlacement = snap<IntOffset>()
@@ -354,6 +356,9 @@ private val ThinkingPalette =
         Color(0xFF3363D3) to Color(0xFFB4DEF5),
         Color(0xFF008D76) to Color(0xFFBFE123),
     )
+private val ThinkingPaletteFilters = ThinkingPalette.map { (ground, ink) ->
+    ColorFilter.tint(ground) to ColorFilter.tint(ink)
+}
 private val ThinkingCurve = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 /** The common period of the palette (8 s), breath (2.8 s) and sweep (5.6 s) cycles. */
 private const val THINKING_LOOP_NANOS = 56_000_000_000L
@@ -366,64 +371,95 @@ private const val THINKING_LOOP_NANOS = 56_000_000_000L
 internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Modifier) {
     val mark = painterResource(UiR.drawable.okou_logomark)
     val texture = painterResource(R.drawable.thinking_texture)
-    val inkLayer = remember { Paint().apply { blendMode = BlendMode.SrcAtop } }
-    Canvas(
-        modifier.size(OkouIconSize.inline).graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-        },
-    ) {
-        val nanos = frame?.longValue ?: STATIC_RUNNING_FRAME
-        val still = nanos == STATIC_RUNNING_FRAME
-        val seconds = if (still) 0.0 else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
-        val phase = (seconds % 8.0) / 2.0
-        val index = phase.toInt().coerceIn(0, ThinkingPalette.lastIndex)
-        val from = ThinkingPalette[index]
-        val to = ThinkingPalette[(index + 1) % ThinkingPalette.size]
-        val blend = ((phase - index - 0.72) / 0.28).coerceIn(0.0, 1.0).toFloat()
-        val halfCycles = ((seconds / 1.4) % 2.0).toFloat()
-        val breath = if (still) 0f else ThinkingCurve.transform(1f - abs(1f - halfCycles))
-        val sweep = ((seconds / 5.6) % 1.0).toFloat()
-
-        // Web centers a 17-unit canvas in the 16-unit slot; the mark spans 39 of its 48 units.
-        val canvas = size.width * 17f / 16f
-        val width = canvas * 39f / 48f
-        val height = width * 803f / 800f
-        val topLeft = Offset((size.width - width) / 2f + canvas / 96f, (size.height - height) / 2f)
-        val markSize = Size(width, height)
-        scale(1f + 0.06f * breath) {
-            translate(topLeft.x, topLeft.y) {
-                val ground = lerp(from.first, to.first, blend)
-                with(mark) { draw(markSize, colorFilter = ColorFilter.tint(ground)) }
-            }
-            val ink = lerp(from.second, to.second, blend)
-            val inkOpacity = if (still) 0.7f else 0.18f + 0.82f * breath
-            // A painter takes no blend mode, so the brush is laid down through a layer that does.
-            drawIntoCanvas { it.saveLayer(Rect(topLeft, markSize), inkLayer) }
-            translate(topLeft.x, topLeft.y) {
-                with(texture) { draw(markSize, inkOpacity, ColorFilter.tint(ink)) }
-            }
-            drawIntoCanvas { it.restore() }
-            if (!still && sweep > 0.12f && sweep < 0.44f) {
-                val position = ThinkingCurve.transform((sweep - 0.12f) / 0.32f)
-                val fade = minOf(1f, (sweep - 0.12f) / 0.06f, (0.44f - sweep) / 0.06f)
-                val shift = width * (2.4f * position - 1.2f)
-                drawRect(
+    Spacer(
+        modifier
+            .size(OkouIconSize.inline)
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithCache {
+                if (size.minDimension <= 0f) return@drawWithCache onDrawBehind {}
+                // Web centers a 17-unit canvas in the 16-unit slot; the mark spans 39 of its 48
+                // units.
+                val canvas = size.width * 17f / 16f
+                val width = canvas * 39f / 48f
+                val height = width * 803f / 800f
+                val topLeft =
+                    Offset((size.width - width) / 2f + canvas / 96f, (size.height - height) / 2f)
+                val markSize = Size(width, height)
+                // Rasterize once into an ImageBitmap so drawImage can apply SrcAtop directly
+                // without a nested saveLayer inside this offscreen graphicsLayer.
+                val textureBitmap =
+                    ImageBitmap(
+                        ceil(width).toInt().coerceAtLeast(1),
+                        ceil(height).toInt().coerceAtLeast(1),
+                    )
+                CanvasDrawScope().draw(this, layoutDirection, Canvas(textureBitmap), markSize) {
+                    with(texture) { draw(markSize) }
+                }
+                val sweepBrush =
                     Brush.linearGradient(
                         0.24f to Color.White.copy(alpha = 0f),
                         0.48f to Color.White.copy(alpha = 0.72f),
                         0.52f to Color.White.copy(alpha = 0.9f),
                         0.76f to Color.White.copy(alpha = 0f),
-                        start = Offset(topLeft.x + shift, topLeft.y),
-                        end = Offset(topLeft.x + shift + width, topLeft.y + height * 0.36f),
-                    ),
-                    topLeft,
-                    markSize,
-                    alpha = 0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f)),
-                    blendMode = BlendMode.SrcAtop,
-                )
-            }
-        }
-    }
+                        start = Offset.Zero,
+                        end = Offset(width, height * 0.36f),
+                    )
+                onDrawBehind {
+                    val nanos = frame?.longValue ?: STATIC_RUNNING_FRAME
+                    val still = nanos == STATIC_RUNNING_FRAME
+                    val seconds =
+                        if (still) 0.0
+                        else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
+                    val phase = (seconds % 8.0) / 2.0
+                    val index = phase.toInt().coerceIn(0, ThinkingPalette.lastIndex)
+                    val blend = ((phase - index - 0.72) / 0.28).coerceIn(0.0, 1.0).toFloat()
+                    val halfCycles = ((seconds / 1.4) % 2.0).toFloat()
+                    val breath =
+                        if (still) 0f else ThinkingCurve.transform(1f - abs(1f - halfCycles))
+                    val sweep = ((seconds / 5.6) % 1.0).toFloat()
+                    val groundFilter: ColorFilter
+                    val inkFilter: ColorFilter
+                    if (blend == 0f) {
+                        val filters = ThinkingPaletteFilters[index]
+                        groundFilter = filters.first
+                        inkFilter = filters.second
+                    } else {
+                        val from = ThinkingPalette[index]
+                        val to = ThinkingPalette[(index + 1) % ThinkingPalette.size]
+                        groundFilter = ColorFilter.tint(lerp(from.first, to.first, blend))
+                        inkFilter = ColorFilter.tint(lerp(from.second, to.second, blend))
+                    }
+                    val inkOpacity = if (still) 0.7f else 0.18f + 0.82f * breath
+
+                    scale(1f + 0.06f * breath) {
+                        translate(topLeft.x, topLeft.y) {
+                            with(mark) { draw(markSize, colorFilter = groundFilter) }
+                        }
+                        drawImage(
+                            textureBitmap,
+                            topLeft = topLeft,
+                            alpha = inkOpacity,
+                            colorFilter = inkFilter,
+                            blendMode = BlendMode.SrcAtop,
+                        )
+                        if (!still && sweep > 0.12f && sweep < 0.44f) {
+                            val position = ThinkingCurve.transform((sweep - 0.12f) / 0.32f)
+                            val fade = minOf(1f, (sweep - 0.12f) / 0.06f, (0.44f - sweep) / 0.06f)
+                            val shift = width * (2.4f * position - 1.2f)
+                            translate(topLeft.x + shift, topLeft.y) {
+                                drawRect(
+                                    sweepBrush,
+                                    topLeft = Offset(-shift, 0f),
+                                    size = markSize,
+                                    alpha = 0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f)),
+                                    blendMode = BlendMode.SrcAtop,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+    )
 }
 
 // iOS `NewChatGreeting` and Web's greeting words: opacity, an 8dp blur and a 14dp rise over 720 ms

@@ -5,7 +5,10 @@ import {
   gmailTriggerUrl,
   gmailTriggerId,
 } from "@okouai/api-contracts/validators/gmail-trigger";
-import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import {
+  workflowAutomationsContract,
+  type GmailAutomationEventConfig,
+} from "@okouai/api-contracts/contracts/workflows";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
   mailContract,
@@ -168,12 +171,15 @@ const triggerConfig = {
   match: { subject: { contains: "Invoice" } },
 } as const;
 
-function arrangeTrigger(mailbox: string | null = inbox) {
+function arrangeTrigger(
+  mailbox: string | null = inbox,
+  eventConfig: GmailAutomationEventConfig = triggerConfig,
+) {
   const sourceEventId = crypto.randomUUID();
   const sourceUrl = gmailTriggerUrl(
     RUN_THREAD_ID,
     crypto.randomUUID(),
-    triggerConfig,
+    eventConfig,
     mailbox ?? undefined,
   );
   const events = completedConversation(
@@ -202,7 +208,7 @@ function arrangeTrigger(mailbox: string | null = inbox) {
   const card = {
     sourceUrl,
     workflowName: "Invoice summary",
-    eventConfig: triggerConfig,
+    eventConfig,
     mailbox: mailbox ?? undefined,
     created: false,
   };
@@ -222,7 +228,7 @@ function arrangeTrigger(mailbox: string | null = inbox) {
 test("does not promote Gmail trigger links outside remediation", async () => {
   const { open } = arrangeTrigger();
   await open(false);
-  expect(screen.queryByText("Invoice summary")).toBeNull();
+  expect(screen.queryByText(/Invoice summary/u)).toBeNull();
   expect(screen.getByText("Review Gmail trigger")).toBeInTheDocument();
 });
 
@@ -240,86 +246,130 @@ test("opening a completed Gmail trigger does not request another review", async 
     },
   );
   await open();
-  await screen.findByText("Gmail trigger created");
+  await screen.findByText("Inbox watch set up");
   expect(requests).toBe(0);
 });
 
 test("a Gmail trigger confirmed in another tab keeps the reviewed rule and inbox in this chat", async () => {
-  const { open, card, addReceipt } = arrangeTrigger();
+  const { open, card, addReceipt } = arrangeTrigger(inbox, {
+    ...triggerConfig,
+    match: { ...triggerConfig.match, to: { contains: inbox } },
+  });
+  const description = "Record each invoice in the expense report.";
   context.mocks.api(
     workflowAutomationsContract.reviewGmailTrigger,
     ({ respond }) => {
       return respond(200, {
         ...card,
+        workflowDescription: description,
         mailboxes: [{ id: crypto.randomUUID(), email: inbox, action: "use" }],
       });
     },
   );
   await open();
-  const create = await findButton("Create trigger");
-  await screen.findByText(inbox);
+  const create = await findButton("Watch this inbox");
+  expect(screen.getByText(description)).toBeInTheDocument();
+  expect(
+    screen.getByText(/To contains this inbox address/u),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText(/invoices@example\.com/u)).toHaveLength(1);
   addReceipt();
   publishRunUpdate();
   await expect(
-    screen.findByText("Gmail trigger created"),
+    screen.findByText("Inbox watch set up"),
   ).resolves.toBeInTheDocument();
   expect(create).not.toBeInTheDocument();
-  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
+  expect(
+    screen.getByText("Run “Invoice summary” for matching mail"),
+  ).toBeInTheDocument();
   expect(screen.getByText(/Subject contains.*Invoice/iu)).toBeInTheDocument();
-  expect(screen.getByText(inbox)).toBeInTheDocument();
+  expect(screen.getByText(description)).toBeInTheDocument();
+  expect(screen.getAllByText(/invoices@example\.com/u)).toHaveLength(1);
 });
 
-test("Gmail trigger waits for an explicit choice between connected inboxes", async () => {
-  const { open, card, triggerId } = arrangeTrigger(null);
-  const chosen = crypto.randomUUID();
+test("a Gmail label watch keeps the named label and the full inbox address", async () => {
+  const email =
+    "invoice-review-for-international-partners@accounts.example.com";
+  const { open, card } = arrangeTrigger(email, {
+    provider: "gmail",
+    event: "label_applied",
+    labelName: "Finance / Factures (請求書)",
+  });
   context.mocks.api(
     workflowAutomationsContract.reviewGmailTrigger,
     ({ respond }) => {
       return respond(200, {
         ...card,
-        mailboxes: [
-          {
-            id: crypto.randomUUID(),
-            email: "other@example.com",
-            action: "use",
-          },
-          { id: chosen, email: inbox, action: "use" },
-        ],
+        mailboxes: [{ id: crypto.randomUUID(), email, action: "use" }],
       });
     },
   );
-  const requests: unknown[] = [];
-  context.mocks.api(
-    workflowAutomationsContract.confirmGmailTrigger,
-    ({ body, respond }) => {
-      requests.push(body);
-      return respond(201, { id: triggerId });
-    },
-  );
-  context.mocks.api(chatEventsContract.send, ({ respond }) => {
-    return respond(201, { threadId: RUN_THREAD_ID });
-  });
   await open();
-  const approve = await findButton("Create trigger");
-  expect(approve).toBeDisabled();
-  click(
-    await screen.findByRole("combobox", {
-      name: "Which inbox should I watch?",
-    }),
-  );
-  click(await screen.findByRole("option", { name: inbox }));
-  await waitForEnabled(approve);
-  expect(requests).toHaveLength(0);
-  click(approve);
-  await screen.findByText("Gmail trigger created");
-  expect(requests).toStrictEqual([
-    {
-      sourceUrl: card.sourceUrl,
-      gmailConnectionId: chosen,
-      gmailSourceId: chosen,
-    },
-  ]);
+  await findButton("Watch this inbox");
+  expect(screen.getByText(email)).toBeInTheDocument();
+  expect(
+    screen.getByText("When Gmail label Finance / Factures (請求書) is applied"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("Run “Invoice summary” for matching mail"),
+  ).toBeInTheDocument();
 });
+
+test.each([inbox, "other@example.com"])(
+  "Gmail trigger waits for a choice and displays the confirmed inbox %s",
+  async (confirmed) => {
+    const { open, card, triggerId } = arrangeTrigger(null);
+    const chosen = crypto.randomUUID();
+    context.mocks.api(
+      workflowAutomationsContract.reviewGmailTrigger,
+      ({ respond }) => {
+        return respond(200, {
+          ...card,
+          mailboxes: [
+            {
+              id: crypto.randomUUID(),
+              email: "other@example.com",
+              action: "use",
+            },
+            { id: chosen, email: inbox, action: "use" },
+          ],
+        });
+      },
+    );
+    const requests: unknown[] = [];
+    context.mocks.api(
+      workflowAutomationsContract.confirmGmailTrigger,
+      ({ body, respond }) => {
+        requests.push(body);
+        return respond(201, { id: triggerId, mailbox: confirmed });
+      },
+    );
+    context.mocks.api(chatEventsContract.send, ({ respond }) => {
+      return respond(201, { threadId: RUN_THREAD_ID });
+    });
+    await open();
+    const approve = await findButton("Watch this inbox");
+    expect(approve).toBeDisabled();
+    click(
+      await screen.findByRole("combobox", {
+        name: "Which inbox should I watch?",
+      }),
+    );
+    click(await screen.findByRole("option", { name: inbox }));
+    await waitForEnabled(approve);
+    expect(requests).toHaveLength(0);
+    click(approve);
+    await screen.findByText("Inbox watch set up");
+    expect(screen.getByText(confirmed)).toBeInTheDocument();
+    expect(requests).toStrictEqual([
+      {
+        sourceUrl: card.sourceUrl,
+        gmailConnectionId: chosen,
+        gmailSourceId: chosen,
+      },
+    ]);
+  },
+);
 
 test.each(["add", "cancel", "wrong", "retry"] as const)(
   "Gmail trigger approval only resumes after creating the reviewed trigger (%s)",
@@ -399,7 +449,7 @@ test.each(["add", "cancel", "wrong", "retry"] as const)(
       return respond(201, { threadId: RUN_THREAD_ID });
     });
     await open();
-    const approve = await findButton("Connect and create");
+    const approve = await findButton("Connect and watch");
     await screen.findByText(inbox);
     await screen.findByText(/Subject contains.*Invoice/iu);
     expect(opened.calls).toHaveLength(0);
@@ -426,7 +476,7 @@ test.each(["add", "cancel", "wrong", "retry"] as const)(
           await waitForEnabled(retry);
           click(retry);
         }
-        await screen.findByText("Gmail trigger created");
+        await screen.findByText("Inbox watch set up");
       }
     }
     const callbackCount = { wrong: 0, cancel: 0, add: 1, retry: 2 };

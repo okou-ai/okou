@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.chat.ConversationCardOverlay.Banking
 import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.ExternalReview
 import ai.okou.android.chat.ConversationCardOverlay.Permissions
@@ -11,7 +10,6 @@ import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -37,7 +35,7 @@ internal fun ExternalConversationCard(
                 LocalConversationActionCards.current?.browserAuthorizations,
                 modifier,
             )
-        is ConversationActionBlock.Handoff -> ConversationHandoffCard(action.request, modifier)
+        is FinancialAction -> action.Content(messageBlock, modifier)
         is ConversationActionBlock.BrowserSession ->
             BrowserSessionCard(
                 action.originalUrl,
@@ -51,8 +49,6 @@ internal fun ExternalConversationCard(
         is ConversationActionBlock.GmailTrigger -> GmailTriggerCard(action.request, modifier)
         is ConversationActionBlock.BrowserUserAction ->
             BrowserUserActionConversationCard(action.request, modifier)
-        is ConversationActionBlock.Banking ->
-            BankingConversationCard(action, messageBlock, modifier)
         is ConversationActionBlock.Mail -> {
             val link = conversationLink(action.originalUrl)
             MailReviewCard(
@@ -203,42 +199,6 @@ internal fun BrowserUserActionConversationCard(
 }
 
 @Composable
-internal fun BankingConversationCard(
-    block: ConversationActionBlock.Banking,
-    messageKey: String,
-    modifier: Modifier = Modifier,
-) {
-    val cards = LocalConversationActionCards.current
-    val model = cards?.bankingActions
-    if (cards == null || model == null) {
-        ConversationActionWithoutModel(modifier)
-        return
-    }
-    val key =
-        remember(block, messageKey) {
-            BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
-        }
-    val card = model.activeCard(key, block.request)
-    val state = card.workspace
-    val focus =
-        rememberCardOverlayFocus(
-            cards,
-            key,
-            busy = state.busy,
-            enabled = !state.disabled && state.hasManageableAccounts,
-        )
-    BankingActionCard(
-        key = key,
-        request = block.request,
-        card = card,
-        model = model,
-        modifier = modifier,
-        reviewFocusRequester = focus.requester,
-        onReview = { focus.open(Banking(key, block.request)) },
-    )
-}
-
-@Composable
 internal fun WorkspaceCardAuthorizations(cards: ConversationActionCards) {
     // Hidden verification still needs the authorization hosts' resume/stop callbacks.
     cards.connectors?.let {
@@ -265,31 +225,7 @@ internal fun ExternalCardReview(
                 if (model.dismiss(target.request)) cards.closeOverlay(target)
             }
         }
-        is Banking -> {
-            val model = checkNotNull(cards.bankingActions)
-            val unavailable =
-                onBrowserUnavailable?.let { report ->
-                    { report(target.request.threadId) }
-                } ?: LocalConversationBrowserUnavailable.current
-            CompositionLocalProvider(
-                LocalConversationBrowserUnavailable provides unavailable,
-            ) {
-                val card = model.activeCard(target.key, target.request)
-                val editor = card.workspace.editor
-                if (!card.workspace.disabled && editor != null) {
-                    BankingAccessSheet(
-                        model,
-                        target.key,
-                        target.request,
-                        card.workspace,
-                        editor,
-                        card.followup,
-                    ) {
-                        if (model.dismissEditor(target.key)) cards.closeOverlay(target)
-                    }
-                }
-            }
-        }
+        is FinancialReview -> target.Content(onBrowserUnavailable) { cards.closeOverlay(target) }
         is Permissions ->
             ConnectorPermissionReview(
                 checkNotNull(cards.connectors).policy,

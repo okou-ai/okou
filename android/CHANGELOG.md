@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.213.2](https://github.com/okou-ai/okou/compare/android-v0.213.1...android-v0.213.2) (2026-12-24)
+
+
+### Documentation
+
+* **mobile:** migrate shared foundations and motion specs to mobile/design/shared ([#59267](https://github.com/okou-ai/okou/issues/59267)) ([94daacc](https://github.com/okou-ai/okou/commit/94daaccec0d2a232a59b5d68314866d0f790da9d))
+
+
+### Performance Improvements
+
+* **android:** rebalance device shards, stabilize lint ci version, and sparse-checkout node builds ([#59273](https://github.com/okou-ai/okou/issues/59273)) ([8dfbd08](https://github.com/okou-ai/okou/commit/8dfbd08d89bff648027b9070dca929e6df4dbb6e))
+
+## [0.213.1](https://github.com/okou-ai/okou/compare/android-v0.213.0...android-v0.213.1) (2026-12-24)
+
+
+### Refactoring
+
+* **android:** host chat, reply fork and for you input in the workspace ([#59051](https://github.com/okou-ai/okou/issues/59051)) ([2d67ef1](https://github.com/okou-ai/okou/commit/2d67ef15950a7506761e7db2b2c331f50d748a36))
+
+## [0.213.0](https://github.com/okou-ai/okou/compare/android-v0.212.0...android-v0.213.0) (2026-12-24)
+
+
+### Features
+
+* **android:** keep financial links inline in the play build ([#59203](https://github.com/okou-ai/okou/issues/59203)) ([8e7708c](https://github.com/okou-ai/okou/commit/8e7708cf641353c120eb518b7adeea35be8f758c))
+
+
+### Performance Improvements
+
+* **android:** cache thinking mark texture bitmap and sweep brush ([#59230](https://github.com/okou-ai/okou/issues/59230)) ([ddec378](https://github.com/okou-ai/okou/commit/ddec3789364587012fad4da1787bbf2117242b47))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
+## [0.212.0](https://github.com/okou-ai/okou/compare/android-v0.211.0...android-v0.212.0) (2026-12-24)
+
+
+### Features
+
+* **android:** insert configured generation templates from chat options ([#59076](https://github.com/okou-ai/okou/issues/59076)) ([1745dc0](https://github.com/okou-ai/okou/commit/1745dc0c86004f2ff31a10de7605caed30962b4e))
+
+
+### Bug Fixes
+
+* **android:** align badge cutouts with unread dot and spinner in rtl ([#59171](https://github.com/okou-ai/okou/issues/59171)) ([b16ec37](https://github.com/okou-ai/okou/commit/b16ec371cb400a78f295d0933a6de21219763655))
+* **android:** mirror maven central artifacts through the r2 ci proxy ([#59185](https://github.com/okou-ai/okou/issues/59185)) ([fa3c1f7](https://github.com/okou-ai/okou/commit/fa3c1f7c9b14298f0419461d4a917eee96e5478d))
+* **chat:** fit gallery previews to images and group similar heights ([#59157](https://github.com/okou-ai/okou/issues/59157)) ([4fb3e38](https://github.com/okou-ai/okou/commit/4fb3e38c1bdf2cd4bbde781689a8fb27ca857e2c))
+
+
+### CI
+
+* **android:** check capture cache access earlier and handle the system ui startup dialog ([#59175](https://github.com/okou-ai/okou/issues/59175)) ([b6bdeb5](https://github.com/okou-ai/okou/commit/b6bdeb5d6b962f6363f07922a179392fc0f6f209))
+
+
+### Documentation
+
+* **mobile:** establish mobile/design with unified principles, linter, and ci routing ([#59228](https://github.com/okou-ai/okou/issues/59228)) ([2f84a22](https://github.com/okou-ai/okou/commit/2f84a22e3d8a056a0a54f9842bb7ffcd5f52e6e6))
+
 ## [0.211.0](https://github.com/okou-ai/okou/compare/android-v0.210.0...android-v0.211.0) (2026-12-24)
 
 

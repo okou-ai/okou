@@ -13,6 +13,7 @@ import {
   Laptop,
   Monitor,
   Plug,
+  Server,
   Settings2,
   ShieldCheck,
   Smartphone,
@@ -24,18 +25,12 @@ import { useTranslation } from "react-i18next";
 import { closeSettingsModal$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { Link } from "../router/link.tsx";
-import { resolveEventPrimaryResource } from "../../signals/audit-page/audit-page-model.ts";
 import { assistantName$ } from "../../signals/branding.ts";
 import { auditConnectorMetadata$ } from "../../signals/audit-page/audit-connector-metadata.ts";
 import { ConnectorIcon } from "../okou-page/components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "../okou-page/components/settings/custom-connector-icon.tsx";
 import { detach, Reason } from "../../signals/utils.ts";
-import {
-  auditActorText,
-  auditConnectionKindText,
-  auditOutcomeText,
-  verificationLabel,
-} from "./audit-labels.ts";
+import { auditActorText, auditOutcomeText } from "./audit-labels.ts";
 
 async function awaitVoid(promise: Promise<unknown>): Promise<void> {
   await promise;
@@ -154,55 +149,6 @@ export function ViewConnectorsLink() {
   );
 }
 
-export function useAuditResourceLine(event: AuditEvent): {
-  readonly primary: string;
-  readonly line: string;
-  readonly deleted: boolean;
-} {
-  const { t } = useTranslation();
-  const connector = useAuditConnector(event);
-  if (event.type === "security") {
-    const primary = verificationLabel(event.details.operation);
-    return { primary, line: primary, deleted: false };
-  }
-  const fromRecord = resolveEventPrimaryResource(
-    event,
-    t(($) => {
-      return $.auditHistory.fallbacks.connector;
-    }),
-    t(($) => {
-      return $.auditHistory.fallbacks.remoteDevice;
-    }),
-  );
-  // The catalog spells a built-in connector's name ("GitHub"); the record
-  // only has its slug.
-  const resolved =
-    event.type === "connector" && !event.customConnectorId && connector?.label
-      ? { ...fromRecord, name: connector.label }
-      : fromRecord;
-  const kindLabel = event.connectionKind
-    ? auditConnectionKindText(event.connectionKind)
-    : null;
-  const parts = [resolved.name];
-  if (resolved.secondary) {
-    parts.push(resolved.secondary);
-  } else if (kindLabel && event.type === "remote_device") {
-    parts.push(kindLabel);
-  }
-  if (resolved.deleted) {
-    parts.push(
-      t(($) => {
-        return $.auditHistory.deletedMarker;
-      }),
-    );
-  }
-  return {
-    primary: resolved.name,
-    line: parts.join(" · "),
-    deleted: resolved.deleted,
-  };
-}
-
 export function useAuditConnector(event: AuditEvent) {
   // Keep the names and icons already known while a filter change reloads the
   // list, so the rows that stay on screen do not fall back to slugs.
@@ -217,11 +163,18 @@ const AUDIT_CONNECTION_ICONS = {
   vnc: Monitor,
   ios: Smartphone,
   desktop: Laptop,
+  standalone: Server,
+  android: Smartphone,
 } as const;
 
-export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
+export function AuditResourceIcon({
+  event,
+  name,
+}: {
+  readonly event: AuditEvent;
+  readonly name: string;
+}) {
   const connector = useAuditConnector(event);
-  const resource = useAuditResourceLine(event);
   const Icon =
     event.type === "security"
       ? ShieldCheck
@@ -234,13 +187,13 @@ export function AuditResourceIcon({ event }: { readonly event: AuditEvent }) {
   return (
     <span
       aria-hidden="true"
-      title={connector?.label ?? resource.primary}
+      title={connector?.label ?? name}
       className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground"
     >
       {event.type === "connector" && event.customConnectorId ? (
         <CustomConnectorIcon
           id={event.customConnectorId}
-          displayName={event.customConnectorName ?? resource.primary}
+          displayName={event.customConnectorName ?? name}
           size={20}
         />
       ) : event.type === "connector" && connector ? (
@@ -268,7 +221,7 @@ export function AuditOutcome({ outcome }: { readonly outcome: AuditOutcome }) {
         : "text-destructive";
 
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-foreground">
+    <span className="inline-flex items-center gap-1.5 wrap-anywhere text-xs text-foreground">
       <Icon className={cn("size-3.5 shrink-0", toneClass)} aria-hidden="true" />
       <span>{auditOutcomeText(outcome)}</span>
     </span>

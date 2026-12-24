@@ -936,7 +936,11 @@ describe("confirmed Gmail trigger accounts", () => {
       const { body: workflow } = await accept(
         workflowsApi.create({
           headers: agent,
-          body: { name: "invoice-tracker", visibility: "private" },
+          body: {
+            name: "invoice-tracker",
+            description: "Record each invoice in the expense report.",
+            visibility: "private",
+          },
         }),
         [201],
       );
@@ -963,7 +967,7 @@ describe("confirmed Gmail trigger accounts", () => {
         threadId,
         workflowId,
         eventConfig,
-        mailbox,
+        event === "new_message" ? mailbox : undefined,
       );
       await chat.webhooks.requestAgentEvents(
         {
@@ -1008,9 +1012,15 @@ describe("confirmed Gmail trigger accounts", () => {
         });
       };
       const { body: review } = await accept(preview(), [200]);
-      expect(review.mailboxes).toStrictEqual([
-        { id: mcp.connectionId, email: mailbox, action: "add" },
-      ]);
+      expect(review.mailboxes).toContainEqual({
+        id: mcp.connectionId,
+        email: mailbox,
+        action: "add",
+      });
+      expect(review.mailboxes).toHaveLength(event === "new_message" ? 1 : 2);
+      expect(review.workflowDescription).toBe(
+        "Record each invoice in the expense report.",
+      );
       expect(review.eventConfig).toStrictEqual(eventConfig);
       expect(review.created).toBeFalsy();
       await accept(
@@ -1063,8 +1073,12 @@ describe("confirmed Gmail trigger accounts", () => {
       expect((await list()).body).toHaveLength(0);
       expect(gmail.watchTokens).toStrictEqual([]);
       const created = await accept(confirm(), [201]);
-      expect((await accept(preview(), [200])).body.created).toBeTruthy();
-      expect((await accept(confirm(), [201])).body.id).toBe(created.body.id);
+      expect(created.body.mailbox).toBe(mailbox);
+      expect((await accept(preview(), [200])).body).toMatchObject({
+        created: true,
+        mailbox,
+      });
+      expect((await accept(confirm(), [201])).body).toStrictEqual(created.body);
       const saved = await list();
       expect(saved.body).toHaveLength(1);
       expect(saved.body[0]).toMatchObject({

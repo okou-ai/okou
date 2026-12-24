@@ -293,6 +293,48 @@ test("only the selected occurrence of a repeated permission batch opens a dialog
   );
 });
 
+test("choosing permanent access in one review leaves the next batch at its own duration", async () => {
+  const writes = mockSavedGrants();
+  mockServiceMetadata();
+  const items = [
+    { connectorSlug: CALENDAR, permission: "events:read" },
+    { connectorSlug: REPORTS, permission: "reports:read" },
+  ];
+  await openChatWithAction(
+    `${batchLink(items, "24h")}\n\nAnother request\n\n${batchLink(items)}`,
+  );
+  const cards = await screen.findAllByTestId("permission-batch-action-card");
+  expect(cards).toHaveLength(2);
+  const first = await openReview(cards[0]!);
+  const duration = within(first).getByLabelText("Permission duration");
+  await waitFor(() => {
+    expect(duration).toBeEnabled();
+  });
+  expect(duration).toHaveTextContent("24 hours");
+  click(duration);
+  click(await screen.findByRole("option", { name: "Always" }));
+  expect(duration).toHaveTextContent("Always");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+
+  const second = await openReview(cards[1]!);
+  expect(
+    within(second).getByLabelText("Permission duration"),
+  ).toHaveTextContent("1 hour");
+  expect(writes).toStrictEqual({});
+  await allow(second, "Allow all 2 permissions");
+  expect(writes).toStrictEqual({
+    [CALENDAR]: [
+      { permission: "events:read", action: "allow", expiresIn: "1h" },
+    ],
+    [REPORTS]: [
+      { permission: "reports:read", action: "allow", expiresIn: "1h" },
+    ],
+  });
+});
+
 test("a pending permission save cannot close a reopened review", async () => {
   const hold = context.mocks.deferred<void>();
   mockSavedGrants([], undefined, hold.promise);

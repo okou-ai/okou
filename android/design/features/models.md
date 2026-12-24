@@ -52,7 +52,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
 - **Account cards:** One borderless grouped card per provider on the grouped
   ground, with dividers between accounts. Headers and details share the card in
   every selection state ([color
-  exceptions](../shared/foundations.md#color-exceptions)). Show email or
+  exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)). Show email or
   workspace name in `bodyLarge` Medium `OnSurface` (when both are absent, omit
   the visible name line rather than showing `Account N` or a UUID, keeping a
   numbered TalkBack description so hidden accounts stay distinct). Under it,
@@ -123,7 +123,7 @@ in `OnSurfaceVariant` (`8dp` gap, merged accessibility heading).
   credit, separate the action area with an inset divider and show
   `Resets available`, aligned count, tabular expiration time
   (`Error` Medium when `<= 24h` remain, `OnSurfaceVariant` beyond `24h` per
-  [color exceptions](../shared/foundations.md#color-exceptions)), and a
+  [color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)), and a
   `TextButton` `Reset usage` inside the details region (both active and standby
   accounts can reset without switching). Tapping opens the shared confirmation
   dialog naming the account (provider fallback when hidden, never a UUID),
@@ -157,7 +157,7 @@ loaded usage.` on refresh failure; clear refresh failure Snackbars on pause
   place or `—` at zero input, stacking vertically via
   [read-only detail cards](../shared/components.md#read-only-detail-cards))
   above a native stacked bar chart using the registered
-  [12-color categorical palette](../shared/foundations.md#color-exceptions)
+  [12-color categorical palette](../../../mobile/design/shared/foundations.md#color-exceptions)
   (`3dp` top-segment radius, `2dp` minimum bar height for tiny non-zero values,
   dynamically measured Y-axis ticks and thinned X-axis labels preventing clip
   at `320dp` / `200%`, RTL-mirrored bar order).

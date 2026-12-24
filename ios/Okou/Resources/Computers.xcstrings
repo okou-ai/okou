@@ -381,6 +381,57 @@
         }
       }
     },
+    "Change quality": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换画质"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換畫質"
+          }
+        }
+      }
+    },
+    "Change quality and reconnect": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换画质并重新连接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換畫質並重新連線"
+          }
+        }
+      }
+    },
+    "Changing quality reconnects in view-only mode. You can take control again afterward.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换画质会短暂断开。重新连接后先进入仅查看，需要时可再接管。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換畫質會短暫中斷。重新連線後會先進入僅檢視，需要時可再接管。"
+          }
+        }
+      }
+    },
     "Check connection": {
       "extractionState": "manual",
       "localizations": {
@@ -500,6 +551,74 @@
         }
       }
     },
+    "Clipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪貼簿"
+          }
+        }
+      }
+    },
+    "Clipboard changed. Preview again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板已变化，请重新预览。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪貼簿已變更，請重新預覽。"
+          }
+        }
+      }
+    },
+    "Clipboard is unavailable on this computer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这台电脑不支持剪贴板传送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台電腦不支援剪貼簿傳送。"
+          }
+        }
+      }
+    },
+    "Clipboard unavailable. Check that the computer is unlocked.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板不可用，请检查电脑是否已解锁。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪貼簿無法使用，請檢查電腦是否已解鎖。"
+          }
+        }
+      }
+    },
     "Close": {
       "extractionState": "manual",
       "localizations": {
@@ -567,6 +686,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "關閉"
+          }
+        }
+      }
+    },
+    "Close shortcuts": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起快捷键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起快速鍵"
           }
         }
       }
@@ -866,6 +1002,23 @@
         }
       }
     },
+    "Connection quality": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接质量"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "連線品質"
+          }
+        }
+      }
+    },
     "Control": {
       "extractionState": "manual",
       "localizations": {
@@ -879,6 +1032,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "操作"
+          }
+        }
+      }
+    },
+    "Control Center": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控制中心"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "控制中心"
+          }
+        }
+      }
+    },
+    "Copied to this device": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制到此设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拷貝到此裝置"
+          }
+        }
+      }
+    },
+    "Copy supported text or a PNG and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请复制支持的文字或 PNG 图片后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請拷貝支援的文字或 PNG 圖片後再試一次。"
+          }
+        }
+      }
+    },
+    "Copy text or a PNG on the computer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在电脑上复制文字或 PNG 图片。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在電腦上拷貝文字或 PNG 圖片。"
+          }
+        }
+      }
+    },
+    "Copy to this device": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制到此设备"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷貝到此裝置"
+          }
+        }
+      }
+    },
+    "cores": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核心"
           }
         }
       }
@@ -968,6 +1223,23 @@
         }
       }
     },
+    "Couldn’t load resource usage.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载资源用量。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入資源用量。"
+          }
+        }
+      }
+    },
     "Couldn’t rotate the display.": {
       "extractionState": "manual",
       "localizations": {
@@ -1036,6 +1308,23 @@
         }
       }
     },
+    "Direct": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直连"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直連"
+          }
+        }
+      }
+    },
     "Direct touch": {
       "extractionState": "manual",
       "localizations": {
@@ -1066,6 +1355,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已斷開"
+          }
+        }
+      }
+    },
+    "Disk": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁盘"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "磁碟"
           }
         }
       }
@@ -1104,6 +1410,23 @@
         }
       }
     },
+    "Display frame rate": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示帧率"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示影格率"
+          }
+        }
+      }
+    },
     "Displays": {
       "extractionState": "manual",
       "localizations": {
@@ -1117,6 +1440,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "顯示器"
+          }
+        }
+      }
+    },
+    "Download": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載"
           }
         }
       }
@@ -1206,6 +1546,23 @@
         }
       }
     },
+    "Hide controls": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收起工具列"
+          }
+        }
+      }
+    },
     "Hide keyboard": {
       "extractionState": "manual",
       "localizations": {
@@ -1287,6 +1644,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "安裝 Okou Node"
+          }
+        }
+      }
+    },
+    "Invalid PNG image.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PNG 图片无效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PNG 圖片無效。"
           }
         }
       }
@@ -1376,6 +1750,23 @@
         }
       }
     },
+    "Last 30 seconds": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近 30 秒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "近 30 秒"
+          }
+        }
+      }
+    },
     "Last seen": {
       "extractionState": "manual",
       "localizations": {
@@ -1406,6 +1797,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "字母鍵"
+          }
+        }
+      }
+    },
+    "Live usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "实时用量"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即時用量"
           }
         }
       }
@@ -1478,6 +1886,40 @@
         }
       }
     },
+    "Memory": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内存"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "記憶體"
+          }
+        }
+      }
+    },
+    "Move viewport": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动视野"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動視野"
+          }
+        }
+      }
+    },
     "My computers": {
       "extractionState": "manual",
       "localizations": {
@@ -1491,6 +1933,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "我的電腦"
+          }
+        }
+      }
+    },
+    "Network": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路"
           }
         }
       }
@@ -1736,6 +2195,23 @@
         }
       }
     },
+    "Pan desktop": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平移画面"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平移畫面"
+          }
+        }
+      }
+    },
     "Partial access": {
       "extractionState": "manual",
       "localizations": {
@@ -1770,6 +2246,40 @@
         }
       }
     },
+    "Preview before sending.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先预览，再发送。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先預覽再傳送。"
+          }
+        }
+      }
+    },
+    "Preview local clipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预览本机剪贴板"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預覽本機剪貼簿"
+          }
+        }
+      }
+    },
     "Primary": {
       "extractionState": "manual",
       "localizations": {
@@ -1783,6 +2293,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "主螢幕"
+          }
+        }
+      }
+    },
+    "Quality": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "画质"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "畫質"
+          }
+        }
+      }
+    },
+    "Receive": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接收"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接收"
           }
         }
       }
@@ -1858,6 +2402,23 @@
         }
       }
     },
+    "Relay": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼"
+          }
+        }
+      }
+    },
     "Release all modifiers": {
       "extractionState": "manual",
       "localizations": {
@@ -1888,6 +2449,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "請先移除一臺電腦，再連線新的電腦。"
+          }
+        }
+      }
+    },
+    "Round-trip time": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "往返延迟"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "往返延遲"
           }
         }
       }
@@ -1926,6 +2504,57 @@
         }
       }
     },
+    "Send": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送"
+          }
+        }
+      }
+    },
+    "Send to computer": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送到电脑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送到電腦"
+          }
+        }
+      }
+    },
+    "Sent to computer": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发送到电脑"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已傳送到電腦"
+          }
+        }
+      }
+    },
     "Shared with me": {
       "extractionState": "manual",
       "localizations": {
@@ -1956,6 +2585,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "共享範圍"
+          }
+        }
+      }
+    },
+    "Shortcuts": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速鍵"
+          }
+        }
+      }
+    },
+    "Show controls": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开工具栏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開工具列"
           }
         }
       }
@@ -2058,6 +2721,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "停止網路存取"
+          }
+        }
+      }
+    },
+    "Stop panning": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "结束平移"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束平移"
           }
         }
       }
@@ -2184,6 +2864,23 @@
         }
       }
     },
+    "Take control to transfer text or PNG images. Nothing syncs automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管后可传送文字或 PNG 图片。剪贴板不会自动同步。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管後可傳送文字或 PNG 圖片。剪貼簿不會自動同步。"
+          }
+        }
+      }
+    },
     "Terminal": {
       "extractionState": "manual",
       "localizations": {
@@ -2214,6 +2911,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "終端會話"
+          }
+        }
+      }
+    },
+    "Text up to 1 MiB or PNG up to 16 MiB.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字最多 1 MiB，PNG 图片最多 16 MiB。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字最多 1 MiB，PNG 圖片最多 16 MiB。"
+          }
+        }
+      }
+    },
+    "The computer couldn’t accept this item.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑未能接收此内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦無法接收此內容。"
           }
         }
       }
@@ -2316,6 +3047,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "此工作區的電腦數量已達上限。"
+          }
+        }
+      }
+    },
+    "Touch and hold for shortcuts": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按展开快捷键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長按展開快速鍵"
           }
         }
       }
@@ -2442,6 +3190,23 @@
         }
       }
     },
+    "Upload": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上传"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上傳"
+          }
+        }
+      }
+    },
     "Use the same account and workspace as on your phone.": {
       "extractionState": "manual",
       "localizations": {
@@ -2523,6 +3288,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在等待顯示器連線…"
+          }
+        }
+      }
+    },
+    "When zoomed in, drag the mini map to move the view without moving the pointer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大后拖动小地图即可移动视野，鼠标留在原位。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大後拖曳小地圖即可移動視野，滑鼠留在原位。"
           }
         }
       }
@@ -2611,6 +3393,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "放大"
+          }
+        }
+      }
+    },
+    "Zoom controls": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩放"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縮放"
+          }
+        }
+      }
+    },
+    "Zoom in": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大"
+          }
+        }
+      }
+    },
+    "Zoom out": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩小"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縮小"
           }
         }
       }

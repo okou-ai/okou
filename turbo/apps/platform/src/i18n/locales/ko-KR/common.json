@@ -45,8 +45,7 @@
     "peak": "최고 {{rate}}",
     "plan": {
       "inProgress": "진행 중",
-      "pending": "대기 중",
-      "title": "실행 계획"
+      "pending": "대기 중"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30초 전",
@@ -62,7 +61,6 @@
       "running": "실행 중",
       "search": "검색 중",
       "thinking": "생각 중",
-      "title": "하위 에이전트",
       "tool": "도구 사용 중",
       "writing": "작성 중"
     },
@@ -587,6 +585,7 @@
       "desktop": "데스크톱",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "독립 실행형 노드",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "오늘, {{date}}",
       "yesterday": "어제, {{date}}"
     },
-    "deletedMarker": "삭제됨",
     "description": "이 워크스페이스에서의 본인 인증, 커넥터 권한, 계정 및 기기 접근 기록입니다.",
     "detail": {
       "access": "액세스",
@@ -659,7 +657,7 @@
       "allEvents": "모든 이벤트",
       "allResources": "모든 리소스",
       "clearRunFilter": "실행 필터 지우기",
-      "deletedResourceOption": "{{name}} (삭제됨)",
+      "deletedResourceOption": "삭제됨 · {{name}}",
       "eventLabel": "이벤트",
       "resourceLabel": "커넥터 또는 기기",
       "runChip": "실행 {{id}}",
@@ -1956,10 +1954,13 @@
       "unavailable": "파일을 가져오지 못했습니다. Gmail 계정, 보낸 사람, 파일 이름과 크기(총 25MB 이하)를 확인하세요."
     },
     "gmailTrigger": {
-      "authorize": "연결 후 만들기",
-      "create": "트리거 만들기",
-      "created": "Gmail 트리거를 만들었습니다",
+      "authorize": "연결 및 모니터링",
+      "create": "이 받은편지함 모니터링",
+      "created": "받은편지함 모니터링 설정 완료",
       "followup": "Gmail 트리거가 활성화되어 있는지 확인하고 계속하세요.",
+      "inbox": "받은편지함",
+      "inboxAddress": "이 받은편지함 주소",
+      "runOnMatch": "일치하는 메일이 있으면 “{{workflow}}” 실행",
       "wrongMailbox": "표시된 Gmail 계정을 선택하고 다시 시도하세요."
     },
     "holidayTemplates": {

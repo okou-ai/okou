@@ -46,8 +46,7 @@
     "peak": "Pic {{rate}}",
     "plan": {
       "inProgress": "En cours",
-      "pending": "En attente",
-      "title": "Plan"
+      "pending": "En attente"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Il y a 30 s",
@@ -63,7 +62,6 @@
       "running": "En cours",
       "search": "Recherche",
       "thinking": "Réflexion",
-      "title": "Sous-agents",
       "tool": "Utilisation d’un outil",
       "writing": "Rédaction"
     },
@@ -590,6 +588,7 @@
       "desktop": "Bureau",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Nœud autonome",
       "vnc": "VNC"
     },
     "current": {
@@ -603,7 +602,6 @@
       "today": "Aujourd’hui, {{date}}",
       "yesterday": "Hier, {{date}}"
     },
-    "deletedMarker": "Supprimé",
     "description": "Vos vérifications d’identité, autorisations de connecteurs, comptes et accès aux appareils dans cet espace de travail.",
     "detail": {
       "access": "Accès",
@@ -662,7 +660,7 @@
       "allEvents": "Tous les événements",
       "allResources": "Toutes les ressources",
       "clearRunFilter": "Effacer le filtre d’exécution",
-      "deletedResourceOption": "{{name}} (Supprimé)",
+      "deletedResourceOption": "Supprimé · {{name}}",
       "eventLabel": "Événement",
       "resourceLabel": "Connecteur ou appareil",
       "runChip": "Exécution {{id}}",
@@ -1978,10 +1976,13 @@
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
     },
     "gmailTrigger": {
-      "authorize": "Connecter et créer",
-      "create": "Créer le déclencheur",
-      "created": "Déclencheur Gmail créé",
+      "authorize": "Connecter et surveiller",
+      "create": "Surveiller cette boîte",
+      "created": "Surveillance configurée",
       "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
+      "inbox": "Boîte de réception",
+      "inboxAddress": "l’adresse de cette boîte",
+      "runOnMatch": "Exécuter « {{workflow}} » pour les e-mails correspondants",
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {

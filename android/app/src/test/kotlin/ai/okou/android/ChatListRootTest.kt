@@ -1109,7 +1109,10 @@ private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
 private fun ChatListRootTestFixture.waitList(
     timeoutMillis: Long = 10_000,
     predicate: (ChatListUiState) -> Boolean,
-) = waitFor(timeoutMillis) { currentList()?.let(predicate) == true }
+) {
+    waitFor(timeoutMillis) { currentList()?.let(predicate) == true }
+    compose.waitForIdle()
+}
 
 private fun ChatListRootTestFixture.hasNodeCount(matcher: SemanticsMatcher, count: Int) =
     nodeCount(matcher) == count
@@ -2764,7 +2767,8 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     @Test
     fun reversingSearchEntryCancelsAnInProgressRowLongPress() {
         startList()
-        val row = chatRow()
+        awaitRowActionSettled(CHAT_PERSONAL)
+        val row = chatRow().assertIsDisplayed()
         val rename = text("Manage chat")
         withManualClock {
             row.performTouchInput { down(center) }
@@ -3250,12 +3254,12 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         val fixture = chatApp.fixture
         val query = "approval"
         val cellText = "Launch approval"
-        // Columns share the page while they fit; a long note takes the table past it.
-        val notes = "Checked on every supported device before the release. ".repeat(8).trim()
+        // Column floors exceed the page width so the rightmost cell starts outside the viewport.
+        val wideToken = "release_verification_".repeat(5)
         val body =
             "| Phase | Build | Tests | Assets | Docs | Region | Owner |\n" +
                 "| --- | --- | --- | --- | --- | --- | --- |\n" +
-                "| $notes | Ready | Passed | Ready | Sent | EU | $cellText |"
+                "| $wideToken | $wideToken | $wideToken | Ready | Sent | EU | $cellText |"
         val start = body.indexOf(query)
         fixture.historyReply = body
         fixture.searchMessages = { request ->

@@ -1,9 +1,21 @@
 //! Optional, turn-owned context publishers. A slow reader never blocks the agent.
 use super::{CliRuntimeConfig, user_env_value};
+use crate::env::Framework;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
+
+// The guest and its harness binaries share the image's build pins. Pi is
+// embedded in the separately released Okou CLI and publishes its own identity.
+fn harness_version(framework: Framework) -> Option<&'static str> {
+    match framework {
+        Framework::Codex => Some(env!("CODEX_CLI_VERSION")),
+        Framework::ClaudeCode => Some(env!("CLAUDE_CODE_VERSION")),
+        Framework::Antigravity => Some(env!("AGY_VERSION")),
+        Framework::Pi => None,
+    }
+}
 
 pub(super) fn start(
     runtime: &CliRuntimeConfig<'_>,
@@ -17,6 +29,7 @@ pub(super) fn start(
     let mut cmd = tokio::process::Command::new(guest_contracts::okou_cli::OKOU_CLI_LAUNCHER_PATH);
     let values = super::child_env::values_for_runtime(runtime);
     super::child_env::apply_values_to_tokio_command(&mut cmd, &values);
+    cmd.env("OKOU_HARNESS_VERSION", harness_version(runtime.framework)?);
     cmd.env(
         "OKOU_ACTIVITY_SNAPSHOT",
         runtime.activity_snapshot_file.as_ref(),
@@ -272,6 +285,24 @@ async fn read_host_failure(stdout: impl tokio::io::AsyncRead + Unpin) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn external_publishers_use_the_installed_harness_version() {
+        assert_eq!(
+            harness_version(Framework::Codex),
+            Some(env!("CODEX_CLI_VERSION"))
+        );
+        assert_eq!(
+            harness_version(Framework::ClaudeCode),
+            Some(env!("CLAUDE_CODE_VERSION"))
+        );
+        assert_eq!(
+            harness_version(Framework::Antigravity),
+            Some(env!("AGY_VERSION"))
+        );
+        assert_eq!(harness_version(Framework::Pi), None);
+    }
+
     #[tokio::test]
     async fn guest_accepts_only_bounded_thread_diagnostics() {
         let valid = b"{\"stage\":\"refresh\",\"status\":503}\n";

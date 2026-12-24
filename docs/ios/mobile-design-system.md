@@ -76,7 +76,10 @@ and feature screens:
 
 ## Foundations
 
-Tokens every component is built from, in `DesignSystem/Foundations/`.
+Tokens every component is built from, in `DesignSystem/Foundations/`. Normative
+cross-platform visual, accessibility, and motion rules live in
+[Foundations](../../mobile/design/shared/foundations.md) and
+[Motion](../../mobile/design/shared/motion.md).
 
 ### Color
 
@@ -165,27 +168,9 @@ default content size and grow with the reader's text size.
 | Footnote    | 13          | Supporting text and metadata                                                           | Status lines, `OkouBanner`, timestamps, sources          |
 | Caption     | 12 / 11     | The smallest labels, a word or two; Caption 2 (11) is the floor                        | Badges, counts, tile and chip captions; never a sentence |
 
-- **Build a surface on one set of neighbours.** A reading surface (a chat, a
-  sheet, a card that is the page's subject) builds on Body: Title 3 heading,
-  Body text, Subheadline for secondary lines (Footnote only for metadata). A
-  dense surface (rows, banners, compact cards) builds one step down: Headline,
-  Subheadline, Footnote. One surface uses at most three sizes.
-- **Don't mix the sets.** A Title 3 heading over paragraphs of Subheadline skips
-  Body and reads as a heading over fine print; a Headline over Body is too weak
-  to lead. Pick the set by what the surface is for, then take its neighbours. A
-  one-line subtitle naming or tagging a heading (a connector's tagline, an empty
-  state's sentence) is a secondary line and may sit in Subheadline under any
-  heading.
-- **Within a size, weight and colour make the hierarchy.** Semibold for
-  headings, medium for a control's or row's label, regular for text;
-  `foreground` for the primary line, `muted-foreground` for the secondary one.
-  Don't add a size to separate two lines that weight or colour can separate.
-- **Keep text readable.** Sentences stay at Footnote 13 or larger; Caption is
-  for a word or two, or one short uppercase label line, and a label in Caption does not count toward a surface's three sizes. Chinese, Japanese and Korean read denser at the same size:
-  prefer Subheadline 15 or larger for their reading text, and keep Footnote 13
-  as their smallest sentence.
-- **Never shrink text to fit.** Let it wrap, truncate with a way to see the
-  rest, or scroll. A control's label keeps its style at every size.
+For surface neighbor-set composition, size limits, weight/color hierarchy, CJK
+readability, and truncation rules, see
+[Foundations — Typography](../../mobile/design/shared/foundations.md#typography).
 
 ### Iconography
 

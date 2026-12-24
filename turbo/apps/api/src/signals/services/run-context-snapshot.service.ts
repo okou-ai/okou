@@ -172,6 +172,7 @@ export function recordRunContextSnapshot(args: {
 }
 
 export interface RunCompletionSnapshot {
+  readonly debugRun: boolean;
   readonly runId: string;
   readonly userId: string;
   readonly orgId: string;
@@ -198,12 +199,15 @@ export function recordRunCompletionSnapshot(
   recordRunCompletionSnapshots([snapshot], recordedAt);
 }
 
-/** Publish committed terminal metadata through the request's background flush. */
+/** Bulk cancellation may contain both debug and ordinary Runs. */
 export function recordRunCompletionSnapshots(
   snapshots: readonly RunCompletionSnapshot[],
   recordedAt: Date,
 ): void {
-  if (snapshots.length === 0) {
+  const debugSnapshots = snapshots.filter((snapshot) => {
+    return snapshot.debugRun;
+  });
+  if (debugSnapshots.length === 0) {
     return;
   }
   requestIO().telemetry(
@@ -212,7 +216,7 @@ export function recordRunCompletionSnapshots(
       safeSync(() => {
         return ingestToAxiom(
           getDatasetName("run-context"),
-          snapshots.map((snapshot) => {
+          debugSnapshots.map((snapshot) => {
             return {
               _time: recordedAt.toISOString(),
               recordType: "run-completion",

@@ -9,6 +9,7 @@ import { test } from "node:test";
 import {
   completeRunnerOnboarding,
   createRunnerCheckout,
+  enableRunnerDebugCapture,
   readRunnerPaidEntitlement,
 } from "./runner-onboarding";
 
@@ -61,6 +62,40 @@ test("runner setup completes free onboarding and creates checkout through public
       assert.deepEqual(paths, [
         "POST /api/onboarding/complete",
         "POST /api/billing/usage-pack-checkout",
+      ]);
+    },
+  );
+});
+
+test("runner route checks opt into a bounded capture window with the member session", async () => {
+  const requests: unknown[] = [];
+  await withApi(
+    async (request, response) => {
+      assert.equal(request.headers.authorization, "Bearer session-token");
+      const body: Buffer[] = [];
+      for await (const chunk of request) {
+        body.push(Buffer.from(chunk));
+      }
+      requests.push([
+        request.method,
+        request.url,
+        JSON.parse(Buffer.concat(body).toString()),
+      ]);
+      send(
+        response,
+        request.url === "/api/feature-switches"
+          ? { effectiveSwitches: { _debug: true } }
+          : { debugRunUntil: new Date(Date.now() + 3600000).toISOString() },
+      );
+    },
+    async (apiUrl) => {
+      await enableRunnerDebugCapture({
+        apiUrl,
+        clerkSessionToken: "session-token",
+      });
+      assert.deepEqual(requests, [
+        ["POST", "/api/feature-switches", { switches: { _debug: true } }],
+        ["POST", "/api/user-preferences", { debugRunDuration: "1h" }],
       ]);
     },
   );

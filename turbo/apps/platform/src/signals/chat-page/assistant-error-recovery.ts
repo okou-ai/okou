@@ -250,7 +250,6 @@ export function structuredFailureHasActions(
   return kind !== null && kind !== "input-too-large";
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.userMessageRenderDocument.voicePlayer.elapsed$
 function latestAssistantErrorCandidate(groups: readonly ChatEventGroup[]) {
   const group = groups.at(-1);
   if (group?.role !== "assistant") {
@@ -582,7 +581,6 @@ export function createAssistantErrorRecoverySignals(deps: {
   const selectedModel$ = computed((get): string | null => {
     return get(threadMeta$)?.selectedModel ?? null;
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.userMessageRenderDocument.voicePlayer.elapsed$
   const candidate$ = computed(async (get) => {
     return latestAssistantErrorCandidate(
       await get(deps.visibleRenderedChatGroups$),

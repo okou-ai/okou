@@ -25,10 +25,7 @@ import {
   computerUseSessionHostsContract,
   deviceNodeContract,
 } from "../contracts/computer-use";
-import {
-  userPreferencesContract,
-  userPreferencesSchema,
-} from "../contracts/user-preferences";
+import { userPreferencesContract } from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
@@ -3440,7 +3437,6 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "UserPreferences",
     schema: userPreferencesContract.get.responses[200],
-    readSchema: userPreferencesSchema,
     direction: "output",
   },
   {

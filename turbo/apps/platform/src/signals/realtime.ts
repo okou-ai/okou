@@ -1,3 +1,4 @@
+import { serviceStatusChannel } from "@okouai/api-contracts/validators/service-status";
 import { command, state, type Command } from "ccstate";
 import {
   foregroundChannelName,
@@ -8,6 +9,7 @@ import { platformRealtimeTokenContract } from "@okouai/api-contracts/client/real
 import type {
   ChannelOptions,
   ChannelStateChange,
+  ConnectionStateChange,
   InboundMessage,
   RealtimeChannel,
 } from "ably";
@@ -60,9 +62,10 @@ interface RealtimeSession {
 }
 
 type RealtimeChannelScope =
-  "run-output" | "credential" | "member" | "user" | "org";
+  "run-output" | "credential" | "member" | "user" | "org" | "service-status";
 
 interface RealtimeSessionChannels {
+  readonly "service-status": RealtimeSubscriptionChannel;
   readonly "run-output": RealtimeSubscriptionChannel;
   readonly credential: RealtimeSubscriptionChannel;
   readonly member: RealtimeSubscriptionChannel;
@@ -435,6 +438,69 @@ function createRealtimeSubscriptionChannel(
   };
 }
 
+// Optional public notifications attach on subscription, outside the channels
+// that must be ready before chat can start. Reconcile after any delivery gap.
+function createServiceStatusChannel(
+  ably: AblyRealtime,
+): RealtimeSubscriptionChannel {
+  const channel = ably.channels.get(
+    serviceStatusChannel,
+    realtimeChannelOptions(),
+  );
+  const base = createRealtimeSubscriptionChannel(channel);
+  return {
+    ...base,
+    async subscribe(topic, callback, signal) {
+      const invalidate = () => {
+        callback({ name: topic, data: null });
+      };
+      let subscribed = false;
+      const onChannel = (change: ChannelStateChange) => {
+        if (subscribed && change.current === "attached" && !change.resumed) {
+          invalidate();
+        }
+      };
+      // A connection suspended before the first attach leaves the channel
+      // initialized. Start it when connected so Ably can own later recovery.
+      const attach = () => {
+        if (
+          channel.state === "initialized" &&
+          ably.connection.state === "connected"
+        ) {
+          detach(
+            attachRealtimeChannels([channel]),
+            Reason.Daemon,
+            "service status attach",
+          );
+        }
+      };
+      const onConnection = (change: ConnectionStateChange) => {
+        if (change.current !== "connected" || change.previous === "connected") {
+          return;
+        }
+        attach();
+        if (subscribed && channel.state === "attached") {
+          invalidate();
+        }
+      };
+      channel.on(onChannel);
+      ably.connection.on(onConnection);
+      signal.addEventListener(
+        "abort",
+        () => {
+          channel.off(onChannel);
+          ably.connection.off(onConnection);
+        },
+        { once: true },
+      );
+      attach();
+      await base.subscribe(topic, callback, signal);
+      signal.throwIfAborted();
+      subscribed = true;
+    },
+  };
+}
+
 /** Dynamic channels share the authenticated connection and release their Ably
  * attachment when the final local subscriber leaves. */
 function createSessionOutputSubscriptionChannel(
@@ -549,10 +615,10 @@ function realtimeChannelList(
  * failure, and callers wait on channel state rather than on this call.
  */
 async function attachRealtimeChannels(
-  channels: ConnectedRealtimeChannels,
+  channels: readonly RealtimeChannel[],
 ): Promise<void> {
   await Promise.all(
-    realtimeChannelList(channels).map(async (channel) => {
+    channels.map(async (channel) => {
       // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.
       const result = await settle(channel.attach());
       if (result.ok) {
@@ -668,7 +734,7 @@ const connectRealtimeClient$ = command(
       identity.userId,
       identity.orgId,
     );
-    await attachRealtimeChannels(channels);
+    await attachRealtimeChannels(realtimeChannelList(channels));
     signal.throwIfAborted();
     return { ably, channels, identity };
   },
@@ -708,6 +774,7 @@ const initializeRealtime$ = command(
     );
     signal.throwIfAborted();
     const channels: RealtimeSessionChannels = {
+      "service-status": createServiceStatusChannel(connected.ably),
       "run-output": createSessionOutputSubscriptionChannel(
         connected.ably,
         connected.identity,

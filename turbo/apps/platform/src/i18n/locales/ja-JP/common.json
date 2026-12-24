@@ -45,8 +45,7 @@
     "peak": "最大 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "pending": "未着手",
-      "title": "実行計画"
+      "pending": "未着手"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "実行中",
       "search": "検索中",
       "thinking": "思考中",
-      "title": "サブエージェント",
       "tool": "ツールを使用中",
       "writing": "執筆中"
     },
@@ -587,6 +585,7 @@
       "desktop": "デスクトップ",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "スタンドアロンノード",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "今日、{{date}}",
       "yesterday": "昨日、{{date}}"
     },
-    "deletedMarker": "削除済み",
     "description": "このワークスペースでの本人確認、コネクタの権限、アカウント、デバイスへのアクセスの記録です。",
     "detail": {
       "access": "アクセス",
@@ -659,7 +657,7 @@
       "allEvents": "すべてのイベント",
       "allResources": "すべてのリソース",
       "clearRunFilter": "実行フィルターをクリア",
-      "deletedResourceOption": "{{name}}（削除済み）",
+      "deletedResourceOption": "削除済み · {{name}}",
       "eventLabel": "イベント",
       "resourceLabel": "コネクターまたはデバイス",
       "runChip": "実行 {{id}}",
@@ -1956,10 +1954,13 @@
       "unavailable": "取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。"
     },
     "gmailTrigger": {
-      "authorize": "接続して作成",
-      "create": "トリガーを作成",
-      "created": "Gmail トリガーを作成しました",
+      "authorize": "接続して監視",
+      "create": "この受信トレイを監視",
+      "created": "受信トレイの監視を設定しました",
       "followup": "Gmail トリガーが有効になっていることを確認して続けてください。",
+      "inbox": "受信トレイ",
+      "inboxAddress": "この受信トレイのアドレス",
+      "runOnMatch": "メールが条件に一致したら「{{workflow}}」を実行",
       "wrongMailbox": "表示されている Gmail アカウントを選んで、もう一度お試しください。"
     },
     "holidayTemplates": {

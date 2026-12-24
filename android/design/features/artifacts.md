@@ -254,7 +254,7 @@ unsupported files, and PDFs on devices without platform PDF search support.
 - **Type-specific behavior:**
   - _PDF:_ Search incrementally across pages, show `current / total`, highlight
     matches using white-paper-safe multiply tints
-    ([color exceptions](../shared/foundations.md#color-exceptions)) preserved
+    ([color exceptions](../../../mobile/design/shared/foundations.md#color-exceptions)) preserved
     across theme switches, scroll to the active match on Previous/Next, and
     lock sequence paging while Find is active.
   - _Archives:_ Filter directory groups and files case-insensitively by name or

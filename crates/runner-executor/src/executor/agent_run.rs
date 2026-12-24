@@ -1574,6 +1574,7 @@ async fn prepare_guest_runtime_state(
 }
 
 struct GuestStorageControls<'a> {
+    mount_sink: Option<&'a crate::run_context_mounts::Sink>,
     cancel: &'a CancellationToken,
     prepared_storage: &'a mut Option<crate::storage_cache::PreparedStorage>,
     prepared_reuse: Option<PreparedInstructionReuse>,
@@ -1595,6 +1596,7 @@ async fn prepare_guest_storage(
     controls: GuestStorageControls<'_>,
 ) -> RunnerResult<GuestStoragePreparation> {
     let GuestStorageControls {
+        mount_sink,
         cancel,
         prepared_storage,
         prepared_reuse,
@@ -1619,7 +1621,7 @@ async fn prepare_guest_storage(
         Err(error) => {
             if !cancel.is_cancelled()
                 && !matches!(error, RunnerError::Cancelled)
-                && let Some(sink) = &config.run_context_mounts
+                && let Some(sink) = mount_sink
             {
                 sink.emit(
                     StorageMountsObservation::from_manifest_failure(
@@ -1668,7 +1670,7 @@ async fn prepare_guest_storage(
 
     let result: RunnerResult<Option<crate::storage_cache::DeferredBackgroundFill>> = async {
         if let Some(prepared) = prepared_storage.as_mut() {
-            if config.run_context_mounts.is_some() {
+            if mount_sink.is_some() {
                 planned_inventory = Some(prepared.plan.planned_mount_inventory());
             }
             record_storage_plan_state(
@@ -1730,7 +1732,7 @@ async fn prepare_guest_storage(
             }
         } else {
             let mut plan = build_storage_plan(manifest, previous)?;
-            if config.run_context_mounts.is_some() {
+            if mount_sink.is_some() {
                 planned_inventory = Some(plan.planned_mount_inventory());
             }
             record_storage_plan_state(
@@ -1786,10 +1788,8 @@ async fn prepare_guest_storage(
             background_fill,
             instructions,
             storage_available: true,
-            storage_mounts: config
-                .run_context_mounts
-                .is_some()
-                .then(|| build_observation(StorageSettlement::Applied, instruction_stage)),
+            storage_mounts: mount_sink
+                .map(|_| build_observation(StorageSettlement::Applied, instruction_stage)),
         }),
         Err(RunnerError::StorageTargetUnavailable(error)) if start.has_reused_home() => {
             if let Some(mut prepared) = prepared_storage.take() {
@@ -1800,7 +1800,7 @@ async fn prepare_guest_storage(
                 background_fill: None,
                 instructions: InstructionPreparation::Unavailable,
                 storage_available: false,
-                storage_mounts: config.run_context_mounts.is_some().then(|| {
+                storage_mounts: mount_sink.map(|_| {
                     let stage = if instruction_stage == InstructionStage::Reused {
                         InstructionStage::Reused
                     } else {
@@ -1813,7 +1813,7 @@ async fn prepare_guest_storage(
         Err(error) => {
             if !cancel.is_cancelled()
                 && !matches!(error, RunnerError::Cancelled)
-                && let Some(sink) = &config.run_context_mounts
+                && let Some(sink) = mount_sink
             {
                 sink.emit(
                     build_observation(StorageSettlement::Failed, instruction_stage)
@@ -2077,6 +2077,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     let prepared_reuse = completed_check
         .map(PreparedInstructionReuse::Checked)
         .or(prepared_reuse);
+    let mount_sink = config.mount_diagnostics(context);
     let GuestStoragePreparation {
         background_fill: deferred_background_fill,
         instructions,
@@ -2100,6 +2101,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                     &start,
                     telemetry,
                     GuestStorageControls {
+                        mount_sink,
                         cancel: &controls.cancel,
                         prepared_storage: &mut controls.prepared_storage,
                         prepared_reuse,
@@ -2244,9 +2246,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             Some(Err(error)) => Some(error),
             None => None,
         };
-        if let (Some(sink), Some(mut observation)) =
-            (&config.run_context_mounts, storage_mounts.take())
-        {
+        if let (Some(sink), Some(mut observation)) = (mount_sink, storage_mounts.take()) {
             if instructions == InstructionPreparation::Apply {
                 observation.set_instructions_outcome(match error {
                     Some(RunnerError::Cancelled) | None => MountOutcome::Skipped,
@@ -2277,8 +2277,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
             &mut model_catalog_prefetch,
         )
         .await;
-    if let (Some(sink), Some(mut observation)) = (&config.run_context_mounts, storage_mounts.take())
-    {
+    if let (Some(sink), Some(mut observation)) = (mount_sink, storage_mounts.take()) {
         if instructions == InstructionPreparation::Apply {
             if bootstrap.instructions == InstructionPreparation::Unavailable {
                 observation.set_instructions_outcome(MountOutcome::Skipped);

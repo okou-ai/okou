@@ -41,6 +41,7 @@ struct ComputerRequest: Identifiable {
   let deviceID: UUID
   let connectionID: UUID
   let mode: ChatComputer.Mode
+  var watching = false
 }
 
 struct ComputerPresentation: ViewModifier {
@@ -96,7 +97,7 @@ struct ComputerPresentation: ViewModifier {
         return
       }
       request = nil
-      let next = ComputerSelection(computer: computer, mode: choice.mode)
+      let next = ComputerSelection(computer: computer, mode: choice.mode, watching: choice.watching)
       if let current = resources.viewer.floating, !next.matches(current) {
         replacing = next
       } else {
@@ -114,6 +115,7 @@ struct ComputerActions: View {
   let checking: Bool
   @Binding var request: ComputerRequest?
   let retry: () -> Void
+  var offersViewOnly = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -131,7 +133,10 @@ struct ComputerActions: View {
         }
       } else if checking || computer.reachable {
         layout {
-          if computer.supports(.desktop) { action(.desktop) }
+          if computer.supports(.desktop) {
+            action(.desktop)
+            if offersViewOnly { action(.desktop, watching: true) }
+          }
           if computer.supports(.terminal) { action(.terminal) }
         }
       } else {
@@ -159,16 +164,23 @@ struct ComputerActions: View {
       .frame(minWidth: OkouControl.minimumTarget, minHeight: OkouControl.minimumTarget)
   }
 
-  private func action(_ mode: ChatComputer.Mode) -> some View {
-    let desktop = mode == .desktop
+  private func action(_ mode: ChatComputer.Mode, watching: Bool = false) -> some View {
+    let desktop = mode == .desktop && !watching
     return Button {
       guard let connection = computer.connection else { return }
-      request = ComputerRequest(deviceID: computer.id, connectionID: connection.id, mode: mode)
+      request = ComputerRequest(
+        deviceID: computer.id, connectionID: connection.id, mode: mode, watching: watching)
     } label: {
       HStack(spacing: OkouSpace.six) {
-        OkouIcon(desktop ? "monitor" : "terminal", size: OkouIconSize.inline)
-        Text(desktop ? computerText("Desktop") : computerText("Terminal"))
-          .font(.okou(.subheadline).weight(.medium))
+        if !offersViewOnly || typeSize.isAccessibilitySize {
+          OkouIcon(desktop ? "monitor" : "terminal", size: OkouIconSize.inline)
+        }
+        Text(
+          watching
+            ? computerText("View only")
+            : desktop ? computerText("Desktop") : computerText("Terminal")
+        )
+        .font(.okou(.subheadline).weight(.medium))
       }
       .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
       .foregroundStyle(desktop ? OkouColor.background : OkouColor.foreground)
@@ -178,6 +190,7 @@ struct ComputerActions: View {
     }
     .buttonStyle(.plain)
     .accessibilityValue(Text(verbatim: computer.device.displayName))
-    .accessibilityIdentifier(desktop ? "computer-desktop" : "computer-terminal")
+    .accessibilityIdentifier(
+      watching ? "computer-view-only" : desktop ? "computer-desktop" : "computer-terminal")
   }
 }

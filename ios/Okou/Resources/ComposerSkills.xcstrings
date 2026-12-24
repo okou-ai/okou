@@ -1,0 +1,228 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Insert skill": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skill einfügen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Insertar habilidad" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Insérer la compétence" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल जोड़ें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Sisipkan keahlian" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Inserisci abilità" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキルを挿入" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬 삽입" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Inserir habilidade" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "插入技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "插入技能" }
+        }
+      }
+    },
+    "Personal skill": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Persönlicher Skill" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Habilidad personal" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Compétence personnelle" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "निजी स्किल" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Keahlian pribadi" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Abilità personale" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "個人スキル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "개인 스킬" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Habilidade pessoal" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "个人技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "個人技能" }
+        }
+      }
+    },
+    "Project skill": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Projekt-Skill" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Habilidad del proyecto" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Compétence du projet" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "प्रोजेक्ट स्किल" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Keahlian proyek" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Abilità del progetto" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "プロジェクトスキル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "프로젝트 스킬" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Habilidade do projeto" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "项目技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "專案技能" }
+        }
+      }
+    },
+    "Retry skills": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Skills erneut laden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Volver a cargar habilidades" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Recharger les compétences" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "स्किल फिर से लोड करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Muat ulang keahlian" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Ricarica abilità" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "スキルを再読み込み" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "스킬 다시 로드" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Recarregar habilidades" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "重新加载技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "重新載入技能" }
+        }
+      }
+    },
+    "Workflow": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Workflow" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Flujo de trabajo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Workflow" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वर्कफ़्लो" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Alur kerja" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Flusso di lavoro" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ワークフロー" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "워크플로" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Fluxo de trabalho" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "工作流" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "工作流程" }
+        }
+      }
+    },
+    "Workflows and skills": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Workflows und Skills" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Flujos de trabajo y habilidades" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Workflows et compétences" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "वर्कफ़्लो और स्किल" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Alur kerja dan keahlian" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Flussi di lavoro e abilità" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ワークフローとスキル" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "워크플로 및 스킬" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Fluxos de trabalho e habilidades" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "工作流和技能" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "工作流程和技能" }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

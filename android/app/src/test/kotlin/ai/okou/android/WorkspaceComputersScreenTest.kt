@@ -163,10 +163,8 @@ internal fun ownedDevice() =
             ),
     )
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
-    private fun screenDirectoryService(
+internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture() {
+    protected fun screenDirectoryService(
         devices: List<RemoteDeviceItem> = emptyList(),
         listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
         hostPresenceHandler: (suspend (String) -> RemoteDeviceHostPresence)? = null,
@@ -192,16 +190,17 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
             updateHandler = updateHandler,
         )
 
-    private fun sharedDevice() =
+    protected fun sharedDevice() =
         ownedDevice().copy(id = "dev-shared", displayName = "Shared Build Mac", sharedWithMe = true)
 
-    private fun mountHub(
+    protected fun mountHub(
         computers: RemoteDeviceDirectoryModel = buildModel(screenDirectoryService()),
         initialType: WorkspaceSearchType = WorkspaceSearchType.Computers,
         chatsState: ChatListUiState = ChatListUiState(confirmedAt = 1),
         initialComputerId: String? = null,
         computerLimit: () -> Int? = { null },
         isWorkspaceAdmin: Boolean = false,
+        onManageCloudLimit: (() -> Boolean)? = { false },
         actionsEnabled: () -> Boolean = { true },
         startupRecovery: (@Composable () -> Unit)? = null,
         fontScale: Float? = null,
@@ -216,6 +215,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
                     currentUserId = "user-1",
                     computerLimit = computerLimit(),
                     isWorkspaceAdmin = isWorkspaceAdmin,
+                    onManageCloudLimit = onManageCloudLimit,
                     actionsEnabled = actionsEnabled(),
                     startupRecovery = startupRecovery,
                 )
@@ -231,7 +231,7 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         }
     }
 
-    private fun activeChatsState(vararg chats: ConfirmedChat) =
+    protected fun activeChatsState(vararg chats: ConfirmedChat) =
         ChatListUiState(
             confirmedAt = 1,
             threads = chats.toList(),
@@ -243,11 +243,26 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
                 ),
         )
 
-    private fun scrollDirectory(matcher: SemanticsMatcher) =
+    protected fun scrollDirectory(matcher: SemanticsMatcher) =
         tag("computers-directory").performScrollToNode(matcher)
 
-    private fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
+    protected fun dialogText(label: String) = node(hasText(label) and hasAnyAncestor(isDialog()))
 
+    protected fun buildModel(
+        service: RemoteDeviceDirectoryService,
+        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+    ) =
+        RemoteDeviceDirectoryModel(
+            service = service,
+            authorized = { true },
+            realtimeInvalidations = realtimeInvalidations,
+            onSessionFailure = {},
+        )
+}
+
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() {
     @Test
     fun catalogShowsCloudComputersBusyCalloutActiveChatsQuotaAndDevices() {
         val model = buildModel(screenDirectoryService(listOf(ownedDevice(), sharedDevice())))
@@ -520,6 +535,28 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         tag("computer-sharing-row").assertDoesNotExist()
         tag("computer-manage").assertDoesNotExist()
     }
+}
+
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture() {
+    @Test
+    fun adminWithoutLimitActionCanStillSeeTheFiniteCloudQuota() {
+        mountHub(
+            computers =
+                buildModel(
+                    screenDirectoryService(
+                        usage = CloudComputersUsage(limit = 4, active = 4, available = 0),
+                    ),
+                ),
+            isWorkspaceAdmin = true,
+            onManageCloudLimit = null,
+        )
+        compose.waitForIdle()
+        tag("cloud-computers-section").assertIsDisplayed()
+        tag("cloud-busy-callout").assertIsDisplayed()
+        tag("cloud-manage-limit").assertDoesNotExist()
+    }
 
     @Test
     fun unlimitedCloudConcurrencyHidesAvailableBarBusyCalloutAndManageLimit() {
@@ -617,7 +654,11 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
             text("Couldn’t refresh cloud computer status. Showing the last loaded status."),
         )
     }
+}
 
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixture() {
     @Test
     fun sharingSheetFiltersRemovedMembersOutOfSelectionAndSubmission() {
         val service =
@@ -860,15 +901,4 @@ internal class WorkspaceComputersScreenTest : ActivityComposeFixture() {
         )
         assertMissing("Computer is offline or already updated.")
     }
-
-    private fun buildModel(
-        service: RemoteDeviceDirectoryService,
-        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
-    ) =
-        RemoteDeviceDirectoryModel(
-            service = service,
-            authorized = { true },
-            realtimeInvalidations = realtimeInvalidations,
-            onSessionFailure = {},
-        )
 }

@@ -14,6 +14,7 @@ import {
 import type { AuditEventDetails } from "../jsonb-contracts/audit-event";
 import type {
   AuditAction,
+  AuditEvent,
   AuditType,
 } from "@okouai/api-contracts/contracts/audit-events";
 
@@ -42,7 +43,7 @@ export const auditEvents = pgTable(
     deviceId: uuid("device_id"),
     connectionId: uuid("connection_id"),
     connectionKind: varchar("connection_kind", { length: 16 }).$type<
-      "ssh" | "vnc" | "desktop" | "ios"
+      NonNullable<AuditEvent["connectionKind"]>
     >(),
     threadId: uuid("thread_id"),
     runId: uuid("run_id"),

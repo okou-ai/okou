@@ -45,8 +45,7 @@
     "peak": "Puncak {{rate}}",
     "plan": {
       "inProgress": "Sedang berlangsung",
-      "pending": "Menunggu",
-      "title": "Rencana"
+      "pending": "Menunggu"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 dtk lalu",
@@ -62,7 +61,6 @@
       "running": "Berjalan",
       "search": "Mencari",
       "thinking": "Berpikir",
-      "title": "Subagen",
       "tool": "Menggunakan alat",
       "writing": "Menulis"
     },
@@ -587,6 +585,7 @@
       "desktop": "Desktop",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "Node mandiri",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "Hari ini, {{date}}",
       "yesterday": "Kemarin, {{date}}"
     },
-    "deletedMarker": "Dihapus",
     "description": "Pemeriksaan identitas, izin konektor, akun, dan akses perangkat Anda di ruang kerja ini.",
     "detail": {
       "access": "Akses",
@@ -659,7 +657,7 @@
       "allEvents": "Semua peristiwa",
       "allResources": "Semua sumber daya",
       "clearRunFilter": "Hapus filter run",
-      "deletedResourceOption": "{{name}} (Dihapus)",
+      "deletedResourceOption": "Dihapus · {{name}}",
       "eventLabel": "Peristiwa",
       "resourceLabel": "Konektor atau perangkat",
       "runChip": "Run {{id}}",
@@ -1956,10 +1954,13 @@
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "gmailTrigger": {
-      "authorize": "Hubungkan dan buat",
-      "create": "Buat pemicu",
-      "created": "Pemicu Gmail dibuat",
+      "authorize": "Hubungkan dan pantau",
+      "create": "Pantau kotak masuk ini",
+      "created": "Pemantauan disiapkan",
       "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "inbox": "Kotak masuk",
+      "inboxAddress": "alamat kotak masuk ini",
+      "runOnMatch": "Jalankan “{{workflow}}” untuk email yang cocok",
       "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
     },
     "holidayTemplates": {

@@ -9,10 +9,30 @@ import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { createDeferredPromise, onRef } from "../utils.ts";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.version$
 const sourceState$ = computed((get) => {
   get(authenticatedSessionKey$);
-  return { version$: state(0), summaryVersion$: state(0) };
+  const version$ = state(0);
+  const summaryVersion$ = state(0);
+  const invalidateSummary$ = command(({ set }) => {
+    set(summaryVersion$, (version) => {
+      return version + 1;
+    });
+  });
+  return {
+    version$: computed((get) => {
+      return get(version$);
+    }),
+    summaryVersion$: computed((get) => {
+      return get(summaryVersion$);
+    }),
+    invalidateSummary$,
+    invalidateFeed$: command(({ set }) => {
+      set(version$, (version) => {
+        return version + 1;
+      });
+      set(invalidateSummary$);
+    }),
+  };
 });
 
 export const forYouSources$ = computed(async (get) => {
@@ -69,13 +89,7 @@ export const reloadForYouSources$ = command(({ get, set }) => {
     feedContract.summary.method,
     `${feedContract.summary.path}?creditExpiry=1`,
   );
-  const state = get(sourceState$);
-  set(state.version$, (version) => {
-    return version + 1;
-  });
-  set(state.summaryVersion$, (version) => {
-    return version + 1;
-  });
+  set(get(sourceState$).invalidateFeed$);
   if (get(forYouPageSummary$)) {
     set(captureForYouSummary$);
   }
@@ -175,9 +189,7 @@ export function createForYouReadRef(
           { showErrorToast: false },
         );
         signal.throwIfAborted();
-        set(get(sourceState$).summaryVersion$, (version) => {
-          return version + 1;
-        });
+        set(get(sourceState$).invalidateSummary$);
       },
     ),
   );

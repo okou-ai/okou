@@ -89,7 +89,18 @@ function missingSkill() {
   });
 }
 
+it("redirects an ordinary Gmail skill request to official discovery in an MCP-only Run", async () => {
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+  const result = await cli.runCli(["connector", "skill", "gmail"]);
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain(
+    "okou connector search google-gmail-mcp --json",
+  );
+});
+
 it("writes a private MCP guide with CLI usage and permitted tool summaries without calling a tool", async () => {
+  vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
   vi.stubEnv("TMPDIR", await cli.directory());
   vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   const slug = "google-gmail-mcp";

@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.52.5](https://github.com/okou-ai/okou/compare/desktop-v1.52.4...desktop-v1.52.5) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.52.4](https://github.com/okou-ai/okou/compare/desktop-v1.52.3...desktop-v1.52.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** load shared computer dashboards on selection ([#59286](https://github.com/okou-ai/okou/issues/59286)) ([07c5683](https://github.com/okou-ai/okou/commit/07c5683b17110f9db8888a312e781167ab94fd99))
+
+## [1.52.3](https://github.com/okou-ai/okou/compare/desktop-v1.52.2...desktop-v1.52.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** forward shortcuts to the focused remote desktop ([#59262](https://github.com/okou-ai/okou/issues/59262)) ([4d23344](https://github.com/okou-ai/okou/commit/4d23344d841bca15e474d1185fe9ddfaf436d7b8))
+* **desktop:** preserve terminal control during automatic recovery ([#59277](https://github.com/okou-ai/okou/issues/59277)) ([755f3e9](https://github.com/okou-ai/okou/commit/755f3e9f0c98c31d6047c4ef1f5e0944871a724d))
+
+## [1.52.2](https://github.com/okou-ai/okou/compare/desktop-v1.52.1...desktop-v1.52.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** align the computers scrollbar with the sidebar edge ([#59243](https://github.com/okou-ai/okou/issues/59243)) ([71eb6a5](https://github.com/okou-ai/okou/commit/71eb6a54e14081dfd3cc0206b6ab7dbe2c3e23c0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.52.1](https://github.com/okou-ai/okou/compare/desktop-v1.52.0...desktop-v1.52.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **desktop:** align chrome profile names and edit them inline ([#59232](https://github.com/okou-ai/okou/issues/59232)) ([a97345f](https://github.com/okou-ai/okou/commit/a97345fd660ad3a619b29a10531c16e3392ad71d))
+
 ## [1.52.0](https://github.com/okou-ai/okou/compare/desktop-v1.51.1...desktop-v1.52.0) (2026-12-24)
 
 

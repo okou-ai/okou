@@ -45,8 +45,7 @@
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "pending": "待执行",
-      "title": "执行计划"
+      "pending": "待执行"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +61,6 @@
       "running": "运行中",
       "search": "搜索中",
       "thinking": "思考中",
-      "title": "子 Agent",
       "tool": "调用工具",
       "writing": "撰写中"
     },
@@ -587,6 +585,7 @@
       "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
+      "standalone": "独立节点",
       "vnc": "VNC"
     },
     "current": {
@@ -600,7 +599,6 @@
       "today": "今天，{{date}}",
       "yesterday": "昨天，{{date}}"
     },
-    "deletedMarker": "已删除",
     "description": "你在此工作区的身份验证、连接器权限、账号和设备访问记录。",
     "detail": {
       "access": "访问状态",
@@ -659,7 +657,7 @@
       "allEvents": "全部事件",
       "allResources": "全部资源",
       "clearRunFilter": "清除 Run 筛选",
-      "deletedResourceOption": "{{name}}（已删除）",
+      "deletedResourceOption": "已删除 · {{name}}",
       "eventLabel": "事件",
       "resourceLabel": "连接器或设备",
       "runChip": "Run {{id}}",
@@ -1956,10 +1954,13 @@
       "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "gmailTrigger": {
-      "authorize": "授权并创建",
-      "create": "创建触发器",
-      "created": "已创建 Gmail 触发器",
+      "authorize": "连接并监控",
+      "create": "监控此收件箱",
+      "created": "已设置收件箱监控",
       "followup": "Gmail 触发器已创建，请检查是否已启用并继续。",
+      "inbox": "收件箱",
+      "inboxAddress": "此收件箱地址",
+      "runOnMatch": "邮件匹配时运行「{{workflow}}」",
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {

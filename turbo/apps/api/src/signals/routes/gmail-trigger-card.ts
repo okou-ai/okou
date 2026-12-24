@@ -5,6 +5,7 @@ import { email, object, uuid } from "zod";
 import {
   gmailAutomationEventConfigSchema,
   type GmailAutomationEventConfig,
+  type GmailTriggerMailbox,
 } from "@okouai/api-contracts/contracts/workflows";
 import {
   gmailTriggerId,
@@ -32,6 +33,15 @@ export function gmailTriggerInput(eventConfig: GmailAutomationEventConfig) {
         eventType: "gmail-label-applied",
         eventConfig,
       } as const);
+}
+
+export function triggerMailboxAddress(
+  mailboxes: readonly GmailTriggerMailbox[],
+  connectorId: string | null,
+) {
+  return mailboxes.find((item) => {
+    return item.id === connectorId;
+  })?.email;
 }
 
 const target = object({
@@ -96,8 +106,9 @@ export const loadGmailTriggerCard$ = command(
       .select({
         name: workflows.name,
         displayName: workflows.displayName,
+        description: workflows.description,
         existing: workflowAutomations.id,
-        watch: gmailWatchStates.id,
+        watchedConnectorId: gmailWatchStates.connectorId,
       })
       .from(workflows)
       .leftJoin(
@@ -131,7 +142,7 @@ export const loadGmailTriggerCard$ = command(
       .limit(1);
     signal.throwIfAborted();
     // Never report success during watch setup or its compensating rollback.
-    if (!workflow || (workflow.existing && !workflow.watch)) {
+    if (!workflow || (workflow.existing && !workflow.watchedConnectorId)) {
       return null;
     }
     const accounts = await set(gmailTriggerAccounts$, auth, signal);
@@ -155,8 +166,11 @@ export const loadGmailTriggerCard$ = command(
       preview: {
         sourceUrl,
         workflowName: workflow.displayName ?? workflow.name,
+        workflowDescription: workflow.description ?? undefined,
         eventConfig,
-        mailbox,
+        mailbox:
+          mailbox ??
+          triggerMailboxAddress(mailboxes, workflow.watchedConnectorId),
         mailboxes,
         created: !!workflow.existing,
       },

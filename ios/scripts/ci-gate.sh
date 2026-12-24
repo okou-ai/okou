@@ -14,20 +14,27 @@ case "${SCRIPTS_NEEDED:?SCRIPTS_NEEDED is required}:${SCRIPT_CHECKS_RESULT:?SCRI
     ;;
 esac
 
-# Release evidence must come from hosted validation, even in a mixed group.
-# The unsigned device build starts independently after the entry lands.
-case "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${IOS_RELEASE:?IOS_RELEASE is required}:${TEST_EVIDENCE_RESULT:-}" in
-  merge_group:true:true:success)
+# A complete, verified result is the only release path without native jobs.
+# The gate must never cover up an unexpected or failed producer.
+if [[ -n "${IOS_REUSED_TESTS:-}" ]]; then
+  if [[ "$EVENT_NAME:$IOS_NEEDED:$IOS_RELEASE:$SCRIPTS_NEEDED" != merge_group:true:true:false ||
+        "$LINT_RESULT:$PACKAGES_RESULT:$BUILD_RESULT:$MINI_RESULT:$NATIVE_MINI_RESULT:$PREVIEW_RESULT" != skipped:skipped:skipped:skipped:skipped:skipped ]]; then
+    echo "::error::Unexpected producers or event for reused iOS checks"
+    exit 1
+  fi
+  echo 'Verified prior SwiftLint, Swift package and simulator checks.'
+  exit 0
+fi
+
+case "${EVENT_NAME:?EVENT_NAME is required}:${IOS_NEEDED:-}:${IOS_RELEASE:?IOS_RELEASE is required}" in
+  merge_group:true:true)
     if [[ "${NATIVE_MINI_RESULT:-}:${MINI_RESULT:-}" != skipped:skipped ]]; then
-      echo "::error::A release requires hosted validation"
+      echo "::error::A release without prior checks requires hosted validation"
       exit 1
     fi
     ;;
-  *:*:false:skipped) ;;
-  *)
-    echo "::error::Unexpected release test evidence: event=$EVENT_NAME, needed=${IOS_NEEDED:-missing}, release=$IOS_RELEASE, evidence=${TEST_EVIDENCE_RESULT:-missing}"
-    exit 1
-    ;;
+  *:*:false) ;;
+  *) echo "::error::Unexpected iOS release: $EVENT_NAME:$IOS_NEEDED:$IOS_RELEASE"; exit 1 ;;
 esac
 
 # A selected check needs exactly one producer. Only the full importer verifies lint.
@@ -73,7 +80,7 @@ esac
 
 case "$EVENT_NAME:${IOS_NEEDED:-}:${PACKAGES_RESULT:-}:${BUILD_RESULT:-}" in
   merge_group:true:success:success)
-    echo "Swift package and simulator checks passed. Release test evidence required: $IOS_RELEASE."
+    echo "Swift package and simulator checks passed."
     ;;
   pull_request:true:success:success | workflow_dispatch:true:success:success)
     echo 'Swift package tests, iOS app build, simulator tests, and staging device artifacts passed.'

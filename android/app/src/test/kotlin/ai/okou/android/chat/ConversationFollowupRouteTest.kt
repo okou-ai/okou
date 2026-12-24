@@ -466,7 +466,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         picks: MutableList<PickInvocation> = mutableListOf(),
     ) =
         ChatAttachmentPicker(
-            active = active,
+            isActive = { active },
             canTakePhoto = false,
             pick = { photos, draftKey, source, replace ->
                 picks += PickInvocation(photos, draftKey, source, replace)
