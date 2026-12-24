@@ -1049,7 +1049,9 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
             input.performClick().performTextInput("/dep")
             val search = hasTestTag("composer-workflow-search") and hasAnyAncestor(isDialog())
             waitExists(search, 5_000)
+            compose.waitForIdle()
             assertEquals(1, catalog.showSuggestionsCalls)
+            assertEquals(1, catalog.activeSubscribers)
 
             val row = hasText("/deploy-alpha") and hasAnyAncestor(isDialog())
             waitExists(row, 5_000)
@@ -1059,15 +1061,21 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
             }
             node(row).performClick()
             waitGone(search, 5_000)
+            compose.waitForIdle()
             input.assertIsFocused()
             assertEquals("/dep", model.uiState.value.entry(target).text)
+            assertEquals(0, catalog.activeSubscribers)
 
             compose.runOnIdle { catalog.currentOverride = null }
             input.performTextReplacement("/depl")
             waitExists(row, 5_000)
+            compose.waitForIdle()
+            assertEquals(1, catalog.activeSubscribers)
             node(row).performClick()
             waitGone(search, 5_000)
+            compose.waitForIdle()
             input.assertIsFocused().assertTextContains("/deploy-alpha ")
+            assertEquals(0, catalog.activeSubscribers)
         }
     }
 }
