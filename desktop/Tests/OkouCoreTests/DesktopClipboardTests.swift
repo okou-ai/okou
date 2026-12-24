@@ -6,8 +6,12 @@ import XCTest
 
 @MainActor
 final class DesktopClipboardTests: XCTestCase {
+  private func isolatedPasteboard() -> NSPasteboard {
+    NSPasteboard(name: NSPasteboard.Name("ai.okou.test.\(UUID().uuidString)"))
+  }
+
   func testViewerPreviewsOnlyNewCopiesAndDetectsChangesBeforeSend() throws {
-    let board = NSPasteboard.withUniqueName()
+    let board = isolatedPasteboard()
     defer { board.releaseGlobally() }
     board.setString("before control", forType: .string)
     var unlocked = true
@@ -32,7 +36,7 @@ final class DesktopClipboardTests: XCTestCase {
   }
 
   func testViewerCopiesPNGAndRejectsMalformedImagesWithoutClearingBoard() throws {
-    let board = NSPasteboard.withUniqueName()
+    let board = isolatedPasteboard()
     defer { board.releaseGlobally() }
     let viewer = ViewerPasteboard(board: board, canAccess: { true })
     let bitmap = try XCTUnwrap(
@@ -48,7 +52,7 @@ final class DesktopClipboardTests: XCTestCase {
   }
 
   func testExportsOnlyNewUnmarkedCopiesWhileUnlocked() throws {
-    let board = NSPasteboard.withUniqueName()
+    let board = isolatedPasteboard()
     defer { board.releaseGlobally() }
     let pipe = Pipe()
     var unlocked = true
@@ -82,7 +86,7 @@ final class DesktopClipboardTests: XCTestCase {
   }
 
   func testPasteCommitIsNotEchoedAndCannotBeReusedAfterAnotherCopy() throws {
-    let board = NSPasteboard.withUniqueName()
+    let board = isolatedPasteboard()
     defer { board.releaseGlobally() }
     let pipe = Pipe()
     let helper = DesktopClipboard(
