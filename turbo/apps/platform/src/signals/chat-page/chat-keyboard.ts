@@ -17,6 +17,7 @@ import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import {
@@ -175,7 +176,7 @@ const setupChatPageShortcutActions$ = command(
         },
         openEmojiMenu: () => {
           const thread = focusedThread();
-          if (thread) {
+          if (thread && !get(pendingChatThreadActions$).has(thread.threadId)) {
             set(openChatThreadEmojiMenu$, {
               threadId: thread.threadId,
               title: get(thread.threadMeta$)?.title,

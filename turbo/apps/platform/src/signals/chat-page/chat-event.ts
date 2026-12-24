@@ -31,6 +31,7 @@ import { settle } from "../utils.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import { sideChatId$ } from "./panel-location.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import {
   canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
@@ -197,6 +198,9 @@ export const confirmPendingDeleteChatThread$ = command(
       return;
     }
     set(setPendingDeleteThreadId$, null);
+    if (get(pendingChatThreadActions$).has(threadId)) {
+      return;
+    }
     await set(deleteChatThread$, threadId, signal);
     signal.throwIfAborted();
     if (get(currentChatThreadId$) === threadId) {
@@ -225,8 +229,11 @@ export const setChatThreadPinned$ = command(
     },
     signal: AbortSignal,
   ) => {
-    const threads = get(eventDrivenChatThreads$);
     signal.throwIfAborted();
+    if (get(pendingChatThreadActions$).has(threadId)) {
+      return;
+    }
+    const threads = get(eventDrivenChatThreads$);
     const eventId = crypto.randomUUID();
     const existingThread = threads.find((thread) => {
       return thread.id === threadId;
@@ -373,6 +380,9 @@ export const renameChatThread$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
+    if (get(pendingChatThreadActions$).has(threadId)) {
+      return;
+    }
     const eventId = crypto.randomUUID();
     set(registerOptimisticChatThreadEvent$, {
       id: eventId,

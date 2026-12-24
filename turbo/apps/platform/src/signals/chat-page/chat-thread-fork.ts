@@ -1,4 +1,5 @@
 import { command } from "ccstate";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import { i18n } from "../../i18n/index.ts";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
 import { ensureDraft$ } from "../okou-page/workspace-draft.ts";
@@ -66,7 +67,7 @@ export const forkChatThread$ = command(
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === threadId;
     });
-    if (!thread) {
+    if (!thread || get(pendingChatThreadActions$).has(threadId)) {
       return;
     }
     const titleSnapshot =

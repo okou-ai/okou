@@ -5,6 +5,7 @@ import { apiClient$ } from "../api-client.ts";
 import { currentChatThreadList$ } from "../chat-thread-list.ts";
 import { accept } from "../../lib/accept.ts";
 import { chatThreadFilter$ } from "../okou-page/chat-thread-filter.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import {
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
@@ -25,7 +26,10 @@ interface PinMove {
 const movePinnedThread$ = command(
   async ({ get, set }, move: PinMove, signal: AbortSignal) => {
     signal.throwIfAborted();
-    if (!get(pinnedThreadReorderEnabled$)) {
+    if (
+      !get(pinnedThreadReorderEnabled$) ||
+      get(pendingChatThreadActions$).has(move.threadId)
+    ) {
       return;
     }
     const threads = get(eventDrivenChatThreads$);

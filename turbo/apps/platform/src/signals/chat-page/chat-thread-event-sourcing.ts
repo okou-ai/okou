@@ -167,13 +167,15 @@ const initialChatThreadEventCacheHydrated$ = computed((get) => {
   return get(initialChatThreadEventCacheHydrationDeferred$).promise;
 });
 
-const optimisticChatThreadCreateIds$ = computed((get): ReadonlySet<string> => {
-  return new Set(
-    get(threadEdits.edits$).flatMap((event) => {
-      return event.kind === "created" ? [event.chatThreadId] : [];
-    }),
-  );
-});
+export const optimisticChatThreadCreateIds$ = computed(
+  (get): ReadonlySet<string> => {
+    return new Set(
+      get(threadEdits.edits$).flatMap((event) => {
+        return event.kind === "created" ? [event.chatThreadId] : [];
+      }),
+    );
+  },
+);
 
 /**
  * The thread field an event sets, keyed by thread. Activity touches, creation
@@ -354,6 +356,13 @@ const canonicalThreadMetaMap$ = computed((get) => {
     });
   }
   return metaById;
+});
+
+// A first input always has a registered creation before it can be sent.
+// A missing row here means that even its local creation has been reconciled
+// and the list has since removed it. An older empty snapshot cannot do this.
+export const hasNewThreadTarget$ = command(({ get }, threadId: string) => {
+  return get(canonicalThreadMetaMap$).has(threadId);
 });
 
 export const chatThreadMetaMap$ = computed((get) => {

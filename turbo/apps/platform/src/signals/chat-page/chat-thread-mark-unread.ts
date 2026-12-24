@@ -4,6 +4,7 @@ import { chatThreadMarkUnreadContract } from "@okouai/api-contracts/client/chat-
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { clearOptimisticReadMark$ } from "./optimistic-chat-thread-read-marks.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 
 interface MarkUnreadArgs {
   readonly threadId: string;
@@ -15,6 +16,9 @@ export const markChatThreadUnread$ = command(
     { threadId }: MarkUnreadArgs,
     signal: AbortSignal,
   ): Promise<void> => {
+    if (get(pendingChatThreadActions$).has(threadId)) {
+      return;
+    }
     const client = get(apiClient$)(chatThreadMarkUnreadContract);
     await accept(
       client.markUnread({

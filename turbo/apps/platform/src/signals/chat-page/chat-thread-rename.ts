@@ -13,6 +13,7 @@ import {
   emojiMenu$,
 } from "../okou-page/sidebar-state.ts";
 import { renameChatThread$ } from "./chat-event.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 
 export interface RenameChatThreadDialogRequest {
   readonly threadId: string;
@@ -40,7 +41,14 @@ export const renameChatThreadFromInput$ = command(
 );
 
 export const openRenameChatThreadDialogFromThreadMeta$ = command(
-  ({ set }, request: RenameChatThreadDialogRequest, _signal: AbortSignal) => {
+  (
+    { get, set },
+    request: RenameChatThreadDialogRequest,
+    _signal: AbortSignal,
+  ) => {
+    if (get(pendingChatThreadActions$).has(request.threadId)) {
+      return;
+    }
     set(openRenameChatThreadDialog$, {
       threadId: request.threadId,
       title: request.title,

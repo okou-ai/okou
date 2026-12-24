@@ -7,6 +7,7 @@ import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onDomEventFn } from "../utils.ts";
 import { setChatThreadArchived$ } from "./chat-event.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 
 // One line says what happened and when the chat comes back. The API brings an
@@ -46,7 +47,10 @@ export const setChatThreadArchivedWithFeedback$ = command(
   ) => {
     signal.throwIfAborted();
     const meta = get(chatThreadMetaMap$).get(threadId);
-    if (meta?.archived === archived) {
+    if (
+      meta?.archived === archived ||
+      get(pendingChatThreadActions$).has(threadId)
+    ) {
       return;
     }
     const leaving = archived && leaveThread === true;
@@ -66,6 +70,9 @@ export const setChatThreadArchivedWithFeedback$ = command(
           return $.chat.toasts.undo;
         }),
         onClick: onDomEventFn(async () => {
+          if (get(pendingChatThreadActions$).has(threadId)) {
+            return;
+          }
           await set(
             setChatThreadArchived$,
             { threadId, archived: !archived },

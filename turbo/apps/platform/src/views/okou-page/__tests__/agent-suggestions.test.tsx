@@ -848,6 +848,14 @@ test("agent-suggestions-027 feedback on two independent cards can finish in oppo
   await expect(undone.promise).resolves.toBe(original);
 });
 
+async function checkPendingDirection() {
+  openThreadMenu("Launch plan");
+  await waitFor(() => {
+    expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+  });
+  await userEvent.setup({ delay: null }).keyboard("{Escape}");
+}
+
 async function sendCustomDirection(
   confirmation:
     "event" | "snapshot" | "deleted" | "deleted-before-create-response",
@@ -887,11 +895,6 @@ async function sendCustomDirection(
   });
   context.mocks.api(chatEventsContract.send, async ({ body, respond }) => {
     wrote.resolve(body.userMessage);
-    if (delayedCreate) {
-      return respond(404, {
-        error: { code: "NOT_FOUND", message: "Chat thread not found" },
-      });
-    }
     await finishRequest.promise;
     return respond(201, {
       threadId: (await created.promise).chatThreadId,
@@ -991,27 +994,32 @@ async function sendCustomDirection(
       context.mocks.ably.trigger("threadListChanged");
       await screen.findByText("Updated peer");
     }
+    if (!removed) {
+      await checkPendingDirection();
+    }
   } finally {
     finishRequest.resolve();
   }
-  return { doc: await wrote.promise, direction, second, box };
+  return { wrote, direction, second, box };
 }
 
 async function sendAcceptedDirection(
   confirmation: "event" | "snapshot" | "deleted",
 ) {
-  const { doc, direction, second } = await sendCustomDirection(confirmation);
+  const { wrote, direction, second } = await sendCustomDirection(confirmation);
+  const doc = await wrote.promise;
   expect(JSON.stringify(doc?.parts)).toContain(direction);
   expect(JSON.stringify(doc?.parts)).toContain("Launch plan");
   await expect(activeCard(second)).resolves.toBeVisible();
   expect(location.pathname).toBe("/for-you");
 }
 
-test("A late creation response keeps the draft and leaves the concurrently deleted chat out of the sidebar", async () => {
-  const { box, direction } = await sendCustomDirection(
+test("A late creation response keeps the draft without sending to a concurrently deleted chat", async () => {
+  const { box, direction, wrote } = await sendCustomDirection(
     "deleted-before-create-response",
   );
   await screen.findByText("Chat thread not found");
+  expect(wrote.settled()).toBeFalsy();
   expect(
     within(box).getByRole("textbox", { name: "Message" }),
   ).toHaveTextContent(direction);

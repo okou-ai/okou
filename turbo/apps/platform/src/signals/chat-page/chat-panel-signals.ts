@@ -92,7 +92,7 @@ export interface ChatPanelSignals {
   // -- Data signals ----------------------------------------------------------
   readonly threadMeta$: Computed<ThreadMeta | null>;
   readonly threadExists$: Computed<boolean>;
-  readonly optimisticCreateUnsettled$: Computed<boolean>;
+  readonly actionsPending$: Computed<boolean>;
   readonly threadTitle$: Computed<string | null>;
   readonly threadTitleEmoji$: Computed<string | null>;
   readonly threadTitleText$: Computed<string>;

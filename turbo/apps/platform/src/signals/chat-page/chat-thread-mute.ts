@@ -4,6 +4,7 @@ import { i18n } from "../../i18n/index.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { onDomEventFn } from "../utils.ts";
 import { setChatThreadMuted$ } from "./chat-event.ts";
+import { pendingChatThreadActions$ } from "./chat-thread-submission.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
 import { markChatThreadRead$ } from "./chat-thread-mark-read.ts";
 
@@ -27,7 +28,10 @@ export const setChatThreadMutedWithFeedback$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    if (get(chatThreadMetaMap$).get(threadId)?.muted === muted) {
+    if (
+      get(pendingChatThreadActions$).has(threadId) ||
+      get(chatThreadMetaMap$).get(threadId)?.muted === muted
+    ) {
       return;
     }
     // Replies that arrived while muted were never shown as unread, so
@@ -46,6 +50,9 @@ export const setChatThreadMutedWithFeedback$ = command(
         }),
         // Undo restores the previous state as it was, unread included.
         onClick: onDomEventFn(async () => {
+          if (get(pendingChatThreadActions$).has(threadId)) {
+            return;
+          }
           await set(
             setChatThreadMuted$,
             { threadId, muted: !muted },

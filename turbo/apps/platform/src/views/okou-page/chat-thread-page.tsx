@@ -520,7 +520,7 @@ export function ChatThreadHeaderTitle({
   const threadTitle = useGet(thread.threadTitle$)?.trim() ?? "";
   const threadTitleEmoji = useGet(thread.threadTitleEmoji$);
   const threadTitleText = useGet(thread.threadTitleText$);
-  const optimisticCreateUnsettled = useGet(thread.optimisticCreateUnsettled$);
+  const actionsPending = useGet(thread.actionsPending$);
   const openRenameChatThreadDialog = useSet(
     openRenameChatThreadDialogForThreadId$,
   );
@@ -536,7 +536,7 @@ export function ChatThreadHeaderTitle({
 
   return (
     <div className="flex min-w-0 items-center gap-2">
-      {!optimisticCreateUnsettled && (
+      {!actionsPending && (
         <ChatThreadEmojiMenuButton
           threadId={thread.threadId}
           title={threadTitle}
@@ -547,9 +547,7 @@ export function ChatThreadHeaderTitle({
         <span
           className="min-w-0 truncate text-sm font-medium text-foreground"
           data-testid="chat-thread-header-title"
-          onDoubleClick={
-            optimisticCreateUnsettled ? undefined : openRenameDialog
-          }
+          onDoubleClick={actionsPending ? undefined : openRenameDialog}
         >
           {threadTitleText}
         </span>
@@ -571,7 +569,7 @@ export function SettledChatThreadActions({
   thread: ChatPanelSignals;
   children: ReactNode;
 }) {
-  return useGet(thread.optimisticCreateUnsettled$) ? null : children;
+  return useGet(thread.actionsPending$) ? null : children;
 }
 
 function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {

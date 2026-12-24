@@ -45,6 +45,7 @@ import {
 } from "../../signals/chat-page/chat-event.ts";
 import { chatThreadMetaMap$ } from "../../signals/chat-page/chat-thread-event-sourcing.ts";
 import { setChatThreadArchivedWithFeedback$ } from "../../signals/chat-page/chat-thread-archive.ts";
+import { pendingChatThreadActions$ } from "../../signals/chat-page/chat-thread-submission.ts";
 import { openRenameChatThreadDialogForThreadId$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import { startComposerThreadSharing$ } from "../../signals/okou-page/slash-actions.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
@@ -399,6 +400,7 @@ function useThreadActions(
   const setArchived = useSet(setChatThreadArchivedWithFeedback$);
   const startSharing = useSet(startComposerThreadSharing$);
   const meta = useGet(chatThreadMetaMap$);
+  const pending = useGet(pendingChatThreadActions$);
   const threadId = composer.threadId;
   if (threadId === undefined) {
     return [];
@@ -420,6 +422,11 @@ function useThreadActions(
         navigateHome(ROUTES.home);
       },
     },
+  ];
+  if (pending.has(threadId)) {
+    return actions;
+  }
+  actions.push(
     {
       id: "rename",
       Icon: PencilLine,
@@ -451,7 +458,7 @@ function useThreadActions(
         );
       },
     },
-  ];
+  );
   actions.push({
     id: "archive",
     Icon: Archive,

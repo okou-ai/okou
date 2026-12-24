@@ -3,10 +3,11 @@ import { panelCollapsed$, sideChatId$ } from "./panel-location.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { pathParams$ } from "../route.ts";
 import { setPendingDeleteThreadId$ } from "../okou-page/sidebar-state.ts";
+import { threadMeta } from "./chat-thread-event-sourcing.ts";
 import {
-  optimisticChatThreadCreateUnsettled,
-  threadMeta,
-} from "./chat-thread-event-sourcing.ts";
+  chatThreadActionsPending,
+  pendingChatThreadActions$,
+} from "./chat-thread-submission.ts";
 import { sidebarActiveThreadIds$ } from "./chat-thread-indicators.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
 import { currentLeftThread$, unloadRightThread$ } from "./chat-thread-panes.ts";
@@ -37,7 +38,7 @@ export interface SidebarChatThreadItemSignals {
   readonly archived$: Computed<boolean>;
   readonly muted$: Computed<boolean>;
   readonly pinned$: Computed<boolean>;
-  readonly creationPending$: Computed<boolean>;
+  readonly actionsPending$: Computed<boolean>;
   readonly currentPage$: Computed<boolean>;
   readonly highlighted$: Computed<boolean>;
   readonly unread$: Computed<Promise<boolean>>;
@@ -92,7 +93,10 @@ function createInlineRenameSignals(threadId: string): InlineRenameSignals {
     inlineRenaming$: computed((get): boolean => {
       return get(inlineRenameThreadId$) === threadId;
     }),
-    startInlineRename$: command(({ set }) => {
+    startInlineRename$: command(({ get, set }) => {
+      if (get(pendingChatThreadActions$).has(threadId)) {
+        return;
+      }
       set(inlineRenameThreadId$, threadId);
     }),
     commitInlineRename$,
@@ -202,7 +206,7 @@ function createSidebarChatThreadItemSignals(
     title$,
     archived$,
     muted$,
-    creationPending$: optimisticChatThreadCreateUnsettled(threadId),
+    actionsPending$: chatThreadActionsPending(threadId),
     pinned$: computed((get): boolean => {
       const pinnedAt = get(meta$)?.pinnedAt;
       return pinnedAt !== null && pinnedAt !== undefined;

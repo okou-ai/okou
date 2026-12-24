@@ -43,8 +43,10 @@ import {
 } from "../okou-page/user-message-document-codec.ts";
 import { createNewThreadRecord, sendRawEvent$ } from "./send-raw-event.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
+import { withFirstSubmission } from "./chat-thread-submission.ts";
 import type { ChatForwardContext } from "./chat-forward.ts";
 import {
+  hasNewThreadTarget$,
   registerOptimisticChatThreadEvent$,
   registerThreadAfterCreation$,
 } from "./chat-thread-event-sourcing.ts";
@@ -424,15 +426,12 @@ const flushNewThreadDraft$ = command(
   },
 );
 
-const sendNewThreadMessage$ = command(
+const prepareNewThread$ = command(
   async (
     { get, set },
     request: SendNewThreadMessageRequest,
     signal: AbortSignal,
-  ): Promise<{
-    readonly threadId: string;
-    readonly sendResult: Promise<[void, void]>;
-  } | null> => {
+  ) => {
     const { prompt } = request;
     const draft = request.draft ?? get(talkDraft$);
     const direction = get(draft.suggestionDirection$);
@@ -477,50 +476,23 @@ const sendNewThreadMessage$ = command(
       modelSelection,
       models,
     );
-    // Workspaces and custom follow-ups require a saved chat before sending.
-    const creationRequest = set(
-      registerNewThread$,
+
+    return {
       creation,
-      modelSelection.modelSettings,
-      Boolean(request.workspace || customDirection),
-      signal,
-    );
-    if (creationRequest) {
-      await creationRequest;
-      signal.throwIfAborted();
-    }
-    const sendBody = newThreadSendBody({
-      threadId,
-      clientEventId,
-      prepared,
-      modelSelection,
-      realAgentInPreviewEnabled:
-        features[FeatureSwitchKey.RealAgentInPreview] ?? false,
-      userMessage: annotatedUserMessage,
-      forward: request.forward,
-    });
-    // Custom follow-ups keep the complete composer and card until the input is
-    // durably accepted. A failed or unknown delivery can replay the same IDs.
-    if (customDirection) {
-      await sendChatEvent(get(apiClient$), sendBody, signal, direction);
-      signal.throwIfAborted();
-    }
-    set(appendOptimisticChatEvent$, {
-      awaitingCreation:
-        !creationRequest && !!features[FeatureSwitchKey.RealtimeDrafts],
-      ...createOptimisticChatEventEntry(
-        createNewThreadOptimisticEventEntry({
-          threadId,
-          clientEventId,
-          userMessage: annotatedUserMessage,
-        }),
-      ),
-    });
-    L.debug("optimistic thread minted", { threadId });
-    request.onOptimisticSend?.(threadId);
-    const cleared = set(
-      clearSubmittedNewThreadDraft$,
-      {
+      modelSettings: modelSelection.modelSettings,
+      body: newThreadSendBody({
+        threadId,
+        clientEventId,
+        prepared,
+        modelSelection,
+        realAgentInPreviewEnabled:
+          features[FeatureSwitchKey.RealAgentInPreview] ?? false,
+        userMessage: annotatedUserMessage,
+        forward: request.forward,
+      }),
+      direction,
+      customDirection,
+      composer: {
         request,
         draft,
         realtime: features[FeatureSwitchKey.RealtimeDrafts],
@@ -528,74 +500,117 @@ const sendNewThreadMessage$ = command(
         submittedDocument,
         submittedAttachments,
       },
-      signal,
-    );
-    if (creationRequest) {
-      set(draft.confirmThreadIdentity$, threadId);
-    }
-    const sent = customDirection
-      ? Promise.resolve()
-      : set(
-          sendRawEvent$,
-          {
-            clearDraft: cleared,
-            body: sendBody,
-            direction,
-            creation: creationRequest
-              ? undefined
-              : { body: creation, confirm$: draft.confirmThreadIdentity$ },
-          },
+    };
+  },
+);
+
+type PreparedNewThread = NonNullable<
+  Awaited<ReturnType<typeof prepareNewThread$.write>>
+>;
+
+const submitNewThread$ = withFirstSubmission(
+  command(
+    async (
+      { get, set },
+      input: PreparedNewThread & { navigate: boolean },
+      signal: AbortSignal,
+    ) => {
+      const {
+        body,
+        creation,
+        modelSettings,
+        direction,
+        customDirection,
+        composer,
+      } = input;
+      const { threadId, clientEventId, userMessage } = body;
+      const { draft, request, realtime } = composer;
+      // Workspaces and custom follow-ups require a saved chat before sending.
+      const creationRequest = set(
+        registerNewThread$,
+        creation,
+        modelSettings,
+        Boolean(request.workspace || customDirection),
+        signal,
+      );
+      if (creationRequest) {
+        await creationRequest;
+        signal.throwIfAborted();
+        set(draft.confirmThreadIdentity$, threadId);
+        if (!set(hasNewThreadTarget$, threadId)) {
+          // Keep the original workspace or suggestion draft for the user.
+          toast.error(
+            i18n.t(($) => {
+              return $.chat.thread.notFound;
+            }),
+          );
+          return false;
+        }
+      }
+      // Keep the custom composer and card until the server accepts the input.
+      if (customDirection) {
+        await sendChatEvent(get(apiClient$), body, signal, direction);
+        signal.throwIfAborted();
+      }
+      set(appendOptimisticChatEvent$, {
+        awaitingCreation: !creationRequest && !!realtime,
+        ...createOptimisticChatEventEntry(
+          createNewThreadOptimisticEventEntry({
+            threadId,
+            clientEventId,
+            userMessage,
+          }),
+        ),
+      });
+      L.debug("optimistic thread minted", { threadId });
+      request.onOptimisticSend?.(threadId);
+      const cleared = set(clearSubmittedNewThreadDraft$, composer, signal);
+      const sent = customDirection
+        ? Promise.resolve()
+        : set(
+            sendRawEvent$,
+            {
+              clearDraft: cleared,
+              firstInput: true,
+              body,
+              direction,
+              creation: creationRequest
+                ? undefined
+                : { body: creation, confirm$: draft.confirmThreadIdentity$ },
+            },
+            signal,
+          );
+      if (input.navigate) {
+        set(
+          routeMainChatThread$,
+          { threadId, searchParams: request.routeSearchParams },
           signal,
         );
-    const sendResult = Promise.all([
-      sent,
-      set(flushNewThreadDraft$, cleared, sent, signal),
-    ]);
-    return { threadId, sendResult };
-  },
+      }
+      await Promise.all([
+        sent,
+        set(flushNewThreadDraft$, cleared, sent, signal),
+      ]);
+      signal.throwIfAborted();
+      return true;
+    },
+  ),
 );
 
-export const sendNewThread$ = command(
-  async (
-    { set },
-    request: SendNewThreadMessageRequest,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const result = await set(sendNewThreadMessage$, request, signal);
-    if (!result) {
-      return false;
-    }
+function createSendNewThread(navigate: boolean) {
+  return command(
+    async (
+      { set },
+      request: SendNewThreadMessageRequest,
+      signal: AbortSignal,
+    ) => {
+      const prepared = await set(prepareNewThread$, request, signal);
+      return prepared
+        ? set(submitNewThread$, { ...prepared, navigate }, signal)
+        : false;
+    },
+  );
+}
 
-    await Promise.all([
-      result.sendResult,
-      set(
-        routeMainChatThread$,
-        {
-          threadId: result.threadId,
-          ...(request.routeSearchParams
-            ? { searchParams: request.routeSearchParams }
-            : {}),
-        },
-        signal,
-      ),
-    ]);
-    signal.throwIfAborted();
-    return true;
-  },
-);
-
-export const sendNewThreadWithoutNavigation$ = command(
-  async (
-    { set },
-    request: SendNewThreadMessageRequest,
-    signal: AbortSignal,
-  ): Promise<boolean> => {
-    const result = await set(sendNewThreadMessage$, request, signal);
-    if (!result) {
-      return false;
-    }
-    await result.sendResult;
-    signal.throwIfAborted();
-    return true;
-  },
-);
+export const sendNewThread$ = createSendNewThread(true);
+export const sendNewThreadWithoutNavigation$ = createSendNewThread(false);

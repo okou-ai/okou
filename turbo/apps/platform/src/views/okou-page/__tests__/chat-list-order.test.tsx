@@ -1,6 +1,6 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
 import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
   click,
@@ -30,6 +30,8 @@ import {
 import {
   type ChatThreadEvent,
   type ChatThreadSnapshotProjection,
+  chatEventsContract,
+  chatThreadMuteContract,
   chatThreadsContract,
   chatThreadDraftContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
@@ -300,8 +302,8 @@ function offerServerDraft() {
   });
 }
 
-test("chat-list-optimistic-007 reconciles the temporary sidebar destination with the confirmed title", async () => {
-  const submitted = context.mocks.deferred<{ id: string; event: string }>();
+test("chat-list-optimistic-007 restores actions and the confirmed title even without a list notification", async () => {
+  const submitted = context.mocks.deferred<string>();
   const confirm = context.mocks.deferred<void>();
   const createAccepted = context.mocks.deferred<void>();
   createChatRunFixtures(context).installRunChat({
@@ -316,8 +318,14 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
     if (!body.clientThreadId || !body.eventId) {
       throw new Error("Missing client identity on create");
     }
-    submitted.resolve({ id: body.clientThreadId, event: body.eventId });
+    submitted.resolve(body.clientThreadId);
     await confirm.promise;
+    stream.setEvents([
+      chatListEvent(292, 2, "created", body.clientThreadId, {
+        id: body.eventId,
+        title: "Confirmed conversation",
+      }),
+    ]);
     return respond(201, {
       id: body.clientThreadId,
       title: null,
@@ -335,7 +343,7 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
     "Start the local conversation.",
   );
   click(await findEnabledButton("Send"));
-  const identity = await submitted.promise;
+  const threadId = await submitted.promise;
   const list = within(await screen.findByTestId("chat-list-column"));
   try {
     await waitFor(() => {
@@ -345,30 +353,150 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
     expect(composer).not.toHaveTextContent(savedDraft);
     expect(sidebarThreadLinks()[0]).toHaveAttribute(
       "href",
-      `/chats/${identity.id}`,
+      `/chats/${threadId}`,
     );
     openThreadMenu("New chat");
     await waitFor(() => {
-      expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+      for (const action of [
+        "Pin",
+        "Mark unread",
+        "Mute",
+        "Archive",
+        "Fork",
+        "Rename",
+        "Move to Project",
+        "Delete",
+      ]) {
+        expect(menuItemByText(action)).toHaveAttribute("aria-disabled", "true");
+      }
     });
   } finally {
     confirm.resolve();
   }
   await createAccepted.promise;
-  stream.setEvents([
-    chatListEvent(292, 2, "created", identity.id, {
-      id: identity.event,
-      title: "Confirmed conversation",
-    }),
-  ]);
-  context.mocks.ably.trigger("threadListChanged");
   await list.findByText("Confirmed conversation");
   expect(menuItemByText("Delete")).not.toHaveAttribute("aria-disabled", "true");
   expect(sidebarThreadTitles()).toStrictEqual(["Confirmed conversation"]);
-  expect(sidebarThreadLinks()[0]).toHaveAttribute(
-    "href",
-    `/chats/${identity.id}`,
+  expect(sidebarThreadLinks()[0]).toHaveAttribute("href", `/chats/${threadId}`);
+});
+
+test("An early list confirmation cannot enable actions during creation, first send or retry", async () => {
+  const created = context.mocks.deferred<ChatThreadEvent>();
+  const finishCreate = context.mocks.deferred<void>();
+  const sending = context.mocks.deferred<void>();
+  const failSend = context.mocks.deferred<void>();
+  const retrying = context.mocks.deferred<void>();
+  const finishRetry = context.mocks.deferred<void>();
+  const peer = chatListThread(1, "Other chat");
+  createChatRunFixtures(context).installRunChat({
+    selectedModel: "claude-sonnet-5",
+  });
+  installChatListRunModels(context);
+  const stream = installChatListStream(context, {
+    caseId: 294,
+    snapshot: [peer],
+  });
+  context.mocks.api(chatThreadMuteContract.mute, ({ respond }) => {
+    return respond(204);
+  });
+  context.mocks.api(chatThreadMuteContract.unmute, ({ respond }) => {
+    return respond(204);
+  });
+  context.mocks.api(chatThreadsContract.create, async ({ body, respond }) => {
+    const { clientThreadId: id, eventId } = body;
+    if (!id || !eventId) {
+      throw new Error("Expected a client thread and event ID");
+    }
+    const title = "Early confirmation";
+    const createdAt = "2026-08-01T02:00:00Z";
+    created.resolve(
+      chatListEvent(294, 2, "created", id, { id: eventId, title, createdAt }),
+    );
+    await finishCreate.promise;
+    return respond(201, {
+      id,
+      createdAt,
+      title,
+      selectedModel: body.model ?? null,
+      serviceTier: null,
+    });
+  });
+  context.mocks.api(chatEventsContract.send, async ({ respond }) => {
+    if (!sending.settled()) {
+      sending.resolve();
+      await failSend.promise;
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
+      });
+    }
+    retrying.resolve();
+    await finishRetry.promise;
+    return respond(201, { threadId: (await created.promise).chatThreadId });
+  });
+  await setupPage({ context, path: "/" });
+  await composerModelTrigger("Claude Sonnet 5");
+  await fill(
+    await screen.findByRole("textbox", { name: "Message" }),
+    "First message",
   );
+  click(await findEnabledButton("Send"));
+  try {
+    const event = await created.promise;
+    stream.setEvents([event]);
+    context.mocks.ably.trigger("threadListChanged");
+    const list = within(await screen.findByTestId("chat-list-column"));
+    await list.findByText("Early confirmation");
+    openThreadMenu("Early confirmation");
+    await waitFor(() => {
+      expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+    });
+    finishCreate.resolve();
+    await sending.promise;
+    expect(menuItemByText("Archive")).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    for (const key of ["D", "X"]) {
+      fireEvent.keyDown(document, {
+        key,
+        code: "Key" + key,
+        ctrlKey: true,
+        shiftKey: true,
+      });
+    }
+    openThreadMenu("Other chat");
+    expect(menuItemByText("Delete")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.setup({ delay: null }).keyboard("{Escape}");
+    failSend.resolve();
+    const retry = await findEnabledButton("Retry sending message");
+    openThreadMenu("Early confirmation");
+    expect(menuItemByText("Pin")).not.toHaveAttribute("aria-disabled", "true");
+    expect(menuItemByText("Delete")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    click(menuItemByText("Mute"));
+    const undo = await findFastControl("button", "Undo");
+    click(retry);
+    await retrying.promise;
+    click(undo);
+    openThreadMenu("Early confirmation");
+    expect(menuItemByText("Unmute")).toHaveAttribute("aria-disabled", "true");
+    expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+  } finally {
+    for (const gate of [finishCreate, failSend, finishRetry]) {
+      if (!gate.settled()) {
+        gate.resolve();
+      }
+    }
+  }
+  await waitFor(() => {
+    expect(menuItemByText("Delete")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
 });
 
 async function createChatAcrossSnapshot(
