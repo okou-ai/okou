@@ -596,16 +596,20 @@ Currently implemented on Android.
 
 ## One-run Gmail attachments
 
-Shipped with copy parity on both Android and iOS.
+Shipped on both Android and iOS.
 
 - When Gmail attachment review is enabled, show an inline card
-  (`Read Gmail attachments?`, `paperclip` icon) for a single standalone
+  (`Read Gmail attachments?`; iOS includes a leading `paperclip` icon, while
+  Android uses an iconless action-card heading) for a single standalone
   one-run Gmail attachment request link in a completed assistant event in the
   current writable chat. Show `From: <sender>`, exact filenames, and the
   next-run
   access limit of 24 hours. Keep examples in quotes, lists, code, and tables
   out of the approval flow.
-- Check the event with Okou before enabling consent (`Checking request…`). Only
+- Check the event with Okou before enabling consent (on iOS, via
+  `Checking request…` / `Submitting…` loading rows; on Android, by showing an
+  inline spinner inside the disabled `Allow once and continue` button alongside
+  disabled `Cancel`). Only
   an explicit `Allow once and continue` (alongside `Cancel`) can start the
   normal Gmail connector for the indicated account without an intermediate
   sheet. Closing the card, refusing OAuth, an expired attempt, or a mismatched
