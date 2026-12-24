@@ -355,12 +355,26 @@ test("New Year alone opens its sites and cards with no season selector or Christ
   click(await findAction("button", "New Year Studio"));
   const page = await screen.findByRole("region", { name: "New Year Studio" });
   expect(within(page).queryByRole("radiogroup")).toBeNull();
-  await findAction("button", "Golden Fortune 2027", page);
-  await findAction("button", "Midnight Pinball 2027", page);
-  await findAction("button", "Maison Verre 2027", page);
-  await findAction("button", "Wish fireworks", page);
-  await findAction("button", "The last train of 2026", page);
-  await findAction("button", "Snow together", page);
+  const siteButtons = [
+    await findAction("button", "Golden Fortune 2027", page),
+    await findAction("button", "Wish fireworks", page),
+    await findAction("button", "The last train of 2026", page),
+    await findAction("button", "Midnight Pinball 2027", page),
+    await findAction("button", "Maison Verre 2027", page),
+    await findAction("button", "Snow together", page),
+  ];
+  for (let i = 1; i < siteButtons.length; i++) {
+    expect(
+      siteButtons[i - 1].compareDocumentPosition(siteButtons[i]) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  expect(
+    siteButtons[0].querySelector("video[data-preview-url]"),
+  ).toHaveAttribute(
+    "data-preview-url",
+    expect.stringContaining("/fortune.mp4"),
+  );
   expect(queryAction("button", "Starlit tree", page)).toBeNull();
   expect(queryAction("button", "Christmas photo booth", page)).toBeNull();
   expect(queryAction("button", "Dinner invitation", page)).toBeNull();

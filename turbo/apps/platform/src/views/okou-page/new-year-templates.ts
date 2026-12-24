@@ -69,6 +69,7 @@ export const newYearSites = sites.map((id) => {
     slug: `new-year-${id}`,
     previewUrl: newYearAsset(`${id}/index.html`),
     previewImageUrl: newYearAsset(`${id}.webp`),
+    previewVideoUrl: newYearAsset(`${id}.mp4`),
     ...(id === "fortune" || id === "maison"
       ? { iframeAllow: "clipboard-write 'src'" }
       : {}),
@@ -76,4 +77,11 @@ export const newYearSites = sites.map((id) => {
   };
 });
 
-export const newYearReusedSlugs = ["fireworks", "train", "together"] as const;
+export const newYearWebsiteOrder = [
+  "fortune",
+  "fireworks",
+  "train",
+  "pinball",
+  "maison",
+  "together",
+] as const;

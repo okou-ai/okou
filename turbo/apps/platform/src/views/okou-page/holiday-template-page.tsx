@@ -10,8 +10,8 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import {
   newYearAsset,
   newYearCards,
-  newYearReusedSlugs,
   newYearSites,
+  newYearWebsiteOrder,
 } from "./new-year-templates.ts";
 import {
   HolidayCards,
@@ -204,30 +204,30 @@ export function HolidayTemplatePage({
   );
   // Keep interactive sites usable before a generation package exists.
   // Catalog websites still carry their registered template selection.
-  const reusedSites = newYearReusedSlugs.flatMap((slug) => {
-    const match = studioSites.find((site) => {
-      return site.slug === slug;
-    });
-    return match
-      ? [
-          {
-            ...match,
-            slug: `new-year-${match.slug}`,
-            ...copy[match.slug],
-            ...studioPreview(match.slug),
-            item: undefined,
-          },
-        ]
-      : [];
+  const newYearWebsiteMap = new Map([
+    ...newYearSites.map((site) => {
+      return [site.id, { ...site, ...copy.newYearSites[site.id] }] as const;
+    }),
+    ...studioSites.map((site) => {
+      return [
+        site.slug,
+        {
+          ...site,
+          slug: `new-year-${site.slug}`,
+          ...copy[site.slug],
+          ...studioPreview(site.slug),
+          item: undefined,
+        },
+      ] as const;
+    }),
+  ]);
+  const orderedNewYearSites = newYearWebsiteOrder.flatMap((id) => {
+    const match = newYearWebsiteMap.get(id);
+    return match ? [match] : [];
   });
   const websites = (
     newYear
-      ? [
-          ...newYearSites.map((site) => {
-            return { ...site, ...copy.newYearSites[site.id] };
-          }),
-          ...reusedSites,
-        ]
+      ? orderedNewYearSites
       : [
           ...studioSites.map((site) => {
             return {

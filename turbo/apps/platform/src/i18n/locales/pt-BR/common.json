@@ -2008,17 +2008,17 @@
       "newYearCardPrompt": "Ajude a personalizar este modelo de Ano Novo. Antes de começar, pergunte o que quero mudar. {{url}}",
       "newYearSites": {
         "fortune": {
-          "description": "Gire a manivela dourada pela sua cápsula de 2027 ou sele uma para um amigo.",
+          "description": "Gire por sua cápsula da sorte 2027",
           "sample": "Personalize esta máquina da sorte para a festa da nossa equipe com piadas internas e um cartão dourado 2027.",
           "title": "Golden Fortune 2027"
         },
         "maison": {
-          "description": "Desembace o cristal canelado para ver fogos em Paris e sele um bilhete com lacre de cera.",
+          "description": "Limpe o vidro e veja Paris brilhar",
           "sample": "Transforme esta vitrine parisiense de cristal em uma loja de Ano Novo para meu estúdio.",
           "title": "Maison Verre 2027"
         },
         "pinball": {
-          "description": "Pinball Art Déco de Ano Novo com multibola 2-0-2-7 e jackpot da meia-noite.",
+          "description": "Acerte 2-0-2-7 para multibola",
           "sample": "Crie um pinball de Ano Novo para meus amigos com nossos nomes nos bumpers e um bilhete de pontuação.",
           "title": "Midnight Pinball 2027"
         }

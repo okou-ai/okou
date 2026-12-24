@@ -1991,17 +1991,17 @@
       "newYearCardPrompt": "Help me customize this New Year design: {{url}}\nAsk what I would like to change before creating it.",
       "newYearSites": {
         "fortune": {
-          "description": "Turn the gilded crank for your 2027 fortune capsule, or seal one for a friend.",
+          "description": "Spin for your 2027 fortune capsule",
           "sample": "Customize this fortune machine for our team party with inside jokes and a custom 2027 gold card.",
           "title": "Golden Fortune 2027"
         },
         "maison": {
-          "description": "Clear the fluted crystal glass for Paris fireworks and seal a wax-stamped 2027 note.",
+          "description": "Wipe the glass for Paris fireworks",
           "sample": "Turn this Parisian crystal storefront into a New Year gift shop for my studio with custom objects and a wax-sealed note.",
           "title": "Maison Verre 2027"
         },
         "pinball": {
-          "description": "Art Deco New Year pinball with 2-0-2-7 Multiball and a 12:00 Jackpot.",
+          "description": "Hit 2-0-2-7 for midnight multiball",
           "sample": "Make a New Year pinball game for my friends with our names on the bumpers and a high-score ticket.",
           "title": "Midnight Pinball 2027"
         }

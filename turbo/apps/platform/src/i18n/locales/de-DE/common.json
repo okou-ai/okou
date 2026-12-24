@@ -1991,17 +1991,17 @@
       "newYearCardPrompt": "Hilf mir, dieses Neujahrsmotiv anzupassen. Frag mich zuerst, was ich ändern möchte. {{url}}",
       "newYearSites": {
         "fortune": {
-          "description": "Drehe die goldene Kurbel für deine 2027-Glückskapsel oder versiegle eine für Freunde.",
+          "description": "Dreh für deine 2027-Glückskapsel",
           "sample": "Passe diese Glücksmaschine für unsere Teamfeier mit Insider-Witzen und eigener 2027-Goldkarte an.",
           "title": "Golden Fortune 2027"
         },
         "maison": {
-          "description": "Wische das geriffelte Kristallglas für Pariser Feuerwerk frei und versiegle eine 2027-Notiz.",
+          "description": "Wisch das Glas für Pariser Feuerwerk",
           "sample": "Verwandle dieses Pariser Kristallschaufenster in einen Neujahrs-Geschenkshop für mein Studio.",
           "title": "Maison Verre 2027"
         },
         "pinball": {
-          "description": "Art-Déco-Silvester-Flipper mit 2-0-2-7-Multiball und 12:00-Jackpot.",
+          "description": "Triff 2-0-2-7 für Multiball",
           "sample": "Erstelle einen Neujahrs-Flipper für meine Freunde mit unseren Namen auf den Bumpern und Highscore-Ticket.",
           "title": "Midnight Pinball 2027"
         }
