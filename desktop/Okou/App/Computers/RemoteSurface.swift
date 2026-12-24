@@ -154,7 +154,14 @@ final class RemoteSurface: NSView {
     // The representable may still be updating. Publish the current route after that pass.
     Task { [weak self] in
       guard let self, let session, session.surface === self else { return }
-      session.shortcutStatus = !forwardsShortcuts ? .local : (tap == nil ? .partial : .remote)
+      if !focused {
+        session.shortcutStatus = .paused
+      } else if target == .local {
+        session.shortcutStatus = .local
+      } else {
+        session.limitedShortcuts = tap == nil
+        session.shortcutStatus = tap == nil ? .partial : .remote
+      }
     }
   }
 

@@ -297,12 +297,13 @@ final class ComputerDashboardTests: XCTestCase {
     var transfer: Task<Void, Never>?
     let task = Task {
       try await client.view(
-        computer, control: false, quality: .quadHD,
+        computer, quality: .quadHD,
         connected: { input in
           transfer = Task { @MainActor in
             do {
               let clipboard = try XCTUnwrap(input.clipboard)
               while !input.hasVideo { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertFalse(input.controlling, "Opening Desktop must wait for Take control")
               XCTAssertFalse(clipboard.ready)
               input.control(true)
               while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }

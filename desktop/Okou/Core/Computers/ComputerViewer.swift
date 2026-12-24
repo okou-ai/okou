@@ -51,7 +51,7 @@ extension ComputerClient {
 
   /// The owner of the task must cancel it when closing the window or changing accounts.
   public func view(
-    _ computer: RemoteComputer, control: Bool, quality: DesktopQuality = .fullHD,
+    _ computer: RemoteComputer, control: Bool = false, quality: DesktopQuality = .fullHD,
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void = { _ in },
     connected: @escaping @MainActor @Sendable (ComputerInput) throws -> Void,
     resetVideo: @escaping @MainActor @Sendable () -> Void,
