@@ -140,9 +140,11 @@ async function listSubscription(
     }),
     [200],
   );
-  return listed.body.subscriptions.find((sub) => {
+  const matches = listed.body.subscriptions.filter((sub) => {
     return sub.id === accountId;
   });
+  expect(matches).toHaveLength(1);
+  return matches[0];
 }
 
 function makeChatgptUsageJson(options: {

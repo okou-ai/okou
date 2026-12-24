@@ -4,7 +4,7 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import { sql } from "drizzle-orm";
+import { isNull, sql } from "drizzle-orm";
 
 import {
   usageColumns,
@@ -152,6 +152,7 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
           target: key.bindingId
             ? usage.bindingId
             : [usage.type, usage.externalAccountId],
+          targetWhere: key.bindingId ? undefined : isNull(usage.accountEmail),
           set: {
             subscriptionResetPeriod: null,
             subscriptionNextResetAt: null,

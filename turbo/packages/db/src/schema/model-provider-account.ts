@@ -84,6 +84,7 @@ export const modelProviderSubscriptionUsage = pgTable(
     id: uuid("id").defaultRandom().primaryKey(),
     type: varchar("type", { length: 50 }).notNull(),
     externalAccountId: varchar("external_account_id", { length: 255 }),
+    accountEmail: varchar("account_email", { length: 320 }),
     bindingId: uuid("binding_id").references(
       () => {
         return modelProviderAccounts.id;
