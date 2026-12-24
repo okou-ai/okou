@@ -22,8 +22,9 @@
         Data("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n".utf8))
       var index = 0
       while !Task.isCancelled {
+        // Exercise fractional capacities and a three-digit disk label in the compact layout.
         let body = """
-          data: {"os":"macOS","cores":8,"load":1,"cpuIdle":\(70 + index % 8),"memoryTotal":17179869184,"memoryAvailable":7516192768,"diskTotal":549755813888,"diskAvailable":326417514496,"tx":\(134000 + index % 5 * 33000),"rx":\(461000 + index % 4 * 54000)}
+          data: {"os":"macOS","cores":8,"load":1,"cpuIdle":\(70 + index % 8),"memoryTotal":51539607552,"memoryAvailable":24803016704,"diskTotal":994714845184,"diskAvailable":309559558144,"tx":\(134000 + index % 5 * 33000),"rx":\(461000 + index % 4 * 54000)}
           """
         for value in try parser.consume(Data((body + "\n\n").utf8)) {
           receive(value, ComputerPath(direct: true, milliseconds: 22))
