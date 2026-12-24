@@ -49,7 +49,11 @@ function creationAttempt(signal: AbortSignal) {
     marker: `about:blank#okou-create-${token}`,
     candidates: new Set<string>(),
     movedTabs: new Set<number>(),
-    changed,
+    wake() {
+      if (!changed.settled()) {
+        changed.resolve();
+      }
+    },
     observed: Promise.allSettled([changed.promise]),
     receipt: undefined as NativeTab | undefined,
     attached: undefined as string | undefined,
@@ -86,9 +90,7 @@ function inspectMarker(attempt: CreationAttempt, info: unknown): void {
     if (attempt.candidates.size < 2) {
       attempt.candidates.add(info.targetId);
     }
-    if (!attempt.changed.settled()) {
-      attempt.changed.resolve();
-    }
+    attempt.wake();
   }
 }
 
@@ -121,6 +123,13 @@ function observeTarget(attempt: CreationAttempt, event: CdpEvent): void {
   }
 }
 
+function lostNativeOwnership(attempt: CreationAttempt): boolean {
+  return (
+    attempt.movementOverflow ||
+    (attempt.receipt !== undefined && attempt.movedTabs.has(attempt.receipt.id))
+  );
+}
+
 function observeNative(attempt: CreationAttempt, event: NativeEvent): void {
   if (
     attempt.receipt &&
@@ -146,6 +155,10 @@ function observeNative(attempt: CreationAttempt, event: NativeEvent): void {
       attempt.movedTabs.add(id);
     }
   }
+  // A lost tab may never publish its marker. Let the waiting opener recheck.
+  if (lostNativeOwnership(attempt)) {
+    attempt.wake();
+  }
 }
 
 function createCreationEvidence(resources: CreationResources) {
@@ -166,10 +179,9 @@ function createCreationEvidence(resources: CreationResources) {
         );
       }
       if (
-        attempt.movementOverflow ||
+        lostNativeOwnership(attempt) ||
         attempt.pageChanged ||
-        (sequence !== undefined && attempt.tabSequence > sequence) ||
-        (attempt.receipt && attempt.movedTabs.has(attempt.receipt.id))
+        (sequence !== undefined && attempt.tabSequence > sequence)
       ) {
         throw new CdpFault(
           "tab",
@@ -196,14 +208,13 @@ function createCreationEvidence(resources: CreationResources) {
         client.onEvent((event) => {
           observeTarget(attempt, event);
         }),
+        client.onDisconnected(attempt.wake),
       ];
       return () => {
         for (const release of releases) {
           release();
         }
-        if (!attempt.changed.settled()) {
-          attempt.changed.resolve();
-        }
+        attempt.wake();
       };
     },
   );
@@ -439,8 +450,7 @@ function createCreationCleanup(resources: CreationResources) {
         attempt.tabSequence <= observation.startedSequence &&
         !attempt.pageChanged &&
         ownsMarker(attempt, observation.value) &&
-        !attempt.movementOverflow &&
-        !attempt.movedTabs.has(receipt.id)
+        !lostNativeOwnership(attempt)
       ) {
         // CDP correlation may be ambiguous; this native receipt still owns only
         // the exact unchanged tab created by this call, never a marker duplicate.

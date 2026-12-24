@@ -562,6 +562,45 @@ test("A viewer replacement during a last-tab close removes only the marked blank
   await write(live, "x");
   expect(live.errors.reports).toStrictEqual([]);
 });
+test("A paused close releases Ledger when the replacement disappears before CDP identifies it", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const errors = context.mocks.sentry();
+  const { cdp, openPage } = arrangeNativePage(
+    context,
+    { targets: [primary], announceNewTargets: false },
+    primary.windowId,
+  );
+  await openPage();
+  await expectStreamingAt(primary.url);
+  initSentry();
+  const scan = cdp.holdNext("Target.getTargets");
+  click(screen.getByLabelText("Close Ledger"));
+  await scan.received;
+  await act(async () => {
+    await scan.release({ targetInfos: [{ ...primary, type: "page" }] });
+  });
+  const created = cdp.targets[1];
+  if (!created) {
+    throw new Error("Missing replacement tab");
+  }
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  await act(() => {
+    cdp.event("Target.targetDestroyed", { targetId: created.targetId });
+    cdp.nativeEvent("tab-removed", created);
+  });
+  visibility.changeTo("visible");
+  await expectStreamingAt(primary.url);
+  await waitFor(() => {
+    expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+  });
+  expect(errors.reports).toStrictEqual([]);
+  click(screen.getByLabelText("Close Ledger"));
+  await expectStreamingAt("");
+  expect(cdp.targets).toStrictEqual([
+    expect.objectContaining({ url: "about:blank", windowId: primary.windowId }),
+  ]);
+});
 test("A failed last-tab replacement reports the failure and leaves Ledger usable", async () => {
   const live = await online([primary]);
   initSentry();
