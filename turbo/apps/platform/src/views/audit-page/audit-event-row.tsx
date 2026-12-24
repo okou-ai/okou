@@ -194,6 +194,8 @@ export function AuditEventRow({
   const summary = useAuditEventPresentation(event);
   const expiresAt = accessExpiry(event);
   const where = [summary.heading, summary.context].filter(Boolean).join(" · ");
+  const hasDeviceKind =
+    event.type === "remote_device" && summary.context !== null;
   const threadTitle = event.threadId ? event.threadTitle?.trim() : null;
 
   return (
@@ -222,10 +224,22 @@ export function AuditEventRow({
             the rhythm of the dots between them. */}
           {/* A phone keeps the title whole and moves the expiry after these
             parts, wrapping it to its own line when they fill the row. */}
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground max-sm:flex-wrap max-sm:gap-y-1">
-            <span className="min-w-0 truncate">{where}</span>
-            {/* The conversation gives way first when the line runs short, and
-              stays in the expanded row on a phone. */}
+          <span
+            className={cn(
+              "flex min-w-0 items-center gap-1 text-xs text-muted-foreground max-sm:gap-y-1",
+              hasDeviceKind ? "flex-wrap" : "max-sm:flex-wrap",
+            )}
+          >
+            {/* The recorded kind only appears here. Keep it readable even
+              when the conversation needs its own line. */}
+            <span
+              className={cn(
+                "min-w-0",
+                hasDeviceKind ? "wrap-anywhere" : "truncate",
+              )}
+            >
+              {where}
+            </span>
             {threadTitle && (
               <span className="flex min-w-0 shrink-[100] items-center gap-1 max-sm:hidden">
                 <span aria-hidden="true">·</span>
