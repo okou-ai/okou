@@ -307,6 +307,34 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     }
 
     @Test
+    fun diagStandaloneAutoAdvance() {
+        compose.setOkouContent {
+            val playback = rememberReplyAvatarPlayback()
+            OkouAvatar(ReplyAvatarSize, Modifier.testTag("diag_avatar"), playback = playback)
+        }
+        compose.waitForIdle()
+        compose.runWithManualClock {
+            nextFrameAndSettle()
+            assertAvatarAnimates(tag("diag_avatar"))
+        }
+    }
+
+    @Test
+    fun diagScopedAutoAdvance() {
+        compose.setOkouContent {
+            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
+                val playback = rememberReplyAvatarPlayback()
+                OkouAvatar(ReplyAvatarSize, Modifier.testTag("diag_avatar"), playback = playback)
+            }
+        }
+        compose.waitForIdle()
+        compose.runWithManualClock {
+            nextFrameAndSettle()
+            assertAvatarAnimates(tag("diag_avatar"))
+        }
+    }
+
+    @Test
     fun replyAvatarPlaybackThrottlesTo30FpsAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
         val scrolling = mutableStateOf(false)
         val reduced = mutableStateOf(false)
