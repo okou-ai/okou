@@ -16,6 +16,7 @@ import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime"
 import { panelSearchParams$ } from "../route.ts";
 import { projects$ } from "../projects/projects.ts";
 import {
+  explicitLocalTab$,
   gitProjectId$,
   setupGitPanel$,
   folderKey,
@@ -68,7 +69,7 @@ const currentPanel$ = computed((get) => {
   if ((id === "mail" || id === "mails" || id === "mail-batch") && !mail) {
     return null;
   }
-  const projectId = id === "git" ? get(gitProjectId$) : null;
+  const projectId = id === "local" ? get(gitProjectId$) : null;
   const project =
     projectId &&
     get(projects$).find((p) => {
@@ -130,7 +131,7 @@ const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
   if (kind === "browser" && typeof threadId === "string") {
     set(setupBrowserPanel$, threadId, signal);
   }
-  if (kind === "git" && folder) {
+  if (kind === "local" && folder) {
     set(setupGitPanel$, folder, signal);
   }
   if (kind === "queue") {
@@ -194,8 +195,8 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   const selection = JSON.stringify(
     id === "image"
       ? get(imageLocation$)?.imageId
-      : id === "git"
-        ? get(gitSelection$)
+      : id === "local"
+        ? [get(explicitLocalTab$), get(gitSelection$)]
         : get(threadMailLocation$),
   );
   if (previous?.key === key && previous.selection === selection) {
@@ -224,7 +225,7 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   } else if (id === "image") {
     set(selectGalleryImage$, signal);
   }
-  if (id === "git") {
+  if (id === "local") {
     set(syncGitDetail$, signal);
   }
   if (id === "mail" || id === "mail-batch") {

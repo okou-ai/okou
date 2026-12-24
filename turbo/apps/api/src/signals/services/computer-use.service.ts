@@ -12,6 +12,7 @@ import { remoteShares } from "@okouai/db/schema/remote-sharing";
 import {
   supportsTunnelV3,
   supportsV3ServiceSessions,
+  NODE_LOCAL_AGENT_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
@@ -1023,6 +1024,9 @@ function hostTransport(host: ComputerUseHostRow) {
       host.supportedCapabilities,
       host.hostKind,
     ),
+    supportsLocalAgent: host.supportedCapabilities.includes(
+      NODE_LOCAL_AGENT_CAPABILITY,
+    ),
     managed,
     irohTransport,
   };
@@ -1131,6 +1135,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly managed: boolean;
         readonly accessVersion?: NodeAccessVersion;
         readonly serviceSessions: boolean;
+        readonly supportsLocalAgent: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
@@ -1201,6 +1206,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly accessVersion?: NodeAccessVersion;
         readonly ownerSession: boolean;
         readonly serviceSessions: boolean;
+        readonly supportsLocalAgent: boolean;
         readonly irohTransport: ComputerUseIrohTransport | null;
       }
     | { readonly status: "not_found" }

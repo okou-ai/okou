@@ -126,7 +126,7 @@ async function acquireControlV3(params: {
         ...(loopback ? { bridge: loopback.proof } : {}),
         services: params.chromeProfiles
           ? ["svc:chrome-profiles"]
-          : ["svc:meta", "svc:fs", "svc:resources"],
+          : ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
       },
       query: {
         service: "control",
@@ -272,6 +272,22 @@ export async function fetchNodeJson(
   const response = await nodeTunnelFetch(session, "svc:fs", {
     method: "GET",
     path,
+    signal,
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+export async function postNodeLocalAgentJson(
+  session: NodeTunnelSession,
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+) {
+  const response = await nodeTunnelFetch(session, "svc:local-agent", {
+    method: "POST",
+    path,
+    headers: { "Content-Type": "application/json" },
+    body: new TextEncoder().encode(JSON.stringify(body)),
     signal,
   });
   return { status: response.status, body: await response.json() };

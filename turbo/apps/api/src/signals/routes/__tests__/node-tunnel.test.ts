@@ -1334,4 +1334,72 @@ describe("node tunnel routes", () => {
       ).scopes,
     ).toStrictEqual(entitledScopes);
   });
+
+  it("gates svc:local-agent on node.local-agent.v1 without breaking older nodes", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const hosts = createComputerUseBddApi(context);
+    const oldInstall = randomUUID();
+    const newInstall = randomUUID();
+    const oldHost = await hosts.startComputerUseHost(owner, {
+      installationId: oldInstall,
+      supportedCapabilities: serviceCapabilities(),
+      irohTransport: makeIrohTransport(oldInstall).transport,
+    });
+    const newHost = await hosts.startComputerUseHost(owner, {
+      installationId: newInstall,
+      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
+      irohTransport: makeIrohTransport(newInstall).transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+
+    const newTicket = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: newHost.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
+        },
+      }),
+      [200],
+    );
+    expect(decodeSegment(newTicket.body.ticket.split(".")[1])).toMatchObject({
+      operations: expect.arrayContaining(["fs", "local-agent"]),
+    });
+
+    // Older nodes omit local-agent from mixed browser tickets instead of rejecting the session.
+    const oldMixed = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: oldHost.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
+        },
+      }),
+      [200],
+    );
+    const oldPayload = decodeSegment(oldMixed.body.ticket.split(".")[1]) as {
+      operations: string[];
+    };
+    expect(oldPayload.operations).toContain("fs");
+    expect(oldPayload.operations).not.toContain("local-agent");
+
+    // Requesting svc:local-agent alone on an older node reports unsupported.
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: oldHost.hostId,
+          services: ["svc:local-agent"],
+        },
+      }),
+      [409],
+    );
+  });
 });

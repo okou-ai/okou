@@ -18,7 +18,7 @@ use crate::node::exec;
 use crate::node::http::{self, BodyError, Request, Response, ResponseBody, UpgradeSlot};
 use crate::node::resources::Resources;
 use crate::node::session::LinkKind;
-use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_META, SCOPE_RESOURCES};
+use crate::node::ticket::{SCOPE_EXEC, SCOPE_FS, SCOPE_LOCAL_AGENT, SCOPE_META, SCOPE_RESOURCES};
 
 const MAX_JSON_BODY_BYTES: usize = 1024 * 1024;
 
@@ -53,6 +53,7 @@ async fn route(
     let scope = match path.as_str() {
         p if p == "/v1/meta" || p.starts_with("/v1/meta/") => SCOPE_META,
         p if p.starts_with("/v1/fs/") => SCOPE_FS,
+        p if p.starts_with("/v1/local-agent/") => SCOPE_LOCAL_AGENT,
         "/v1/resources" => SCOPE_RESOURCES,
         "/v1/exec" => SCOPE_EXEC,
         _ => return http::error_response(StatusCode::NOT_FOUND, "not_found", "Not found"),
@@ -104,6 +105,9 @@ async fn route(
         (&Method::GET, "/v1/fs/search") => fs_search(&ctx, &req).await,
         (&Method::GET, "/v1/fs/read") => fs_read(&req).await,
         (&Method::PUT, "/v1/fs/write") => fs_write(req, labels).await,
+        (_, p) if p.starts_with("/v1/local-agent/") => {
+            crate::local_agent::http::handle(ctx, req).await
+        }
         (&Method::POST, "/v1/exec") => exec::handle(req, upgrade, &ctx, peer, labels).await,
         _ => http::error_response(
             StatusCode::METHOD_NOT_ALLOWED,

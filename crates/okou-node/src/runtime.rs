@@ -127,6 +127,18 @@ pub async fn run_node_service(
             None
         }
     };
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let _local_agent = {
+        node.local_agent
+            .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home_dir));
+        match crate::local_agent::server::listen(&options.config_path, node.local_agent.clone()) {
+            Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
+            Err(err) => {
+                tracing::warn!(%err, "Local coding agent hook listener unavailable");
+                None
+            }
+        }
+    };
 
     let device = Device {
         api,
@@ -144,6 +156,7 @@ pub async fn run_node_service(
         &shutdown,
     )
     .await;
+    node.local_agent.drain_all_approvals();
     node.shutdown();
     result
 }
@@ -453,6 +466,7 @@ pub fn supported_capabilities() -> Vec<String> {
         "node.v3.presence.v1".into(),
         "node.terminal.v1".to_string(),
         "node.resources.v1".to_string(),
+        "node.local-agent.v1".to_string(),
         "node.service.v1".to_string(),
         "node.team.v1".to_string(),
     ]

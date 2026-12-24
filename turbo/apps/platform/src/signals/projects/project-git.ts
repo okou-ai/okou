@@ -1,8 +1,13 @@
-import { panelSearchParams$, syncRoutePanel$ } from "../route.ts";
+import {
+  panelSearchParams$,
+  replacePanelParams$,
+  syncRoutePanel$,
+} from "../route.ts";
 import { command, computed, state, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { array, number, object, string, type infer as Infer } from "zod";
 import type { Project } from "@okouai/api-contracts/validators/projects";
+import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
 import {
   requestNodeFs$,
   acquireDedicatedControl$,
@@ -10,6 +15,11 @@ import {
   errorCode,
 } from "../node-tunnel-transport.ts";
 import { onDomEventFn, resetSignal } from "../utils.ts";
+import {
+  bindLocalAgentWorkspace$,
+  setupLocalAgentPanel$,
+  syncLocalAgentSummaryConnections$,
+} from "./project-local-agent.ts";
 
 const headSchema = object({
   branch: string().nullable(),
@@ -90,6 +100,19 @@ const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
     return lease;
   };
   const connection = Promise.allSettled([connect()]);
+  async function getSession(
+    owner: AbortSignal,
+  ): Promise<NodeTunnelSession | null> {
+    const [result] = await connection;
+    if (result.status === "rejected") {
+      return null;
+    }
+    const lifetime = AbortSignal.any([owner, signal]);
+    lifetime.throwIfAborted();
+    await result.value.ensureFresh();
+    lifetime.throwIfAborted();
+    return result.value.session;
+  }
   async function request(path: string, lifetime: AbortSignal) {
     const [result] = await connection;
     if (result.status === "rejected") {
@@ -135,7 +158,7 @@ const openFolder$ = command(({ set }, folder: Folder, signal: AbortSignal) => {
     get(revision$);
     return get(disconnected$) ? "offline" : await read();
   });
-  return { folder, status$, reload$, fileRequest };
+  return { folder, status$, reload$, fileRequest, getSession };
 });
 export type Reader = ReturnType<typeof openFolder$.write>;
 
@@ -170,12 +193,25 @@ const hasGitConsumers$ = computed((get) => {
   return get(summaries$).size > 0 || !!get(panelReader$);
 });
 
+export type LocalPanelTab = "changes" | "agents";
+
 export const gitProjectId$ = computed((get) => {
   const params = get(panelSearchParams$);
-  if (params.get("pnl_type") !== "git") {
+  if (params.get("pnl_type") !== "local") {
     return null;
   }
   return params.get("pnl_projectId");
+});
+
+export const explicitLocalTab$ = computed((get): LocalPanelTab | null => {
+  const value = get(panelSearchParams$).get("pnl_localTab");
+  return value === "changes" || value === "agents" ? value : null;
+});
+
+export const selectLocalTab$ = command(({ get, set }, tab: LocalPanelTab) => {
+  const params = new URLSearchParams(get(panelSearchParams$));
+  params.set("pnl_localTab", tab);
+  set(replacePanelParams$, params);
 });
 
 const readSummary$ = command(
@@ -208,6 +244,7 @@ export const bindGitWorkspace$ = command(
     set(summaries$, new Map());
     set(scheduled$, false);
     set(boundWorkspace$, binding);
+    set(bindLocalAgentWorkspace$, bindingSignal);
     bindingSignal.addEventListener(
       "abort",
       () => {
@@ -275,6 +312,12 @@ export const syncVisibleGitFolders$ = command(({ get, set }) => {
       if (reads.length || next.size !== previous.size) {
         set(summaries$, next);
       }
+      set(
+        syncLocalAgentSummaryConnections$,
+        [...wanted.values()].map((folder) => {
+          return folder.connectionId;
+        }),
+      );
       await Promise.all(reads);
     }),
     { signal },
@@ -285,6 +328,11 @@ export const setupGitPanel$ = command(
   ({ set }, folder: Folder, signal: AbortSignal) => {
     const reader = set(openFolder$, folder, signal);
     set(panelReader$, reader);
+    set(
+      setupLocalAgentPanel$,
+      { path: folder.path, getSession: reader.getSession },
+      signal,
+    );
     signal.addEventListener(
       "abort",
       () => {
