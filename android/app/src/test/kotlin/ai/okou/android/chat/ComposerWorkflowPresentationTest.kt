@@ -101,24 +101,24 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                 ) {}
             }
         }
-        text("Loading skills").assertIsDisplayed()
+        assertDisplayed("Loading skills")
         val rows = (1..5).map { skill.copy(name = "check-$it") }
         compose.runOnIdle { skills = ComposerSkills.Loaded(rows) }
-        text("/check-1").assertIsDisplayed()
+        assertDisplayed("/check-1")
         compose.runOnIdle {
             state =
                 WorkflowDirectoryState(ComposerWorkflowSnapshot(listOf(alpha, beta), emptyList()))
         }
-        text("/deploy-alpha").assertIsDisplayed()
+        assertDisplayed("/deploy-alpha")
         compose.runOnIdle {
             assertFalse(position.canScrollBackward)
             position.requestScrollToItem(3)
         }
-        text("/check-2").assertIsDisplayed()
+        assertDisplayed("/check-2")
         compose.runOnIdle {
             state = WorkflowDirectoryState(ComposerWorkflowSnapshot(listOf(beta), emptyList()))
         }
-        text("/check-2").assertIsDisplayed()
+        assertDisplayed("/check-2")
         compose.runOnIdle { assertEquals(2, position.firstVisibleItemIndex) }
     }
 

@@ -84,8 +84,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val row = hasTestTag("chat_$CHAT_IN_PROJECT")
         waitExists(hasText("Research"))
         if (!hasAny(row)) text("Research").performClick()
-        waitExists(row)
-        node(row).performClick()
+        awaitMatch(row).performClick()
         waitExists(hasTestTag("message_input") and isEnabled())
         captureOwners()
     }
@@ -99,8 +98,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         input().performClick().performTextInput("/review")
         val action = hasText("/review") and hasClickAction()
         waitExists(action and hasText("Personal skill"))
-        waitExists(action and hasText("Workflow"))
-        node(action and hasText("Workflow")).assertIsEnabled()
+        awaitMatch(action and hasText("Workflow")).assertIsEnabled()
         node(action and hasText("Workspace skill")).assertIsEnabled()
         assertTrue(model.uiState.value.mentions(target).isEmpty())
         node(action and hasText("Personal skill")).performClick()
@@ -129,27 +127,28 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun keyboardChoosesTheWorkspaceSkillAndDeletesItAsOneUnit() = withTouchMode(false) {
-        openProjectChat()
-        val model = checkNotNull(editor)
-        input().performClick().performTextInput("请 /rev")
-        waitExists(hasText("Workflow"))
-        waitExists(hasText("Workspace skill"))
-        input().performKeyInput {
-            pressKey(Key.DirectionDown)
-            pressKey(Key.DirectionDown)
-            pressKey(Key.Enter)
+    fun keyboardChoosesTheWorkspaceSkillAndDeletesItAsOneUnit() =
+        withTouchMode(false) {
+            openProjectChat()
+            val model = checkNotNull(editor)
+            input().performClick().performTextInput("请 /rev")
+            waitExists(hasText("Workflow"))
+            waitExists(hasText("Workspace skill"))
+            input().performKeyInput {
+                pressKey(Key.DirectionDown)
+                pressKey(Key.DirectionDown)
+                pressKey(Key.Enter)
+            }
+            awaitConversation {
+                model.uiState.value.mentions(target).singleOrNull()?.target == workspace
+            }
+            input().performKeyInput {
+                pressKey(Key.DirectionLeft)
+                pressKey(Key.Backspace)
+            }
+            input().assertTextEquals("请  ")
+            assertTrue(model.uiState.value.mentions(target).isEmpty())
         }
-        awaitConversation {
-            model.uiState.value.mentions(target).singleOrNull()?.target == workspace
-        }
-        input().performKeyInput {
-            pressKey(Key.DirectionLeft)
-            pressKey(Key.Backspace)
-        }
-        input().assertTextEquals("请  ")
-        assertTrue(model.uiState.value.mentions(target).isEmpty())
-    }
 
     @Test
     fun theActiveNoteAndGapKeepTheirOwnChoicesWhenSwitchingEditors() {
@@ -162,14 +161,11 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         val draft = checkNotNull(model.uiState.value.draft(target))
         val note = "composer_quote_note_${draft.feedbackBlocks.single().id}"
         val gap = "composer_gap_${draft.textGaps.first().id}"
-        waitTag(note)
-        tag(note).performClick().performTextInput("Note /rev")
-        waitExists(hasText("Personal skill"))
-        text("Personal skill").performClick()
+        awaitTagNode(note).performClick().performTextInput("Note /rev")
+        awaitLabel("Personal skill").performClick()
         tag(note).assertIsFocused()
         tag(gap).performClick().performTextReplacement("Before /rev")
-        waitExists(hasText("Workspace skill"))
-        text("Workspace skill").performClick()
+        awaitLabel("Workspace skill").performClick()
         tag(gap).assertIsFocused()
         val edited = checkNotNull(model.uiState.value.draft(target))
         val block = edited.feedbackBlocks.single()
@@ -191,8 +187,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
         input().performTextInput("Use /rev")
         val search = "composer-workflow-search"
-        waitTag(search)
-        tag(search).performClick().performTextReplacement("missing")
+        awaitTagNode(search).performClick().performTextReplacement("missing")
         waitExists(hasText("No matching workflows or skills"))
         text("Workspace skill").assertDoesNotExist()
         tag(search).performTextReplacement("review")
@@ -209,15 +204,13 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     @Test
     fun deniedSkillsLeaveTheWorkflowAndDraftEditable() {
         app.fixture.chats.interceptCommandPath(SKILLS) {
-            jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Unavailable"}}""")
-                .setResponseCode(404)
+            errorResponse("NOT_FOUND", "Unavailable", 404)
         }
         openProjectChat()
         input().performClick().performTextInput("Use /rev")
         waitExists(hasText("Couldn’t load skills"))
         input().assertIsFocused().assertTextContains("Use /rev")
-        waitExists(hasText("Workflow"))
-        text("Workflow").performClick()
+        awaitLabel("Workflow").performClick()
         input().assertTextContains("Use /review ")
         assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
     }
@@ -253,8 +246,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             waitExists(hasText("No matching workflows"))
             input().performTextReplacement("/rev")
             waitExists(hasText("/review") and hasClickAction())
-            text("Personal skill").assertDoesNotExist()
-            text("Workspace skill").assertDoesNotExist()
+            assertMissing("Personal skill", "Workspace skill")
             input().assertIsFocused().assertTextContains("/rev")
         }
     }
