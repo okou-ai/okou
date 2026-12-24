@@ -8,7 +8,6 @@ import { command, computed, state, type Computed } from "ccstate";
 import { timeout } from "signal-timers";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { resetSignal, throttleCommand } from "../utils.ts";
 
 interface FeedbackDraft {
@@ -123,15 +122,9 @@ export function createChatResponseFeedbackSignals(
   const openRunId$ = computed((get) => {
     return get(draft$)?.runId ?? null;
   });
-  const celebration$ = state<{
-    readonly runId: string;
-    readonly pageVersion: number;
-  } | null>(null);
+  const celebration$ = state<string | null>(null);
   const celebratingRunId$ = computed((get) => {
-    const celebration = get(celebration$);
-    return celebration?.pageVersion === get(pageVersion$)
-      ? celebration.runId
-      : null;
+    return get(celebration$);
   });
   const resetCelebration$ = resetSignal();
   return {
@@ -146,11 +139,18 @@ export function createChatResponseFeedbackSignals(
       return get(change$)?.like;
     }),
     like$: command(
-      ({ get, set }, runId: string, liked: boolean, signal: AbortSignal) => {
+      ({ set }, runId: string, liked: boolean, signal: AbortSignal) => {
         signal.throwIfAborted();
         const celebrationSignal = set(resetCelebration$, signal);
         if (liked) {
-          set(celebration$, { runId, pageVersion: get(pageVersion$) });
+          set(celebration$, runId);
+          celebrationSignal.addEventListener(
+            "abort",
+            () => {
+              set(celebration$, null);
+            },
+            { once: true },
+          );
           timeout(
             () => {
               set(celebration$, null);

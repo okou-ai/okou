@@ -18,7 +18,6 @@ import { accept } from "../../lib/accept.ts";
 
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { rootSignal$ } from "../root-signal.ts";
 import { searchParams$ } from "../route.ts";
 import { onDomEventFn, onRef, resetSignal } from "../utils.ts";
@@ -26,6 +25,7 @@ import { createDraftSignals } from "./chat-draft.ts";
 import { createPlatformEventEntry } from "./platform-feed-events.ts";
 import {
   activeSuggestionImpression$,
+  setActiveSuggestionImpression$,
   createForYouReadRef,
   forYouPageSummary$,
   forYouFeedVersion$,
@@ -43,8 +43,7 @@ type SuggestionMutation =
 function createSuggestionImpression(item: Suggestion) {
   // The mounted card and its actions share one impression.
   const show$ = command(({ get, set }) => {
-    const activeImpression$ = get(activeSuggestionImpression$);
-    const previous = get(activeImpression$);
+    const previous = get(activeSuggestionImpression$);
     if (previous?.suggestion_id === item.id) {
       return previous;
     }
@@ -55,7 +54,7 @@ function createSuggestionImpression(item: Suggestion) {
     const ids = item.content.options.map((option) => {
       return option.id;
     });
-    set(activeImpression$, impression);
+    set(setActiveSuggestionImpression$, impression);
     captureSuggestionCard({
       eventName: "suggestion_card_shown",
       properties: { ...impression, option_ids: ids, option_count: ids.length },
@@ -250,10 +249,7 @@ function createFeedPage(
   }
   const readImmediately$ = state(Boolean(target));
   const list$ = computed(async (get) => {
-    if (
-      !get(readImmediately$) &&
-      !(await get(get(forYouPageSummary$)))?.firstItem
-    ) {
+    if (!get(readImmediately$) && !(await get(forYouPageSummary$))?.firstItem) {
       return undefined;
     }
     return read();
@@ -337,14 +333,33 @@ function createSuggestionSession() {
   };
 }
 
+const visit$ = state<{
+  owner: string | null;
+  session: ReturnType<typeof createSuggestionSession>;
+} | null>(null);
+export const startSuggestionSession$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    const session = createSuggestionSession();
+    set(visit$, { owner: get(authenticatedSessionKey$), session });
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(visit$, null);
+      },
+      { once: true },
+    );
+  },
+);
+
 export const suggestionSession$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(pageVersion$);
-  return createSuggestionSession();
+  const visit = get(visit$);
+  return visit?.owner === get(authenticatedSessionKey$) ? visit.session : null;
 });
 export const forYouReflection$ = computed(async (get) => {
-  get(suggestionSession$);
-  if (!(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]) {
+  if (
+    !get(suggestionSession$) ||
+    !(await get(featureSwitches$))[FeatureSwitchKey.ForYouReflection]
+  ) {
     return null;
   }
   const client = get(apiClient$)(feedContract);
@@ -355,10 +370,19 @@ export const forYouReflection$ = computed(async (get) => {
 });
 
 export const suggestionDirectionSession$ = computed((get) => {
-  return get(suggestionSession$).direction$;
+  const session = get(suggestionSession$);
+  return session ? get(session.direction$) : null;
 });
+export const setSuggestionDirectionSession$ = command(
+  ({ get, set }, direction: SuggestionDirectionSession | null) => {
+    const session = get(suggestionSession$);
+    if (session) {
+      set(session.direction$, direction);
+    }
+  },
+);
 export const suggestionDirectionItemId$ = computed((get) => {
-  return get(get(suggestionDirectionSession$))?.entry.item.id ?? null;
+  return get(suggestionDirectionSession$)?.entry.item.id ?? null;
 });
 
 export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
@@ -369,7 +393,10 @@ export const focusSuggestionTitleOnRef$ = onRef<HTMLHeadingElement>(
 
 export const reloadSuggestionSession$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    return set(get(get(suggestionSession$).page$).reload$, signal);
+    const session = get(suggestionSession$);
+    return session
+      ? set(get(session.page$).reload$, signal)
+      : Promise.resolve();
   },
 );
 
@@ -423,9 +450,11 @@ export const settleAgentSuggestion$ = command(
       return;
     }
     const session = get(suggestionSession$);
-    const impression$ = get(activeSuggestionImpression$);
-    if (get(impression$)?.suggestion_id === entry.item.id) {
-      set(impression$, null);
+    if (!session) {
+      return;
+    }
+    if (get(activeSuggestionImpression$)?.suggestion_id === entry.item.id) {
+      set(setActiveSuggestionImpression$, null);
     }
     set(entry.hide$);
     set(session.restored$, (entries) => {
@@ -446,6 +475,9 @@ export const settleAgentSuggestion$ = command(
 export const linkAgentSuggestionThread$ = command(
   ({ get, set }, entry: AgentSuggestionEntry, threadId: string) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     const outcome: SuggestionOutcome = { type: "sent", threadId };
     set(
       session.settled$,
@@ -460,6 +492,9 @@ export const linkAgentSuggestionThread$ = command(
 export const restoreAgentSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     if (
       !get(session.settled$).some((candidate) => {
         return candidate.entry === entry;
@@ -498,6 +533,9 @@ function settledFeedback(
 export const closeSettledSuggestion$ = command(
   ({ get, set }, entry: AgentSuggestionEntry) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     set(
       session.settled$,
       get(session.settled$).filter((candidate) => {
@@ -557,10 +595,8 @@ const undoSuggestionFeedback$ = command(
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
-    const feedback = settledFeedback(
-      get(get(suggestionSession$).settled$),
-      entry,
-    );
+    const session = get(suggestionSession$);
+    const feedback = session && settledFeedback(get(session.settled$), entry);
     if (!feedback) {
       return;
     }
@@ -592,6 +628,9 @@ export const submitSuggestionFeedbackWithUndo$ = command(
     signal: AbortSignal,
   ) => {
     const session = get(suggestionSession$);
+    if (!session) {
+      return;
+    }
     await set(submitAgentSuggestionFeedback$, entry, kind, signal);
     signal.throwIfAborted();
     if (

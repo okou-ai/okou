@@ -1,4 +1,4 @@
-import { command, computed } from "ccstate";
+import { command, computed, state } from "ccstate";
 import { workflowsDetailContract } from "@okouai/api-contracts/client/workflows";
 import type { WorkflowOwnerProfile } from "@okouai/api-contracts/contracts/workflows";
 
@@ -7,7 +7,6 @@ import { now } from "../../lib/time.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { clerk$, currentOrgInfo$, currentUserInfo$ } from "../auth.ts";
 import { resetSignal } from "../utils.ts";
-import { pageVersion$ } from "../page-signal.ts";
 
 const MAX_PROFILES = 32;
 const PROFILE_TTL_MS = 15 * 60 * 1000;
@@ -18,17 +17,16 @@ interface ProfileEntry {
   readonly expiresAt: number;
 }
 
-function scopeKey(page: number, userId?: string, orgId?: string): string {
-  return JSON.stringify([page, userId, orgId]);
+function scopeKey(userId?: string, orgId?: string): string {
+  return JSON.stringify([userId, orgId]);
 }
 
-// A reactive identity guard hides a completed response immediately on account,
-// organization or page changes, including a transition whose identity is pending.
+// A reactive identity guard hides a completed response immediately on account
+// or organization changes, including a transition whose identity is pending.
 export const workflowOwnerProfileIdentity$ = computed(async (get) => {
-  const page = get(pageVersion$);
   const user = await get(currentUserInfo$);
   const org = await get(currentOrgInfo$);
-  return scopeKey(page, user?.id, org?.id);
+  return scopeKey(user?.id, org?.id);
 });
 
 async function readOwnerProfile(
@@ -49,99 +47,69 @@ async function readOwnerProfile(
   return response.body;
 }
 
-function createProfileLoader(page: number) {
-  const cache = {
-    page,
-    profiles: new Map<string, ProfileEntry>(),
-    identity: "",
-    bound: false,
-    signal: undefined as AbortSignal | undefined,
-  };
-  const resetProfileSignal$ = resetSignal();
-  return command(
-    async ({ get, set }, workflowId: string, signal: AbortSignal) => {
-      const clerk = await get(clerk$);
-      signal.throwIfAborted();
-      const identity = scopeKey(
-        cache.page,
-        clerk.user?.id,
-        clerk.organization?.id,
-      );
-      if (!cache.bound) {
-        cache.bound = true;
-        const unsubscribe = clerk.addListener(() => {
-          const nextIdentity = scopeKey(
-            cache.page,
-            clerk.user?.id,
-            clerk.organization?.id,
-          );
-          if (cache.identity !== nextIdentity) {
-            set(resetProfileSignal$);
-            cache.profiles.clear();
-          }
-        });
-        signal.addEventListener(
-          "abort",
-          () => {
-            unsubscribe();
-            cache.profiles.clear();
-          },
-          { once: true },
-        );
-      }
-      if (
-        !cache.signal ||
-        cache.identity !== identity ||
-        cache.signal.aborted
-      ) {
-        cache.profiles.clear();
-        cache.identity = identity;
-        cache.signal = set(resetProfileSignal$, signal);
-      }
-      const requestSignal = cache.signal;
-      for (const [id, entry] of cache.profiles) {
-        if (entry.expiresAt <= now()) {
-          cache.profiles.delete(id);
-        }
-      }
-      const cached = cache.profiles.get(workflowId);
-      if (cached) {
-        return { scopeKey: identity, workflowId, profile: cached.profile };
-      }
-      const profile = await readOwnerProfile(
-        get(apiClient$),
-        workflowId,
-        requestSignal,
-      );
-      signal.throwIfAborted();
-      requestSignal.throwIfAborted();
-      if (cache.profiles.size >= MAX_PROFILES) {
-        const oldest = cache.profiles.keys().next().value;
-        if (oldest !== undefined) {
-          cache.profiles.delete(oldest);
-        }
-      }
-      cache.profiles.set(workflowId, {
-        profile,
-        expiresAt:
-          now() +
-          (profile.displayName === null && profile.imageUrl === null
-            ? UNAVAILABLE_TTL_MS
-            : PROFILE_TTL_MS),
-      });
-      return { scopeKey: identity, workflowId, profile };
-    },
-  );
-}
-
-// Exactly one bounded loader per Store/page. Construction allocates no external
-// resources; only an actual open binds cleanup and installs the page signal.
-const profileLoader$ = computed((get) => {
-  return createProfileLoader(get(pageVersion$));
-});
+const resetProfileSignal$ = resetSignal();
+const profileCache$ = state<{
+  identity: string;
+  profiles: Map<string, ProfileEntry>;
+  signal: AbortSignal;
+} | null>(null);
 
 export const loadWorkflowOwnerProfile$ = command(
   async ({ get, set }, workflowId: string, signal: AbortSignal) => {
-    return await set(get(profileLoader$), workflowId, signal);
+    const clerk = await get(clerk$);
+    signal.throwIfAborted();
+    const identity = scopeKey(clerk.user?.id, clerk.organization?.id);
+    let cache = get(profileCache$);
+    if (!cache || cache.identity !== identity) {
+      const requestSignal = set(resetProfileSignal$, signal);
+      cache = { identity, profiles: new Map(), signal: requestSignal };
+      set(profileCache$, cache);
+      const unsubscribe = clerk.addListener(() => {
+        if (scopeKey(clerk.user?.id, clerk.organization?.id) !== identity) {
+          set(resetProfileSignal$);
+        }
+      });
+      requestSignal.addEventListener(
+        "abort",
+        () => {
+          unsubscribe();
+          set(profileCache$, null);
+        },
+        { once: true },
+      );
+    }
+    const { profiles, signal: requestSignal } = cache;
+    const scope = { scopeKey: identity, workflowId, owner: signal };
+    for (const [id, entry] of profiles) {
+      if (entry.expiresAt <= now()) {
+        profiles.delete(id);
+      }
+    }
+    const cached = profiles.get(workflowId);
+    if (cached) {
+      return { ...scope, profile: cached.profile };
+    }
+    const profile = await readOwnerProfile(
+      get(apiClient$),
+      workflowId,
+      requestSignal,
+    );
+    signal.throwIfAborted();
+    requestSignal.throwIfAborted();
+    if (profiles.size >= MAX_PROFILES) {
+      const oldest = profiles.keys().next().value;
+      if (oldest !== undefined) {
+        profiles.delete(oldest);
+      }
+    }
+    profiles.set(workflowId, {
+      profile,
+      expiresAt:
+        now() +
+        (profile.displayName === null && profile.imageUrl === null
+          ? UNAVAILABLE_TTL_MS
+          : PROFILE_TTL_MS),
+    });
+    return { ...scope, profile };
   },
 );

@@ -4,22 +4,18 @@ import { command, computed, state } from "ccstate";
 import { uuidv4 } from "zod";
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
+import { createDraftSignals } from "../okou-page/chat-draft.ts";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$, clerkUser$ } from "../auth.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { detachedNavigateTo$, searchParams$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onboardingStatus$ } from "../okou-page/onboarding.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
-import {
-  onboardingRequestDraft$,
-  type OnboardingFile,
-} from "./onboarding-state.ts";
+import type { OnboardingFile } from "./onboarding-state.ts";
 
 interface OnboardingPrefill {
   readonly id: string | null;
   readonly owner: string | null;
-  readonly pageVersion: number;
   readonly intentId: string;
   readonly manifest: PrefillManifest | null;
 }
@@ -28,8 +24,7 @@ const internalPrefill$ = state<OnboardingPrefill | null>(null);
 export const onboardingPrefill$ = computed((get) => {
   const prefill = get(internalPrefill$);
   return get(searchParams$).has("prefill") &&
-    prefill?.pageVersion === get(pageVersion$) &&
-    prefill.owner === get(authenticatedSessionKey$)
+    prefill?.owner === get(authenticatedSessionKey$)
     ? prefill
     : null;
 });
@@ -42,7 +37,6 @@ export const loadOnboardingPrefill$ = command(
       values.length === 1 ? uuidv4().safeParse(values[0]).data : undefined;
     const owner = get(authenticatedSessionKey$);
     const member = get(clerkUser$);
-    const pageVersion = get(pageVersion$);
     const response = id
       ? await accept(
           get(apiClient$)(prefillsContract).resolve({
@@ -60,11 +54,19 @@ export const loadOnboardingPrefill$ = command(
     const prefill: OnboardingPrefill = {
       id: id ?? null,
       owner,
-      pageVersion,
       intentId: crypto.randomUUID(),
       manifest: response?.status === 200 ? response.body : null,
     };
     set(internalPrefill$, prefill);
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (get(internalPrefill$) === prefill) {
+          set(internalPrefill$, null);
+        }
+      },
+      { once: true },
+    );
     if (!prefill.manifest) {
       await set(discardUnavailableOnboardingPrefill$, signal);
       return null;
@@ -112,8 +114,7 @@ export const createOnboardingPrefillDraft$ = command(
         throw new DOMException("Prefill changed", "AbortError");
       }
     };
-    const draft = get(onboardingRequestDraft$);
-    set(draft.clear$);
+    const draft = createDraftSignals();
     const originalFiles = prefill.manifest?.files ?? [];
     const indices = originalFiles.flatMap((file, index) => {
       return files.includes(file) ? [index] : [];

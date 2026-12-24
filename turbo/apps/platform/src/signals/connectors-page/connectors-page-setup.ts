@@ -1,3 +1,4 @@
+import { reloadComputerReleases$ } from "../computer-updates.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
@@ -30,6 +31,7 @@ export const setupConnectorsPage$ = command(
 
 export const setupComputersPage$ = command(
   async ({ set }, signal: AbortSignal) => {
+    set(reloadComputerReleases$);
     set(reloadQueueData$);
     set(updatePage$, createElement(ConnectorsPage), "sidebar");
     set(

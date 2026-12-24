@@ -263,7 +263,7 @@ function createSiteUrlEditorSignals(
       return;
     }
     set(saved$, result.body);
-    set(recordHostedSiteUrlChange$, details.url, result.body.url);
+    set(recordHostedSiteUrlChange$, details.url, result.body.url, signal);
     set(cancel$);
     toast.success(
       i18n.t(($) => {
@@ -390,7 +390,7 @@ function createHostedSiteSaveCommand(args: {
         }
         const url = result.defaultUrl;
         if (url !== details.url) {
-          set(recordHostedSiteUrlChange$, details.url, url);
+          set(recordHostedSiteUrlChange$, details.url, url, signal);
         }
         set(saved$, {
           ...details,

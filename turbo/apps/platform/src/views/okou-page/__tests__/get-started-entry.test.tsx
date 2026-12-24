@@ -655,6 +655,26 @@ test("get-started-entry-036 a ninth-day receipt shows the award and returns focu
     expect(entry).toHaveFocus();
   });
 });
+test("returning Home leaves the completed check-in receipt dismissed", async () => {
+  const data = rewards(["connector", "checkin"]);
+  checkIn(data);
+  await home(false);
+  await open();
+  click(await quest("checkin"));
+  const receipt = await rewardReceipt();
+
+  window.history.pushState(null, "", "/works");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await waitFor(() => {
+    expect(receipt).not.toBeInTheDocument();
+  });
+  window.history.back();
+  await screen.findByTestId("get-started-entry");
+  expect(
+    screen.queryByRole("dialog", { name: "Checked in for today" }),
+  ).not.toBeInTheDocument();
+});
+
 test("get-started-entry-037 the confirmed credit arrives before the refreshed ninth-day streak", async () => {
   const data = rewards(["connector", "checkin"]);
   data.checkinStreak = 8;

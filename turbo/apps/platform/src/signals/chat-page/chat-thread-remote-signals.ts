@@ -48,7 +48,6 @@ import {
   type RealtimeInvalidationCommands,
 } from "../realtime.ts";
 import { logger } from "../log.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import {
   chatThreadMetaMap$,
   optimisticChatThreadCreateUnsettled,
@@ -713,10 +712,24 @@ function scheduleDraftWrites({
 }) {
   const reset$ = resetSignal();
   const debouncedWrite$ = debounceCommand(write$, 500);
-  // Workspace drafts survive navigation. A queued save belongs to one page.
-  const liveWrite$ = computed((get) => {
-    get(pageVersion$);
-    return throttleCommand(write$, 150);
+  // A pending save can outlive the editor while it waits for authentication.
+  // A new editor must never join that aborted throttle's trailing promise.
+  const writer$ = state<typeof write$ | null>(null);
+  const saveLiveDraft$ = command(({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    let writer = get(writer$);
+    if (!writer) {
+      writer = throttleCommand(write$, 150);
+      set(writer$, writer);
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(writer$, null);
+        },
+        { once: true },
+      );
+    }
+    return set(writer, "save", signal);
   });
   return {
     queueDraftSync$: command(async ({ get, set }, signal: AbortSignal) => {
@@ -729,7 +742,7 @@ function scheduleDraftWrites({
       signal.throwIfAborted();
       if (features[FeatureSwitchKey.RealtimeDrafts]) {
         if (!get(sending$)) {
-          await set(get(liveWrite$), "save", signal);
+          await set(saveLiveDraft$, signal);
         }
         return;
       }
@@ -781,7 +794,7 @@ function scheduleDraftWrites({
         signal.throwIfAborted();
         if (get(changes$) !== boundary) {
           set(dirty$, true);
-          await set(get(liveWrite$), "save", signal);
+          await set(saveLiveDraft$, signal);
         }
         if (result.status === "rejected") {
           throw result.reason;

@@ -435,8 +435,11 @@ function ForYouHeader({
   );
 }
 
-function useForYouDeck() {
-  const session = useGet(suggestionSession$);
+type SuggestionSession = NonNullable<
+  ReturnType<typeof suggestionSession$.read>
+>;
+
+function useForYouDeck(session: SuggestionSession) {
   const page = useGet(session.page$);
   const preview = useLastResolved(forYouPreview$);
   const list = useLastLoadable(forYouList$);
@@ -458,8 +461,13 @@ function useForYouDeck() {
 }
 
 export function ForYouPage() {
+  const session = useGet(suggestionSession$);
+  return session ? <ForYouContent session={session} /> : null;
+}
+
+function ForYouContent({ session }: { readonly session: SuggestionSession }) {
   const { t } = useTranslation();
-  const { deck, failed } = useForYouDeck();
+  const { deck, failed } = useForYouDeck(session);
   const remaining = deck.remainingIds;
   const handled = deck.settled.length;
   const total =

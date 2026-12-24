@@ -5,7 +5,6 @@ import type { TeamsConnectStatus } from "@okouai/api-contracts/contracts/teams-c
 import { apiClient$ } from "../api-client.ts";
 import { accept } from "../../lib/accept.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
-import { pageVersion$ } from "../page-signal.ts";
 import { NEVER_RESOLVED_PROMISE, onDomEventFn, resetSignal } from "../utils.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { i18n } from "../../i18n/index.ts";
@@ -17,60 +16,62 @@ type TeamsConnectionState = Pick<
 
 // Works can paint the last successful status on return. Keep the underlying
 // request page-scoped so OAuth and onboarding still await a fresh response.
-const teamsSnapshot$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  return state<TeamsConnectStatus | null>(null);
-});
-
+const teamsSnapshot$ = state<{
+  owner: string;
+  status: TeamsConnectStatus;
+} | null>(null);
 export const lastTeamsStatus$ = computed((get) => {
-  return get(get(teamsSnapshot$));
+  const snapshot = get(teamsSnapshot$);
+  return snapshot?.owner === get(authenticatedSessionKey$)
+    ? snapshot.status
+    : null;
 });
 
-// Status requests belong to the page and authenticated actor. Keeping the
-// request promise in this graph gives views a loadable without retaining a
-// previous actor's result. Requests inherit their caller's route lifetime;
-// actor guards reject replaced sessions, and only the latest refresh publishes.
-function createTeamsStatus(owner: string | null) {
-  const request$ = state<Promise<TeamsConnectStatus>>(NEVER_RESOLVED_PROMISE);
-  const previous$ = state<TeamsConnectionState | null>(null);
-  const read$ = command(async ({ get }, signal: AbortSignal) => {
-    const { client, assertCurrent, identity } = await get(teamsClient$);
-    signal.throwIfAborted();
-    assertCurrent();
-    if (identity !== owner) {
-      throw new DOMException("Teams owner changed", "AbortError");
-    }
-    const result = await accept(
-      client.getStatus({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    assertCurrent();
-    return result.body;
-  });
-  const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const request = set(read$, signal);
-    set(request$, request);
-    const next = await request;
-    signal.throwIfAborted();
-    if (get(request$) !== request || get(authenticatedSessionKey$) !== owner) {
-      return false;
-    }
-    set(get(teamsSnapshot$), next);
-    const previous = get(previous$);
-    const current = {
-      isInstalled: next.isInstalled,
-      isConnected: next.isConnected,
-    };
-    set(previous$, current);
-    if (hasTeamsStatusChanged(previous, current)) {
-      toastTeamsStatusChange(previous, current);
-    }
+const request$ = state<{
+  owner: string | null;
+  promise: Promise<TeamsConnectStatus>;
+} | null>(null);
+const previous$ = state<TeamsConnectionState | null>(null);
+
+const readTeamsStatus$ = command(async ({ get }, signal: AbortSignal) => {
+  const { client, assertCurrent } = await get(teamsClient$);
+  signal.throwIfAborted();
+  assertCurrent();
+  const result = await accept(
+    client.getStatus({ fetchOptions: { signal } }),
+    [200],
+    signal,
+  );
+  assertCurrent();
+  return result.body;
+});
+
+const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
+  signal.throwIfAborted();
+  const owner = get(authenticatedSessionKey$);
+  const promise = set(readTeamsStatus$, signal);
+  set(request$, { owner, promise });
+  const next = await promise;
+  signal.throwIfAborted();
+  if (
+    !owner ||
+    get(request$)?.promise !== promise ||
+    get(authenticatedSessionKey$) !== owner
+  ) {
     return false;
-  });
-  return { request$, refresh$ };
-}
+  }
+  set(teamsSnapshot$, { owner, status: next });
+  const previous = get(previous$);
+  const current = {
+    isInstalled: next.isInstalled,
+    isConnected: next.isConnected,
+  };
+  set(previous$, current);
+  if (hasTeamsStatusChanged(previous, current)) {
+    toastTeamsStatusChange(previous, current);
+  }
+  return false;
+});
 
 export const teamsClient$ = computed(async (get) => {
   const identity = get(authenticatedSessionKey$);
@@ -104,19 +105,16 @@ export const teamsClient$ = computed(async (get) => {
   };
 });
 
-const teamsStatus$ = computed((get) => {
-  const owner = get(authenticatedSessionKey$);
-  get(pageVersion$);
-  return createTeamsStatus(owner);
-});
-
 export const teamsOrgData$ = computed((get) => {
-  return get(get(teamsStatus$).request$);
+  const request = get(request$);
+  return request?.owner === get(authenticatedSessionKey$)
+    ? request.promise
+    : NEVER_RESOLVED_PROMISE;
 });
 
 export const refreshTeamsOrg$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    await set(get(teamsStatus$).refresh$, signal);
+  async ({ set }, signal: AbortSignal) => {
+    await set(refresh$, signal);
   },
 );
 
@@ -224,12 +222,19 @@ export const uninstallTeamsOrg$ = command(
 const restartTeamsWatch$ = resetSignal();
 
 const watchCurrentTeamsConnection$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
+  async ({ set }, signal: AbortSignal) => {
     signal = set(restartTeamsWatch$, signal);
-    const status = get(teamsStatus$);
+    signal.addEventListener(
+      "abort",
+      () => {
+        set(request$, null);
+        set(previous$, null);
+      },
+      { once: true },
+    );
     const refresh = onDomEventFn(async () => {
       if (document.visibilityState === "visible") {
-        await set(status.refresh$, signal);
+        await set(refresh$, signal);
       }
     });
     window.addEventListener("focus", refresh, { signal });
@@ -239,11 +244,11 @@ const watchCurrentTeamsConnection$ = command(
       {
         scope: "member",
         topic: "teams:changed",
-        loopCommand$: status.refresh$,
+        loopCommand$: refresh$,
       },
       signal,
     );
-    await set(status.refresh$, signal);
+    await set(refresh$, signal);
     signal.throwIfAborted();
   },
 );

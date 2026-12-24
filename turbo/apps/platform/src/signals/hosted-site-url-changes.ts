@@ -1,16 +1,12 @@
 import { command, computed, state } from "ccstate";
-import { pageVersion$ } from "./page-signal.ts";
+
+import { onAttachmentReleased$ } from "./attachment-lifetime.ts";
 
 type UrlChanges = Readonly<Record<string, string>>;
 const NO_CHANGES: UrlChanges = Object.freeze({});
-const pageChanges$ = state<{
-  readonly pageVersion: number;
-  readonly changes: UrlChanges;
-} | null>(null);
-
+const changes$ = state<UrlChanges>(NO_CHANGES);
 export const hostedSiteUrlChanges$ = computed((get) => {
-  const page = get(pageChanges$);
-  return page?.pageVersion === get(pageVersion$) ? page.changes : NO_CHANGES;
+  return get(changes$);
 });
 
 export function currentHostedSiteUrl(url: string, changes: UrlChanges): string {
@@ -27,20 +23,27 @@ export function currentHostedSiteUrl(url: string, changes: UrlChanges): string {
 }
 
 export const recordHostedSiteUrlChange$ = command(
-  ({ get, set }, previousUrl: string, nextUrl: string) => {
+  ({ get, set }, previousUrl: string, nextUrl: string, signal: AbortSignal) => {
     const previous = new URL(previousUrl).origin;
     const next = new URL(nextUrl).origin;
     const changes = get(hostedSiteUrlChanges$);
-    set(pageChanges$, {
-      pageVersion: get(pageVersion$),
-      changes: {
-        ...Object.fromEntries(
-          Object.entries(changes).map(([source, target]) => {
-            return [source, target === previous ? next : target];
-          }),
-        ),
-        [previous]: next,
+    const updated = {
+      ...Object.fromEntries(
+        Object.entries(changes).map(([source, target]) => {
+          return [source, target === previous ? next : target];
+        }),
+      ),
+      [previous]: next,
+    };
+    set(changes$, updated);
+    set(
+      onAttachmentReleased$,
+      () => {
+        if (get(changes$) === updated) {
+          set(changes$, NO_CHANGES);
+        }
       },
-    });
+      signal,
+    );
   },
 );

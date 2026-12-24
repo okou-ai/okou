@@ -1,6 +1,6 @@
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
-import { onboardingPasskey$ } from "./onboarding-passkey.ts";
+import { startPasskeyCheck$ } from "./onboarding-passkey.ts";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
 import { command, type Command } from "ccstate";
 import { createElement, type ComponentType } from "react";
@@ -143,7 +143,7 @@ function createSourcesFirstPageSetup(
 
     if (config.step === "capabilities") {
       set(startOnboardingCapabilitiesDiscovery$, signal);
-      set(get(onboardingPasskey$).startCheck$, signal);
+      set(startPasskeyCheck$, signal);
     }
     set(saveSourcesFirstStep$, config.step);
     set(updatePage$, createElement(config.Page), "none");

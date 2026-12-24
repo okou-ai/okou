@@ -1,22 +1,26 @@
 import { command, computed, state } from "ccstate";
 import type { Element } from "hast";
-import { pageVersion$ } from "./page-signal.ts";
 
-// Page-scoped like the table connection: navigation closes an expanded table.
-const pageExpandedTable$ = computed((get) => {
-  get(pageVersion$);
-  return state<Element | null>(null);
-});
+const expanded$ = state<Element | null>(null);
 
 export const expandedMarkdownTable$ = computed((get) => {
-  return get(get(pageExpandedTable$));
+  return get(expanded$);
 });
 
 export const setMarkdownTableExpanded$ = command(
-  ({ get, set }, table: Element, expanded: boolean) => {
-    const expanded$ = get(pageExpandedTable$);
+  ({ get, set }, table: Element, expanded: boolean, signal: AbortSignal) => {
     if (expanded) {
+      signal.throwIfAborted();
       set(expanded$, table);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (get(expanded$) === table) {
+            set(expanded$, null);
+          }
+        },
+        { once: true },
+      );
       return;
     }
     if (get(expanded$) === table) {
