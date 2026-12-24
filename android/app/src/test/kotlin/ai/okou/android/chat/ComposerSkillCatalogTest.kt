@@ -40,6 +40,13 @@ internal class ComposerSkillCatalogTest {
     private val result = ProjectSkills(CHAT_PROJECT, "1:0", listOf(item))
     private val target =
         ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, item.name, item.path, "workspace")
+    private val directory =
+        WorkflowDirectoryState(
+            ComposerWorkflowSnapshot(
+                listOf(ComposerWorkflow("workflow", "review-pr", null, null)),
+                emptyList(),
+            ),
+        )
 
     private fun TestScope.catalog(read: suspend (String) -> ProjectSkills) =
         ComposerSkillCatalog(backgroundScope, read, changes, { true }, { throw it }, clock)
@@ -132,13 +139,6 @@ internal class ComposerSkillCatalogTest {
 
     @Test
     fun pendingInputDefersNewHitsAndRefreshOnlyWithdrawsMissingIdentities() {
-        val directory =
-            WorkflowDirectoryState(
-                ComposerWorkflowSnapshot(
-                    listOf(ComposerWorkflow("workflow", "review-pr", null, null)),
-                    emptyList(),
-                ),
-            )
         val original = ComposerSkill(target, "Original")
         val skills = ComposerSkills.Loaded(listOf(original))
         val picker = WorkflowSuggestionPresentation("review")
@@ -161,6 +161,50 @@ internal class ComposerSkillCatalogTest {
         assertEquals(3, reopened.rows.size)
         val rebound = ComposerSkill(target.copy(scope = "personal", path = "~/mine"))
         assertEquals(first, display(ComposerSkills.Loaded(listOf(rebound)), pending = true))
+    }
+
+    @Test
+    fun aRecoveredSkillFollowsTheRemainingWorkflowEvenIfSkillsOriginallyArrivedFirst() {
+        val skills = ComposerSkills.Loaded(listOf(ComposerSkill(target)))
+        for (skillsFirst in listOf(false, true)) {
+            val picker = WorkflowSuggestionPresentation("review")
+            if (skillsFirst) {
+                picker.commit(picker.display(WorkflowDirectoryState(), skills), visible = true)
+                picker.commit(picker.display(directory, skills), visible = true)
+            }
+            val failed = picker.display(directory, ComposerSkills.Failed)
+            picker.commit(failed, visible = true)
+            assertEquals("workflow", failed.candidates.rows.single().id)
+            val recovered = picker.display(directory, skills)
+            assertEquals(listOf("review-pr", "review"), recovered.candidates.rows.map { it.name })
+        }
+        val next = WorkflowSuggestionPresentation("review").display(directory, skills)
+        assertEquals(listOf("review", "review-pr"), next.candidates.rows.map { it.name })
+    }
+
+    @Test
+    fun recoveredWorkflowsFollowSkillsThatSurvivedLossOfWorkflowAccess() {
+        val picker = WorkflowSuggestionPresentation("review")
+        val skills = ComposerSkills.Loaded(listOf(ComposerSkill(target.copy(name = "a-review"))))
+        picker.commit(picker.display(directory, ComposerSkills.Loading), visible = true)
+        picker.commit(picker.display(directory, skills), visible = true)
+        val denied =
+            picker.display(WorkflowDirectoryState(failed = true, accessGeneration = 1), skills)
+        picker.commit(denied, visible = true)
+        assertEquals("a-review", denied.candidates.rows.single().name)
+        val recovered = picker.display(directory.copy(accessGeneration = 1), skills)
+        assertEquals(listOf("a-review", "review-pr"), recovered.candidates.rows.map { it.name })
+    }
+
+    @Test
+    fun anUnavailableSkillSourceStaysOutOfTheOrdinaryPickerUntilTheNextQuery() {
+        val picker = WorkflowSuggestionPresentation("rev")
+        val ordinary = picker.display(directory, null)
+        picker.commit(ordinary, visible = true)
+        val skills = ComposerSkills.Loaded(listOf(ComposerSkill(target)))
+        assertEquals(ordinary, picker.display(directory, skills))
+        val next = WorkflowSuggestionPresentation("review").display(directory, skills)
+        assertEquals(target, (next.candidates.rows.first() as SkillMatch).target)
     }
 
     @Test

@@ -426,10 +426,11 @@ silently. Filter locally. Refresh open lists on skill changes and reconnect.
 A skill change also invalidates closed lists because personal skills can be
 shared across Projects. A denied or unavailable Project loses its skill rows
 and cache immediately. Keep workflows available. Show `Loading skills` only
-for a known connection. A 404 leaves the ordinary workflow picker. For other
-failures, keep any still-authorized choices and show `Couldn’t load skills`
-in the picker, since a Snackbar would dismiss the popup. Use the popup header
-for a failed background refresh so the rows stay in place.
+for a known connection. A 404 leaves the ordinary workflow picker until the
+next query or reopen. For other failures, keep any still-authorized choices
+and show `Couldn’t load skills` in the picker, since a Snackbar would dismiss
+the popup. Report a failed background refresh in the popup header so the
+rows stay in place.
 
 Both the popup and full-screen picker keep the displayed labels, hints,
 grouping and order for the current query. Background updates populate the
@@ -439,10 +440,11 @@ uncommitted IME edits do not adopt new matches. If a source has no snapshot
 yet, show its first results for committed input even if the keyboard marks
 the same word again without editing it. Append them after
 any matches already shown and reserve the popup height so tap targets stay
-in place. Keep the highlighted choice and reading position. Never keep a
-revoked or removed target. A skill changing path or scope loses its old row
-immediately. Recheck its exact binding before insertion. Changing workspace,
-Project, editor or visit starts a new presentation. Keep `+` actions separate.
+in place. This also applies when a failed source recovers. Keep the
+highlighted choice and reading position. Never keep a revoked or removed
+target. A skill changing path or scope loses its old row immediately.
+Recheck its exact binding before insertion. Changing workspace, Project,
+editor or visit starts a new presentation. Keep `+` actions separate.
 
 Use the same popup and short-window search for all slash results. When a
 workflow and both skill scopes share `/review`, offer the workflow and the

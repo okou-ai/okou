@@ -34,6 +34,8 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
         val shown = previous?.candidates?.skills as? ComposerSkills.Loaded
         val visibleSkills =
             when {
+                // A 404 confirms a workflow-only picker for this query.
+                previous != null && previous.candidates.skills == null -> null
                 skills !is ComposerSkills.Loaded -> skills
                 shown != null -> shown.retainAuthorized(skills)
                 hasPendingInput -> ComposerSkills.Loading
@@ -41,17 +43,18 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
             }
         val order = previous?.candidates?.order ?: SlashOrder.Ranked
         val candidates = snapshot.slashCandidates(query, visibleSkills, order)
-        val initialOrder =
+        // After access loss the surviving rows go first, even if they arrived last.
+        val visibleOrder =
             when {
-                order != SlashOrder.Ranked || candidates.rows.isEmpty() -> order
+                candidates.rows.isEmpty() -> order
                 snapshot == null -> SlashOrder.SkillsFirst
-                visibleSkills == ComposerSkills.Loading ||
-                    visibleSkills == ComposerSkills.Checking -> SlashOrder.WorkflowsFirst
-                else -> SlashOrder.Ranked
+                visibleSkills != null && visibleSkills !is ComposerSkills.Loaded ->
+                    SlashOrder.WorkflowsFirst
+                else -> order
             }
         return SlashSuggestions(
             current.copy(snapshot = snapshot),
-            if (initialOrder == order) candidates else candidates.copy(order = initialOrder),
+            if (visibleOrder == order) candidates else candidates.copy(order = visibleOrder),
         )
     }
 
