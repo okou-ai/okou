@@ -4144,24 +4144,31 @@ function createWindowProtection(
   { assertTabCurrent$, model, closingTargets$, tabOpening }: TabClosingContext,
   links$: ControllerDependencies<"discovery$">,
 ) {
+  const assertCloseCurrent$ = command(
+    (
+      { get, set },
+      { targetId, generation, admission }: CloseIntent,
+      signal: AbortSignal,
+    ) => {
+      set(assertTabCurrent$, admission, signal);
+      const target = get(model.inventoryState$).entries.get(targetId);
+      if (target?.generation !== generation || !target.membership?.member) {
+        throw cancelled();
+      }
+    },
+  );
   // A pending close can protect the window only if it owns replacement
   // preparation and has not been sent.
   const canClose$ = command(
     ({ get, set }, intent: CloseIntent, signal: AbortSignal) => {
-      const { targetId, generation, admission } = intent;
-      set(assertTabCurrent$, admission, signal);
-      const target = get(model.inventoryState$).entries.get(targetId);
-      if (
-        get(model.inventory$).status !== "complete" ||
-        target?.generation !== generation ||
-        !target.membership?.member
-      ) {
+      set(assertCloseCurrent$, intent, signal);
+      if (get(model.inventory$).status !== "complete") {
         throw cancelled();
       }
       const closing = get(closingTargets$);
       return get(tabOpening.established$).some(({ id }) => {
         const close = closing.get(id);
-        return id !== targetId && (!close || close.keepsWindow);
+        return id !== intent.targetId && (!close || close.keepsWindow);
       });
     },
   );
@@ -4207,7 +4214,7 @@ function createWindowProtection(
       await set(confirmReplacement$, intent.admission, signal);
     },
   );
-  return { canClose$, ensureSurvivor$ };
+  return { assertCloseCurrent$, canClose$, ensureSurvivor$ };
 }
 
 function createTabClosingGraph(
@@ -4226,10 +4233,8 @@ function createTabClosingGraph(
     closingTargets$,
     assertAvailable$,
   } = context;
-  const { canClose$, ensureSurvivor$ } = createWindowProtection(
-    context,
-    links$,
-  );
+  const { assertCloseCurrent$, canClose$, ensureSurvivor$ } =
+    createWindowProtection(context, links$);
   const closeTab$ = command(
     async (
       { get, set },
@@ -4268,14 +4273,13 @@ function createTabClosingGraph(
       await set(discovery.assertTabMember$, targetId, signal);
       if (keepsWindow) {
         await set(ensureSurvivor$, intent, signal);
-      }
-      // During a native refresh the previous inventory can still list a moved tab.
-      const refreshing = get(model.inventory$).status !== "complete";
-      if (refreshing) {
-        await set(discovery.readComplete$, signal);
-      }
-      if (keepsWindow || refreshing) {
+        set(assertCloseCurrent$, intent, signal);
         await set(discovery.assertTabMember$, targetId, signal);
+      }
+      // A sibling can start another refresh even as the previous one finishes.
+      // Join the current scan before counting survivors, without replaying a close.
+      while (get(model.inventory$).status !== "complete") {
+        await set(discovery.readComplete$, signal);
       }
       // Decide and dispatch without yielding to another close.
       if (!set(canClose$, intent, signal)) {

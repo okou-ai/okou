@@ -686,6 +686,52 @@ test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in
     expect.objectContaining({ windowId: 0, url: "about:blank" }),
   ]);
 });
+test("Closing three tabs together leaves one blank when their window checks overlap", async () => {
+  const errors = context.mocks.sentry();
+  const notes = { ...sibling, windowId: 0 };
+  const third = { ...notes, targetId: "third", title: "Third" };
+  const remote = await openWindow(0, [primary, notes, third]);
+  initSentry();
+  const mainCheck = remote.holdNextMembership("main");
+  const notesCheck = remote.holdNextMembership("notes");
+  click(screen.getByLabelText("Close Example"));
+  await mainCheck.received;
+  click(screen.getByLabelText("Close Other"));
+  await notesCheck.received;
+  const last = remote.holdClose("third");
+  click(screen.getByLabelText("Close Third"));
+  await last.received;
+  const blank = created(remote);
+  await act(async () => {
+    await mainCheck.release();
+    await last.release();
+    await notesCheck.release();
+  });
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(remote.targets).toStrictEqual([blank]);
+  expect(errors.reports).toStrictEqual([]);
+});
+test("Closing Example elsewhere while its replacement navigates leaves the new tab usable", async () => {
+  const errors = context.mocks.sentry();
+  const remote = await openWindow(0, [primary]);
+  initSentry();
+  const navigation = remote.holdNext("Page.navigate");
+  click(screen.getByLabelText("Close Example"));
+  await navigation.received;
+  const blank = created(remote);
+  await act(() => {
+    remote.event("Target.targetDestroyed", { targetId: primary.targetId });
+    remote.nativeEvent("tab-removed", primary);
+  });
+  await act(async () => {
+    await navigation.release();
+  });
+  await expectStreamingAt("");
+  selected("New tab");
+  expect(remote.targets).toStrictEqual([blank]);
+  expect(errors.reports).toStrictEqual([]);
+});
 async function closeOtherBeforeExampleIsVerified(remote: Remote) {
   const proof = remote.holdNextMembership("main");
   click(screen.getByLabelText("Close Example"));
