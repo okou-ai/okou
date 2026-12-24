@@ -24,6 +24,7 @@ import ai.okou.android.chat.ConversationContentMaxWidth
 import ai.okou.android.chat.ConversationFailureCard
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationHistoryModel
+import ai.okou.android.chat.ConversationInteraction
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.ConversationModelControls
@@ -52,6 +53,7 @@ import ai.okou.android.chat.allowsComputerLink
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
+import ai.okou.android.chat.rememberConversationInteraction
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
@@ -99,6 +101,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -323,6 +326,7 @@ internal data class WorkspaceDetailChromeSnapshot(
 private data class WorkspaceMainPageContext(
     val pageKey: Any,
     val currentMain: Boolean,
+    val interaction: ConversationInteraction,
     val findMatch: Boolean,
     val chatTarget: WorkspaceTarget.Chat?,
     val pageThread: ConfirmedChat?,
@@ -637,7 +641,7 @@ internal fun WorkspaceConversationSubpageHost(
             if (!state.expandedCode) {
                 fullCodeReader(
                     checkNotNull(models.history),
-                    session.runPresentation(models.composer)?.presentation,
+                    session.runPresentation(models.composerInput)?.presentation,
                     page.visit,
                     listWidth != null,
                 )
@@ -986,28 +990,56 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) detail@{
+        val resumed by rememberUpdatedState(rememberDestinationResumed())
+        val isCurrentDestination = {
+            resumed && currentMain && !queue.open && state.isInputVisible(page.target)
+        }
         if (page.target == WorkspaceTarget.ForYou) {
             val forYou = models.forYou
             val forYouState = models.forYouState
             val composer = models.composer
-            if (forYou != null && forYouState != null && composer != null && forYouScene != null) {
+            if (forYou != null && forYouState != null && forYouScene != null) {
                 ForYouScreen(
                     forYou,
                     forYouState,
-                    composer,
-                    frame.attachmentPicker,
                     chrome.forYouPositions,
                     editorState = chrome.forYouEditorState,
                     wide = listWidth != null,
                     compactEditor = detailBarMetrics.compactForYouEditor,
-                    workflowOverlay = chrome.workflowOverlay,
-                    appBarHeight =
-                        if (detailBarMetrics.compactForYouEditor) 0.dp
-                        else detailBarMetrics.appBarHeight,
-                    openUploadedAttachment = frame.openComposerAttachment,
-                    attachmentImages = models.chatArtifacts?.inlineImages,
                     scene = forYouScene,
-                )
+                    hasDirectionInput = { cardId -> composer?.hasDirectionInput(cardId) == true },
+                    isCurrentDestination = isCurrentDestination,
+                    attemptedOption = { cardId ->
+                        models.composerInput
+                            ?.value
+                            ?.entry(ComposerTarget(suggestionId = cardId))
+                            ?.suggestionOption
+                    },
+                ) { direction, open, inset, modifier, snackbar, feedback, onVoiceBusy ->
+                    if (composer != null) {
+                        WorkspaceForYouEditor(
+                            model = forYou,
+                            busy = forYouState.value.busy,
+                            isCurrentDestination = isCurrentDestination,
+                            composer = composer,
+                            attachmentPicker = frame.attachmentPicker,
+                            direction = direction,
+                            open = open,
+                            inset = inset,
+                            onVoiceBusy = onVoiceBusy,
+                            modifier = modifier,
+                            snackbar = snackbar,
+                            onOptionsFeedbackInOverlay = feedback,
+                            compact = detailBarMetrics.compactForYouEditor,
+                            workflowOverlay = chrome.workflowOverlay,
+                            appBarHeight =
+                                if (detailBarMetrics.compactForYouEditor) 0.dp
+                                else detailBarMetrics.appBarHeight,
+                            openUploadedAttachment = frame.openComposerAttachment,
+                            attachmentImages = models.chatArtifacts?.inlineImages,
+                        )
+                    }
+                }
             }
             return@detail
         }
@@ -1030,6 +1062,13 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             WorkspaceMainPageContext(
                 pageKey = route.key,
                 currentMain = currentMain,
+                interaction =
+                    rememberConversationInteraction(
+                        chatTarget?.id ?: session.provisionalId.takeIf { currentMain },
+                        frame.deepLinkEpoch,
+                        models.history?.responseFeedback,
+                        isCurrentDestination,
+                    ),
                 findMatch = page.findMatch,
                 chatTarget = chatTarget,
                 pageThread = pageThread,
@@ -1043,7 +1082,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             )
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         val sendMotion = remember { SendMotion() }
-        val composerLink = remember(pageThread?.id) { ConversationComposerLink() }
+        val composerLink = remember(pageContext.interaction) { ConversationComposerLink() }
         CompositionLocalProvider(
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
             LocalConversationComposerLink provides composerLink,
@@ -1136,9 +1175,10 @@ private fun WorkspaceConversationTranscriptHost(
     val pageDraft = pageContext.pageDraft
     val confirmedTarget = pageContext.confirmedTarget
     val hasComposer = pageContext.hasComposer
+    val composerLink = checkNotNull(LocalConversationComposerLink.current)
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
-        val threadId = chatTarget?.id ?: session.provisionalId.takeIf { currentMain }
+        val threadId = pageContext.interaction.threadId
         val destinationClearance =
             composerDestinationHeadroom(interactive = true) - ChatComposerTopInset
         val newChatFeedback =
@@ -1236,6 +1276,7 @@ private fun WorkspaceConversationTranscriptHost(
                         composerDraftKey,
                         attachmentPickerSharing,
                         attachmentPicker,
+                        attachmentPicker?.active,
                         state,
                     ) {
                         conversationAttachmentPickerAction(
@@ -1247,18 +1288,28 @@ private fun WorkspaceConversationTranscriptHost(
                             onLaunch = { state.platform.cancelNotificationRouting() },
                         )
                     }
+                val controls =
+                    if (currentMain) session.runPresentation(models.composerInput) else null
                 ConversationRoute(
                     history,
                     threadId,
                     models.listState,
                     Modifier.fillMaxSize(),
                     visible = LocalDestinationInteractive.current,
-                    composer = composer,
+                    localMessages =
+                        if (controls == null)
+                            rememberConversationPreviews(models.composerInput, threadId)
+                        else emptyList(),
+                    interaction = pageContext.interaction,
+                    onRetryRejectedSend =
+                        composer?.let {
+                            { eventId -> composerLink.retryRejectedSend(threadId, eventId) }
+                        },
                     historyAvailable =
                         if (chatTarget == null) session.provisionalChat != null
                         else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
-                    controls = if (currentMain) session.runPresentation(composer) else null,
-                    workflowOverlay = chrome.workflowOverlay,
+                    controls = controls,
+                    workflowOpen = chrome.workflowOverlay.open,
                     feedback =
                         session.conversationSnackbar.takeIf {
                             session.visibleConversationId == threadId &&
@@ -1282,7 +1333,6 @@ private fun WorkspaceConversationTranscriptHost(
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
-                    isSharing = { sharing?.visit?.value != null },
                     onShareReply =
                         if (
                             chatTarget != null && frame.workspaceReady && sharing?.available == true
@@ -1402,10 +1452,12 @@ private fun WorkspaceConversationTranscriptHost(
                     },
                 ) { failure ->
                     val recovery = models.recovery
-                    if (recovery != null && composer != null && confirmedTarget != null) {
+                    val input = models.composerInput
+                    if (recovery != null && input != null && confirmedTarget != null) {
                         AssistantRecoveryPanel(
                             recovery,
-                            composer,
+                            input,
+                            composerLink,
                             confirmedTarget,
                             failure = failure,
                             restoreOpenModelAccountsFocus =
@@ -1423,7 +1475,6 @@ private fun WorkspaceConversationTranscriptHost(
                             },
                             onOpenCredits = actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
-                            onChangeModel = { session.openModelDirectly = true },
                             listState = models.listState,
                         )
                     } else {
@@ -1502,6 +1553,7 @@ private fun WorkspaceConversationBottomBar(
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     conversationLink = LocalConversationComposerLink.current,
+                    isCurrentDestination = pageContext.interaction::canAct,
                     beforeSend = {
                         if (session.wideWelcome) {
                             actions.startNewChat(null, resetDestination = false)
@@ -1513,8 +1565,6 @@ private fun WorkspaceConversationBottomBar(
                     defaultModel =
                         models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
                     modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
-                    openModelDirectly = currentMain && session.openModelDirectly,
-                    onDirectModelOpened = { session.openModelDirectly = false },
                     conversationSnackbar =
                         session.conversationSnackbar.takeIf {
                             currentMain &&

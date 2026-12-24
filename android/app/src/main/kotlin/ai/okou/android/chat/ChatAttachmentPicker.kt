@@ -168,11 +168,15 @@ internal fun rememberChatCameraCapture(
 }
 
 internal class ChatAttachmentPicker(
-    val active: Boolean,
+    private val isActive: () -> Boolean,
     val canTakePhoto: Boolean,
     val pick: (photos: Boolean, draftKey: String, source: String, replace: String?) -> Unit,
     val takePhoto: (draftKey: String, source: String, onUnavailable: () -> Unit) -> Unit,
-)
+) {
+    // A second action can arrive before the activity pauses or the workspace recomposes.
+    val active: Boolean
+        get() = isActive()
+}
 
 /** Register above the route so a picker result still belongs to the draft that opened it. */
 @Composable
@@ -187,11 +191,12 @@ internal fun rememberChatAttachmentPicker(
     }
     val photos = rememberLauncherForActivityResult(PickMultipleVisualMedia(), ::picked)
     val files = rememberLauncherForActivityResult(OpenMultipleDocuments(), ::picked)
+    fun active() = selection != null || camera.active
     return ChatAttachmentPicker(
-        active = selection != null || camera.active,
+        isActive = ::active,
         canTakePhoto = camera.available,
         pick = { pickPhotos, key, target, replace ->
-            if (selection == null && !camera.active) {
+            if (!active()) {
                 selection = AttachmentPickerSelection(model.draftInput(key, target), replace)
                 try {
                     if (pickPhotos)
@@ -205,7 +210,7 @@ internal fun rememberChatAttachmentPicker(
             }
         },
         takePhoto = { key, target, onUnavailable ->
-            if (selection == null && !camera.active && camera.available) {
+            if (!active() && camera.available) {
                 camera.launch(model.workspaceStorageKey, key, target, onUnavailable)
             }
         },

@@ -1277,6 +1277,22 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
 
 internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() {
     @Test
+    fun removingTheDirectionNoteKeepsTheUploadButPreventsAnAttachmentOnlySend() =
+        check { service, store, create ->
+            val ready = textAttachmentRef().restoredAttachment()
+            store.persistDraft(cardTarget, "Follow up", listOf(ready), format = 5)
+            val model = openModel(create, cardTarget)
+            assertTrue(model.canSend(cardTarget))
+            model.edit(cardTarget, "")
+            assertFalse(model.canSend(cardTarget))
+            assertNull(model.sendCustom())
+            assertTrue(service.requests.isEmpty())
+            assertEquals(listOf(ready), model.attachments(cardTarget))
+            model.edit(cardTarget, "Updated note")
+            assertTrue(model.canSend(cardTarget))
+        }
+
+    @Test
     fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
         val original =
             Json.parseToJsonElement(

@@ -36,6 +36,7 @@ internal class ForYouApiFixture : Closeable {
     @Volatile var firstSuggestionTitle = FIRST_SUGGESTION_TITLE
     @Volatile var nextSuggestionTitle = NEXT_SUGGESTION_TITLE
     @Volatile var firstDirectionThread: String? = CHAT_PERSONAL
+    @Volatile var revisedDirectionQuote: String? = null
     @Volatile var firstPresetThread: String? = CHAT_PERSONAL
     @Volatile var presetSource: JsonObject? = null
     @Volatile var cardsFailureStatus: Int? = null
@@ -81,6 +82,7 @@ internal class ForYouApiFixture : Closeable {
                                             firstDirectionThread,
                                             firstPresetThread,
                                             presetSource,
+                                            revisedDirectionQuote,
                                         )
                                     NEXT_SUGGESTION -> suggestion(id, nextSuggestionTitle, null)
                                     else -> automation()
@@ -180,13 +182,14 @@ private fun suggestion(
     thread: String?,
     presetThread: String? = CHAT_PERSONAL,
     presetSource: JsonObject? = null,
+    revisedQuote: String? = null,
 ): String =
     """
     {
       "id":"$id","type":"suggestion","priority":1,
       "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":"2026-12-01T00:00:00.000Z",
       "state":{"status":"active","selectedOptionId":null,"feedbacks":[]},
-      "customContextVersion":"${"a".repeat(64)}","consumeToken":"${"b".repeat(64)}",
+      "customContextVersion":"${(if (revisedQuote == null) "a" else "c").repeat(64)}","consumeToken":"${"b".repeat(64)}",
       "content":{
         "title":"$title",
         "rationale":"Two interviews mentioned first-time setup. Look for recurring problems before prioritizing what to validate next.",
@@ -196,7 +199,7 @@ private fun suggestion(
           {"id":"new","label":"Start a new chat and send","description":"Organize the interviews and follow-up actions","threadId":null,
            "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Organize the interview notes."}]},"draftAttachments":null}}
         ],
-        "customOption":{"id":"custom","threadId":${thread?.let(::JsonPrimitive)},"draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Several interviews mentioned first-time setup.","note":[]}]},"draftAttachments":null}}
+        "customOption":{"id":"custom","threadId":${thread?.let(::JsonPrimitive)},"draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":${JsonPrimitive(revisedQuote ?: "Several interviews mentioned first-time setup.")},"note":[]}]},"draftAttachments":null}}
       }
     }
     """

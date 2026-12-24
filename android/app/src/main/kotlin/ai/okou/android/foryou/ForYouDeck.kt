@@ -466,7 +466,11 @@ internal fun ForYouOptionButton(
                 )
             }
         }
-        if (pending) ForYouOptionProgress(sends, Modifier.align(Alignment.BottomStart))
+        if (pending)
+            ForYouOptionProgress(
+                sends,
+                Modifier.align(Alignment.BottomStart).testTag("for_you_option_progress"),
+            )
     }
 }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.130.0](https://github.com/okou-ai/okou/compare/ios-v0.129.7...ios-v0.130.0) (2026-12-24)
+
+
+### Features
+
+* **ios:** bring desktop controls and device monitoring to the remote viewer ([#59242](https://github.com/okou-ai/okou/issues/59242)) ([3ef3f7f](https://github.com/okou-ai/okou/commit/3ef3f7fab424b89f5bb42a2d2aedaa854c877df2))
+
 ## [0.129.7](https://github.com/okou-ai/okou/compare/ios-v0.129.6...ios-v0.129.7) (2026-12-24)
 
 

@@ -416,7 +416,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             compose.runOnIdle {
                 picker =
                     ChatAttachmentPicker(
-                        active = false,
+                        isActive = { false },
                         canTakePhoto = false,
                         pick = { _, _, _, _ -> },
                         takePhoto = { _, _, _ -> },

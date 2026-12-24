@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.284.15](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.14...runner-rs-v0.284.15) (2026-12-24)
+
+
+### Bug Fixes
+
+* restrict run context snapshots to debug runs ([#59233](https://github.com/okou-ai/okou/issues/59233)) ([0333362](https://github.com/okou-ai/okou/commit/033336277faeafcdde31ab44cfe0b24472aa30f5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.284.14](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.13...runner-rs-v0.284.14) (2026-12-24)
 
 ### Release Dependencies

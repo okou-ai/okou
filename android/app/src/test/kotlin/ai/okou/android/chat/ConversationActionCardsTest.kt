@@ -360,17 +360,22 @@ class ConversationActionCardsTest {
                         ),
                     ),
                 )
+            val interaction = ConversationInteraction(threadId, null, cards) { true }
             assertTrue(cards.showOverlay(permissionReview))
+            assertFalse(interaction.canAct())
             assertFalse(
                 overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"),
             )
             assertTrue(cards.closeOverlay(permissionReview))
+            assertTrue(interaction.canAct())
             connectorCards.openAuthorization(authId, ready.getValue(authId))
             val _ = connectorCards.authorizing.first { it?.entryId == authId }
             assertFalse(cards.showOverlay(permissionReview))
+            assertFalse(interaction.canAct())
 
             cards.dismissOverlays()
             assertNull(connectorCards.authorizing.value)
+            assertTrue(interaction.canAct())
 
             val mailDrafts = checkNotNull(cards.mailDrafts)
             mailDrafts.activate(listOf(firstMailId))
@@ -378,9 +383,11 @@ class ConversationActionCardsTest {
             mailDrafts.openReconnect(firstMailId, draft)
             assertNotNull(mailDrafts.reconnect.value)
             assertFalse(cards.showOverlay(permissionReview))
+            assertFalse(interaction.canAct())
 
             cards.dismissOverlays()
             assertNull(mailDrafts.reconnect.value)
+            assertTrue(interaction.canAct())
         }
 
     @Test
@@ -417,8 +424,14 @@ class ConversationActionCardsTest {
             val overlays = ConversationCardOverlaySlot()
             val cards = harness.cards(ConversationActionCardStores(), overlays = overlays)
 
+            val interaction = ConversationInteraction(threadId, null, cards) { true }
+            assertTrue(overlays.show(ConversationCardOverlay.GmailAuthorization))
+            assertTrue(interaction.canAct())
+            assertTrue(overlays.close(ConversationCardOverlay.GmailAuthorization))
+
             val mailReview = ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId))
             assertTrue(cards.showMailReview(mailReview))
+            assertFalse(interaction.canAct())
             assertTrue(cards.isMailReviewActive(mailReview))
             assertFalse(cards.showOverlay(ConversationCardOverlay.RecoveryReset("reset-1")))
 
@@ -426,6 +439,7 @@ class ConversationActionCardsTest {
             assertTrue(overlays.show(ConversationCardOverlay.MailAuthorization))
             assertTrue(cards.activeOverlay === ConversationCardOverlay.MailAuthorization)
             assertTrue(cards.isMailReviewActive(mailReview))
+            assertFalse(interaction.canAct())
             assertTrue(
                 overlays.close(ConversationCardOverlay.MailAuthorization, returnFocus = true),
             )
@@ -438,6 +452,7 @@ class ConversationActionCardsTest {
             assertTrue(cards.closeMailReview(mailReview))
             assertNull(cards.activeOverlay)
             assertFalse(cards.isMailReviewActive(mailReview))
+            assertTrue(interaction.canAct())
 
             // dismissOverlays clears stacked MailDraft and suspendedMailReview together.
             assertTrue(cards.showMailReview(mailReview))

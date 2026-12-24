@@ -213,6 +213,36 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
+    fun coveredComposerIgnoresSendAndCanSubmitItsDraftOnReturn() {
+        var interactive by mutableStateOf(true)
+        val target = ComposerTarget(threadId = CHAT_PERSONAL)
+        ComposerApiFixture().use { fixture ->
+            withComposerModels { viewModels, journal ->
+                val composer = viewModels.createComposer(fixture.service, journal, fixture.identity)
+                renderStaticLayer("Composer", { interactive }, useOkouTheme = true) {
+                    ChatComposerField(composer, target)
+                }
+                waitMainIdle { composer.uiState.value.journal != null }
+                tag("message_input").performTextInput("Keep this draft")
+                val send = desc(compose.activity.getString(UiR.string.composer_send))
+                val click = send.clickAction()
+
+                updateAndSettle { interactive = false }
+                compose.runOnIdle { assertTrue(click()) }
+                updateAndSettle { interactive = true }
+                tag("message_input").assertTextContains("Keep this draft")
+                assertTrue(fixture.inputs.isEmpty())
+
+                send.assertIsEnabled().performClick()
+                waitMainIdle { composer.uiState.value.entry(target).receipt != null }
+                val accepted = fixture.inputs.values.single()
+                assertEquals(CHAT_PERSONAL, accepted.stringField("threadId"))
+                assertEquals("Keep this draft", accepted.stringField("prompt"))
+            }
+        }
+    }
+
+    @Test
     fun composerFocusOnOpenRunsOnceAcrossInteractiveCycles() {
         showingDetail = false
         var keyboardShows = 0
@@ -443,7 +473,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             val forYou =
                 viewModels.own(
                     "forYou",
-                    ForYouModel(forYouService, chats, CompletableDeferred(composer), { true }, {}),
+                    ForYouModel(
+                        forYouService,
+                        CompletableDeferred(WorkspaceForYouResponses(chats, composer)),
+                        { true },
+                        {},
+                    ),
                 )
             renderNav(LocalInputModeManager provides keyboardMode) {
                 Column(Modifier.fillMaxSize()) {
@@ -452,17 +487,15 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         ForYouScreen(
                             model = forYou,
                             stateInput = state,
-                            composer = composer,
-                            attachmentPicker = null,
                             cardPositions = rememberForYouCardPositions(),
                             editorState = rememberForYouEditorState(),
                             wide = false,
                             compactEditor = false,
-                            workflowOverlay = ComposerWorkflowOverlay(),
-                            appBarHeight = 0.dp,
-                            openUploadedAttachment = null,
-                            attachmentImages = null,
                             scene = rememberForYouScene(state),
+                            hasDirectionInput = { false },
+                            isCurrentDestination = { showingDetail },
+                            attemptedOption = { null },
+                            directionEditor = { _, _, _, _, _, _, _ -> error("No direction open") },
                         )
                     }
                 }

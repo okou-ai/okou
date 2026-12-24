@@ -12,9 +12,9 @@ internal val LocalConversationComposerLink =
     staticCompositionLocalOf<ConversationComposerLink?> { null }
 
 /**
- * What the open conversation offers its composer: stopping the current run, and the suggested next
- * message. The transcript publishes both. The run controls change with every streamed chunk, so the
- * composer reads only the answers it draws and does not recompose with the text.
+ * The transcript publishes Stop and the suggested next message. The composer reads only the answers
+ * it draws and does not recompose with each streamed chunk. Transcript actions go through the
+ * mounted editor at click time, including when a panel opened since the last composition.
  */
 @Stable
 internal class ConversationComposerLink {
@@ -34,5 +34,31 @@ internal class ConversationComposerLink {
 
     fun stop() {
         controls?.stop()
+    }
+
+    private var activeEditor: (() -> ChatComposerModel?)? = null
+    private var changeModel: (() -> Unit)? = null
+
+    fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?) {
+        this.activeEditor = activeEditor
+        this.changeModel = changeModel
+    }
+
+    fun retryRejectedSend(threadId: String, eventId: String) {
+        activeEditor?.invoke()?.retryRejectedSend(threadId, eventId)
+    }
+
+    fun recover(target: ComposerTarget, failureId: String) {
+        activeEditor?.invoke()?.recover(target, failureId)
+    }
+
+    fun checkRecoveryReset(target: ComposerTarget, failureId: String, key: String) {
+        activeEditor?.invoke()?.checkRecoveryReset(target, failureId, key)
+    }
+
+    fun canOpenPanel() = activeEditor?.invoke() != null
+
+    fun openModel() {
+        if (canOpenPanel()) changeModel?.invoke()
     }
 }
