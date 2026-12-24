@@ -16,13 +16,14 @@ import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorMatches
 import ai.okou.android.connectors.ConnectorRead
+import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorAuthMode
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorKind
-import ai.okou.android.connectors.connectorDirectorySections
+import ai.okou.android.connectors.connectorCatalog
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.own
 import ai.okou.android.runStep
@@ -383,9 +384,53 @@ class WorkspaceSearchModelTest {
                 calendar to calendarAccount,
                 listOf(calendar, slack),
             )
-        val result = state.searchCatalog("team@example.com") as SearchRead.Ready
+        val result = state.searchConnectors("team@example.com") as SearchRead.Ready
         assertEquals(listOf("google-calendar", "slack"), result.rows.map { it.slug })
         assertEquals(listOf(calendarAccount), result.rows.first().accounts)
+    }
+
+    @Test
+    fun connectorTotalsRequireOnlyTheReadsForTheCurrentScopeAndFilter() {
+        val slack = ConnectorEntry("slack", "Slack", "Team messaging", "chat", 1L, null)
+        val account = connectorAccount("work", "Operations", "ops@example.com")
+        val filter = checkNotNull(ConnectorBrowseFilter.of("slack", null))
+        val state = connectorState(filter, slack to account, listOf(slack))
+        val hit = SearchConnectorHit(slack, listOf(account))
+        val pending = state.copy(customConnectors = ConnectorRead())
+        assertEquals(
+            SearchRead.Ready(listOf(hit), refresh = SearchRefresh.Reading),
+            pending.searchConnectors("slack", includePartial = true),
+        )
+        val failed =
+            state.copy(customConnectors = ConnectorRead(failure = ConnectorReadFailure.Network))
+        assertEquals(
+            SearchRead.Ready(listOf(hit), refresh = SearchRefresh.Failed),
+            failed.searchConnectors("slack"),
+        )
+        assertEquals(
+            SearchRead.Ready(listOf(hit)),
+            failed.searchConnectors(
+                "ops@example.com",
+                ConnectorDirectoryScope.Connected,
+                filter = null,
+            ),
+        )
+        val category = checkNotNull(ConnectorBrowseFilter.of("slack", "chat"))
+        assertEquals(
+            SearchRead.Loading,
+            state.searchConnectors("slack", ConnectorDirectoryScope.All, category),
+        )
+        val byCategory = pending.copy(matches = checkNotNull(state.matches).copy(filter = category))
+        assertEquals(
+            SearchRead.Ready(listOf(hit)),
+            byCategory.searchConnectors("slack", ConnectorDirectoryScope.All, category),
+        )
+        assertEquals(
+            SearchRead.Ready(emptyList<SearchConnectorHit>()),
+            state
+                .copy(connected = ConnectorRead())
+                .searchConnectors("slack", ConnectorDirectoryScope.Custom, filter = null),
+        )
     }
 
     @Test
@@ -412,23 +457,47 @@ class WorkspaceSearchModelTest {
         val filter = checkNotNull(ConnectorBrowseFilter.of("messaging", null))
         val state = connectorState(filter, slack to slackAccount, listOf(discord, slack))
 
-        val searchHits = state.searchCatalog("messaging") as SearchRead.Ready
+        val searchHits = state.searchConnectors("messaging") as SearchRead.Ready
         assertEquals(listOf("slack", "discord"), searchHits.rows.map { it.slug })
         assertEquals(listOf(slackAccount), searchHits.rows.first().accounts)
 
         val sections =
             checkNotNull(
-                connectorDirectorySections(
-                    state = state,
-                    scope = ConnectorDirectoryScope.All,
-                    category = null,
-                    filter = filter,
-                    query = "messaging",
-                ),
+                state.connectorCatalog(ConnectorDirectoryScope.All, filter, "messaging").sections,
             )
         assertEquals(listOf("slack"), sections.connected.map { it.slug })
         assertEquals(listOf("discord"), sections.discover.map { it.slug })
         assertEquals(ConnectorsR.string.connector_discover, sections.discoverHeading)
+    }
+
+    @Test
+    fun connectedCategoryNeedsDiscoveryOnlyForConnectedBuiltins() {
+        val category = checkNotNull(ConnectorBrowseFilter.of("", "chat"))
+        val custom =
+            ConnectorEntry(
+                "billing",
+                "Billing",
+                "",
+                null,
+                null,
+                null,
+                ConnectorTarget.Custom("billing"),
+            )
+        val builtin = ConnectorEntry("slack", "Slack", "", "chat", 1L, null)
+        val account = connectorAccount("work", "Work", "ops@example.com")
+        fun search(entry: ConnectorEntry) =
+            connectorState(category, entry to account, emptyList())
+                .copy(
+                    matches =
+                        ConnectorMatches(
+                            category,
+                            ConnectorRead(failure = ConnectorReadFailure.Network),
+                        ),
+                )
+                .searchConnectors("ops", ConnectorDirectoryScope.Connected, category)
+
+        assertEquals(SearchRead.Ready(emptyList<SearchConnectorHit>()), search(custom))
+        assertEquals(SearchRead.Failed, search(builtin))
     }
 
     @Test
@@ -471,7 +540,7 @@ class WorkspaceSearchModelTest {
                     ),
             )
 
-        val searchHits = state.searchCatalog("billing") as SearchRead.Ready
+        val searchHits = state.searchConnectors("billing") as SearchRead.Ready
         assertEquals(
             listOf(ConnectorTarget.Custom("custom-billing")),
             searchHits.rows.map { it.target },
@@ -479,13 +548,7 @@ class WorkspaceSearchModelTest {
 
         val customScope =
             checkNotNull(
-                connectorDirectorySections(
-                    state = state,
-                    scope = ConnectorDirectoryScope.Custom,
-                    category = null,
-                    filter = null,
-                    query = "",
-                ),
+                state.connectorCatalog(ConnectorDirectoryScope.Custom, null, "").sections,
             )
         assertEquals(
             listOf(ConnectorTarget.Custom("custom-billing")),
@@ -661,6 +724,13 @@ class WorkspaceSearchModelTest {
             identities = listOf(identity),
             status = ConnectorAccountStatus.Connected,
         )
+
+    private fun ConnectorUiState.searchConnectors(
+        keyword: String,
+        scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
+        filter: ConnectorBrowseFilter? = ConnectorBrowseFilter.of(keyword, null),
+        includePartial: Boolean = false,
+    ) = searchCatalog(connectorCatalog(scope, filter, keyword, includePartial))
 
     private fun connectorState(
         filter: ConnectorBrowseFilter,

@@ -434,6 +434,9 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             reading.await()
             if (!refresh) model.edit(target, "Quick reply")
             model.send(target)
+            val marked = setOf(CHAT_PERSONAL)
+            val markers = draftThreadIdsFromFlags(marked, model.uiState.value.listDraftFlags())
+            assertEquals(!refresh, CHAT_PERSONAL in markers)
             posting.await()
             if (readFirst) {
                 releaseRead.countDown()
@@ -454,6 +457,10 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val outcome = if (rejected) TextDisposition.Rejected else TextDisposition.Accepted
         assertEquals(outcome, state.entry(target).receipt?.disposition)
         assertEquals("From Web", state.entry(target).text)
+        assertEquals(
+            setOf(CHAT_PERSONAL),
+            draftThreadIdsFromFlags(setOf(CHAT_PERSONAL), state.listDraftFlags()),
+        )
         assertEquals(snapshot, state.draft(target)?.sync)
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
     }
@@ -486,6 +493,45 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     @Test
     fun newerVersionReadAfterAcceptanceSupersedesThePendingReset() = check { f ->
         sendDuringDraftRead(f, rejected = false, readFirst = false, refresh = true)
+    }
+
+    @Test
+    fun supersededResetDoesNotHideANewerListDraftWhileRefreshing() = check { f ->
+        f.api.drafts[path] =
+            JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(2)))
+        val model = f.openSynced()
+        val oldList = SavedDraftMarker.currentOrder()
+        val newer = syncSnapshot(5, epoch = 2)
+        val listDuringReset = CompletableDeferred<Long>()
+        f.api.chats.interceptCommandPath(path, "PUT") { request ->
+            f.api.requests += request
+            f.api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
+            listDuringReset.complete(SavedDraftMarker.currentOrder())
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"sync":$newer,"refresh":true}""")
+        }
+        val refreshing = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        f.api.beforeDraftRead = {
+            refreshing.complete(Unit)
+            check(release.await(15, TimeUnit.SECONDS))
+        }
+        val marked = setOf(CHAT_PERSONAL)
+        releaseLatches(release) {
+            model.send(target)
+            val newerList = listDuringReset.await()
+            refreshing.await()
+            val flags = model.uiState.value.listDraftFlags()
+            assertTrue(draftThreadIdsFromFlags(marked, flags, oldList).isEmpty())
+            assertEquals(marked, draftThreadIdsFromFlags(marked, flags, newerList))
+        }
+        val refreshed = model.awaitSync()
+        assertEquals("From Web", refreshed.entry(target).text)
+        assertEquals(
+            marked,
+            draftThreadIdsFromFlags(emptySet(), refreshed.listDraftFlags(), oldList),
+        )
     }
 
     @Test
@@ -838,7 +884,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
     @Test
     fun acceptedSendResetsTheOriginalThenSavesTheFollowUpAgainstTheReceipt() = check { f ->
         val initial = syncSnapshot(4)
-        val reset = syncSnapshot(5)
+        val reset = syncSnapshot(5, epoch = 2)
         f.api.drafts[path] = JsonObject(plainDraftDocument("Original") + ("sync" to initial))
         f.acceptSyncedDrafts(path) { reset }
         val model = f.openSynced()
@@ -1061,6 +1107,104 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         assertNull(restored.entry(target).pending)
         assertEquals(1, f.posts())
         assertTrue(f.api.requests.none { it.method == "PUT" || it.method == "PATCH" })
+    }
+}
+
+internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
+    private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+
+    private enum class Delivery {
+        Pending,
+        Accepted,
+        RetryDuringRefresh,
+        RetryAfterRefresh,
+    }
+
+    private suspend fun Fixture.sendDuringSupersededSave(delivery: Delivery) {
+        val original = syncSnapshot(4)
+        val newer = syncSnapshot(7, epoch = 2)
+        api.drafts[path] = JsonObject(plainDraftDocument("Saved") + ("sync" to original))
+        val saving = CompletableDeferred<Unit>()
+        val releaseSave = CountDownLatch(1)
+        api.chats.interceptCommandPath(path, "PUT") { request ->
+            api.requests += request
+            saving.complete(Unit)
+            check(releaseSave.await(15, TimeUnit.SECONDS))
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"sync":$newer,"refresh":true}""")
+        }
+        val model = openSynced()
+        val oldList = SavedDraftMarker.currentOrder()
+        val refreshing = CompletableDeferred<Unit>()
+        val releaseRead = CountDownLatch(1)
+        fun retry() {
+            val receipt = checkNotNull(model.entry().receipt)
+            assertEquals(TextDisposition.Rejected, receipt.disposition)
+            api.rejectSend = false
+            model.retryRejectedSend(CHAT_PERSONAL, receipt.eventId)
+            assertNotNull(model.entry().pending)
+        }
+        model.edit(target, "Original")
+        releaseLatches(releaseSave, releaseRead, releaseSend) {
+            saving.await()
+            // Web sent the previous draft and started another before Android's save arrived.
+            api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
+            val newerList = SavedDraftMarker.currentOrder()
+            api.beforeDraftRead = {
+                refreshing.complete(Unit)
+                check(releaseRead.await(15, TimeUnit.SECONDS))
+            }
+            if (delivery == Delivery.Pending) holdSend(model)
+            else {
+                api.rejectSend = delivery != Delivery.Accepted
+                model.send(target)
+                model.uiState.first { it.entry(target).receipt != null && target.key !in it.busy }
+            }
+            releaseSave.countDown()
+            refreshing.await()
+            if (delivery == Delivery.RetryDuringRefresh) retry()
+            val flags = model.uiState.value.listDraftFlags()
+            val marked = setOf(CHAT_PERSONAL)
+            assertTrue(draftThreadIdsFromFlags(marked, flags, oldList).isEmpty())
+            assertEquals(marked, draftThreadIdsFromFlags(marked, flags, newerList))
+            assertTrue(draftThreadIdsFromFlags(emptySet(), flags, newerList).isEmpty())
+        }
+
+        model.awaitSync(durable = true)
+        if (delivery == Delivery.RetryAfterRefresh) retry()
+        val settled =
+            model.uiState.first {
+                it.entry(target).receipt?.disposition == TextDisposition.Accepted &&
+                    it.draft(target)?.needsSave == false
+            }
+        assertEquals("From Web", settled.entry(target).text)
+        assertEquals(newer, settled.draft(target)?.sync)
+        assertEquals(
+            setOf(CHAT_PERSONAL),
+            draftThreadIdsFromFlags(emptySet(), settled.listDraftFlags()),
+        )
+        assertEquals(original, api.requests.single { it.method == "PUT" }.jsonBody()["sync"])
+    }
+
+    @Test
+    fun supersededAutosaveReleasesTheListMarkerWhileSending() = check { f ->
+        f.sendDuringSupersededSave(Delivery.Pending)
+    }
+
+    @Test
+    fun supersededAutosavePreservesTheNewWebDraftAfterAcceptance() = check { f ->
+        f.sendDuringSupersededSave(Delivery.Accepted)
+    }
+
+    @Test
+    fun retryDuringRefreshDoesNotHideTheNewWebDraft() = check { f ->
+        f.sendDuringSupersededSave(Delivery.RetryDuringRefresh)
+    }
+
+    @Test
+    fun retryAfterASupersededAutosaveLeavesTheNewerDraftAlone() = check { f ->
+        f.sendDuringSupersededSave(Delivery.RetryAfterRefresh)
     }
 
     @Test

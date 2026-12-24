@@ -35,7 +35,6 @@ import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.stubAttachmentService
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.CachedMemberPreferences
 import ai.okou.android.preferences.MemberColorTheme
 import ai.okou.android.preferences.MemberPreferences
@@ -544,8 +543,9 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         val search = tag("workspace_search_entry")
         val startupBounds = search.bounds()
         val release = updateRelease("99.0.0")
-        val action = str(UpdatesR.string.updates_download)
-        val button = desc(action)
+        val available =
+            hasContentDescription("Settings") and stateDesc(str(UiR.string.updates_needed))
+        val button = node(available)
         val previousService = app.updateService
         try {
             await { app.updates.state.value.check == UpdateCheck.Checked }
@@ -554,12 +554,10 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                     ControlledUpdates().apply { response = UpdateInfo(null, release) }
                 app.updates.check()
             }
-            waitAny(hasContentDescription(action))
+            waitAny(available)
             assertActive(button)
             assertEquals(startupBounds, search.bounds())
             awaitCachedRow()
-            // The update sits beside the filter menu rather than folding it into an overflow, and
-            // Settings stays the avatar at the opposite edge.
             val filter = desc("Filter")
             val settings = desc("Settings")
             assertActive(filter, settings)

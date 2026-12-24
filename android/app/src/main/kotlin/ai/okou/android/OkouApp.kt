@@ -91,7 +91,7 @@ internal data class OkouAppConfig(
     val workspaceName: String? = null,
     val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
-    val updateToolbarAction: UpdateToolbarContent? = null,
+    val updateAvailable: Boolean = false,
     val incomingShare: IncomingShare? = null,
     val pendingNotification: WorkspaceNotificationTap? = null,
     val pendingAppEntry: WorkspaceAppEntry? = null,
@@ -211,7 +211,7 @@ internal fun OkouApp(
         rememberWorkspaceState(
             models = workspaceModels,
             attachmentPicker = attachmentPicker,
-            updateToolbarAction = config.updateToolbarAction,
+            updateAvailable = config.updateAvailable,
             initialTarget =
                 if (
                     config.incomingShare != null ||

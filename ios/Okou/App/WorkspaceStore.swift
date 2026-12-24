@@ -33,7 +33,7 @@ final class WorkspaceStore {
     },
     didFail: { [weak self] in self?.handle($0) })
   private lazy var navigation = WorkspaceChatActions(
-    workspace: self, client: client, sync: sync, commands: commands, lifecycleTasks: lifecycleTasks,
+    workspace: self, sync: sync, commands: commands, lifecycleTasks: lifecycleTasks,
     didSelect: { [weak self] in self?.presentChat($0) },
     didFinishOpening: { [weak self] in self?.conversations.requestPrune() },
     isResident: { [weak self] in self?.conversations[$0] != nil },

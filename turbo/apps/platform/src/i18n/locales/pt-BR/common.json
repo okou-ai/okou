@@ -1890,7 +1890,7 @@
         "continue": "Continuar",
         "filesystemFullDescription": "Esta execução não conseguiu salvar mais arquivos. Tente novamente para continuar.",
         "filesystemFullTitle": "Esta execução ficou sem espaço",
-        "fiveHourReset": "O limite de 5 h redefine {{time}}",
+        "fiveHourReset": "O limite de 5 h será redefinido em {{time}}",
         "googleAccountVerificationDescription": "Abra o Antigravity com a mesma conta do Google, conclua a verificação e tente de novo.",
         "googleAccountVerificationTitle": "É preciso verificar sua conta do Google",
         "inputTooLargeDescription": "Encurte sua mensagem e envie de novo.",
@@ -1932,7 +1932,7 @@
         "usageDescription": "Você pode continuar quando o limite de uso for redefinido ou trocar de modelo agora.",
         "usageFallbackTitle": "Limite do provedor de modelos atingido",
         "usageTitle": "Limite do {{framework}} atingido",
-        "weeklyReset": "O limite semanal redefine {{time}}"
+        "weeklyReset": "O limite semanal será redefinido em {{time}}"
       },
       "runCancelled": "Execução pausada — retome."
     },
@@ -2415,13 +2415,13 @@
       "done": {
         "allDone": "Tudo pronto — {{time}}",
         "default": "Concluído",
-        "delivered": "Entregue em {{time}}",
+        "delivered": "Entregue — {{time}}",
         "doneAndDusted": "Tudo resolvido — {{time}}",
-        "finished": "Finalizado em {{time}}, ao seu dispor",
+        "finished": "Tudo pronto, à disposição — {{time}}",
         "missionComplete": "Missão cumprida, {{time}}",
-        "signedOff": "Encerrado em {{time}}",
-        "wrap": "Por hoje é só — {{time}}",
-        "wrappedUp": "Concluído em {{time}}"
+        "signedOff": "Trabalho concluído — {{time}}",
+        "wrap": "Pronto, terminamos — {{time}}",
+        "wrappedUp": "Concluído — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2456,14 +2456,14 @@
       "relatedArtifactCount_many": "{{formattedCount}} artefatos",
       "relatedArtifactCount_other": "{{formattedCount}} artefatos",
       "relatedArtifacts": "Artefatos relacionados",
-      "selectedModelAppliesAfterCurrentRun": "O modelo {{model}} selecionado entrará em vigor após esta execução",
+      "selectedModelAppliesAfterCurrentRun": "A próxima execução usará {{model}}",
       "speedChangedTo": "Velocidade alterada para {{speed}}",
       "thinking": {
         "default": "Pensando..."
       },
       "ultrafastModelName": "{{model}} · Ultrarrápido",
       "viewLogs": "Ver logs da execução",
-      "workedFor": "Trabalhou por {{duration}}",
+      "workedFor": "Duração · {{duration}}",
       "workingFor": "Trabalhando há {{duration}}"
     },
     "sharing": {
@@ -5855,8 +5855,8 @@
           "fiveHour": "5h",
           "fiveHourShort": "5h",
           "left": "{{percent}} restante",
-          "modelWeekly": "{{model}} semanal",
-          "stale": "Atenção",
+          "modelWeekly": "Limite semanal de {{model}}",
+          "stale": "É preciso reconectar",
           "week": "Semana",
           "weekShort": "S"
         },
@@ -5896,12 +5896,12 @@
         "ultrafastUsage": "Consome mais da sua cota do Codex."
       },
       "reset": {
-        "confirmDescription": "Use uma redefinição do Codex para redefinir suas janelas de uso atuais. Você tem {{remaining}}.",
+        "confirmDescription": "O uso será zerado nos períodos em andamento. Isso consome uma redefinição do Codex. {{remaining}}.",
         "progress": "Redefinindo...",
         "remaining_one": "{{value}} redefinição restante",
         "remaining_many": "{{value}} redefinições restantes",
         "remaining_other": "{{value}} redefinições restantes",
-        "remainingUnavailable": "Redefinições restantes indisponíveis",
+        "remainingUnavailable": "Não foi possível consultar quantas redefinições restam",
         "remainingUnknown": "Redefinições —",
         "remainingWithExpiry_one": "{{value}} redefinição restante · expira {{expiry}}",
         "remainingWithExpiry_many": "{{value}} redefinições restantes · expiram {{expiry}}",
@@ -5916,15 +5916,15 @@
         "resetUnneeded": "O uso do Codex não precisa ser redefinido agora"
       },
       "usage": {
-        "inDays": "em {{days}}d",
-        "inDaysHours": "em {{days}}d {{hours}}h",
-        "inHours": "em {{hours}}h",
-        "inHoursMinutes": "em {{hours}}h {{minutes}}min",
-        "inLessThanMinute": "em menos de 1min",
-        "inMinutes": "em {{minutes}}min",
-        "resetsAt": "redefine em {{date}}",
-        "resetsRaw": "redefine {{value}}",
-        "resetsRelative": "Redefine {{relative}}",
+        "inDays": "em {{days}} d",
+        "inDaysHours": "em {{days}} d {{hours}} h",
+        "inHours": "em {{hours}} h",
+        "inHoursMinutes": "em {{hours}} h {{minutes}} min",
+        "inLessThanMinute": "em menos de 1 min",
+        "inMinutes": "em {{minutes}} min",
+        "resetsAt": "Redefinição em {{date}}",
+        "resetsRaw": "Redefinição · {{value}}",
+        "resetsRelative": "Redefinição {{relative}}",
         "resetTimePassed": "o horário de redefinição já passou",
         "resetTimePassedTitle": "O horário de redefinição já passou"
       }

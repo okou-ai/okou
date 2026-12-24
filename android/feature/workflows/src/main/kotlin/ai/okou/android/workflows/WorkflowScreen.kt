@@ -59,6 +59,7 @@ import ai.okou.android.state.WorkflowScope
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.rememberWorkflowDiscardConfirmation
 import ai.okou.android.state.rememberWorkflowEditorReturnFocus
+import ai.okou.android.visibleSearchRows
 import ai.okou.android.workspaceDetailHorizontalInset
 import ai.okou.android.workspaceDetailTopPadding
 import ai.okou.android.workspaceHubListBottomPadding
@@ -563,6 +564,30 @@ internal fun workflowReturnRowPosition(
 }
 
 @Composable
+fun rememberWorkflowCatalogState(
+    state: WorkflowState,
+    scope: WorkflowScope,
+    keyword: String,
+    hasPendingInput: Boolean,
+): WorkflowState {
+    if (state.catalogFailure == WorkflowReadFailure.Unavailable) return state
+    val displayed =
+        key(keyword, scope) { retainSearchResultsWhileComposing(state, hasPendingInput) }
+    if (displayed === state) return state
+    return remember(displayed, state) {
+        val catalog =
+            state.catalog?.let { current ->
+                displayed.catalog?.visibleSearchRows(current) { it.id }
+            }
+        state.copy(
+            membership = WorkflowMembership(catalog),
+            rules = displayed.rules.takeIf { state.rules != null },
+            connections = displayed.connections.takeIf { state.connections != null },
+        )
+    }
+}
+
+@Composable
 fun WorkflowCatalogBody(
     model: WorkflowModel?,
     state: WorkflowState,
@@ -603,26 +628,10 @@ fun WorkflowCatalogBody(
             )
         }
     }
-    val displayedState =
-        if (state.catalogFailure == WorkflowReadFailure.Unavailable) state
-        else key(keyword, scope) { retainSearchResultsWhileComposing(state, hasPendingInput) }
-    val catalog =
-        remember(displayedState.catalog, state.catalog) {
-            val displayed = displayedState.catalog
-            val current = state.catalog
-            when {
-                current == null -> null
-                displayed == null || displayed === current -> displayed
-                else -> {
-                    // Preserve composition order without restoring rows removed by the current
-                    // catalog.
-                    val visibleIds = current.mapTo(mutableSetOf()) { it.id }
-                    displayed.filter { it.id in visibleIds }
-                }
-            }
-        }
-    val rules = displayedState.rules.takeIf { state.rules != null }
-    val connections = displayedState.connections.takeIf { state.connections != null }
+    val displayed = rememberWorkflowCatalogState(state, scope, keyword, hasPendingInput)
+    val catalog = displayed.catalog
+    val rules = displayed.rules
+    val connections = displayed.connections
     val rows =
         remember(catalog, scope, keyword) {
             catalog?.filter { it.matches(scope, keyword) }.orEmpty()

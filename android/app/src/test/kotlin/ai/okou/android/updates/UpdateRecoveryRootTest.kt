@@ -5,6 +5,7 @@ import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.completeOnExit
 import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.ui.test.assertHasNoClickAction
@@ -114,6 +115,70 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         assertTrue(installer.mySessions.isEmpty())
         assertTrue(app.cachedFile.isFile)
         assertTrue(app.fixture.downloadedReleases.isEmpty())
+    }
+
+    private fun offerLastKnownPackage() {
+        app.fixture.downloaded = null
+        app.fixture.heldRecovery!!.complete(Unit)
+        compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+    }
+
+    private fun assertPackageRejected() {
+        text("This package can’t update this installation of Okou.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        text("Retry check").assertIsEnabled()
+        assertFalse(app.updates.state.value.canDownload)
+    }
+
+    private fun rejectDownload() {
+        text("Download update").performClick()
+        compose.runOnIdle {
+            app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
+        }
+        assertPackageRejected()
+    }
+
+    @Test
+    fun aFailedCheckCannotHideRejectionOfTheLastKnownPackage() {
+        offerLastKnownPackage()
+        compose.runOnIdle {
+            app.fixture.failCheck = true
+            app.updates.check()
+        }
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        rejectDownload()
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun rejectedPackageRequiresACheckBeforeDownloadingItsReplacement() {
+        offerLastKnownPackage()
+        rejectDownload()
+
+        compose.runOnIdle { app.fixture.failCheck = true }
+        text("Retry check").performClick()
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        assertPackageRejected()
+        compose.runOnIdle { app.fixture.failCheck = false }
+        text("Retry check").performClick()
+        text("Couldn’t check for updates.").assertDoesNotExist()
+        assertPackageRejected()
+
+        val check = CompletableDeferred<Unit>()
+        completeOnExit(check) {
+            compose.runOnIdle {
+                app.fixture.heldCheck = check
+                app.fixture.response = UpdateInfo(null, updateRelease("99.2.0"))
+            }
+            text("Retry check").assertIsEnabled().performClick()
+            text("Checking…").assertIsDisplayed().assertHasNoClickAction()
+            check.complete(Unit)
+            compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+            text("99.2.0").performScrollTo().assertIsDisplayed()
+            text("Download update").assertIsEnabled()
+            assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
+        }
     }
 
     @Test

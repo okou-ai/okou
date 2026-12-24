@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_store">Google Play खोलें</string>
+    <string name="play_update_restart">इंस्टॉल करके फिर से शुरू करें</string>
+    <string name="play_update_waiting">Google Play का इंतज़ार है…</string>
+    <string name="play_update_manage_storage">जगह खाली करें</string>
+    <string name="play_update_storage">इस अपडेट के लिए पर्याप्त जगह नहीं है।</string>
+    <string name="play_update_install_failed">Google Play अपडेट इंस्टॉल नहीं कर सका।</string>
+    <string name="play_update_storage_unavailable">स्टोरेज सेटिंग नहीं खुल सकी।</string>
+    <string name="play_update_available">Google Play पर अपडेट उपलब्ध है</string>
+    <string name="play_update_store_required">Okou को अपडेट करने के लिए Google Play देखें।</string>
+</resources>

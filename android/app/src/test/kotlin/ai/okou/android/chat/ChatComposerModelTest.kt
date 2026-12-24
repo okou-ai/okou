@@ -5,6 +5,7 @@ package ai.okou.android.chat
 import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.TestOkouApplication
@@ -244,6 +245,12 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
     protected val identity =
         WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
+
+    protected fun forwardedChatSource() =
+        Json.parseToJsonElement(
+                """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
+            )
+            .jsonObject
 
     protected fun registerStubProvider(authority: String, provider: ContentProvider) {
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
@@ -1367,10 +1374,7 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
     @Test
     fun suggestionCombinesAPausedForwardedDraftWithSeparateLocalEdits() =
         check { service, _, create ->
-            val source =
-                Json.parseToJsonElement(
-                    """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
-                ) as JsonObject
+            val source = forwardedChatSource()
             service.drafts[existingRemote] =
                 plainDraftDocument("Web", structuredParts = listOf(textDraftPart("Web"), source))
             val model = openIdle(create)
@@ -1413,6 +1417,279 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
             assertEquals(ComposerSync.Saved, model.sync())
             assertEquals("Next", service.draftText())
             assertEquals(1, service.requests.size)
+        }
+}
+
+internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
+    private val marked = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
+
+    private fun ChatComposerModel.markers(
+        confirmed: Set<String> = marked,
+        readOrder: Long = 0,
+    ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(), readOrder)
+
+    private fun Service.holdDelivery(): CompletableDeferred<Unit> {
+        val delivery = gate()
+        val accept = write
+        write = {
+            delivery.await()
+            accept(it)
+        }
+        return delivery
+    }
+
+    @Test
+    fun editsAndQuotesHaveMarkersBeforeTheLocalJournalLoads() = check { _, _, create ->
+        val model = create(false, identity)
+        val other = ComposerTarget(CHAT_IN_PROJECT)
+        model.edit(existing, "Typed immediately")
+        model.edit(homeTarget, "New chat")
+        assertEquals(setOf(CHAT_PERSONAL), model.markers(emptySet()))
+
+        model.edit(other, "Another chat")
+        model.edit(existing, "")
+        assertEquals(setOf(CHAT_IN_PROJECT), model.markers(setOf(CHAT_PERSONAL)))
+
+        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quote only")))
+        model.edit(existing, "")
+        assertNull(model.uiState.value.journal)
+        assertEquals(marked, model.markers(emptySet()))
+
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.hasFeedback(existing))
+        assertEquals(marked, model.markers(emptySet()))
+    }
+
+    @Test
+    fun emptyFirstReadSupersedesAStaleMarkerEvenAfterARejectedSend() = check { service, _, create ->
+        // Web cleared the draft. The first unversioned read is empty before any local edit.
+        val stale = SavedDraftMarker.currentOrder()
+        val model = openModel(create)
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers(readOrder = stale))
+
+        model.edit(existing, "Quick reply")
+        assertEquals(marked, model.markers(other, stale))
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+        assertEquals(other, model.markers(readOrder = stale))
+        assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+    }
+
+    @Test
+    fun backToListNeverShowsTheSentDraftWhileDeliveryResetAndListCatchUp() =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Send this")
+            val model = openModel(create)
+            val delivery = service.holdDelivery()
+            val reset = service.gate()
+            service.draftWrite = { target, text ->
+                reset.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(marked, model.markers())
+            model.send(existing)
+            assertEquals(other, model.markers())
+            runCurrent()
+            assertEquals("Send this", service.draftText())
+            assertEquals(other, model.markers())
+
+            runStep { delivery.complete(Unit) }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(ComposerSync.Saving, model.sync())
+            val staleRead = SavedDraftMarker.currentOrder()
+            assertEquals(other, model.markers(readOrder = staleRead))
+            runStep { reset.complete(Unit) }
+            assertEquals("", service.draftText())
+            assertEquals(other, model.markers(readOrder = staleRead))
+
+            // A draft saved elsewhere after the reset can have the same flag as the old list.
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+        }
+
+    @Test
+    fun newerListUpdatesApplyOnceARemoteDraftReplacesThePendingSubmission() =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            val delivery = service.holdDelivery()
+            runStep { model.send(existing) }
+            val other = setOf(CHAT_IN_PROJECT)
+
+            // Rereading the submitted draft must still hide it, even for a fresh list.
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            // A remote clear leaves the editor unchanged, but releases the original submission.
+            service.drafts[existingRemote] = plainDraftDocument("")
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers())
+            service.drafts[existingRemote] = plainDraftDocument("From Web")
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            // The next deletion can reach the list before it reaches the editor.
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals("From Web", model.entry().text)
+            assertEquals(marked, model.markers(other))
+            service.drafts[existingRemote] = plainDraftDocument("")
+            val deletion = SavedDraftMarker.currentOrder()
+            assertNotNull(model.entry().pending)
+            assertEquals(other, model.markers(other, deletion))
+
+            delivery.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(other, model.markers(other, deletion))
+            assertTrue(service.saves.isEmpty())
+        }
+
+    @Test
+    fun forwardedDraftReplacingASubmittedMessageKeepsItsOwnMarker() =
+        checkReadOnlyReplacement(
+            plainDraftDocument(
+                "Web",
+                structuredParts = listOf(textDraftPart("Web"), forwardedChatSource()),
+            ),
+        )
+
+    @Test
+    fun computerWithChromeProfileKeepsItsMarkerWhenAnOlderSendSucceeds() =
+        checkReadOnlyReplacement(profileDraft(inQuote = false))
+
+    @Test
+    fun chromeProfileInAQuoteKeepsItsMarkerThroughRejectionAndRetry() =
+        checkReadOnlyReplacement(profileDraft(inQuote = true), retry = true)
+
+    private fun profileDraft(inQuote: Boolean): JsonObject {
+        val computer =
+            """{"type":"text","text":"@Work Mac","remoteDeviceId":"$CHAT_PERSONAL",
+                "chromeProfiles":[{"profileId":"$CHAT_EVENT","name":"Work"}]}"""
+        val part =
+            if (inQuote)
+                """{"type":"feedback","quote":"Try","eventId":"$CHAT_EVENT","note":[$computer]}"""
+            else computer
+        return Json.parseToJsonElement(
+                """{"draftUserMessage":{"version":1,"parts":[$part]},"draftAttachments":null}""",
+            )
+            .jsonObject
+    }
+
+    private fun checkReadOnlyReplacement(replacement: JsonObject, retry: Boolean = false) =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            if (retry) service.failFirstWrite({ httpError(422) })
+            val delivery = service.holdDelivery()
+            runStep { model.send(existing) }
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(other, model.markers())
+
+            service.drafts[existingRemote] = replacement
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            assertEquals("", model.entry().text)
+            assertEquals(marked, model.markers(other))
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            delivery.complete(Unit)
+            advanceUntilIdle()
+            if (retry) {
+                val rejected = checkNotNull(model.entry().receipt)
+                assertEquals(Disposition.Rejected, rejected.disposition)
+                assertEquals(marked, model.markers(other))
+                model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+                assertEquals(marked, model.markers(other))
+                advanceUntilIdle()
+            }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(marked, model.markers(other))
+            assertEquals(replacement, service.drafts[existingRemote])
+            assertTrue(service.saves.isEmpty())
+
+            // A later list deletion wins even before the editor can refresh.
+            service.drafts[existingRemote] = plainDraftDocument("")
+            assertEquals(other, model.markers(other, SavedDraftMarker.currentOrder()))
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers())
+        }
+
+    @Test
+    fun followUpHasItsOwnMarkerDuringAndAfterSend() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val model = openModel(create)
+        val delivery = service.holdDelivery()
+        runStep { model.send(existing) }
+        model.edit(existing, "New draft")
+        assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
+        delivery.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("New draft", service.draftText())
+        assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
+    }
+
+    @Test
+    fun rejectedSendKeepsTheMarkerUntilRetrySubmitsThatDraftAgain() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val beforeRead = SavedDraftMarker.currentOrder()
+        val model = openModel(create)
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        val rejected = checkNotNull(model.entry().receipt)
+        assertEquals(Disposition.Rejected, rejected.disposition)
+        assertEquals(marked, model.markers())
+        // A draft from another device can load before the chat list has its marker.
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(marked, model.markers(other, beforeRead))
+        model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+        assertEquals(other, model.markers())
+        advanceUntilIdle()
+        assertEquals("", service.draftText())
+    }
+
+    @Test
+    fun aSlowDraftReadCannotUndoANewerListUpdateAfterRejection() = check { service, _, create ->
+        val read = service.gate()
+        service.draftRead = {
+            read.await()
+            plainDraftDocument("Before remote deletion")
+        }
+        val model = openModel(create)
+        val newerList = SavedDraftMarker.currentOrder()
+        runStep { read.complete(Unit) }
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers(other, newerList))
+    }
+
+    @Test
+    fun aSaveCompletedAfterSendKeepsTheRejectedDraftUntilTheListCatchesUp() =
+        check { service, _, create ->
+            val model = openModel(create)
+            val save = service.gate()
+            val saving = service.gate()
+            service.draftWrite = { target, text ->
+                saving.complete(Unit)
+                save.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            model.edit(existing, "Keep this")
+            saving.await()
+            val staleRead = SavedDraftMarker.currentOrder()
+            service.failFirstWrite({ httpError(422) })
+            runStep { model.send(existing) }
+            assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+            runStep { save.complete(Unit) }
+            assertEquals("Keep this", service.draftText())
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(marked, model.markers(other, staleRead))
+
+            model.edit(existing, "Follow-up")
+            model.edit(existing, "")
+            assertEquals(other, model.markers())
         }
 }
 

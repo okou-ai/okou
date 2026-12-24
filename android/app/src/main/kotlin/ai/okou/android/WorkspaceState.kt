@@ -437,7 +437,7 @@ internal class WorkspaceState(
 
     var models by mutableStateOf(initialModels)
     var attachmentPicker by mutableStateOf<ChatAttachmentPicker?>(null)
-    var updateToolbarAction by mutableStateOf<UpdateToolbarContent?>(null)
+    var updateAvailable by mutableStateOf(false)
     var codeReading by mutableStateOf(initialCodeReading)
     var listWidth by mutableStateOf<Int?>(null)
     var windowWidthDp by mutableIntStateOf(0)
@@ -750,7 +750,7 @@ internal class WorkspaceState(
 internal fun rememberWorkspaceState(
     models: WorkspaceModels,
     attachmentPicker: ChatAttachmentPicker?,
-    updateToolbarAction: UpdateToolbarContent?,
+    updateAvailable: Boolean,
     initialTarget: WorkspaceTarget,
     sessionStage: SessionStage,
     hasPendingNotification: Boolean,
@@ -908,7 +908,7 @@ internal fun rememberWorkspaceState(
     // of these snapshot properties back here, preventing self-invalidation loops.
     state.models = models
     state.attachmentPicker = attachmentPicker
-    state.updateToolbarAction = updateToolbarAction
+    state.updateAvailable = updateAvailable
     state.codeReading = codeReading
     state.listWidth = listWidth
     state.windowWidthDp = window.width
@@ -1134,7 +1134,7 @@ internal data class WorkspaceFrameSnapshot(
     val dismissedComposerOptions: List<String>,
     val attachmentPicker: ChatAttachmentPicker?,
     val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?,
-    val updateToolbarAction: UpdateToolbarContent?,
+    val updateAvailable: Boolean,
     val workflowPositions: List<LazyListState>,
     val workflowReturnFocus: DirectoryReturnFocus,
     val connectorReturnFocus: DirectoryReturnFocus,
@@ -1200,7 +1200,7 @@ internal fun snapshotWorkspaceFrame(
         dismissedComposerOptions = state.dismissedComposerOptions,
         attachmentPicker = state.attachmentPicker,
         openComposerAttachment = state.openComposerAttachment,
-        updateToolbarAction = state.updateToolbarAction,
+        updateAvailable = state.updateAvailable,
         workflowPositions = state.chrome.workflowPositions,
         workflowReturnFocus = state.chrome.workflowReturnFocus,
         connectorReturnFocus = state.chrome.connectorReturnFocus,

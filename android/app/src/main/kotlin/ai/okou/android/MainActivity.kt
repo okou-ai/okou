@@ -244,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                                     notificationsRevision,
                                 )
                             },
-                            updateToolbarAction = controls.toolbar,
+                            updateAvailable = controls.updateAvailable,
                             incomingShare =
                                 pendingShare.takeUnless {
                                     updateRequired || sessionState.signingOut
