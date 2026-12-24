@@ -63,6 +63,7 @@ export interface ChatThreadForRunRow {
 }
 
 export interface ChatRunInfo {
+  readonly titleOnCompletion?: boolean;
   /** User request projected from the Run's `input.prompt` event. */
   readonly prompt: string;
   readonly status: string;

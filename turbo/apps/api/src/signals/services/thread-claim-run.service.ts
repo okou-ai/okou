@@ -12,6 +12,7 @@ import {
 } from "./workflow-automation-queue-revocation.service";
 import type { LiveGenerationTemplate } from "../../lib/generation-template-prompt";
 import { hasChatLaunchTail } from "../external/chat-launch";
+import { chatTitleMutation, provisionalChatTitle } from "./chat-title.service";
 import { estimateInput } from "./run-estimate.service";
 import { requestIO } from "../context/request-io";
 import { captureTemplateUsage$ } from "./template-usage-telemetry";
@@ -629,7 +630,7 @@ type ClaimRejectionContext = Omit<ChatQueueHeadRejection, "error">;
 
 function promptLaunchAuxiliary(
   tail: boolean,
-  titled: boolean,
+  title: boolean,
   pin: ModelFirstPin,
   runPrompt: PreparedRunPrompt,
 ): QueuedPromptLaunchContext["auxiliary"] {
@@ -640,17 +641,18 @@ function promptLaunchAuxiliary(
     auto && runPrompt.estimatePrompt.trim()
       ? estimateInput(runPrompt.estimatePrompt, runPrompt.incompleteRequests)
       : undefined;
-  if (titled && !estimate) {
+  if (!title && !estimate) {
     return { kind: "skip" };
   }
   if (tail) {
     return {
       kind: "tail",
-      input: { title: !titled, ...(estimate ? { estimate } : {}) },
+      input: { title, ...(estimate ? { estimate } : {}) },
     };
   }
   return {
     kind: "inline",
+    title,
     prompt: estimate?.prompt ?? "",
     incompleteRequests: estimate?.incompleteRequests ?? [],
   };
@@ -1142,6 +1144,12 @@ export function createThreadClaimRunObjects(
       if (!event) {
         throw new Error("Prompt assembly lost its selected input");
       }
+      // A provider failure must not make a later prompt a second title attempt.
+      const needsTitle =
+        !event.thread.titled && event.thread.predecessorRunId === null;
+      const provisionalTitle = needsTitle
+        ? provisionalChatTitle(event.userMessage)
+        : undefined;
       return {
         kind: "assembled",
         source: "prompt",
@@ -1172,13 +1180,13 @@ export function createThreadClaimRunObjects(
             threadId: args.threadId,
             auxiliary: promptLaunchAuxiliary(
               triggerSource === "web" && hasChatLaunchTail(),
-              event.thread.titled,
+              needsTitle && provisionalTitle === undefined,
               model.pin,
               runPrompt,
             ),
             userMessage: event.userMessage,
             channel,
-            titled: event.thread.titled,
+            provisionalTitle,
           },
         },
       };
@@ -1509,9 +1517,9 @@ export function createThreadClaimRunObjects(
     return {
       args,
       runPrompt: assembly.runPrompt,
-      auxiliary:
+      promptLaunch:
         assembly.launchRecord.kind === "prompt"
-          ? assembly.launchRecord.context.auxiliary
+          ? assembly.launchRecord.context
           : undefined,
       pricedBuiltInRoute: model.pricedBuiltInRoute,
       creditSteerThreshold: model.creditSteerThreshold,
@@ -1688,11 +1696,12 @@ export function createThreadClaimRunObjects(
         triggerSource: args.triggerSource,
         vars,
       };
+      const auxiliary = input.promptLaunch?.auxiliary;
+      const provisionalTitle = input.promptLaunch?.provisionalTitle;
       const launchSnapshot = {
         schemaVersion: 5 as const,
-        ...(input.auxiliary?.kind === "tail"
-          ? { chatLaunch: input.auxiliary.input }
-          : {}),
+        ...(provisionalTitle ? { titleOnCompletion: true as const } : {}),
+        ...(auxiliary?.kind === "tail" ? { chatLaunch: auxiliary.input } : {}),
         ...(input.creditSteerThreshold !== undefined
           ? { creditSteerThreshold: input.creditSteerThreshold }
           : {}),
@@ -1710,6 +1719,7 @@ export function createThreadClaimRunObjects(
         networkPolicyInputs: connector.networkPolicyInputs,
         persisted: {
           inputEvent: event,
+          provisionalTitle,
           content,
           selectedImageModel: runPrompt.selectedImageModel,
           launchSnapshot,
@@ -2766,6 +2776,7 @@ interface ThreadRunPersistenceArgs {
 
 /** Facts used to publish the picked input and its Run. */
 interface ThreadRunPersistenceContext {
+  readonly provisionalTitle?: string;
   readonly inputEvent: LoadedChatEventReplacementTarget &
     Pick<PickedThreadInputEvent, "modelSelection"> & {
       readonly userMessage: ChatEventUserMessage;
@@ -3396,6 +3407,19 @@ function pendingAtomicLaunchPlan(
       cte === context.updatedThread || cte === context.launchRun;
     return sql`${sql.identifier(cte._.alias)} AS ${materialized ? sql`MATERIALIZED` : sql.empty()} (${cte._.sql})`;
   });
+  const { provisionalTitle } = args.commit.context;
+  if (provisionalTitle) {
+    // Publish the placeholder with the winning claim, before dispatch. A fast
+    // completion must never depend on delivery of a launch-tail event.
+    const { userId, orgId, chatThreadId } = context.rowsArgs;
+    const mutation = chatTitleMutation(
+      { userId, orgId, threadId: chatThreadId },
+      provisionalTitle,
+      sql`EXISTS (SELECT 1 FROM ${context.launchRun})`,
+    );
+    planned.push(mutation.sql);
+    names.push("thread_published");
+  }
   if (args.claim.automationQueueEventId !== null) {
     const beforeBinding = pendingLaunchBarrier(names);
     const binding = pendingLaunchMorningBriefBindingSql(

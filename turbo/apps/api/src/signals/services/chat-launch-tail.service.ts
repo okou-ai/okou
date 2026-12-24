@@ -88,7 +88,7 @@ export const consumeChatLaunch$ = command(
       work.push(
         set(
           generateAndPersistChatThreadTitle$,
-          { ...owner, userMessage, titled: false },
+          { ...owner, userMessage },
           signal,
         ),
       );
