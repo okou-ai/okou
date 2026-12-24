@@ -1970,9 +1970,10 @@ describe("Native Computer Use session authentication", () => {
     await api.startComputerUseHost(owner);
   });
 
-  it("does not resolve an audited Node name across the same user's workspaces", async () => {
+  it("resolves an audited Node name only in its owning workspace while linked", async () => {
     const { owner, oauthHeaders } = standaloneOwner();
-    const connectionId = await registerShareableNode(oauthHeaders);
+    const { hostId: connectionId, headers: nodeHeaders } =
+      await registerShareableConnection(oauthHeaders);
     const app = setupApp({
       context,
       routes: [...nodeTunnelRoutes, ...auditEventsRoutes],
@@ -2000,6 +2001,28 @@ describe("Native Computer Use session authentication", () => {
     );
     await expect(history()).resolves.toMatchObject([
       { action: "connection.accessed", outcome: "denied", deviceName: null },
+    ]);
+
+    signInDesktop(owner);
+    await accept(
+      sessionHosts().revoke({
+        headers: nodeHeaders,
+        params: { hostId: connectionId },
+        body: {},
+      }),
+      [200],
+    );
+    await expect(history()).resolves.toMatchObject([
+      {
+        action: "connection.node_removed",
+        deviceName: null,
+        details: { displayName: "Shared Linux" },
+      },
+      {
+        action: "connection.node_added",
+        deviceName: null,
+        details: { displayName: "Shared Linux" },
+      },
     ]);
   });
 
