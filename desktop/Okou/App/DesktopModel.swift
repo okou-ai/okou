@@ -403,7 +403,8 @@ final class DesktopModel: ObservableObject {
         }
         return token
       },
-      reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) })
+      reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) },
+      onAccess: { [weak inventory = computers.inventory] id in inventory?.recordAccess(to: id) })
   }
   func synchronizeSession() async {
     guard sessionStarted else { return }

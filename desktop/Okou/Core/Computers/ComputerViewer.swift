@@ -23,6 +23,7 @@ extension ComputerClient {
       guard welcome.streamGrants == true else { throw ComputerFailure.unsupported }
       let grant = try await authorize(
         host: welcome.nodeId, session: welcome.sessionId, operation: operation)
+      await onAccess(computer.id)
       let features = welcome.screenFeatures ?? []
       let stream = try await ComputerMux.setup(abort: stop) {
         let channel = try await ComputerChannel.connect(path: path)
