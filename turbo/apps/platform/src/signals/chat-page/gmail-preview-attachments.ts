@@ -67,34 +67,17 @@ interface Attempt {
   >;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.files$
-export function createGmailPreviewAttachments(mailDraftId: string) {
+function createGmailPreviewContent(mailDraftId: string) {
   const params = { mailDraftId };
-  const resetLoad$ = resetSignal();
   const files$ = state<readonly MailAttachment[] | null>(null);
   const previews$ = state<readonly Preview[]>([]);
-  // Keep the consent details with the exact operation they authorize.
-  const attempt$ = state<Attempt | null>(null);
-  const operation$ = computed((get) => {
-    return get(attempt$)?.result ?? null;
+  const clear$ = command(({ get, set }) => {
+    for (const preview of get(previews$)) {
+      URL.revokeObjectURL(preview.url);
+    }
+    set(previews$, []);
+    set(files$, null);
   });
-  const mount$ = onRef(
-    command(({ get, set }, _element: HTMLDivElement, signal: AbortSignal) => {
-      signal.addEventListener(
-        "abort",
-        () => {
-          for (const preview of get(previews$)) {
-            URL.revokeObjectURL(preview.url);
-          }
-          set(previews$, []);
-          set(files$, null);
-          set(attempt$, null);
-          set(resetLoad$);
-        },
-        { once: true },
-      );
-    }),
-  );
 
   const request$ = command(
     async (
@@ -160,6 +143,41 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
     },
   );
 
+  return {
+    files$: computed((get) => {
+      return get(files$);
+    }),
+    previews$: computed((get) => {
+      return get(previews$);
+    }),
+    request$,
+    clear$,
+  };
+}
+
+export function createGmailPreviewAttachments(mailDraftId: string) {
+  const { files$, previews$, request$, clear$ } =
+    createGmailPreviewContent(mailDraftId);
+  const resetLoad$ = resetSignal();
+  // Keep the consent details with the exact operation they authorize.
+  const attempt$ = state<Attempt | null>(null);
+  const operation$ = computed((get) => {
+    return get(attempt$)?.result ?? null;
+  });
+  const mount$ = onRef(
+    command(({ set }, _element: HTMLDivElement, signal: AbortSignal) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          set(clear$);
+          set(attempt$, null);
+          set(resetLoad$);
+        },
+        { once: true },
+      );
+    }),
+  );
+
   const perform$ = command(
     async ({ set }, action: Request | Prompt, signal: AbortSignal) => {
       if (!("request" in action)) {
@@ -195,5 +213,14 @@ export function createGmailPreviewAttachments(mailDraftId: string) {
     },
   );
 
-  return { mount$, files$, previews$, attempt$, operation$, load$ };
+  return {
+    mount$,
+    files$,
+    previews$,
+    attempt$: computed((get) => {
+      return get(attempt$);
+    }),
+    operation$,
+    load$,
+  };
 }

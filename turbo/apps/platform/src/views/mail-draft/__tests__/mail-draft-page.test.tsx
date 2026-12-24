@@ -567,11 +567,11 @@ test("Gmail draft attachments load only on request and the chosen part opens loc
     ({ respond, body }) => {
       requests.push(body);
       return respond(200, {
-        attachments: ["invoice.pdf", "plan.pdf"].map((filename, index) => {
+        attachments: ["1", "2"].map((partId) => {
           return {
-            filename,
+            filename: "plan.pdf",
             contentType: "application/pdf",
-            partId: String(index + 1),
+            partId,
             size: 3,
           };
         }),
@@ -591,9 +591,18 @@ test("Gmail draft attachments load only on request and the chosen part opens loc
   const load = await findEnabledButton("Load attachments");
   expect(requests).toStrictEqual([]);
   click(load);
-  const plan = await findEnabledButton("plan.pdf");
+  const parts = await screen.findAllByText("plan.pdf");
+  expect(parts).toHaveLength(2);
   expect(requests).toStrictEqual([{ messageId: "message-budget" }]);
-  click(plan);
+  // Both parts should open independently, even in reverse order.
+  for (const [index, part] of parts.reverse().entries()) {
+    click(part);
+    await waitFor(() => {
+      expect(
+        screen.getAllByLabelText("Open pdf preview for plan.pdf"),
+      ).toHaveLength(index + 1);
+    });
+  }
   click(await pdfButton("plan.pdf"));
   await expect(
     screen.findByRole("dialog", { name: "plan.pdf preview" }),
@@ -603,6 +612,10 @@ test("Gmail draft attachments load only on request and the chosen part opens loc
     {
       messageId: "message-budget",
       file: { partId: "2", filename: "plan.pdf" },
+    },
+    {
+      messageId: "message-budget",
+      file: { partId: "1", filename: "plan.pdf" },
     },
   ]);
 });

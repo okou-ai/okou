@@ -204,6 +204,11 @@ function params() {
 test("thread-mail-009 The left chat opens its own unfiltered email manager after navigating the right chat's filtered list", async () => {
   await mount({ split: true });
   await manage("right");
+  const selected = await within(list()).findByRole("checkbox", {
+    name: "Select email: Proposal 1",
+  });
+  click(selected);
+  expect(selected).toBeChecked();
   await fill(query(), "Proposal 12");
   await press("Sent", list());
   await openMail(12);
@@ -218,6 +223,9 @@ test("thread-mail-009 The left chat opens its own unfiltered email manager after
   await expect(
     findFastControl("button", "All", list()),
   ).resolves.toHaveAttribute("aria-pressed", "true");
+  await expect(
+    within(list()).findByRole("checkbox", { name: "Select email: Proposal 1" }),
+  ).resolves.not.toBeChecked();
   expect(params().get("pnl_type")).toBe("mails");
   expect(params().get("pnl_mailFilter")).toBeNull();
   expect(params().get("pnl_mailQuery")).toBeNull();
