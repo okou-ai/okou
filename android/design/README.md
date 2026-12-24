@@ -6,8 +6,8 @@ The unified mobile product design specification and master index now live in
 
 The remaining `shared/` and `features/` chapters in this directory are indexed
 in [`mobile/design/README.md`](../../mobile/design/README.md) and remain
-authoritative for Android while migrating incrementally into `mobile/design/`
-with iOS alignment. Do not add new chapters here or duplicate a chapter that
+authoritative for Android until unified across iOS and Android in
+`mobile/design/`. Do not add new chapters here or duplicate a chapter that
 has already moved to `mobile/design/`.
 
 For Android engineering design-system rules, tokens, Lucide icon pipelines, and
