@@ -110,15 +110,34 @@ endpoint is configured. The request runtime selects a binding only for the
 matching bucket and client. Presigned URLs, conditional writes, multipart
 uploads and restricted readers still use the corresponding S3 credentials.
 
+## Web chat launch tail
+
+After a Web prompt reaches the Runner, the API publishes its Run ID on
+`okou.chat.launch.v1` via `node:diagnostics_channel`. The private
+`<api-worker-name>-chat-tail` Worker receives the trace after the invocation.
+Only the Run ID is published. The active Run holds the bounded Auto classifier
+input, including any unfinished requests, until the consumer claims it.
+The title uses the original chat event. Manual renames retain priority.
+
+Delivery is best effort. An atomic claim removes the input before either model
+call. A missing trace, a Run that has already ended or a failed consumer can
+leave the chat without an automatic title or estimate. There are no retries.
+Runner dispatch, chat acceptance and terminal processing do not depend on it.
+
+Deploy the private consumer first with the same bundle and Hyperdrive as the
+producer. It has no public URLs, schedules or tail consumers. Keep the channel
+and launch snapshot compatible with serving and rollback API versions.
+Rolling back to a producer without the binding stops delivery.
+
 ## Preview API deployment
 
-The Turbo workflow deploys a single API Worker for each same-repository PR,
+The Turbo workflow deploys an API Worker and its private chat tail for each same-repository PR,
 merge group and staging build that needs a live backend. It reuses the prepared
 Neon branch. The App, CLI, Runner, callbacks and E2E use the same HTTPS origin,
 `okou-api-preview-<ref>.vm0.workers.dev`, with `pr-<number>` or `staging` as
 the reference. The API middleware still checks the preview automation credential.
 CI publishes the preview link after `/api/build-info` reports the checkout SHA.
-Closing a PR releases that PR's Worker and Hyperdrive.
+Closing a PR releases the API Worker, its tail, then their Hyperdrive.
 
 ## Production Worker deployment
 

@@ -11,6 +11,8 @@ import {
   revokeDeletedWorkflowAutomationInputs$,
 } from "./workflow-automation-queue-revocation.service";
 import type { LiveGenerationTemplate } from "../../lib/generation-template-prompt";
+import { hasChatLaunchTail } from "../external/chat-launch";
+import { estimateInput } from "./run-estimate.service";
 import { requestIO } from "../context/request-io";
 import { captureTemplateUsage$ } from "./template-usage-telemetry";
 import { writeDb$ } from "../external/db";
@@ -625,6 +627,35 @@ function finalizeClaimRunContext(
 
 type ClaimRejectionContext = Omit<ChatQueueHeadRejection, "error">;
 
+function promptLaunchAuxiliary(
+  tail: boolean,
+  titled: boolean,
+  pin: ModelFirstPin,
+  runPrompt: PreparedRunPrompt,
+): QueuedPromptLaunchContext["auxiliary"] {
+  const auto =
+    pin.modelProviderType === "built-in" &&
+    isAutoSelectedModel(pin.selectedModel);
+  const estimate =
+    auto && runPrompt.estimatePrompt.trim()
+      ? estimateInput(runPrompt.estimatePrompt, runPrompt.incompleteRequests)
+      : undefined;
+  if (titled && !estimate) {
+    return { kind: "skip" };
+  }
+  if (tail) {
+    return {
+      kind: "tail",
+      input: { title: !titled, ...(estimate ? { estimate } : {}) },
+    };
+  }
+  return {
+    kind: "inline",
+    prompt: estimate?.prompt ?? "",
+    incompleteRequests: estimate?.incompleteRequests ?? [],
+  };
+}
+
 type ClaimLaunchRecord =
   | {
       readonly kind: "prompt";
@@ -1139,10 +1170,13 @@ export function createThreadClaimRunObjects(
             userId: head.userId,
             orgId: args.orgId,
             threadId: args.threadId,
-            prompt: runPrompt.estimatePrompt,
-            incompleteRequests: runPrompt.incompleteRequests,
+            auxiliary: promptLaunchAuxiliary(
+              triggerSource === "web" && hasChatLaunchTail(),
+              event.thread.titled,
+              model.pin,
+              runPrompt,
+            ),
             userMessage: event.userMessage,
-            triggerSource,
             channel,
             titled: event.thread.titled,
           },
@@ -1475,6 +1509,10 @@ export function createThreadClaimRunObjects(
     return {
       args,
       runPrompt: assembly.runPrompt,
+      auxiliary:
+        assembly.launchRecord.kind === "prompt"
+          ? assembly.launchRecord.context.auxiliary
+          : undefined,
       pricedBuiltInRoute: model.pricedBuiltInRoute,
       creditSteerThreshold: model.creditSteerThreshold,
     };
@@ -1652,6 +1690,9 @@ export function createThreadClaimRunObjects(
       };
       const launchSnapshot = {
         schemaVersion: 5 as const,
+        ...(input.auxiliary?.kind === "tail"
+          ? { chatLaunch: input.auxiliary.input }
+          : {}),
         ...(input.creditSteerThreshold !== undefined
           ? { creditSteerThreshold: input.creditSteerThreshold }
           : {}),

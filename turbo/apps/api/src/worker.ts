@@ -4,7 +4,9 @@ import type {
   Hyperdrive,
   ScheduledController,
   Span,
+  TraceItem,
 } from "@cloudflare/workers-types";
+import { uuid } from "zod";
 import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -24,11 +26,17 @@ import {
 } from "./lib/request-runtime";
 import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
+import { runInvocation } from "./signals/context/request-io";
+import { dispatchTailSignals } from "./signals/context/route";
+import { CHAT_LAUNCH_CHANNEL } from "./signals/external/chat-launch";
+import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service";
 import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
+  readonly CHAT_LAUNCH_PRODUCER?: string;
+  readonly CHAT_LAUNCH_CONSUMER?: string;
   readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
@@ -80,6 +88,7 @@ function workerRuntime(
   const dbDiagnostics = new PgDiagnostics();
   return {
     dbDiagnostics,
+    chatLaunchTail: Boolean(bindings.CHAT_LAUNCH_CONSUMER),
     signal,
     apns: bindings.APNS,
     gcpMtls: bindings.GCP_MTLS,
@@ -196,4 +205,59 @@ async function scheduled(
   }
 }
 
-export default { fetch: workerFetch, scheduled };
+// Only the private consumer has a producer binding. Ignore ordinary API
+// invocations without constructing a store or opening a database connection.
+async function tail(
+  traces: readonly Pick<TraceItem, "scriptName" | "diagnosticsChannelEvents">[],
+  bindings: WorkerBindings,
+): Promise<void> {
+  const runIds = new Set<string>();
+  for (const item of traces) {
+    if (
+      !bindings.CHAT_LAUNCH_PRODUCER ||
+      item.scriptName !== bindings.CHAT_LAUNCH_PRODUCER
+    ) {
+      continue;
+    }
+    for (const event of item.diagnosticsChannelEvents) {
+      if (event.channel === CHAT_LAUNCH_CHANNEL) {
+        const runId = uuid().safeParse(event.message);
+        if (runId.success) {
+          runIds.add(runId.data);
+        }
+      }
+    }
+  }
+  if (!runIds.size) {
+    return;
+  }
+  await tracing.enterSpan("api.chat_launch_tail", async (span) => {
+    span.setAttributes({
+      "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
+      "okou.chat.launch_count": runIds.size,
+    });
+    const signal = new AbortController().signal;
+    const runtime = workerRuntime(bindings, span, signal);
+    const started = performance.now();
+    const result = await settleIncludingAbort(() => {
+      return withRequestRuntime(runtime, () => {
+        return runInvocation(() => {
+          return dispatchTailSignals(consumeChatLaunch$, runIds, signal);
+        });
+      });
+    });
+    writeWorkerTelemetry(getDatasetName("web-logs"), {
+      _time: nowDate().toISOString(),
+      type: "chat_launch_tail",
+      launch_count: runIds.size,
+      api_commit_sha: env("GIT_COMMIT_SHA"),
+      duration_ms: performance.now() - started,
+      outcome: result.ok ? "completed" : "failed",
+    });
+    if (!result.ok) {
+      throw result.error;
+    }
+  });
+}
+
+export default { fetch: workerFetch, scheduled, tail };

@@ -22,9 +22,19 @@ export type AgentRunFullLaunchSnapshot =
   | AgentRunLaunchSnapshotV2
   | AgentRunLaunchSnapshotV3
   | AgentRunLaunchSnapshotV5;
+/** Claimed once from the active run. Never publish message text to diagnostics. */
+export interface ChatLaunchTail {
+  readonly title: boolean;
+  readonly estimate?: {
+    readonly prompt: string;
+    readonly incompleteRequests: readonly string[];
+  };
+}
+
 /** Native history stays only in the retained sandbox/home for this producer. */
 export interface AgentRunLaunchSnapshotV5 {
   schemaVersion: 5;
+  chatLaunch?: ChatLaunchTail;
   creditSteerThreshold?: number;
   framework: "claude-code" | "codex" | "pi" | "antigravity";
   runnerProfile: string;

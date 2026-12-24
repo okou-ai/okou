@@ -274,23 +274,31 @@ function parseRunEstimateClassification(
   return parsed.success ? parsed.data : null;
 }
 
-async function classifyPrompt(
-  key: string,
-  prompt: string,
-  history: readonly string[],
-  signal: AbortSignal,
-): Promise<RunEstimateClassification | null> {
+export function estimateInput(prompt: string, history: readonly string[]) {
   // Reserve the current request first, then fit the most recent unfinished inputs.
-  const currentRequest = prompt.slice(0, ESTIMATE_PROMPT_CHAR_CAP);
+  const currentRequest = prompt
+    .slice(0, ESTIMATE_PROMPT_CHAR_CAP)
+    .replace(/\p{Surrogate}/gu, "\uFFFD");
   let remaining = ESTIMATE_PROMPT_CHAR_CAP - currentRequest.length;
   const incompleteRequests: string[] = [];
   for (const request of [...history].reverse()) {
     if (remaining <= 0) {
       break;
     }
-    incompleteRequests.unshift(request.slice(0, remaining));
+    incompleteRequests.unshift(
+      request.slice(0, remaining).replace(/\p{Surrogate}/gu, "\uFFFD"),
+    );
     remaining -= request.length;
   }
+  return { prompt: currentRequest, incompleteRequests };
+}
+
+async function classifyPrompt(
+  key: string,
+  currentRequest: string,
+  incompleteRequests: readonly string[],
+  signal: AbortSignal,
+): Promise<RunEstimateClassification | null> {
   const hasHistory = incompleteRequests.length > 0;
   const text = await generateOpenRouterText(
     { key, model: OPENROUTER_TEXT_MODEL },

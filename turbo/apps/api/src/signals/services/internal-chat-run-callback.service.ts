@@ -99,6 +99,8 @@ import {
   type TerminalRunCallbackSnapshot,
   loadTerminalChatCallbackContext$,
 } from "./chat-run-state-read.service";
+import type { ChatLaunchTail } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
+import { publishChatLaunch } from "../external/chat-launch";
 import { estimateLaunchedRun$ } from "./run-estimate.service";
 import {
   generateAndPersistChatThreadTitle$,
@@ -558,10 +560,15 @@ export interface QueuedPromptLaunchContext {
   readonly userId: string;
   readonly orgId: string;
   readonly threadId: string;
-  readonly prompt: string;
-  readonly incompleteRequests: readonly string[];
+  readonly auxiliary:
+    | {
+        readonly kind: "inline";
+        readonly prompt: string;
+        readonly incompleteRequests: readonly string[];
+      }
+    | { readonly kind: "tail"; readonly input: ChatLaunchTail }
+    | { readonly kind: "skip" };
   readonly userMessage: ChatEventUserMessage;
-  readonly triggerSource: QueuedUserMessageTriggerSource;
   readonly channel?: QueuedAdmissionFailureChannel;
   /** The claimed thread snapshot already had a title or rename. */
   readonly titled: boolean;
@@ -576,9 +583,15 @@ export const recordQueuedPromptRunLaunch$ = command(
   ): void => {
     signal.throwIfAborted();
     const { threadId, channel } = args;
-    const launched = { ...args, runId };
-    requestIO().join(set(generateAndPersistChatThreadTitle$, launched, signal));
-    requestIO().join(set(estimateLaunchedRun$, launched, signal));
+    if (args.auxiliary.kind === "tail") {
+      publishChatLaunch(runId);
+    } else if (args.auxiliary.kind === "inline") {
+      const launched = { ...args, ...args.auxiliary, runId };
+      requestIO().join(
+        set(generateAndPersistChatThreadTitle$, launched, signal),
+      );
+      requestIO().join(set(estimateLaunchedRun$, launched, signal));
+    }
     if (channel?.kind === "Discord") {
       set(scheduleDiscordRunTyping$, {
         runId,

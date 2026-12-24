@@ -29,6 +29,8 @@ export interface StorageBindings {
 export interface RequestRuntime {
   /** Root signal for one HTTP request. */
   readonly signal: AbortSignal;
+  /** Set only when deployment attached a private chat tail consumer. */
+  readonly chatLaunchTail?: boolean;
   /** Only the private APNs transport may form device-token URLs. */
   readonly apns?: {
     readonly send: (notification: SignedApnsNotification) => Promise<Response>;

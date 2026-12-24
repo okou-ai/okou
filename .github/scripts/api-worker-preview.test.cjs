@@ -121,7 +121,7 @@ function operationEnvironment(t, values) {
   });
 }
 
-test("closed-PR cleanup releases its Worker and Hyperdrive without managing shared exports", async (t) => {
+test("closed-PR cleanup releases both Workers and Hyperdrive without managing shared exports", async (t) => {
   operationEnvironment(t, {
     JOB_REF: "pr-123",
     CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
@@ -142,6 +142,7 @@ test("closed-PR cleanup releases its Worker and Hyperdrive without managing shar
     ),
     ...[
       `${cfBase}/workers/scripts/okou-api-preview-pr-123`,
+      `${cfBase}/workers/scripts/okou-api-preview-pr-123-chat-tail`,
       `${cfBase}/hyperdrive/configs/${"b".repeat(32)}`,
     ].map((url) =>
       http.delete(url, ({ request: incoming }) => {
@@ -161,6 +162,10 @@ test("closed-PR cleanup releases its Worker and Hyperdrive without managing shar
       [
         "DELETE",
         `/client/v4/accounts/${"a".repeat(32)}/workers/scripts/okou-api-preview-pr-123`,
+      ],
+      [
+        "DELETE",
+        `/client/v4/accounts/${"a".repeat(32)}/workers/scripts/okou-api-preview-pr-123-chat-tail`,
       ],
       [
         "DELETE",
@@ -268,6 +273,24 @@ function deploymentFixture(t, environment = {}, production = false) {
   const databaseUser = "preview";
   const mutations = [];
   server.use(
+    http.get(
+      `${cfBase}/workers/scripts/${hyperdrive.name}-chat-tail/settings`,
+      () =>
+        HttpResponse.json({
+          success: true,
+          result: {
+            bindings: [{ type: "secret_text", name: "API_ENV_JSON_8" }],
+          },
+        }),
+    ),
+    http.get(
+      `${cfBase}/workers/scripts/${hyperdrive.name}-chat-tail/subdomain`,
+      () =>
+        HttpResponse.json({
+          success: true,
+          result: { enabled: false, previews_enabled: false },
+        }),
+    ),
     http.get(`${cfBase}/workers/scripts/${hyperdrive.name}/settings`, () =>
       HttpResponse.json({
         success: true,
@@ -420,6 +443,10 @@ function failUploads(t, failures) {
       calls.builds++;
     } else {
       assert.ok(args.includes("deploy"));
+      const config = JSON.parse(
+        fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
+      );
+      if (config.name.endsWith("-chat-tail")) return { status: 0 };
       if (++calls.uploads <= failures)
         return { status: 1, stderr: "secret-value" };
     }
@@ -470,7 +497,7 @@ test("a Worker cannot publish with a different PR's API callback origin", async 
 // Capture the actual Wrangler files before the deploy script removes them.
 async function captureDeployment(t, mode) {
   const commands = [];
-  let validated, configPath, secretsPath, upload;
+  let validated, configPath, secretsPath, upload, consumer;
   t.mock.method(childProcess, "spawnSync", (_command, args) => {
     if (args.includes("env:validate")) {
       validated = validateEnvironment(args);
@@ -497,7 +524,15 @@ async function captureDeployment(t, mode) {
         ).join(""),
       );
       assert.deepEqual(JSON.parse(API_VALIDATED_ENV), { DB_POOL_MAX: 10 });
+      if (config.name.endsWith("-chat-tail")) {
+        assert.equal(secrets.API_ENV_JSON_8, "{}");
+        assert.equal(secrets.API_ENV_JSON_9, undefined);
+        consumer = { config, runtime, configPath, secretsPath };
+        commands.push("tail");
+        return { status: 0 };
+      }
       assert.equal(secrets.API_ENV_JSON_9, "{}");
+      assert.equal(secrets.API_ENV_JSON_8, undefined);
       upload = { args, config, runtime };
       commands.push("upload");
     }
@@ -507,9 +542,27 @@ async function captureDeployment(t, mode) {
   assert.deepEqual(
     commands,
     mode === "deploy-production"
-      ? ["validate", "apns", "upload"]
-      : ["validate", "build", "upload"],
+      ? ["validate", "apns", "tail", "upload"]
+      : ["validate", "build", "tail", "upload"],
   );
+  const tail = consumer.config;
+  assert.deepEqual(upload.config.tail_consumers, [{ service: tail.name }]);
+  assert.equal(tail.name, `${upload.config.name}-chat-tail`);
+  assert.equal(tail.vars.CHAT_LAUNCH_PRODUCER, upload.config.name);
+  assert.equal(upload.config.vars.CHAT_LAUNCH_CONSUMER, tail.name);
+  assert.deepEqual(tail.hyperdrive, upload.config.hyperdrive);
+  assert.deepEqual(tail.r2_buckets, upload.config.r2_buckets);
+  assert.deepEqual(consumer.runtime, upload.runtime);
+  assert.equal(tail.workers_dev, false);
+  assert.equal(tail.preview_urls, false);
+  assert.equal(tail.observability.logs.invocation_logs, false);
+  assert.deepEqual(tail.triggers.crons, []);
+  assert.deepEqual(tail.routes, []);
+  assert.equal(tail.services, undefined);
+  assert.equal(tail.tail_consumers, undefined);
+  assert.equal(tail.mtls_certificates, undefined);
+  assert.equal(fs.existsSync(consumer.configPath), false);
+  assert.equal(fs.existsSync(consumer.secretsPath), false);
   assert.equal(upload.config.workflows, undefined);
   assert.equal(fs.existsSync(configPath), false);
   assert.equal(fs.existsSync(path.dirname(secretsPath)), false);
@@ -740,6 +793,24 @@ test("production retries the prebuilt Worker upload without changing Hyperdrive"
       .readFileSync(outputFile, "utf8")
       .includes(`source-sha=${releaseRuntime.GIT_COMMIT_SHA}`),
   );
+});
+
+test("a public chat tail blocks deployment before the API can forward traces", async (t) => {
+  const { hyperdrive, outputFile } = deploymentFixture(t);
+  server.use(
+    http.get(
+      `${cfBase}/workers/scripts/${hyperdrive.name}-chat-tail/subdomain`,
+      () =>
+        HttpResponse.json({
+          success: true,
+          result: { enabled: false, previews_enabled: true },
+        }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(main("deploy"), /workers.dev/);
+  assert.equal(calls.uploads, 0);
+  assert.equal(fs.existsSync(outputFile), false);
 });
 
 test("production fails verification if the workers.dev origin is still enabled", async (t) => {
@@ -1119,7 +1190,19 @@ test("scheduled cleanup rechecks bindings and closure and collects orphaned Hype
           })
         : new HttpResponse(null, { status: 404 });
     }),
-    ...[worker, `${cfBase}/hyperdrive/configs/${id}`].map((url) =>
+    http.get(`${worker}-chat-tail/settings`, () =>
+      binding
+        ? HttpResponse.json({
+            success: true,
+            result: { bindings: [{ type: "hyperdrive", id }] },
+          })
+        : new HttpResponse(null, { status: 404 }),
+    ),
+    ...[
+      worker,
+      `${worker}-chat-tail`,
+      `${cfBase}/hyperdrive/configs/${id}`,
+    ].map((url) =>
       http.delete(url, () => {
         deleted.push(url);
         return HttpResponse.json({ success: true, result: null });
@@ -1137,7 +1220,11 @@ test("scheduled cleanup rechecks bindings and closure and collects orphaned Hype
   reopen = false;
   closed = true;
   await main("cleanup");
-  assert.deepEqual(deleted, [worker, `${cfBase}/hyperdrive/configs/${id}`]);
+  assert.deepEqual(deleted, [
+    worker,
+    `${worker}-chat-tail`,
+    `${cfBase}/hyperdrive/configs/${id}`,
+  ]);
   deleted.length = 0;
   binding = null;
   await main("cleanup");

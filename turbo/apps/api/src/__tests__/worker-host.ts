@@ -96,10 +96,16 @@ export function workerHost(options?: {
     ...(options?.gcpMtls ? { GCP_MTLS: options.gcpMtls } : {}),
   };
   return {
+    tail(traces: Parameters<typeof worker.tail>[0]) {
+      return worker.tail(traces, {
+        ...bindings,
+        CHAT_LAUNCH_PRODUCER: "api-test",
+      });
+    },
     async request(path: string, init: RequestInit): Promise<Response> {
       return await worker.fetch(
         new Request(`http://api.test${path}`, init),
-        bindings,
+        { ...bindings, CHAT_LAUNCH_CONSUMER: "api-test-chat-tail" },
         executionContext,
       );
     },
