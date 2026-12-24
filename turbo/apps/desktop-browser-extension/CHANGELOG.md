@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.4](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.3...desktop-browser-extension-v0.3.4) (2026-12-24)
+
+
+### Bug Fixes
+
+* **browser:** allow clicks past autofocus in new background chrome tabs ([#59404](https://github.com/okou-ai/okou/issues/59404)) ([8b5a6c6](https://github.com/okou-ai/okou/commit/8b5a6c696f59976f42004aa894bebcaa0e44746f))
+* **browser:** finish chrome text edits before clicking or switching fields ([#59377](https://github.com/okou-ai/okou/issues/59377)) ([711b2cc](https://github.com/okou-ai/okou/commit/711b2ccf9a1e59bed99916afe1874d2c5d4ff54c))
+* **browser:** guard native enter on new background chrome tabs ([#59340](https://github.com/okou-ai/okou/issues/59340)) ([e2c939a](https://github.com/okou-ai/okou/commit/e2c939a949cd9d7b04716346b8e393ce621e6880))
+* **browser:** keep chrome tab groups in their source window and protect pinned tabs ([#59418](https://github.com/okou-ai/okou/issues/59418)) ([d8bbb5a](https://github.com/okou-ai/okou/commit/d8bbb5a65e5b38a5f5841d889626a8083e45b37c))
+* **browser:** read and verify aria switches and checkboxes in chrome ([#59433](https://github.com/okou-ai/okou/issues/59433)) ([2f32c8d](https://github.com/okou-ai/okou/commit/2f32c8d3096e2e9865bc9c4d48593b0326ad7f5b))
+* **browser:** stop guessing form submissions on chrome enter ([#59339](https://github.com/okou-ai/okou/issues/59339)) ([a2b2d36](https://github.com/okou-ai/okou/commit/a2b2d36dfe2f701a138b72a5bcd15e635a772d23))
+
 ## [0.3.3](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.2...desktop-browser-extension-v0.3.3) (2026-12-24)
 
 

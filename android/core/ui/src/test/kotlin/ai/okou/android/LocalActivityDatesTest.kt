@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -127,10 +128,7 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             compose.setContent { Text(rememberShortDateTime(instant)) }
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
 
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
+            switchToPacific(context)
             waitForSubstrings("10:30")
 
             compose.runOnIdle {
@@ -146,35 +144,33 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             val secondInstant = millis("2026-02-02T19:45:00Z")
             val overrideRevision = mutableIntStateOf(0)
             val useOverride = mutableStateOf(false)
+            @Composable
+            fun Timestamps() {
+                ProvideSystemTimeFormatRevision {
+                    Column {
+                        Text(rememberShortDateTime(firstInstant))
+                        Text(rememberShortDateTime(secondInstant))
+                    }
+                }
+            }
             compose.setContent {
                 if (useOverride.value) {
                     CompositionLocalProvider(
                         LocalSystemTimeFormatRevision provides overrideRevision,
                     ) {
-                        ProvideSystemTimeFormatRevision {
-                            Column {
-                                Text(rememberShortDateTime(firstInstant))
-                                Text(rememberShortDateTime(secondInstant))
-                            }
-                        }
+                        Timestamps()
                     }
-                } else {
-                    ProvideSystemTimeFormatRevision {
-                        Column {
-                            Text(rememberShortDateTime(firstInstant))
-                            Text(rememberShortDateTime(secondInstant))
-                        }
-                    }
+                } else Timestamps()
+            }
+            fun assertUtcTimes() {
+                for (time in listOf("18:30", "19:45")) {
+                    compose.onNodeWithText(time, substring = true).assertIsDisplayed()
                 }
             }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+            assertUtcTimes()
 
             // Without an outer override, the root provider refreshes all descendants.
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
+            switchToPacific(context)
             waitForSubstrings("10:30", "11:45")
 
             // With an outer override, nested providers and readers avoid registering receivers
@@ -183,32 +179,23 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
                 useOverride.value = true
             }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+            assertUtcTimes()
+            switchToPacific(context)
+            assertUtcTimes()
             compose.runOnIdle {
                 Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
                 overrideRevision.intValue++
             }
             compose.waitUntil(3_000) {
                 runCatching {
-                        compose
-                            .onNode(
-                                hasText("10:30", substring = true) and
-                                    hasText("AM", substring = true),
-                            )
-                            .assertExists()
-                        compose
-                            .onNode(
-                                hasText("11:45", substring = true) and
-                                    hasText("AM", substring = true),
-                            )
-                            .assertExists()
+                        for (time in listOf("10:30", "11:45")) {
+                            compose
+                                .onNode(
+                                    hasText(time, substring = true) and
+                                        hasText("AM", substring = true),
+                                )
+                                .assertExists()
+                        }
                         true
                     }
                     .getOrDefault(false)
@@ -261,6 +248,11 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 if (previousZone != null) TimeZone.setDefault(previousZone)
             }
         }
+    }
+
+    private fun switchToPacific(context: Context) = compose.runOnIdle {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+        context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
     }
 
     private fun waitForSubstrings(vararg needles: String) =

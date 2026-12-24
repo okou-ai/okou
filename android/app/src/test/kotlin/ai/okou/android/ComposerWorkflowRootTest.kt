@@ -6,7 +6,6 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.plainDraftDocument
 import android.view.KeyEvent
 import android.view.View
-import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -30,7 +29,6 @@ import org.robolectric.shadows.ShadowDialog
 
 private const val POPUP_TAG = "composer-workflow-popup"
 private const val SEARCH_TAG = "composer-workflow-search"
-private const val OPTIONS_BTN = "chat-options-button"
 
 @Config(
     sdk = [35],
@@ -55,8 +53,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     }
 
     private fun inDialog(matcher: SemanticsMatcher) = matcher and hasAnyAncestor(isDialog())
-
-    private fun latestDialog() = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
     private fun startWorkflows(
         releaseContext: Boolean = true,
@@ -221,10 +217,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 input.performTextInput("r")
                 input.performTextReplacement("/")
                 await("Recently used")
-                input.performKeyInput {
-                    pressKey(Key.DirectionDown)
-                    pressKey(Key.Enter)
-                }
+                input.selectNextSuggestion()
                 input.assertTextContains("/review-changes ").assertIsFocused()
                 input.performTextInput("Keep this text")
                 input.performTextInput(" /daily")
@@ -372,10 +365,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val input = openMentionComposer(title)
             input.performClick().performTextInput("@pers")
             waitDesc("$title, chat", 8_000)
-            input.performKeyInput {
-                pressKey(Key.DirectionDown)
-                pressKey(Key.Enter)
-            }
+            input.selectNextSuggestion()
             input.assertIsFocused().assertRawDraft("@$title ")
             val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
             fun pressAndCheckCaret(key: Key, offset: Int) {
@@ -423,11 +413,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         waitExists(mentionSearch, 8_000)
         node(mentionPopup).assertDoesNotExist()
         node(mentionSearch).assertIsDisplayed().assertTextContains("rese")
-        compose.runOnIdle {
-            (ShadowDialog.getLatestDialog() as ComponentDialog)
-                .onBackPressedDispatcher
-                .onBackPressed()
-        }
+        pressDialogBack()
         node(mentionSearch).assertDoesNotExist()
         input.assertIsFocused().assertTextContains(draft)
         assertEquals(caret, input.selectionRange())
@@ -594,10 +580,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             assertEquals(1, app.fixture.created.size)
             assertEquals(1, app.fixture.inputs.size)
         }
-    }
-
-    private fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
-        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
     }
 
     private fun verifyVisibleMention(dark: Boolean) {

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -54,43 +55,27 @@ class CheckModuleLayersTest(unittest.TestCase):
         for snippet in snippets:
             self.assertTrue(any(snippet in e for e in errors), (snippet, errors))
 
-    def test_repo_passes_audit(self) -> None:
-        android_root = Path(__file__).resolve().parent.parent
-        errors, module_count, edge_count = MODULE.audit(android_root)
-        self.assertEqual([], errors)
-        self.assertGreaterEqual(module_count, 7)
-        self.assertGreaterEqual(edge_count, 8)
+    def single_error(self, modules: dict[str, str]) -> str:
+        errors, _, _ = self.audit_project(modules)
+        self.assertEqual(1, len(errors), errors)
+        return errors[0]
 
     def test_valid_multi_layer_topology_including_upcoming_modules(self) -> None:
-        errors, module_count, edge_count = self.audit_project(
-            {
-                ":app": dependencies(
-                    ":core:api",
-                    ":core:ui",
-                    ":core:push",
-                    ":core:media",
-                    ":feature:connectors",
-                    ":feature:settings",
-                    ":feature:workflows",
-                    ":feature:artifacts",
-                ),
-                ":checks": "plugins { alias(libs.plugins.kotlin.jvm) }\n",
-                ":core:api": "",
-                ":core:ui": 'dependencies { api(project(":core:api")) }\n',
-                ":core:push": 'dependencies { implementation(project(":core:api")) }\n',
-                ":core:media": 'dependencies { implementation(project(":core:ui")) }\n',
-                ":feature:connectors": (
-                    'dependencies { implementation(project(":core:api")); implementation(project(":core:ui")) }\n'
-                ),
-                ":feature:settings": (
-                    'dependencies { implementation(project(":core:push")); implementation(project(":core:ui")) }\n'
-                ),
-                ":feature:workflows": 'dependencies { implementation(project(":core:ui")) }\n',
-                ":feature:artifacts": (
-                    'dependencies { implementation(project(":core:media")); implementation(project(":core:ui")) }\n'
-                ),
-            },
-        )
+        libraries = {
+            ":core:api": "",
+            ":core:ui": dependencies(api=(":core:api",)),
+            ":core:push": dependencies(":core:api"),
+            ":core:media": dependencies(":core:ui"),
+            ":feature:connectors": dependencies(":core:api", ":core:ui"),
+            ":feature:settings": dependencies(":core:push", ":core:ui"),
+            ":feature:workflows": dependencies(":core:ui"),
+            ":feature:artifacts": dependencies(":core:media", ":core:ui"),
+        }
+        errors, module_count, edge_count = self.audit_project({
+            ":app": dependencies(*libraries),
+            ":checks": "plugins { alias(libs.plugins.kotlin.jvm) }\n",
+            **libraries,
+        })
         self.assertEqual([], errors)
         self.assertEqual(10, module_count)
         self.assertEqual(18, edge_count)
@@ -110,18 +95,8 @@ class CheckModuleLayersTest(unittest.TestCase):
         ]
         for source, target, src_layer, dst_layer in cases:
             with self.subTest(source=source, target=target):
-                modules = {
-                    ":app": "",
-                    ":checks": "",
-                    ":core:api": "",
-                    ":core:ui": "",
-                    ":feature:settings": "",
-                    ":feature:workflows": "",
-                }
-                modules[source] = dependencies(target)
-                errors, _, _ = self.audit_project(modules)
-                self.assertEqual(1, len(errors), errors)
-                self.assertIn(f"{source} ({src_layer}) must not depend on {target} ({dst_layer})", errors[0])
+                error = self.single_error({source: dependencies(target), target: ""})
+                self.assertIn(f"{source} ({src_layer}) must not depend on {target} ({dst_layer})", error)
 
     def test_enforces_core_api_sublayer_boundaries(self) -> None:
         errors, module_count, edge_count = self.audit_project(
@@ -141,14 +116,6 @@ class CheckModuleLayersTest(unittest.TestCase):
         self.assertEqual(9, module_count)
         self.assertEqual(11, edge_count)
 
-        base = {
-            ":core:api-common": "",
-            ":core:api-artifacts": "",
-            ":core:api-connectors": "",
-            ":core:network": "",
-            ":core:api": "",
-            ":feature:artifacts": "",
-        }
         for source, targets, expected in (
             (
                 ":core:api-common",
@@ -168,9 +135,8 @@ class CheckModuleLayersTest(unittest.TestCase):
         ):
             for target in targets:
                 with self.subTest(source=source, target=target):
-                    errors, _, _ = self.audit_project({**base, source: dependencies(target)})
-                    self.assertEqual(1, len(errors), errors)
-                    self.assertIn(expected, errors[0])
+                    error = self.single_error({source: dependencies(target), target: ""})
+                    self.assertIn(expected, error)
 
         transitive_cases = [
             (
@@ -214,41 +180,37 @@ class CheckModuleLayersTest(unittest.TestCase):
         ]
         for label, modules, expected_chain, expected_hops in transitive_cases:
             with self.subTest(transitive=label):
-                errors, _, _ = self.audit_project(modules)
-                self.assertEqual(1, len(errors), errors)
-                self.assertIn(expected_chain, errors[0])
+                error = self.single_error(modules)
+                self.assertIn(expected_chain, error)
                 for hop in expected_hops:
-                    self.assertIn(hop, errors[0])
+                    self.assertIn(hop, error)
 
     def test_detects_direct_transitive_and_cross_configuration_cycles(self) -> None:
-        errors, _, _ = self.audit_project(
+        error = self.single_error(
             {
                 ":core:markdown": 'dependencies {\n    testImplementation(project(":core:ui"))\n}\n',
                 ":core:ui": dependencies(":core:markdown"),
             },
         )
-        self.assertEqual(1, len(errors), errors)
-        self.assertIn("dependency cycle: :core:markdown -> :core:ui -> :core:markdown", errors[0])
-        self.assertIn("core/markdown/build.gradle.kts:2", errors[0])
-        self.assertIn("core/ui/build.gradle.kts:2", errors[0])
+        self.assertIn("dependency cycle: :core:markdown -> :core:ui -> :core:markdown", error)
+        self.assertIn("core/markdown/build.gradle.kts:2", error)
+        self.assertIn("core/ui/build.gradle.kts:2", error)
 
-        errors, _, _ = self.audit_project(
+        error = self.single_error(
             {
                 ":core:a": 'dependencies { implementation(project(":core:b")) }\n',
                 ":core:b": 'dependencies { implementation(project(":core:c")) }\n',
                 ":core:c": 'dependencies { androidTestImplementation(project(":core:a")) }\n',
             },
         )
-        self.assertEqual(1, len(errors), errors)
-        self.assertIn("dependency cycle: :core:a -> :core:b -> :core:c -> :core:a", errors[0])
+        self.assertIn("dependency cycle: :core:a -> :core:b -> :core:c -> :core:a", error)
 
-        errors, _, _ = self.audit_project(
+        error = self.single_error(
             {
                 ":core:a": 'dependencies { implementation(project(":core:a")) }\n',
             },
         )
-        self.assertEqual(1, len(errors), errors)
-        self.assertIn(":core:a must not depend on itself", errors[0])
+        self.assertIn(":core:a must not depend on itself", error)
 
     def test_parses_kotlin_dsl_forms_and_ignores_comments_and_strings(self) -> None:
         errors, module_count, edge_count = self.audit_project(
@@ -466,31 +428,20 @@ class CheckModuleLayersTest(unittest.TestCase):
         )
 
     def test_cli_exit_codes_and_output(self) -> None:
-        android_root = Path(__file__).resolve().parent.parent
-        ok = subprocess.run(
-            [sys.executable, str(SCRIPT_PATH), str(android_root)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        def run(root):
+            return subprocess.run([sys.executable, SCRIPT_PATH, root], capture_output=True, text=True)
+
+        ok = run(SCRIPT_PATH.parent.parent)
         self.assertEqual(0, ok.returncode, ok.stderr)
-        self.assertIn("Android Gradle module layering audited", ok.stdout)
+        counts = re.search(r"Android Gradle module layering audited \((\d+) modules, (\d+) project dependencies\)", ok.stdout)
+        self.assertIsNotNone(counts, ok.stdout)
+        self.assertGreaterEqual(int(counts[1]), 7)
+        self.assertGreaterEqual(int(counts[2]), 8)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self.write_project(
-                root,
-                {
-                    ":core:ui": 'dependencies { implementation(project(":feature:settings")) }\n',
-                    ":feature:settings": "",
-                },
-            )
-            bad = subprocess.run(
-                [sys.executable, str(SCRIPT_PATH), str(root)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            self.write_project(root, {":core:ui": dependencies(":feature:settings"), ":feature:settings": ""})
+            bad = run(root)
             self.assertEqual(1, bad.returncode)
             self.assertIn(":core:ui (core) must not depend on :feature:settings (feature)", bad.stderr)
 

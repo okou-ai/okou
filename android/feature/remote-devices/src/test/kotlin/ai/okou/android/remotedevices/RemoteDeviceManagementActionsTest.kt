@@ -14,11 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -69,7 +65,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     fun renameDeviceRejectsSharedDevicesAndReturnsInlineFailureWithoutPaneFeedback() =
         runHarness { h ->
             val mine = ownedDevice(id = "dev-mine")
-            val shared = sharedDevice(id = "dev-shared")
+            val shared = sharedDevice()
             h.service.renameHandler = { _, _ -> throw httpError(500, message = "boom") }
             openWith(h, mine, shared)
 

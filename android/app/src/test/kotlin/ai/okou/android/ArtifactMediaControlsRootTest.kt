@@ -12,40 +12,18 @@ import ai.okou.android.artifacts.MediaVideoSource
 import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.core.media.R as MediaR
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -59,10 +37,7 @@ import kotlin.math.abs
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -166,8 +141,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer(players)
 
-        tag("artifact_media_speed").performClick()
-        text("0.75x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("0.75x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
 
         compose.runOnIdle {
@@ -363,8 +337,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Play video, set 1.25x and muted, then swipe to audio page.
         val firstVideoPlayer = playAndAwaitPlayer(players)
-        tag("artifact_media_speed").performClick()
-        text("1.25x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("1.25x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle { firstVideoPlayer.seekTo(4_000L) }
 
@@ -405,8 +378,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer(players)
 
-        tag("artifact_media_speed").performClick()
-        text("1.5x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("1.5x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle {
             player.seekTo(3_000L)

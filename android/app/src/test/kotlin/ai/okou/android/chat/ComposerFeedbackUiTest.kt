@@ -62,7 +62,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
@@ -529,7 +528,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val actions =
             UserMessageActions(
                 ConversationActionContext(CHAT_PERSONAL),
-                ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                testLinkActions { link, _ -> opened += link },
                 artifacts = null,
             ) {
                 true
@@ -578,10 +577,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 val layout = editor.textLayoutResult()
                 assertEquals(16.sp, layout.layoutInput.style.fontSize)
                 assertEquals(24.sp, layout.layoutInput.style.lineHeight)
-                assertEquals(
-                    raw,
-                    editor.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-                )
+                editor.assertRawDraft(raw)
                 editor.assertTextContains(type, substring = true)
             }
             resetClipboard()

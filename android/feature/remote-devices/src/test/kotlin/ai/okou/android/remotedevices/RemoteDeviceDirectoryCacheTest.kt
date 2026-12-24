@@ -278,7 +278,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
                         RemoteDeviceServicePolicy(FS, ALLOW, futureEarly),
                         RemoteDeviceServicePolicy(FORWARD, DENY),
                     ),
-                resourcePolicy = RemoteDeviceResourcePolicy(ALLOW, null),
+                resourcePolicy = RemoteDeviceResourcePolicy(ALLOW),
             )
         assertEquals(
             RemoteDeviceControlPolicy.Allow(Instant.parse(futureEarly)),
@@ -330,7 +330,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         )
         assertFalse(device.effectiveUnifiedAccess)
 
-        val defaultDurations = ownedDevice(accessDurations = null, unifiedAccess = true)
+        val defaultDurations = ownedDevice(unifiedAccess = true)
         assertEquals(RemoteDeviceDuration.defaultChoices, defaultDurations.availableDurations)
         assertTrue(defaultDurations.effectiveUnifiedAccess)
     }

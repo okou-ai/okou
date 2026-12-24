@@ -25,13 +25,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
@@ -682,10 +676,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             var authorized = true
             val omittedService =
                 api.service.onPack {
-                    UsagePackCreditsResponse(
-                        personal = UsagePackCredits(860, 800, 60),
-                        memberCredits = null,
-                    )
+                    UsagePackCreditsResponse(personal = UsagePackCredits(860, 800, 60))
                 }
             val omittedModel = settings(api, service = omittedService, admin = true)
             omittedModel.visible(Dest.MemberCreditBalances)
@@ -767,8 +758,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             m.creditBalance.dismissRefreshFailure(firstFailure)
             assertNull(m.credit.refreshFailure)
             invalidations.emit(billingChange)
-            val repeated = m.awaitRefreshFailure()
-            assertNotSame(firstFailure, repeated)
+            assertNotSame(firstFailure, m.awaitRefreshFailure())
 
             // Subsequent realtime billing recovery clears the stale failure notice.
             fixture.usagePackStatus = 200
@@ -783,8 +773,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             fixture.usagePackStatus = 400
             fixture.billingStatus = 400
             invalidations.emit(billingChange)
-            val secondFailure = m.awaitRefreshFailure()
-            assertNotSame(firstFailure, secondFailure)
+            assertNotSame(firstFailure, m.awaitRefreshFailure())
         }
 
     @Test
@@ -821,8 +810,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 assertSame(notice, partial.refreshFailure)
 
                 releaseBilling.complete(Unit)
-                val recovered = m.awaitCredit { !it.workspaceCredits.unavailable }
-                assertNull(recovered.refreshFailure)
+                assertNull(m.awaitCredit { !it.workspaceCredits.unavailable }.refreshFailure)
             }
         }
 
@@ -839,8 +827,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             // balance is clean, the cached-balance Snackbar must clear instead of persisting.
             fixture.usagePackStatus = 403
             invalidations.emit(billingChange)
-            val packDenied = m.awaitCredit { it.usagePack.initialFailure }
-            assertNull(packDenied.refreshFailure)
+            assertNull(m.awaitCredit { it.usagePack.initialFailure }.refreshFailure)
 
             // Restore both, fail cached workspace balance, then clear it via 403 -> clears
             // Snackbar too.
@@ -855,8 +842,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertSame(workspaceNotice, m.credit.refreshFailure)
             fixture.billingStatus = 403
             invalidations.emit(billingChange)
-            val workspaceDenied = m.awaitCredit { it.workspaceCredits.initialFailure }
-            assertNull(workspaceDenied.refreshFailure)
+            assertNull(m.awaitCredit { it.workspaceCredits.initialFailure }.refreshFailure)
         }
 
     @Test
@@ -877,7 +863,6 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
             fixture.usagePackStatus = 400
             invalidations.emit(billingChange)
-            val personalNotice = m.awaitRefreshFailure()
-            assertNotSame(workspaceNotice, personalNotice)
+            assertNotSame(workspaceNotice, m.awaitRefreshFailure())
         }
 }

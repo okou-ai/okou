@@ -422,8 +422,7 @@ class CustomConnectorConversationModelTest {
             awaitFollowup(id, FollowupState.Failed)
             api.defaultConnectionId = null
             model.retryFollowup(id)
-            val confirmed = awaitFollowup(id, FollowupState.Sent)
-            assertEquals(connectionId, confirmed.customAccount?.id)
+            assertEquals(connectionId, awaitFollowup(id, FollowupState.Sent).customAccount?.id)
             assertEquals(listOf(id, id), attempts)
             assertEquals(1, api.valuesWriteBodies.size)
             assertNull(model.authorizing.value)

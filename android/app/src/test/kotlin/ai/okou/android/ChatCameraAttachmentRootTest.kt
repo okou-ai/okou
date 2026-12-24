@@ -32,22 +32,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -310,8 +295,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     }
 
     private fun launchCameraFromOptions() {
-        tag("chat-options-button").performClick()
-        tag("chat-options-camera").performClick()
+        clickThrough(tag("chat-options-button"), tag("chat-options-camera"))
     }
 
     private fun verifyUnattachedCameraOutcome(
@@ -436,8 +420,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
             dismissConnectorSheet()
             // Reply Fork exposes Take photo and renders unavailable Snackbar inside its sheet.
-            node(forkButton).performClick()
-            text("Fork from here").performClick()
+            clickThrough(node(forkButton), text("Fork from here"))
             val dialogOptions = hasTestTag("chat-options-button") and hasAnyAncestor(isDialog())
             awaitMainMatch(dialogOptions).performClick()
             tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()

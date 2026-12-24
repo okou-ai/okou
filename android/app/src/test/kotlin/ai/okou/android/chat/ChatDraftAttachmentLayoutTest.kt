@@ -494,8 +494,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             desc("Send").assertIsDisplayed()
             summary.performClick()
             waitExists(hasText("Done"))
-            val clips = tag("voice-drafts").assertIsDisplayed()
-            clips.performScrollToIndex(3)
+            tag("voice-drafts").assertIsDisplayed().performScrollToIndex(3)
             compose
                 .onAllNodesWithContentDescription("Remove voice draft")
                 .onLast()

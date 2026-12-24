@@ -13,14 +13,7 @@ import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.jsonResponse
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import okhttp3.HttpUrl

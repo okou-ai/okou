@@ -7,13 +7,7 @@ import ai.okou.android.testHistoryEvent
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test
@@ -460,11 +454,9 @@ class McpElicitationCodecTest {
             )
         assertTrue(ordinary.payload.isChatQuestion)
 
-        val fieldless = elicitationFixtureRequest()
-        assertFalse(fieldless.payload.isChatQuestion)
+        assertFalse(elicitationFixtureRequest().payload.isChatQuestion)
 
-        val member = memberConfirmationFixtureRequest()
-        assertFalse(member.payload.isChatQuestion)
+        assertFalse(memberConfirmationFixtureRequest().payload.isChatQuestion)
 
         val gmailApproval =
             requestFromPayload(
@@ -631,11 +623,9 @@ class McpElicitationCodecTest {
                 keyword = keyword,
             )
 
-        val keywordHits = find("Staging")
-        assertEquals(ElicitationTestId, keywordHits.single().id)
+        assertEquals(ElicitationTestId, find("Staging").single().id)
 
-        val promptPreview = find("")
-        assertTrue(promptPreview.single().text.contains("Target environment"))
+        assertTrue(find("").single().text.contains("Target environment"))
     }
 
     @Test

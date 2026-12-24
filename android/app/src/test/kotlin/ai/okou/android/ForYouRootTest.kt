@@ -20,42 +20,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertWidthIsAtLeast
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
@@ -74,12 +40,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
@@ -806,8 +767,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         awaitText("Personal chat")
         awaitText("Research")
         val entry = tag("for_you_entry").getUnclippedBoundsInRoot()
-        val project = text("Research").getUnclippedBoundsInRoot()
-        assertEquals(0.dp, project.top - entry.bottom)
+        assertEquals(0.dp, text("Research").getUnclippedBoundsInRoot().top - entry.bottom)
         tag("for_you_entry")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -870,8 +830,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         awaitText(label(R.string.for_you_credit_expiry_last_day))
         text(label(R.string.for_you_enable)).assertDoesNotExist()
         // A reminder is settled on its own card, so no dock stands under it.
-        dockWrite.assertDoesNotExist()
-        dockDismiss.assertDoesNotExist()
+        assertMissing(dockWrite, dockDismiss)
         compose.waitUntil(10_000) { EXPIRING_CREDITS in feed.reads }
         // The refreshed deck still holds the reminder second, and it stays in front.
         compose.waitUntil(10_000) {
@@ -1087,8 +1046,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
             source.performScrollTo().performClick()
             awaitText(label(R.string.for_you_chat_failed))
             text(label(UiR.string.okou_retry)).assertDoesNotExist()
-            source.assertDoesNotExist()
-            text("Continue in the original chat").assertDoesNotExist()
+            assertMissing(source, text("Continue in the original chat"))
         }
         val earlierJob = runBlocking { earlierLookup.await() }
         waitUntilMainIdle { earlierJob.isCompleted }
@@ -1250,8 +1208,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             attachment.assertIsDisplayed()
             input.assertTextContains(SUGGESTION_NOTE)
         }
-        toolbar.assertIsDisplayed()
-        input.assertIsDisplayed()
+        assertDisplayed(toolbar, input)
         if (attachment != null) {
             setImeHeight(250.dp)
             toolbar.assertIsDisplayed()

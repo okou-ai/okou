@@ -24,10 +24,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,14 +73,25 @@ class PlayUpdateFlowTest {
         assertEquals(PlayDelivery.Downloading, flow.status.step)
     }
 
+    private suspend fun completeDownload() {
+        checkOffer()
+        startDownload()
+        play.downloadCompletes()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun downloadBytes(bytes: Long) {
+        play.setTotalBytesToDownload(200)
+        play.setBytesDownloaded(bytes)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
     fun consentProgressRecoveryAndExplicitRestart() = runTest {
         checkOffer()
         startDownload()
         assertNull(flow.status.progress?.percent)
-        play.setTotalBytesToDownload(200)
-        play.setBytesDownloaded(106)
-        shadowOf(Looper.getMainLooper()).idle()
+        downloadBytes(106)
         assertEquals(53, flow.status.progress?.percent)
         flow.refresh(false, launcher, PlayRequest.Download)
         assertFalse(play.isConfirmationDialogVisible)
@@ -107,9 +115,7 @@ class PlayUpdateFlowTest {
         play.setUpdateAvailable(42, AppUpdateType.FLEXIBLE)
         checkOffer()
         startDownload()
-        play.setTotalBytesToDownload(200)
-        play.setBytesDownloaded(106)
-        shadowOf(Looper.getMainLooper()).idle()
+        downloadBytes(106)
 
         flow.refresh(true, launcher)
         assertEquals(PlayDelivery.Downloading, flow.status.step)
@@ -128,9 +134,7 @@ class PlayUpdateFlowTest {
     fun aFailedLookupAndLateConsentDoNotReplaceDownloadProgress() = runTest {
         checkOffer()
         startDownload()
-        play.setTotalBytesToDownload(200)
-        play.setBytesDownloaded(106)
-        shadowOf(Looper.getMainLooper()).idle()
+        downloadBytes(106)
         play.setInstallErrorCode(InstallErrorCode.ERROR_INTERNAL_ERROR)
         flow.refresh(false, launcher)
         flow.confirmationResult(ActivityResult(Activity.RESULT_CANCELED, null))
@@ -164,9 +168,7 @@ class PlayUpdateFlowTest {
     fun aWithdrawnOfferClearsDownloadProgressOnReturn() = runTest {
         checkOffer()
         startDownload()
-        play.setTotalBytesToDownload(200)
-        play.setBytesDownloaded(100)
-        shadowOf(Looper.getMainLooper()).idle()
+        downloadBytes(100)
         assertEquals(50, flow.status.progress?.percent)
 
         play.setUpdateNotAvailable()
@@ -178,10 +180,7 @@ class PlayUpdateFlowTest {
 
     @Test
     fun aWithdrawnDownloadCannotRestartFromAnEarlierInstallAction() = runTest {
-        checkOffer()
-        startDownload()
-        play.downloadCompletes()
-        shadowOf(Looper.getMainLooper()).idle()
+        completeDownload()
         assertEquals(PlayDelivery.Downloaded, flow.status.step)
 
         play.setUpdateNotAvailable()
@@ -193,10 +192,7 @@ class PlayUpdateFlowTest {
 
     @Test
     fun anOldDownloadActionCannotInstallACompletedUpdate() = runTest {
-        checkOffer()
-        startDownload()
-        play.downloadCompletes()
-        shadowOf(Looper.getMainLooper()).idle()
+        completeDownload()
         assertEquals(PlayDelivery.Downloaded, flow.status.step)
         flow.refresh(false, launcher, PlayRequest.Download)
         assertFalse(play.isInstallSplashScreenVisible)
@@ -218,10 +214,7 @@ class PlayUpdateFlowTest {
                 },
             )
         flow.observe()
-        checkOffer()
-        startDownload()
-        play.downloadCompletes()
-        shadowOf(Looper.getMainLooper()).idle()
+        completeDownload()
         assertEquals(PlayDelivery.Downloaded, flow.status.step)
         return launch(start = CoroutineStart.UNDISPATCHED) {
             flow.refresh(false, launcher, PlayRequest.Install)
@@ -272,10 +265,7 @@ class PlayUpdateFlowTest {
     }
 
     private suspend fun failInstall() {
-        checkOffer()
-        startDownload()
-        play.downloadCompletes()
-        shadowOf(Looper.getMainLooper()).idle()
+        completeDownload()
         flow.refresh(false, launcher, PlayRequest.Install)
         play.installFails()
         shadowOf(Looper.getMainLooper()).idle()
@@ -318,10 +308,7 @@ class PlayUpdateFlowTest {
 
     @Test
     fun aMissingDownloadRequiresAnotherUserAction() = runTest {
-        checkOffer()
-        startDownload()
-        play.downloadCompletes()
-        shadowOf(Looper.getMainLooper()).idle()
+        completeDownload()
         assertEquals(PlayDelivery.Downloaded, flow.status.step)
 
         // Another window tried to install the package while this one was stopped.
@@ -400,10 +387,7 @@ class PlayUpdateFlowTest {
 
     @Test
     fun aStoreFailureWhileRestartingIsADeliveryFailure() = runTest {
-        checkOffer()
-        startDownload()
-        play.downloadCompletes()
-        shadowOf(Looper.getMainLooper()).idle()
+        completeDownload()
         play.setInstallErrorCode(InstallErrorCode.ERROR_PLAY_STORE_NOT_FOUND)
         flow.refresh(false, launcher, PlayRequest.Install)
         assertEquals(PlayCheck.Store, flow.status.step)

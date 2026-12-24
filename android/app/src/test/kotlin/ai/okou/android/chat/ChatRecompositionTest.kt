@@ -14,11 +14,7 @@ import ai.okou.android.rememberWorkspaceChatNavigation
 import ai.okou.android.testConfirmedChat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
@@ -31,7 +27,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
-    private val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Created chat")
+    private val chat = testConfirmedChat(title = "Created chat")
 
     @Test
     fun streamingTextReusesDayLabelsUntilTheDisplayedMessagesOrCalendarChange() {
@@ -593,8 +589,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     @Test
     fun inboxKeepsGroupsWhileUnreadFilterFollowsEffectiveMembership() {
         val timestamp = "2026-11-13T00:00:00Z"
-        val thread =
-            testConfirmedChat(id = "chat", title = "Chat", sortAt = timestamp, pinnedAt = timestamp)
+        val thread = testConfirmedChat(id = "chat", sortAt = timestamp, pinnedAt = timestamp)
         val state = mutableStateOf(ChatListUiState(threads = listOf(thread)))
         lateinit var renderedGroups: List<ChatListGroup>
         compose.setContent {

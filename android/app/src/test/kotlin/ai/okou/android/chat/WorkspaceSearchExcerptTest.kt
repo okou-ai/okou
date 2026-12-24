@@ -13,25 +13,27 @@ class WorkspaceSearchExcerptTest {
             || Draft<br>**<b>review</b>** at <time datetime="2026-02-02T09:30:00Z">tomorrow</time>, www.example.org. |
             """
                 .trimMargin()
-        val terms = listOf("review", "tomorrow", "www.example.org")
-        val ranges = terms.map { source.indexOf(it) until source.indexOf(it) + it.length }
-        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-
-        assertEquals("Draft review at tomorrow, www.example.org.", excerpt.text)
-        assertEquals(terms, excerpt.ranges.map { excerpt.text.substring(it) })
-        assertEquals(ranges.first(), excerpt.sourceRange)
+        assertEquals(
+            "Draft review at tomorrow, www.example.org.",
+            matchedText(source, "review", "tomorrow", "www.example.org"),
+        )
     }
 
     @Test
     fun textAfterStandaloneBreaksKeepsItsOriginalSearchOffsetsInsideAQuote() {
         val source = "> <br>\r\n> <BR />\r\n> 📣 **review** at www.example.org"
-        val terms = listOf("review", "www.example.org")
+        assertEquals(
+            "📣 review at www.example.org",
+            matchedText(source, "review", "www.example.org").trimStart(),
+        )
+    }
+
+    private fun matchedText(source: String, vararg terms: String): String {
         val ranges = terms.map { source.indexOf(it) until source.indexOf(it) + it.length }
         val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-
-        assertEquals("📣 review at www.example.org", excerpt.text.trimStart())
-        assertEquals(terms, excerpt.ranges.map { excerpt.text.substring(it) })
+        assertEquals(terms.toList(), excerpt.ranges.map { excerpt.text.substring(it) })
         assertEquals(ranges.first(), excerpt.sourceRange)
+        return excerpt.text
     }
 
     @Test

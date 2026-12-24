@@ -17,6 +17,29 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1033.0](https://github.com/okou-ai/okou/compare/core-v8.1032.5...core-v8.1033.0) (2026-12-24)
+
+
+### Features
+
+* add svc:local-agent and local panel coding agent status and approvals ([#59411](https://github.com/okou-ai/okou/issues/59411)) ([945e959](https://github.com/okou-ai/okou/commit/945e959145ee75cf48a445d5e6e954ea2ecb4b11))
+* **app:** add new year templates and a shared holiday studio ([#59174](https://github.com/okou-ai/okou/issues/59174)) ([3059573](https://github.com/okou-ai/okou/commit/3059573704622c1942a2e56df749a31b22070354))
+* **core:** enable google oauth remediation by default for staff ([#59299](https://github.com/okou-ai/okou/issues/59299)) ([7ab5544](https://github.com/okou-ai/okou/commit/7ab55443324af910f55a8d68db618a5f49c02faa))
+* **core:** enable reply model logos and the workspace panel shortcut for everyone ([#59316](https://github.com/okou-ai/okou/issues/59316)) ([6e09d7d](https://github.com/okou-ai/okou/commit/6e09d7d7a1107126377750e2f968234bb08f61dc))
+* **core:** enable session restore by default for staff workspaces ([#59355](https://github.com/okou-ai/okou/issues/59355)) ([f0976ef](https://github.com/okou-ai/okou/commit/f0976efa6180b4d511e5053a4fbaed7017977e85))
+
+
+### Refactoring
+
+* remove redundant timeouts and make mcp deadline tests deterministic ([#59431](https://github.com/okou-ai/okou/issues/59431)) ([77708c9](https://github.com/okou-ai/okou/commit/77708c92ab62662bf7d06b39b9b82e141c0f5047))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.0
+
 ## [8.1032.5](https://github.com/okou-ai/okou/compare/core-v8.1032.4...core-v8.1032.5) (2026-12-24)
 
 

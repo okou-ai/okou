@@ -567,6 +567,12 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         var disabledReads = 0
         var imageReads = 0
         var planReads = 0
+        fun assertReads(catalog: Int, disabled: Int, image: Int, plan: Int) {
+            assertEquals("catalog", catalog, catalogReads)
+            assertEquals("disabled", disabled, disabledReads)
+            assertEquals("image", image, imageReads)
+            assertEquals("plan", plan, planReads)
+        }
         var paidModels = false
         var image = "gpt-image-2"
         val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
@@ -601,36 +607,24 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
         ) { _, ws, _, _ ->
             val tools = checkNotNull(ws.builtInTools)
             runStep { tools.show() }
-            assertEquals(1, catalogReads)
-            assertEquals(1, disabledReads)
-            assertEquals(1, imageReads)
-            assertEquals(1, planReads)
+            assertReads(catalog = 1, disabled = 1, image = 1, plan = 1)
             assertEquals(false, tools.state.value.paidImageModelsAvailable)
 
             // Billing-only invalidation refreshes only imagePlanRead.
             paidModels = true
             runStep { invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true)) }
-            assertEquals(1, catalogReads)
-            assertEquals(1, disabledReads)
-            assertEquals(1, imageReads)
-            assertEquals(2, planReads)
+            assertReads(catalog = 1, disabled = 1, image = 1, plan = 2)
             assertEquals(true, tools.state.value.paidImageModelsAvailable)
 
             val preference = WorkspaceSettingsRealtimeInvalidation(defaultImageModel = true)
             image = "ideogram/v4"
             runStep { invalidations.emit(preference) }
             assertEquals(image, tools.state.value.displayedImage)
-            assertEquals(1, catalogReads)
-            assertEquals(1, disabledReads)
-            assertEquals(2, imageReads)
-            assertEquals(2, planReads)
+            assertReads(catalog = 1, disabled = 1, image = 2, plan = 2)
 
             // Resync refreshes all four slots.
             runStep { invalidations.emit(preference.copy(resync = true)) }
-            assertEquals(2, catalogReads)
-            assertEquals(2, disabledReads)
-            assertEquals(3, imageReads)
-            assertEquals(3, planReads)
+            assertReads(catalog = 2, disabled = 2, image = 3, plan = 3)
 
             tools.setForeground(false)
             runStep { invalidations.emit(preference) }

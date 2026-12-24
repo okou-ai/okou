@@ -1,5 +1,6 @@
 package ai.okou.android.updates
 
+import ai.okou.android.enqueueBody
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
@@ -42,7 +43,7 @@ class ApkStorageTest {
 
     @Test
     fun losingTheStagedApkBeforeVerificationReportsStorageFailure() {
-        server.enqueue(MockResponse().setBody(body))
+        server.enqueueBody(body)
         assertFailure(UpdateProblem.Storage) { bytes ->
             if (bytes == body.length.toLong()) assertTrue(directory.listFiles()!!.single().delete())
         }
@@ -50,7 +51,7 @@ class ApkStorageTest {
 
     @Test
     fun losingTheStagedApkAfterHashingReportsStorageFailure() {
-        server.enqueue(MockResponse().setBody(body))
+        server.enqueueBody(body)
         val context =
             object : ContextWrapper(ApplicationProvider.getApplicationContext<Context>()) {
                 override fun getPackageManager(): PackageManager {
@@ -64,7 +65,7 @@ class ApkStorageTest {
 
     @Test
     fun unreadablePackageMetadataWithTheFileStillPresentReportsIdentityFailure() {
-        server.enqueue(MockResponse().setBody(body))
+        server.enqueueBody(body)
         assertFailure(UpdateProblem.Identity)
     }
 

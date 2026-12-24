@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.17](https://github.com/okou-ai/okou/compare/runner-network-v0.15.16...runner-network-v0.15.17) (2026-12-24)
+
+
+### Refactoring
+
+* **runner:** decouple per-run traffic totals from network log delivery ([#59393](https://github.com/okou-ai/okou/issues/59393)) ([105c845](https://github.com/okou-ai/okou/commit/105c845718e79f4f6924887dc5a2897340579afe))
+
 ## [0.15.16](https://github.com/okou-ai/okou/compare/runner-network-v0.15.15...runner-network-v0.15.16) (2026-12-23)
 
 

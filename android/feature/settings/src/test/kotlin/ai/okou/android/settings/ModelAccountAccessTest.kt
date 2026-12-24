@@ -1,9 +1,10 @@
 package ai.okou.android.settings
 
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.enqueueJson
 import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -36,34 +37,26 @@ class ModelAccountAccessTest {
 
     private fun withAccess(block: suspend TestScope.(MockWebServer, ModelAccountAccess) -> Unit) =
         runTest {
-            MockWebServer().use { server ->
-                server.start()
-                val origin = server.url("/")
-                ApiTransport(
-                        origin,
-                        { "workspace-token" },
-                        version = "0.134.1",
-                        allowLoopbackCleartext = true,
-                    )
-                    .use { transport ->
-                        CanonicalWorkspaceSettingsService(transport, origin).use { service ->
-                            val access =
-                                ModelAccountAccess(
-                                    this,
-                                    service.modelAccountService,
-                                    { state },
-                                    { true },
-                                    { testScheduler.currentTime },
-                                    {},
-                                    { changes.add(it) },
-                                )
-                            try {
-                                block(server, access)
-                            } finally {
-                                access.dismiss()
-                            }
-                        }
+            withMockApiTransport(tokens = { "workspace-token" }, version = "0.134.1") {
+                server,
+                transport ->
+                CanonicalWorkspaceSettingsService(transport, server.url("/")).use { service ->
+                    val access =
+                        ModelAccountAccess(
+                            this,
+                            service.modelAccountService,
+                            { state },
+                            { true },
+                            { testScheduler.currentTime },
+                            {},
+                            { changes.add(it) },
+                        )
+                    try {
+                        block(server, access)
+                    } finally {
+                        access.dismiss()
                     }
+                }
             }
         }
 
@@ -90,8 +83,10 @@ class ModelAccountAccessTest {
     fun chatGptWaitsForThePollIntervalAndRequiresACompletionReceipt() =
         withAccess { server, access ->
             server.enqueue(chatGptSession())
-            server.enqueue(jsonResponse("""{"status":"pending","errorMessage":null}"""))
-            server.enqueue(jsonResponse("""{"status":"complete","created":true}"""))
+            server.enqueueJson(
+                """{"status":"pending","errorMessage":null}""",
+                """{"status":"complete","created":true}""",
+            )
             access.connect(ModelAccountProvider.ChatGPT, null)
             val session = checkNotNull(access.awaitLink(LinkPhase.Waiting).session)
             assertEquals("ABCD-EFGH", session.verificationCode)
@@ -112,12 +107,10 @@ class ModelAccountAccessTest {
     @Test
     fun supersededChatGptSessionStopsPollingAndClearsTheCode() = withAccess { server, access ->
         server.enqueue(chatGptSession())
-        server.enqueue(
-            jsonResponse(
-                """{"status":"pending","errorMessage":"Codex device auth session was superseded"}""",
-            ),
+        server.enqueueJson(
+            """{"status":"pending","errorMessage":"Codex device auth session was superseded"}""",
+            """{"status":"cancelled"}""",
         )
-        server.enqueue(jsonResponse("""{"status":"cancelled"}"""))
         access.connect(ModelAccountProvider.ChatGPT, null)
         access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()
@@ -143,7 +136,7 @@ class ModelAccountAccessTest {
             server.enqueue(
                 errorResponse("BAD_REQUEST", "Invalid redirect", 400),
             )
-            server.enqueue(jsonResponse("""{"status":"complete","created":false}"""))
+            server.enqueueJson("""{"status":"complete","created":false}""")
             access.connect(ModelAccountProvider.GoogleAi, google.id)
             access.awaitLink(LinkPhase.Waiting)
             server.expectPost(
@@ -169,8 +162,8 @@ class ModelAccountAccessTest {
     fun cancellingAndRestartingDiscardThePreviousAuthorization() = withAccess { server, access ->
         val session =
             """{"sessionToken":"old","type":"claude-code","scope":"personal","status":"pending","expiresIn":5,"browserUrl":"https://claude.example/authorize"}"""
-        server.enqueue(jsonResponse(session))
-        server.enqueue(jsonResponse("""{"status":"cancelled"}"""))
+        server.enqueueJson(session)
+        server.enqueueJson("""{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.Claude, null)
         access.awaitLink(LinkPhase.Waiting)
         server.expectPost(
@@ -181,8 +174,8 @@ class ModelAccountAccessTest {
         runCurrent()
         assertNull(access.awaitLink(LinkPhase.Expired).session)
         server.expectPost("claude-code/device-auth/sessions/cancel", """{"sessionToken":"old"}""")
-        server.enqueue(jsonResponse(session.replace("old", "new")))
-        server.enqueue(jsonResponse("""{"status":"cancelled"}"""))
+        server.enqueueJson(session.replace("old", "new"))
+        server.enqueueJson("""{"status":"cancelled"}""")
         access.restart()
         access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()
@@ -197,7 +190,7 @@ class ModelAccountAccessTest {
     @Test
     fun refreshRetiresOnlyTheRemovedReconnectTarget() = withAccess { server, access ->
         server.enqueue(googleSession())
-        server.enqueue(jsonResponse("""{"status":"cancelled"}"""))
+        server.enqueueJson("""{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.GoogleAi, google.id)
         val waiting = access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()

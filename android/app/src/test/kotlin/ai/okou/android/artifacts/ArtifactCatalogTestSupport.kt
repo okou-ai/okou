@@ -243,7 +243,6 @@ internal fun withArtifactCatalogFixture(
         timeout = timeout,
         unavailableThreads = unavailableThreads,
         query = query,
-        activate = true,
         onSessionFailure = onSessionFailure,
         configure = { api ->
             fixture = ArtifactApiFixture(api).apply { install() }

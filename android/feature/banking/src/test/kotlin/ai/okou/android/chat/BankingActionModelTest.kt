@@ -759,8 +759,7 @@ class BankingActionModelTest {
             for ((index, pair) in cases.withIndex()) {
                 val (duration, wire) = pair
                 assertEquals(index, server.requestCount)
-                val result = service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON)
-                assertEquals(granted, result)
+                assertEquals(granted, service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON))
                 assertEquals(index + 1, reverifyCalls)
                 val recorded =
                     server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")

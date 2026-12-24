@@ -6,19 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.core.content.IntentCompat
@@ -137,8 +125,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         confirmation.assertDoesNotExist()
         assertEquals("previous", clipboardText(clipboard))
         advance(5_500)
-        error.assertDoesNotExist()
-        confirmation.assertDoesNotExist()
+        assertMissing(error, confirmation)
         compose.runOnIdle { shadow.rejection = null }
         assertLinkCopied()
     }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <string name="app_name" translatable="false">Okou</string>
     <string name="okou_back">Back</string>
     <string name="settings_cancel">Cancel</string>
@@ -16,35 +16,35 @@
     <string name="chat_feedback_dismiss">Dismiss</string>
     <string name="chat_search_clear">Clear search</string>
     <!-- Shared across :feature:* and :app modules. -->
-    <string name="access_expired" tools:ignore="UnusedResources">Access expired</string>
-    <string name="browser_input_required_label" tools:ignore="UnusedResources">%1$s (required)</string>
-    <string name="browser_unavailable" tools:ignore="UnusedResources">Couldn’t open a browser.</string>
-    <string name="chat_list_first_load_failed" tools:ignore="UnusedResources">Couldn’t load</string>
-    <string name="chat_more_actions" tools:ignore="UnusedResources">More actions</string>
-    <string name="chat_rename_save_failed" tools:ignore="UnusedResources">Couldn’t save. Your changes are kept.</string>
-    <string name="chat_search_all" tools:ignore="UnusedResources">All</string>
-    <string name="chat_search_no_results" tools:ignore="UnusedResources">No results</string>
-    <string name="connector_accounts_failed" tools:ignore="UnusedResources">Couldn’t load accounts.</string>
-    <string name="instructions_save" tools:ignore="UnusedResources">Save</string>
-    <string name="settings_saving" tools:ignore="UnusedResources">Saving…</string>
-    <string name="updates_close" tools:ignore="UnusedResources">Close</string>
-    <string name="workflow_discard" tools:ignore="UnusedResources">Discard</string>
-    <string name="workflow_discard_detail" tools:ignore="UnusedResources">Unsaved changes to “%1$s” on this device will be discarded.</string>
-    <string name="workflow_discard_title" tools:ignore="UnusedResources">Discard unsaved changes?</string>
+    <string name="access_expired">Access expired</string>
+    <string name="browser_input_required_label">%1$s (required)</string>
+    <string name="browser_unavailable">Couldn’t open a browser.</string>
+    <string name="chat_list_first_load_failed">Couldn’t load</string>
+    <string name="chat_more_actions">More actions</string>
+    <string name="chat_rename_save_failed">Couldn’t save. Your changes are kept.</string>
+    <string name="chat_search_all">All</string>
+    <string name="chat_search_no_results">No results</string>
+    <string name="connector_accounts_failed">Couldn’t load accounts.</string>
+    <string name="instructions_save">Save</string>
+    <string name="settings_saving">Saving…</string>
+    <string name="updates_close">Close</string>
+    <string name="workflow_discard">Discard</string>
+    <string name="workflow_discard_detail">Unsaved changes to “%1$s” on this device will be discarded.</string>
+    <string name="workflow_discard_title">Discard unsaved changes?</string>
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
     <string name="settings_timezone_utc">Coordinated Universal Time</string>
-    <string name="workflow_keep_editing" tools:ignore="UnusedResources">Keep editing</string>
-    <string name="browser_input_hide_password" tools:ignore="UnusedResources">Hide password</string>
-    <string name="browser_input_show_password" tools:ignore="UnusedResources">Show password</string>
-    <string name="composer_new" tools:ignore="UnusedResources">New chat</string>
-    <string name="conversation_code_copied" tools:ignore="UnusedResources">Code copied</string>
-    <string name="conversation_code_copy" tools:ignore="UnusedResources">Copy code</string>
-    <string name="conversation_code_copy_failed" tools:ignore="UnusedResources">Couldn’t copy code.</string>
-    <string name="conversation_table_copied" tools:ignore="UnusedResources">Table copied</string>
-    <string name="conversation_table_copy" tools:ignore="UnusedResources">Copy table</string>
-    <string name="conversation_table_copy_failed" tools:ignore="UnusedResources">Couldn’t copy table.</string>
-    <string name="history_missing" tools:ignore="UnusedResources">This conversation was deleted or is unavailable.</string>
-    <string name="mail_app_unavailable" tools:ignore="UnusedResources">Couldn’t open an email app.</string>
+    <string name="workflow_keep_editing">Keep editing</string>
+    <string name="browser_input_hide_password">Hide password</string>
+    <string name="browser_input_show_password">Show password</string>
+    <string name="composer_new">New chat</string>
+    <string name="conversation_code_copied">Code copied</string>
+    <string name="conversation_code_copy">Copy code</string>
+    <string name="conversation_code_copy_failed">Couldn’t copy code.</string>
+    <string name="conversation_table_copied">Table copied</string>
+    <string name="conversation_table_copy">Copy table</string>
+    <string name="conversation_table_copy_failed">Couldn’t copy table.</string>
+    <string name="history_missing">This conversation was deleted or is unavailable.</string>
+    <string name="mail_app_unavailable">Couldn’t open an email app.</string>
     <string name="conversation_action_followup_sent">Follow-up sent</string>
     <string name="chat_followup_rejected">Follow-up rejected</string>
     <string name="chat_followup_revoked">Follow-up revoked</string>
@@ -52,91 +52,91 @@
     <string name="conversation_action_unavailable_description">This action doesn’t belong to this chat or is no longer valid.</string>
     <string name="chat_remote_authorization_unavailable">This remote access link is no longer valid. Ask Okou to request remote device access.</string>
     <string name="conversation_action_checking">Checking request…</string>
-    <string name="conversation_action_access_followup_failed" tools:ignore="UnusedResources">Access allowed. Couldn’t send the follow-up.</string>
-    <string name="conversation_action_cancelled" tools:ignore="UnusedResources">Request canceled</string>
-    <string name="conversation_action_check_failed" tools:ignore="UnusedResources">Couldn’t check this request.</string>
-    <string name="conversation_action_continue" tools:ignore="UnusedResources">Continue</string>
-    <string name="composer_sending" tools:ignore="UnusedResources">Sending…</string>
+    <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
+    <string name="conversation_action_cancelled">Request canceled</string>
+    <string name="conversation_action_check_failed">Couldn’t check this request.</string>
+    <string name="conversation_action_continue">Continue</string>
+    <string name="composer_sending">Sending…</string>
     <string name="access_duration">Access duration</string>
-    <string name="okou_retry" tools:ignore="UnusedResources">Try again</string>
-    <string name="composer_send" tools:ignore="UnusedResources">Send</string>
-    <string name="conversation_action_check_status" tools:ignore="UnusedResources">Check status</string>
-    <string name="chat_project_checking" tools:ignore="UnusedResources">Checking…</string>
-    <string name="settings_account_reconnect" tools:ignore="UnusedResources">Reconnect required</string>
-    <string name="settings_timezone" tools:ignore="UnusedResources">Time zone</string>
-    <string name="access_duration_hour" tools:ignore="UnusedResources">1 hour</string>
-    <string name="access_duration_day" tools:ignore="UnusedResources">24 hours</string>
-    <string name="access_duration_week" tools:ignore="UnusedResources">7 days</string>
-    <string name="access_duration_month" tools:ignore="UnusedResources">30 days</string>
-    <string name="access_duration_always" tools:ignore="UnusedResources">Always</string>
-    <string name="access_allow" tools:ignore="UnusedResources">Allow</string>
-    <string name="access_deny" tools:ignore="UnusedResources">Deny</string>
-    <string name="okou_action_edit" tools:ignore="UnusedResources">Edit</string>
-    <string name="okou_label_password" tools:ignore="UnusedResources">Password</string>
-    <string name="okou_action_open" tools:ignore="UnusedResources">Open</string>
-    <string name="chat_connector_followup_failed" tools:ignore="UnusedResources">Couldn’t send the follow-up.</string>
-    <string name="settings_account" tools:ignore="UnusedResources">Account</string>
-    <string name="okou_field_required" tools:ignore="UnusedResources">This field is required.</string>
-    <string name="okou_action_submitting" tools:ignore="UnusedResources">Submitting…</string>
-    <string name="okou_action_delete" tools:ignore="UnusedResources">Delete</string>
-    <string name="okou_action_deleting" tools:ignore="UnusedResources">Deleting…</string>
-    <string name="okou_action_create" tools:ignore="UnusedResources">Create</string>
-    <string name="okou_action_creating" tools:ignore="UnusedResources">Creating…</string>
-    <string name="okou_access_only_me" tools:ignore="UnusedResources">Only me</string>
-    <string name="okou_access_who_can_access" tools:ignore="UnusedResources">Who can access</string>
-    <string name="okou_action_reconnect" tools:ignore="UnusedResources">Reconnect</string>
-    <string name="okou_credit_usage" tools:ignore="UnusedResources">Credit usage</string>
-    <string name="okou_total_credits" tools:ignore="UnusedResources">Total credits</string>
-    <string name="okou_usage_avatar" tools:ignore="UnusedResources">Avatar</string>
-    <string name="okou_usage_data_search" tools:ignore="UnusedResources">Data Search</string>
-    <string name="okou_usage_image_recognition" tools:ignore="UnusedResources">Image Recognition</string>
-    <string name="okou_usage_translation" tools:ignore="UnusedResources">Translation</string>
-    <string name="okou_usage_unspecified" tools:ignore="UnusedResources">Usage</string>
-    <string name="okou_access_ask_each_time" tools:ignore="UnusedResources">Ask every time</string>
-    <string name="okou_access_allow_always" tools:ignore="UnusedResources">Allow always</string>
-    <string name="okou_access_allow_hour" tools:ignore="UnusedResources">Allow for 1 hour</string>
-    <string name="okou_access_allow_day" tools:ignore="UnusedResources">Allow for 24 hours</string>
-    <string name="okou_access_allow_week" tools:ignore="UnusedResources">Allow for 7 days</string>
-    <string name="okou_access_timed" tools:ignore="UnusedResources">Allowed · %1$s remaining</string>
-    <string name="okou_copy_link" tools:ignore="UnusedResources">Copy link</string>
-    <string name="okou_share_link" tools:ignore="UnusedResources">Share link</string>
-    <string name="okou_manage_access" tools:ignore="UnusedResources">Manage access</string>
-    <string name="okou_link_public" tools:ignore="UnusedResources">Anyone with the link</string>
-    <string name="okou_link_copied" tools:ignore="UnusedResources">Link copied</string>
-    <string name="okou_link_copy_failed" tools:ignore="UnusedResources">Couldn’t copy link.</string>
-    <string name="okou_link_unavailable" tools:ignore="UnusedResources">Link access is unavailable.</string>
-    <string name="okou_link_save_failed" tools:ignore="UnusedResources">Couldn’t confirm access.</string>
-    <string name="okou_link_handoff_failed" tools:ignore="UnusedResources">Couldn’t open Android sharing.</string>
-    <string name="okou_public_link_hint" tools:ignore="UnusedResources">Anyone with this link can open it.</string>
-    <string name="okou_load_more_failed" tools:ignore="UnusedResources">Couldn’t load more</string>
-    <string name="okou_action_open_in_browser" tools:ignore="UnusedResources">Open in browser</string>
-    <string name="okou_action_choose_file" tools:ignore="UnusedResources">Choose file</string>
-    <string name="okou_name_required" tools:ignore="UnusedResources">Enter a name.</string>
-    <string name="okou_expanded" tools:ignore="UnusedResources">Expanded</string>
-    <string name="okou_collapsed" tools:ignore="UnusedResources">Collapsed</string>
-    <string name="updates_current" tools:ignore="UnusedResources">You are up to date</string>
-    <string name="updates_preparing" tools:ignore="UnusedResources">Preparing…</string>
-    <string name="updates_installing" tools:ignore="UnusedResources">Installing…</string>
-    <string name="updates_check" tools:ignore="UnusedResources">Check for updates</string>
-    <string name="updates_install_failed" tools:ignore="UnusedResources">Install failed</string>
-    <string name="updates_download_failed" tools:ignore="UnusedResources">Download failed</string>
-    <string name="updates_downloading" tools:ignore="UnusedResources">Downloading · %1$s</string>
-    <string name="updates_needed" tools:ignore="UnusedResources">New version</string>
-    <string name="updates_not_needed" tools:ignore="UnusedResources">Up to date</string>
-    <string name="updates_status_check_failed" tools:ignore="UnusedResources">Check failed</string>
-    <string name="updates_error_check" tools:ignore="UnusedResources">Couldn’t check for updates.</string>
-    <string name="updates_error_download" tools:ignore="UnusedResources">The download didn’t finish.</string>
-    <string name="updates_unavailable" tools:ignore="UnusedResources">A suitable update is not available yet.</string>
-    <string name="updates_retry_download" tools:ignore="UnusedResources">Retry download</string>
-    <string name="updates_retry_check" tools:ignore="UnusedResources">Retry check</string>
+    <string name="okou_retry">Try again</string>
+    <string name="composer_send">Send</string>
+    <string name="conversation_action_check_status">Check status</string>
+    <string name="chat_project_checking">Checking…</string>
+    <string name="settings_account_reconnect">Reconnect required</string>
+    <string name="settings_timezone">Time zone</string>
+    <string name="access_duration_hour">1 hour</string>
+    <string name="access_duration_day">24 hours</string>
+    <string name="access_duration_week">7 days</string>
+    <string name="access_duration_month">30 days</string>
+    <string name="access_duration_always">Always</string>
+    <string name="access_allow">Allow</string>
+    <string name="access_deny">Deny</string>
+    <string name="okou_action_edit">Edit</string>
+    <string name="okou_label_password">Password</string>
+    <string name="okou_action_open">Open</string>
+    <string name="chat_connector_followup_failed">Couldn’t send the follow-up.</string>
+    <string name="settings_account">Account</string>
+    <string name="okou_field_required">This field is required.</string>
+    <string name="okou_action_submitting">Submitting…</string>
+    <string name="okou_action_delete">Delete</string>
+    <string name="okou_action_deleting">Deleting…</string>
+    <string name="okou_action_create">Create</string>
+    <string name="okou_action_creating">Creating…</string>
+    <string name="okou_access_only_me">Only me</string>
+    <string name="okou_access_who_can_access">Who can access</string>
+    <string name="okou_action_reconnect">Reconnect</string>
+    <string name="okou_credit_usage">Credit usage</string>
+    <string name="okou_total_credits">Total credits</string>
+    <string name="okou_usage_avatar">Avatar</string>
+    <string name="okou_usage_data_search">Data Search</string>
+    <string name="okou_usage_image_recognition">Image Recognition</string>
+    <string name="okou_usage_translation">Translation</string>
+    <string name="okou_usage_unspecified">Usage</string>
+    <string name="okou_access_ask_each_time">Ask every time</string>
+    <string name="okou_access_allow_always">Allow always</string>
+    <string name="okou_access_allow_hour">Allow for 1 hour</string>
+    <string name="okou_access_allow_day">Allow for 24 hours</string>
+    <string name="okou_access_allow_week">Allow for 7 days</string>
+    <string name="okou_access_timed">Allowed · %1$s remaining</string>
+    <string name="okou_copy_link">Copy link</string>
+    <string name="okou_share_link">Share link</string>
+    <string name="okou_manage_access">Manage access</string>
+    <string name="okou_link_public">Anyone with the link</string>
+    <string name="okou_link_copied">Link copied</string>
+    <string name="okou_link_copy_failed">Couldn’t copy link.</string>
+    <string name="okou_link_unavailable">Link access is unavailable.</string>
+    <string name="okou_link_save_failed">Couldn’t confirm access.</string>
+    <string name="okou_link_handoff_failed">Couldn’t open Android sharing.</string>
+    <string name="okou_public_link_hint">Anyone with this link can open it.</string>
+    <string name="okou_load_more_failed">Couldn’t load more</string>
+    <string name="okou_action_open_in_browser">Open in browser</string>
+    <string name="okou_action_choose_file">Choose file</string>
+    <string name="okou_name_required">Enter a name.</string>
+    <string name="okou_expanded">Expanded</string>
+    <string name="okou_collapsed">Collapsed</string>
+    <string name="updates_current">You are up to date</string>
+    <string name="updates_preparing">Preparing…</string>
+    <string name="updates_installing">Installing…</string>
+    <string name="updates_check">Check for updates</string>
+    <string name="updates_install_failed">Install failed</string>
+    <string name="updates_download_failed">Download failed</string>
+    <string name="updates_downloading">Downloading · %1$s</string>
+    <string name="updates_needed">New version</string>
+    <string name="updates_not_needed">Up to date</string>
+    <string name="updates_status_check_failed">Check failed</string>
+    <string name="updates_error_check">Couldn’t check for updates.</string>
+    <string name="updates_error_download">The download didn’t finish.</string>
+    <string name="updates_unavailable">A suitable update is not available yet.</string>
+    <string name="updates_retry_download">Retry download</string>
+    <string name="updates_retry_check">Retry check</string>
     <string name="updates_transfer_size" translatable="false">%1$s / %2$s</string>
-    <string name="updates_downloaded" tools:ignore="UnusedResources">Downloaded</string>
-    <string name="updates_title" tools:ignore="UnusedResources">App updates</string>
-    <string name="updates_installed" tools:ignore="UnusedResources">Current version: %1$s</string>
+    <string name="updates_downloaded">Downloaded</string>
+    <string name="updates_title">App updates</string>
+    <string name="updates_installed">Current version: %1$s</string>
     <string name="updates_fact_installed">Installed</string>
-    <string name="updates_toolbar" tools:ignore="UnusedResources">Update</string>
-    <string name="updates_required" tools:ignore="UnusedResources">Update Okou to continue</string>
-    <string name="updates_required_description" tools:ignore="UnusedResources">This version is no longer supported. Update to keep working.</string>
+    <string name="updates_toolbar">Update</string>
+    <string name="updates_required">Update Okou to continue</string>
+    <string name="updates_required_description">This version is no longer supported. Update to keep working.</string>
     <string name="settings_support">Support</string>
     <string name="okou_action_select">Select</string>
     <string name="conversation_action_done">Done</string>

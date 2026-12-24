@@ -9,11 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -21,15 +17,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -293,21 +282,19 @@ internal class WorkspaceMenuMotionTest {
     private val keyboardMode = keyboardInputModeManager()
 
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
-        compose.setContent {
-            OkouTheme(false) {
-                val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
-                if (keyboard) {
-                    CompositionLocalProvider(
-                        LocalPlatformAnimationScale provides scale,
-                        LocalInputModeManager provides keyboardMode,
-                        content = wrapped,
-                    )
-                } else {
-                    CompositionLocalProvider(
-                        LocalPlatformAnimationScale provides scale,
-                        content = wrapped,
-                    )
-                }
+        compose.setOkouContent {
+            val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
+            if (keyboard) {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides scale,
+                    LocalInputModeManager provides keyboardMode,
+                    content = wrapped,
+                )
+            } else {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides scale,
+                    content = wrapped,
+                )
             }
         }
 

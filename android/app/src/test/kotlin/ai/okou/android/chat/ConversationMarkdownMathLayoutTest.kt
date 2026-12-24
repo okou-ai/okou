@@ -23,15 +23,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -101,8 +93,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         val raw = "\\(wide\\)"
         setMathContent { Box(Modifier.width(110.dp).testTag("column")) { MathMarkdown(raw) } }
         val inline = unmergedTag("conversation_math_inline")
-        inline.assertIsDisplayed()
-        unmergedText(raw).assertIsDisplayed()
+        assertDisplayed(inline, unmergedText(raw))
         val bounds = inline.getUnclippedBoundsInRoot()
         assertTrue(bounds.right - bounds.left <= 110.dp)
     }

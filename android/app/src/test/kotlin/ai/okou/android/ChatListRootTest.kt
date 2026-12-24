@@ -31,51 +31,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.MouseButton
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpRect
@@ -103,10 +60,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -1107,10 +1061,9 @@ private fun ChatListRootTestFixture.text(@StringRes id: Int) = text(str(id))
 private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
 
 private fun ChatListRootTestFixture.waitList(
-    timeoutMillis: Long = 10_000,
     predicate: (ChatListUiState) -> Boolean,
 ) {
-    waitFor(timeoutMillis) { currentList()?.let(predicate) == true }
+    waitFor { currentList()?.let(predicate) == true }
     compose.waitForIdle()
 }
 
@@ -1183,13 +1136,11 @@ internal fun ChatListRootTestFixture.awaitHistoryPhase(phase: HistoryPhase) {
 internal fun ChatListRootTestFixture.pressSystemBack(): Unit = compose.pressSystemBack()
 
 internal fun ChatListRootTestFixture.openFilter(label: String) {
-    desc("Filter").performClick()
-    text(label).performClick()
+    clickThrough(desc("Filter"), text(label))
 }
 
 internal fun ChatListRootTestFixture.openChatAction(label: String) {
-    desc("Chat actions").performClick()
-    text(label).performClick()
+    clickThrough(desc("Chat actions"), text(label))
 }
 
 internal fun ChatListRootTestFixture.chooseConversationManagement(label: String) {
@@ -1338,20 +1289,19 @@ private fun ChatListApiFixture.interceptThread(
 
 private fun ChatListApiFixture.installProjectMoveCommand(
     events: MutableList<Pair<Long, String>> = rowEventTail(),
-    projectId: String = CHAT_PROJECT,
 ) {
     interceptThread("project", method = "PUT") { request ->
         val body = request.jsonBody()
-        assertEquals(projectId, body.str("projectId"))
+        assertEquals(CHAT_PROJECT, body.str("projectId"))
         events +=
             24L to
                 chatEventWire(
                     id = body.str("eventId"),
                     seq = 24,
                     kind = "project_updated",
-                    extra = ",\"projectId\":\"$projectId\"",
+                    extra = ",\"projectId\":\"$CHAT_PROJECT\"",
                 )
-        jsonResponse("""{"threadId":"$CHAT_PERSONAL","projectId":"$projectId"}""")
+        jsonResponse("""{"threadId":"$CHAT_PERSONAL","projectId":"$CHAT_PROJECT"}""")
     }
 }
 
@@ -2430,7 +2380,6 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
                 CHAT_EVENT,
                 1,
                 type = "input.prompt",
-                run = HISTORY_RUN,
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"See "},{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Planning"}]}}""",
             ),
@@ -5123,8 +5072,7 @@ internal class ChatListProjectsRootTest : ChatListRootTestFixture() {
         refreshWorkspaceChats()
         waitText(str(R.string.chat_empty), timeoutMillis = 5_000)
         assertDisplayed(inboxEmpty)
-        sitting.assertDoesNotExist()
-        node(failure).assertDoesNotExist()
+        assertMissing(sitting, node(failure))
     }
 
     @Test

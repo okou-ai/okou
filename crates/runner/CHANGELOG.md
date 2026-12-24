@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.285.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.18...runner-rs-v0.285.0) (2026-12-24)
+
+
+### Features
+
+* **core:** enable session restore by default for staff workspaces ([#59355](https://github.com/okou-ai/okou/issues/59355)) ([f0976ef](https://github.com/okou-ai/okou/commit/f0976efa6180b4d511e5053a4fbaed7017977e85))
+
+
+### Refactoring
+
+* **runner:** decouple per-run traffic totals from network log delivery ([#59393](https://github.com/okou-ai/okou/issues/59393)) ([105c845](https://github.com/okou-ai/okou/commit/105c845718e79f4f6924887dc5a2897340579afe))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.284.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.17...runner-rs-v0.284.18) (2026-12-24)
 
 ### Release Dependencies

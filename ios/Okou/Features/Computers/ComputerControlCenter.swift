@@ -74,6 +74,15 @@ struct ComputerControlCenter: View {
 
   private var home: some View {
     VStack(alignment: .leading, spacing: OkouSpace.sm) {
+      if stream.selection.computer.isMac {
+        HStack(spacing: OkouSpace.sm) {
+          windowButton(.allWindows, "panels-top-left", computerText("All windows"))
+            .accessibilityIdentifier("computer-all-windows")
+          windowButton(.showDesktop, "monitor", computerText("Show desktop"))
+            .accessibilityIdentifier("computer-show-desktop")
+        }
+        .disabled(!stream.hasVideo || !stream.frame.canType)
+      }
       Button {
         page = .network
       } label: {
@@ -84,10 +93,10 @@ struct ComputerControlCenter: View {
       }
       .accessibilityIdentifier("computer-signal")
       if let catalog = stream.displays, !catalog.displays.isEmpty {
-        title("monitor", computerText("Displays"))
+        if !stream.selection.computer.isMac { title("monitor", computerText("Displays")) }
         monitors(catalog)
       }
-      title("sliders-horizontal", computerText("Quality"))
+      if !stream.selection.computer.isMac { title("sliders-horizontal", computerText("Quality")) }
       Picker(
         computerText("Quality"),
         selection: Binding(
@@ -120,6 +129,25 @@ struct ComputerControlCenter: View {
         .disabled(!stream.hasVideo)
       }
       .padding(.top, OkouSpace.xs)
+    }
+  }
+
+  private func windowButton(
+    _ action: ComputerDesktopInput.WindowAction, _ icon: String, _ title: String
+  ) -> some View {
+    Button {
+      guard stream.acceptsInput, stream.hasVideo, stream.frame.canType,
+        let desktop = stream.desktop, desktop.controlling
+      else { return }
+      desktop.windowAction(action)
+      close()
+    } label: {
+      HStack(spacing: OkouSpace.six) {
+        OkouIcon(icon, size: OkouIconSize.inline).foregroundStyle(OkouColor.primary)
+        Text(title).font(.okou(.footnote).weight(.semibold))
+      }
+      .frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
+      .background(OkouColor.nestedFill, in: RoundedRectangle(cornerRadius: OkouRadius.control))
     }
   }
 

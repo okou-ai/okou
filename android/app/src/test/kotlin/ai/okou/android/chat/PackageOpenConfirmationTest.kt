@@ -40,26 +40,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
@@ -72,7 +59,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 internal class PackageOpenConfirmationTest : ActivityFileFixture() {
@@ -256,10 +242,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
             // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
             // readable.
-            compose.runOnIdle {
-                val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-                (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-            }
+            pressDialogBack()
             waitIdle(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 downloadedFile?.exists() == false
@@ -306,7 +289,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         val actions =
             ChatArtifactActions(
                 threadId = "thread-1",
-                images = null,
                 open = { _, _ -> error("Expected sequence visit") },
                 openPreview = { visit, _ -> openedVisit = visit },
                 restoreKey = null,

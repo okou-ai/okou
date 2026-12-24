@@ -19,18 +19,8 @@ import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
 import androidx.compose.runtime.ProvidedValue
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -72,12 +62,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     /** The sheet has no Close button; Back leaves it, as a drag on its handle does. */
-    private fun closeSheet() {
-        compose.runOnIdle {
-            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-        }
-    }
+    private fun closeSheet() = pressDialogBack()
 
     private fun closeViewerAndAssertPanel(waitCondition: (() -> Boolean)? = null) {
         node(viewerToolbarBack).performClick()

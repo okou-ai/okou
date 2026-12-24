@@ -6,10 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,7 +121,7 @@ internal class ComputerSetupTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun openSetupAndRepeatedChecksJoinPendingDirectoryReadBeforeDispatch() = runHarness { h ->
-        val existing = ownedDevice(hostIds = listOf("host-1"))
+        val existing = ownedDevice()
         val firstGate = CompletableDeferred<List<RemoteDeviceItem>>()
         h.service.listDevicesHandler = { firstGate.await() }
         // Calling openComputerSetup() right after setOpen(true) before coroutine dispatch must

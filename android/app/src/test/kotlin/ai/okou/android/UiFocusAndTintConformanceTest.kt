@@ -20,22 +20,11 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.FloatState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -50,23 +39,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -93,8 +67,6 @@ private const val ACTION_COLOR_CHAT_B = "22222222-2222-4222-8222-222222222222"
 private const val EXACT_CHANNEL_TOLERANCE = 1.01f / 255f
 // Tells a quiet mark (gray-500) from a 38% disabled one, about 7 channel values apart.
 private const val MARK_TOLERANCE = 3.01f / 255f
-private val TINT_VARIANT_BLUE = Color(0xFF1565C0)
-private val TINT_SELECTED_RED = Color(0xFFB71C1C)
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -605,8 +577,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
         text("Show archived chats").assertDoesNotExist()
-        val project = text("Research")
-        project.performSemanticsAction(SemanticsActions.OnLongClick)
+        text("Research").performSemanticsAction(SemanticsActions.OnLongClick)
         text("New chat").assertDoesNotExist()
         compose.runOnIdle { enabled.value = true }
         text("New chat").performClick()
@@ -649,6 +620,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE),
                 unreadAt = emptyMap(),
             )
+        val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(unreadIndicators)
         val animationScale = mutableFloatStateOf(1f)
         val expansion = compose.runOnUiThread {
@@ -696,6 +668,19 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val ground = okou.tokens.sidebar
         val tint = okou.tokens.mutedForeground
         val running = okou.running
+        fun PixelMap.hasBadgeTint(): Boolean {
+            val startX = badgeX.first.coerceIn(0, width)
+            val endX = (badgeX.last + 1).coerceIn(startX, width)
+            val startY = badgeY.first.coerceIn(0, height)
+            val endY = (badgeY.last + 1).coerceIn(startY, height)
+            for (y in startY until endY) {
+                for (x in startX until endX) {
+                    val pixel = this[x, y]
+                    if (pixel.blue - pixel.red > 0.08f) return true
+                }
+            }
+            return false
+        }
         fun assertBadgeFrame() {
             val pixels = project.captureToImage().toPixelMap()
             pixels.assertColor(running, present = true, xRange = badgeX, yRange = badgeY)
@@ -703,6 +688,18 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             pixels.assertColor(ground, present = true, xRange = cutoutX, yRange = cutoutY)
             pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
             pixels.assertColor(running, present = false, xRange = oppositeX, yRange = oppositeY)
+        }
+        fun assertMidFlightBadge(label: String) {
+            val pixels = project.captureToImage().toPixelMap()
+            assertTrue("Expected fading badge pixels ($label)", pixels.hasBadgeTint())
+            pixels.assertColor(running, present = false, xRange = badgeX, yRange = badgeY)
+            pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
+            pixels.assertColor(running, present = false, xRange = oppositeX, yRange = oppositeY)
+        }
+        fun assertNoBadge(label: String) {
+            val pixels = project.captureToImage().toPixelMap()
+            assertFalse("Expected no badge pixels ($label)", pixels.hasBadgeTint())
+            pixels.assertColor(tint, present = true, xRange = oppositeX, yRange = oppositeY)
         }
         fun toggle(expand: Boolean) {
             val action = if (expand) SemanticsActions.Expand else SemanticsActions.Collapse
@@ -712,34 +709,79 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         }
         assertBadgeFrame()
         compose.runWithManualClock {
+            // Option A2 expand: badge exits smoothly early across the closed 60% of the fold.
             toggle(expand = true)
-            advance(1_000)
+            advance(32)
+            assertMidFlightBadge("expanding unread")
+            advance(160)
+            assertNoBadge("unread gone before disclosure settles")
+            advance(800)
+
+            // Option A2 collapse: badge stays hidden early while the cover is open, then scales in.
             toggle(expand = false)
-            advance(80)
-            assertBadgeFrame()
+            advance(32)
+            assertNoBadge("unread still hidden early in collapse")
+            advance(128)
+            assertMidFlightBadge("collapsing unread")
+            // Mid-flight interruption reverses cleanly back to hidden and then settles on collapse.
+            toggle(expand = true)
+            advance(160)
+            assertNoBadge("interrupted collapse reversed to hidden")
+            toggle(expand = false)
             advance(1_000)
+            assertBadgeFrame()
+
+            // Collapsed status transition animates over press (150 ms) and settles cleanly.
             compose.runOnUiThread { indicators = runningIndicators }
-            advanceFrame()
-            advanceFrame()
+            compose.mainClock.advanceTimeUntil(128) {
+                !hasAny(hasTestTag("project_unread_badge"), useUnmergedTree = true)
+            }
+            advance(64)
+            assertMidFlightBadge("unread to running")
+            advance(160)
             assertBadgeFrame()
+
+            // Running badge follows the same A2 fold curve on expand and collapse.
+            toggle(expand = true)
+            advance(32)
+            assertMidFlightBadge("expanding running")
+            advance(1_000)
+            assertNoBadge("expanded running")
+            toggle(expand = false)
+            advance(32)
+            assertNoBadge("running still hidden early in collapse")
+            advance(128)
+            assertMidFlightBadge("collapsing running")
+            advance(1_000)
+            assertBadgeFrame()
+
+            // Clearing activity while expanded must not flash the old badge on the next collapse.
             toggle(expand = true)
             advance(1_000)
-            toggle(expand = false)
-            advance(80)
-            assertBadgeFrame()
-            compose.runOnUiThread { animationScale.floatValue = 0f }
+            compose.runOnUiThread { indicators = clearIndicators }
             advanceFrame()
+            advanceFrame()
+            toggle(expand = false)
+            advance(160)
+            assertNoBadge("cleared activity mid-collapse")
+            advance(1_000)
+            assertNoBadge("cleared activity settled")
+
+            // Reduced motion settles status and fold badge transitions immediately.
+            compose.runOnUiThread {
+                animationScale.floatValue = 0f
+                indicators = unreadIndicators
+            }
+            compose.mainClock.advanceTimeUntil(128) {
+                hasAny(hasTestTag("project_unread_badge"), useUnmergedTree = true)
+            }
+            assertBadgeFrame()
+            toggle(expand = true)
+            assertNoBadge("reduced motion expand")
+            toggle(expand = false)
+            assertBadgeFrame()
         }
     }
-
-    private fun tintTestScheme() =
-        lightColorScheme(
-            surface = Color.White,
-            onSurface = Color.Black,
-            onSurfaceVariant = TINT_VARIANT_BLUE,
-            secondaryContainer = Color(0xFFFFF8E1),
-            onSecondaryContainer = TINT_SELECTED_RED,
-        )
 
     private fun renderChatListScreen(
         colorScheme: ColorScheme? = null,
@@ -848,13 +890,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val message = "Expected color $expected present=$present in x=$xRange y=$yRange"
         if (present) assertTrue(message, found) else assertFalse(message, found)
     }
-
-    private fun PixelMap.assertExactColor(
-        expected: Color,
-        present: Boolean = true,
-        xRange: IntRange = 0 until width,
-        yRange: IntRange = 0 until height,
-    ) = assertColor(expected, present, xRange, yRange, EXACT_CHANNEL_TOLERANCE)
 
     private fun PixelMap.containsColorIn(
         expected: Color,

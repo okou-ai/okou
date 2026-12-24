@@ -4,11 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_IN_PROJECT
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ConversationLinksTest : ConversationLinkFixture() {
@@ -172,12 +168,9 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 assertWebPath("/chats/$CHAT_IN_PROJECT$slash?$query")
             }
         }
-        assertNull(
-            ChatResourceOrigin.External("slack", "/connectors/github/connect", null).sourceLink(),
-        )
-        assertNull(
-            ChatResourceOrigin.External("slack", "/artifacts/artifacts2.md", null).sourceLink(),
-        )
+        for (path in listOf("/connectors/github/connect", "/artifacts/artifacts2.md")) {
+            assertNull(path, ChatResourceOrigin.External("slack", path, null).sourceLink())
+        }
         assertEquals(
             ConversationLink.Web("https://slack.com/archives/C1/p1".toHttpUrl()),
             ChatResourceOrigin.External("slack", "https://slack.com/archives/C1/p1", null)
@@ -231,40 +224,21 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
 
     @Test
     fun existingConnectorLinksKeepTheirOriginalFollowupIds() {
-        fun id(url: String): String {
+        fun check(expected: String, url: String) {
             val block = action(url) as ConversationActionBlock.Connector
-            return connectorConversationId(block, "assistant-message")
+            assertEquals(url, expected, connectorConversationId(block, "assistant-message"))
         }
-
-        assertEquals(
-            "b55ed52e-15cf-3949-b883-dc14c793a6c6",
-            id("/connectors/github/connect?threadId=$threadId&callbackPrompt=Continue"),
-        )
-        assertEquals(
-            "9c9f3d0d-d017-3a59-b1b1-09c2cff8185a",
-            id("/connectors/_my-conn/connect?threadId=$threadId"),
-        )
-        assertEquals(
-            "245855f0-622f-3aa3-8637-40c88bf352e6",
-            id("/connectors/custom:$accountId/reconnect/$deviceId?threadId=$threadId"),
-        )
-        assertEquals(
+        check("b55ed52e-15cf-3949-b883-dc14c793a6c6", authorizeUrl)
+        check("9c9f3d0d-d017-3a59-b1b1-09c2cff8185a", customConnectUrl)
+        check("245855f0-622f-3aa3-8637-40c88bf352e6", reconnectUrl)
+        check(
             requestId,
-            id(
-                "/connectors/accounts/$deviceId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
-            ),
+            "/connectors/accounts/$deviceId/member-approval?kind=builtin&connectorSlug=github&requestId=$requestId&threadId=$threadId&callbackPrompt=Continue",
         )
-        assertEquals(
-            "50544bfd-b483-3557-97cc-55759d0e2654",
-            id(
-                "/connectors/permissions?ref=github&permission=read&orgId=org_1&userId=user_1&threadId=$threadId&callbackPrompt=Check+tax+%2B+fees&method=GET&path=%2Ffiles&reason=Review",
-            ),
-        )
-        assertEquals(
+        check("50544bfd-b483-3557-97cc-55759d0e2654", permissionsUrl)
+        check(
             "00a20389-7e1d-3100-ae91-07b6c7629195",
-            id(
-                "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
-            ),
+            "/connectors/permissions/batch?items=%5B%7B%22connectorSlug%22:%22github%22,+%22permission%22:%22repo:read%22%7D%5D&action=allow&orgId=org_1&userId=user_1",
         )
     }
 

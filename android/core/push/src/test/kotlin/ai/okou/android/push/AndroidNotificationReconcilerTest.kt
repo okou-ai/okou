@@ -7,11 +7,7 @@ import ai.okou.android.auth.NativeSession
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -78,7 +74,7 @@ class AndroidNotificationReconcilerTest {
     )
 
     private fun TestScope.harness(
-        authState: AuthenticationState = testPushAuthState("user-a", "sess-a", "org-a"),
+        authState: AuthenticationState = testPushAuthState("user-a", "sess-a"),
         initial: List<ActiveChatNotification> = emptyList(),
         beforeRead: (MutableList<ActiveChatNotification>) -> Unit = {},
     ): Harness {
@@ -205,7 +201,7 @@ class AndroidNotificationReconcilerTest {
             PushNotificationReconcileResponse(emptyList())
         }
         h.store.items += entry(tag = "stale-a", userId = "user-a", sessionId = "sess-a2")
-        runStep { h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a") }
+        runStep { h.auth.state.value = testPushAuthState("user-a", "sess-a2") }
         assertTrue(inFlightEntered.isCompleted)
 
         h.store.items += entry(tag = "active-b", userId = "user-b")
@@ -240,7 +236,7 @@ class AndroidNotificationReconcilerTest {
 
     @Test
     fun accountChangeDuringLocalTrayReadKeepsNewAccountsNotification() = runTest {
-        val previous = testPushAuthState("user-a", "sess-a", "org-a").copy(complete = false)
+        val previous = testPushAuthState("user-a", "sess-a").copy(complete = false)
         assertAccountTransitionDuringTrayRead(previous) { it == previous }
     }
 
@@ -338,7 +334,7 @@ class AndroidNotificationReconcilerTest {
         assertEquals(NotificationPostResult.Posted, h.tray.post(runPayload("old-only")))
         assertEquals(NotificationPostResult.Posted, h.tray.post(repeated))
 
-        h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a")
+        h.auth.state.value = testPushAuthState("user-a", "sess-a2")
         assertEquals(NotificationPostResult.Posted, h.tray.post(repeated))
         h.tray.clearSession(previous)
 

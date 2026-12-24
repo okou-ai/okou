@@ -8,6 +8,7 @@ import ai.okou.android.chat.RemoteDeviceActionModel.BatchCardAction
 import ai.okou.android.chat.RemoteDeviceActionModel.CardState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.enqueueBody
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.remotedevices.runStep
@@ -547,11 +548,8 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             assertEquals(emptyList<String>(), legacyDevice.ownedDesktopHostIds)
             server.assertAuthorizedRequest("GET", "/api/remote-devices/directory")
 
-            server.enqueue(
-                MockResponse()
-                    .setBody(
-                        """{"id":"$hostId","displayName":"Build Mac","appVersion":"1.4.0","osVersion":"15.2","status":"offline","lastSeenAt":"$expiry"}""",
-                    ),
+            server.enqueueBody(
+                """{"id":"$hostId","displayName":"Build Mac","appVersion":"1.4.0","osVersion":"15.2","status":"offline","lastSeenAt":"$expiry"}""",
             )
             assertEquals(
                 RemoteDeviceHostLiveState.Offline,
@@ -1002,7 +1000,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
     @Test
     fun continueAccessResetsChosenDurationAfterExternalGrant() = runFixture { fixture ->
         fixture.setExecPolicy()
-        val card = serviceRequest(RemoteDeviceService.EXEC)
+        val card = serviceRequest()
 
         fixture.activate(card)
         fixture.model.selectDuration(card, RemoteDeviceDuration.HOURS_24)
@@ -1115,7 +1113,7 @@ internal class RemoteDeviceReceiptTest : RemoteDeviceActionFixture() {
 
             // Single device with empty accessDurations also becomes Unavailable when not active,
             // and Allowed when already granted.
-            val single = serviceRequest(RemoteDeviceService.EXEC)
+            val single = serviceRequest()
             fixture.readDirectory = {
                 directorySnapshot(entry(request.deviceId, "Alpha Mac", firstAction, emptyList()))
             }

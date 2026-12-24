@@ -9,22 +9,15 @@ import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -42,6 +35,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+internal fun ComposeContentTestRule.setOkouContent(
+    dark: Boolean = false,
+    content: @Composable () -> Unit,
+) = setContent { OkouTheme(dark = dark, content = content) }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
@@ -80,15 +78,13 @@ internal class ComputerToolsUiTest {
     @Test
     fun onlySelectableCaptureLimitsAppearInThePanel() {
         var selected: CaptureLimit? = null
-        compose.setContent {
-            OkouTheme(false) {
-                ResolutionSheet(
-                    CaptureLimit.FullHd,
-                    listOf(CaptureLimit.Auto, CaptureLimit.FullHd, CaptureLimit.Qhd),
-                    {},
-                ) {
-                    selected = it
-                }
+        compose.setOkouContent {
+            ResolutionSheet(
+                CaptureLimit.FullHd,
+                listOf(CaptureLimit.Auto, CaptureLimit.FullHd, CaptureLimit.Qhd),
+                {},
+            ) {
+                selected = it
             }
         }
         compose.onNodeWithText("1080p").assertIsSelected()
@@ -99,14 +95,12 @@ internal class ComputerToolsUiTest {
 
     @Test
     fun statisticsUseActualStreamDimensionsAndSelectedPath() {
-        compose.setContent {
-            OkouTheme(true) {
-                Column {
-                    StatisticsRows(
-                        DisplaySpec(1640, 1080, Hevc),
-                        DesktopStatistics(33, 4096, 256, DesktopPath(false, 42)),
-                    )
-                }
+        compose.setOkouContent(dark = true) {
+            Column {
+                StatisticsRows(
+                    DisplaySpec(1640, 1080, Hevc),
+                    DesktopStatistics(33, 4096, 256, DesktopPath(false, 42)),
+                )
             }
         }
         compose.onNodeWithText("1640 × 1080 · HEVC").assertExists()
@@ -118,15 +112,13 @@ internal class ComputerToolsUiTest {
     @Test
     fun monitorCanRetryAfterTheNativeLibraryIsUnavailable() {
         var attempts = 0
-        compose.setContent {
-            OkouTheme(false) {
-                ComputerUsageSheet(onDismiss = {}) { publish ->
-                    if (++attempts == 1) {
-                        // The host JVM has no Android shared library.
-                        NodeTransport.install(compose.activity)
-                    }
-                    publish(ComputerUsage(42.0, null, null, null, null))
+        compose.setOkouContent {
+            ComputerUsageSheet(onDismiss = {}) { publish ->
+                if (++attempts == 1) {
+                    // The host JVM has no Android shared library.
+                    NodeTransport.install(compose.activity)
                 }
+                publish(ComputerUsage(42.0, null, null, null, null))
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
@@ -141,15 +133,13 @@ internal class ComputerToolsUiTest {
     fun monitorReleasesItsReaderOnPauseAndCloseAndStartsFreshOnResume() {
         val visible = mutableStateOf(true)
         val readers = mutableListOf<Job>()
-        compose.setContent {
-            OkouTheme(false) {
-                if (visible.value)
-                    ComputerUsageSheet(onDismiss = { visible.value = false }) { publish ->
-                        readers += currentCoroutineContext().job
-                        publish(ComputerUsage(readers.size.toDouble(), null, null, null, null))
-                        awaitCancellation()
-                    }
-            }
+        compose.setOkouContent {
+            if (visible.value)
+                ComputerUsageSheet(onDismiss = { visible.value = false }) { publish ->
+                    readers += currentCoroutineContext().job
+                    publish(ComputerUsage(readers.size.toDouble(), null, null, null, null))
+                    awaitCancellation()
+                }
         }
         compose.onNodeWithText("1%").assertExists()
         compose.runOnIdle { assertTrue(readers.single().isActive) }
@@ -168,10 +158,8 @@ internal class ComputerToolsUiTest {
 
     @Test
     fun absentDiskIsNotPresentedAsUnused() {
-        compose.setContent {
-            OkouTheme(false) {
-                Column { ComputerUsageRows(ComputerUsage(30.0, Capacity(300, 400), null, 32, 0)) }
-            }
+        compose.setOkouContent {
+            Column { ComputerUsageRows(ComputerUsage(30.0, Capacity(300, 400), null, 32, 0)) }
         }
         compose.onNodeWithText("30%").assertExists()
         compose.onNodeWithText("—").assertExists()

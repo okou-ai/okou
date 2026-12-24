@@ -3,6 +3,8 @@ package ai.okou.android.state
 import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertMissing
 import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
@@ -33,37 +35,15 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleRegistry
@@ -258,8 +238,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         progress.assertIsDisplayed()
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
         idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat)) }
-        text(message.content).assertIsDisplayed()
-        progress.assertIsDisplayed()
+        assertDisplayed(text(message.content), progress)
         idle { assertEquals(1, catchUps) }
         idle {
             val _ = resolved.complete(setOf(otherChat.id))
@@ -268,10 +247,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         notice.assertIsDisplayed()
         idle { assertEquals(1, catchUps) }
         idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat, otherChat)) }
-        progress.assertDoesNotExist()
-        notice.assertDoesNotExist()
-        row.assertIsDisplayed()
-        text(otherMessage.content).assertIsDisplayed()
+        assertMissing(progress, notice)
+        assertDisplayed(row, text(otherMessage.content))
     }
 
     @Test

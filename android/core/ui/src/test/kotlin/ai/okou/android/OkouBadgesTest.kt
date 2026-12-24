@@ -1,10 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouActivityBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBadgeKind
 import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
@@ -12,14 +14,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -87,7 +94,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         var direction by mutableStateOf(LayoutDirection.Ltr)
         var useFolder by mutableStateOf(false)
         renderBadge(direction = { direction }) {
-            OkouRunningBadge(visible = true) { BadgeGlyph(useFolder) }
+            OkouActivityBadge(OkouBadgeKind.Running) { BadgeGlyph(useFolder) }
         }
         val running = OkouLightColors.running
         // At xhdpi (1dp = 2px), the 10dp (20px) spinner has 10px outer radius and 14px cut radius,
@@ -127,7 +134,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         var runningBadge by mutableStateOf(false)
         renderBadge(direction = { LayoutDirection.Rtl }) {
             if (runningBadge) {
-                OkouRunningBadge(visible = false) { BadgeGlyph(useFolder = false) }
+                OkouActivityBadge(OkouBadgeKind.None) { BadgeGlyph(useFolder = false) }
             } else {
                 OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
             }
@@ -153,7 +160,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         var direction by mutableStateOf(LayoutDirection.Ltr)
         val scaledDensity = Density(density = 2f, fontScale = 2f)
         renderBadge(direction = { direction }, density = scaledDensity) {
-            OkouRunningBadge(visible = true) {
+            OkouActivityBadge(OkouBadgeKind.Running) {
                 Box(Modifier.size(32.dp).background(BADGE_GLYPH_COLOR))
             }
         }
@@ -196,6 +203,170 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         }
     }
 
+    @Test
+    fun unreadBadgeAnimatesVisibilityWithPressAndSnapsWithReducedMotion() {
+        val animationScale = mutableFloatStateOf(1f)
+        var visible by mutableStateOf(true)
+        renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
+            OkouUnreadBadge(visible = visible) { BadgeGlyph(useFolder = false) }
+        }
+        val running = OkouLightColors.running
+        // Starts settled on initial composition without an entrance animation.
+        val initial = captureHost()
+        initial.assertPixelColor(52, 20, running, "Initial unread dot settled")
+        initial.assertPixelColor(44, 20, BADGE_HOST_COLOR, "Initial unread cutout settled")
+
+        compose.withManualClock {
+            stepSnapshot { visible = false }
+            compose.mainClock.advanceTimeBy(64L)
+            val midExit = captureHost()
+            midExit.assertPixelColor(44, 20, BADGE_GLYPH_COLOR, "Cutout shrinks mid-exit")
+            assertFalse(
+                "Unread dot should fade mid-exit",
+                colorsNear(midExit[52, 20], running) ||
+                    colorsNear(midExit[52, 20], BADGE_GLYPH_COLOR),
+            )
+
+            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
+            val hidden = captureHost()
+            hidden.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Hidden badge restores glyph")
+            hidden.assertRegionHasColor(
+                running,
+                xRange = 0 until hidden.width,
+                yRange = 0 until hidden.height,
+                present = false,
+                label = "No badge pixels after exit settles",
+            )
+
+            stepSnapshot { visible = true }
+            compose.mainClock.advanceTimeBy(64L)
+            val midEnter = captureHost()
+            midEnter.assertPixelColor(44, 20, BADGE_GLYPH_COLOR, "Cutout narrower mid-enter")
+            assertFalse("Unread dot still fading mid-enter", colorsNear(midEnter[52, 20], running))
+
+            stepSnapshot { animationScale.floatValue = 0f }
+            val snapped = captureHost()
+            snapped.assertPixelColor(52, 20, running, "Reduced motion snaps dot")
+            snapped.assertPixelColor(44, 20, BADGE_HOST_COLOR, "Reduced motion snaps cutout")
+        }
+    }
+
+    @Test
+    fun activityBadgeCrossfadesRunningToUnreadKeepsContentSlotAndUnmountsSpinner() {
+        val animationScale = mutableFloatStateOf(1f)
+        var kind by mutableStateOf(OkouBadgeKind.Running)
+        var contentMounts = 0
+        val running = OkouLightColors.running
+
+        compose.withManualClock {
+            renderBadge(direction = { LayoutDirection.Ltr }, animationScale = animationScale) {
+                OkouActivityBadge(kind = kind) {
+                    DisposableEffect(Unit) {
+                        contentMounts++
+                        onDispose {}
+                    }
+                    BadgeGlyph(useFolder = false)
+                }
+            }
+            compose.drawFrame()
+            assertEquals(1, contentMounts)
+            val spinA = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
+            compose.drawFrame()
+            val spinB = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
+            assertFalse("Running spinner should rotate while mounted", spinA.sameAs(spinB))
+
+            stepSnapshot { kind = OkouBadgeKind.Unread }
+            compose.mainClock.advanceTimeBy(64L)
+            assertEquals(1, contentMounts)
+            val mid = captureHost()
+            mid.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Opposite corner intact mid-crossfade")
+            assertFalse(
+                "Unread dot should be fading in mid-crossfade",
+                colorsNear(mid[52, 20], BADGE_HOST_COLOR) || colorsNear(mid[52, 20], running),
+            )
+
+            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
+            compose.drawFrame()
+            val settledUnread = captureHost()
+            settledUnread.assertPixelColor(52, 20, running, "Settled unread dot center")
+            settledUnread.assertPixelColor(44, 20, BADGE_HOST_COLOR, "Settled 5 dp unread cutout")
+            settledUnread.assertPixelColor(40, 20, BADGE_GLYPH_COLOR, "Running cutout shrank")
+            // Check above the 6 dp unread dot (y = 14..26), where only the 10 dp spinner overflows.
+            settledUnread.assertRegionHasColor(
+                running,
+                xRange = 42..62,
+                yRange = 10..12,
+                present = false,
+                label = "No spinner overflow after settling to unread",
+            )
+            val staticA = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
+            compose.drawFrame()
+            val staticB = compose.onNodeWithTag("badge_host").captureToImage().asAndroidBitmap()
+            assertTrue("Spinner must stop animating once unmounted", staticA.sameAs(staticB))
+
+            stepSnapshot { kind = OkouBadgeKind.None }
+            compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 50L)
+            compose.drawFrame()
+            assertEquals(1, contentMounts)
+            val cleared = captureHost()
+            cleared.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Cleared badge restores corner")
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun activityBadgeScalesBadgeAndCutoutFromVisibilityLambda() {
+        var visibility by mutableFloatStateOf(1f)
+        renderBadge(direction = { LayoutDirection.Ltr }) {
+            OkouActivityBadge(kind = OkouBadgeKind.Running, visibility = { visibility }) {
+                BadgeGlyph(useFolder = false)
+            }
+        }
+        val running = OkouLightColors.running
+        val full = captureHost()
+        full.assertPixelColor(40, 20, BADGE_HOST_COLOR, "Full 7 dp cutout clears 6 dp offset")
+        full.assertRegionHasColor(
+            running,
+            xRange = 42..62,
+            yRange = 10..15,
+            present = true,
+            label = "Full spinner overflow present",
+        )
+
+        compose.runOnIdle { visibility = 0.5f }
+        val half = captureHost()
+        half.assertPixelColor(40, 20, BADGE_GLYPH_COLOR, "Half cutout restores 6 dp offset")
+        half.assertPixelColor(46, 20, BADGE_HOST_COLOR, "Half cutout clears 3 dp ring")
+        half.assertPixelColor(52, 20, BADGE_HOST_COLOR, "Half spinner center remains hollow")
+        half.assertPixelColor(52, 11, BADGE_HOST_COLOR, "Half spinner stays inside overflow")
+        half.assertRegionHasColor(
+            running.copy(alpha = 0.5f).compositeOver(BADGE_HOST_COLOR),
+            xRange = 47..57,
+            yRange = 14..26,
+            present = true,
+            label = "Half-scaled spinner arc rendered with half alpha",
+        )
+
+        compose.runOnIdle { visibility = 0f }
+        val hidden = captureHost()
+        hidden.assertPixelColor(52, 20, BADGE_GLYPH_COLOR, "Zero visibility restores corner")
+        hidden.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Opposite corner stays intact")
+        hidden.assertRegionHasColor(
+            running,
+            xRange = 0 until hidden.width,
+            yRange = 0 until hidden.height,
+            present = false,
+            label = "Zero visibility hides badge pixels",
+        )
+    }
+
+    private fun stepSnapshot(update: () -> Unit) {
+        compose.runOnUiThread { Snapshot.withMutableSnapshot { update() } }
+        compose.drawFrame()
+    }
+
     @Composable
     private fun BadgeGlyph(useFolder: Boolean) {
         if (useFolder) {
@@ -213,6 +384,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     private fun renderBadge(
         direction: () -> LayoutDirection,
         density: Density? = null,
+        animationScale: FloatState? = null,
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
@@ -220,7 +392,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             OkouTheme(dark = false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides direction(),
-                    LocalPlatformAnimationScale provides reducedMotion,
+                    LocalPlatformAnimationScale provides (animationScale ?: reducedMotion),
                     LocalDensity provides (density ?: LocalDensity.current),
                 ) {
                     val hostModifier =

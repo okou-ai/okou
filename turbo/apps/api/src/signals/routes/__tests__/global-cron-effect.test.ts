@@ -24,6 +24,7 @@ import {
   cronPruneMemoryVersionsContract,
   cronReconcileBillingEntitlementsContract,
   cronRefreshCodexTokensContract,
+  cronRetainChatEventsContract,
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
@@ -110,6 +111,7 @@ import { cronProactiveRoutes } from "../cron-proactive";
 import { cronProjectChatEventSearchRoutes } from "../cron-project-chat-event-search";
 import { cronPruneMemoryVersionsRoutes } from "../cron-prune-memory-versions";
 import { cronReconcileBillingEntitlementsRoutes } from "../cron-reconcile-billing-entitlements";
+import { cronRetainChatEventsRoutes } from "../cron-retain-chat-events";
 import { cronRunEstimatesRoutes } from "../cron-run-estimates";
 import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { feedRoutes } from "../feed";
@@ -662,12 +664,13 @@ describe("chat event snapshots", () => {
     });
   }
 
-  it("replays message and MCP sidebar snapshots with their own cursors and shares an archived message", async () => {
+  it("replays message and MCP sidebar snapshots across retention and shares an archived message", async () => {
     const operator = await setupApp({
       context,
       routes: [
         ...cronProjectChatEventSearchRoutes,
         ...cronSnapshotChatEventsRoutes,
+        ...cronRetainChatEventsRoutes,
         ...cronCompactChatThreadSnapshotsRoutes,
       ],
       isolatePg: true,
@@ -691,6 +694,7 @@ describe("chat event snapshots", () => {
 
     setupVisibilityStorage();
     const owner = bdd.user();
+    mockNow(now() - 31 * 24 * 60 * 60 * 1000);
     const source = await threadWithMessage(owner);
     const input = {
       prompt: "First message",
@@ -698,14 +702,64 @@ describe("chat event snapshots", () => {
       model: null,
     };
     await sendAuto(owner, { ...input, threadId: source.threadId });
+    clearMockNow();
+
+    const history = await coldStartRows(owner, source.threadId);
+    const revoker = history.rows.find((row) => {
+      return row.revokesEventId === input.clientEventId;
+    });
+    if (!revoker) {
+      throw new Error("Expected an event superseding the original input");
+    }
+    const resumeAfterRevocation = () => {
+      return events(owner).rows({
+        headers,
+        params: { threadId: source.threadId },
+        query: { sinceSeqId: revoker.seqId, sinceEventId: revoker.id },
+      });
+    };
+    const beforeArchive = await accept(resumeAfterRevocation(), [200]);
+    expect(beforeArchive.body.rows[0]?.eventType).toBe("output.error");
+
     const { id: threadId } = await chat.createThread(owner, { model: null });
     await sendAuto(owner, { ...input, threadId });
 
+    await sendAuto(owner, {
+      threadId: source.threadId,
+      prompt: "Follow-up",
+      model: null,
+    });
     await expect(archive()).resolves.toMatchObject({
       snapshots: 1,
       skippedFailedHeads: 0,
     });
     await expect(archive()).resolves.toMatchObject({ selectedCandidates: 0 });
+
+    // Expire the cursor as soon as the archive covers it. The first sweep
+    // can leave the revoker in place while removing the output after it.
+    const archived = await accept(resumeAfterRevocation(), [410]);
+    expect(archived.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+    const retained = await accept(
+      operator(cronRetainChatEventsContract).retain({ headers: cronHeaders }),
+      [200],
+    );
+    expect(retained.body.deleted).toBeGreaterThan(0);
+    const stale = await accept(resumeAfterRevocation(), [410]);
+    expect(stale.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+    const recovered = await accept(
+      events(owner).snapshot({
+        headers,
+        params: { threadId: source.threadId },
+      }),
+      [200],
+    );
+    expect(recovered.body.lastSeqId).toBeGreaterThan(
+      beforeArchive.body.cursor.lastSeqId,
+    );
+    await expect(
+      chat.listThreadEventRows(owner, source.threadId, recovered.body),
+    ).resolves.toStrictEqual([]);
+
     const snapshot = () => {
       return events(owner).snapshot({ headers, params: { threadId } });
     };
@@ -719,6 +773,12 @@ describe("chat event snapshots", () => {
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
     expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+    await expect(
+      chat.listThreadEventRows(owner, threadId, {
+        lastSeqId: first.seqId,
+        lastEventId: first.id,
+      }),
+    ).resolves.toStrictEqual(rows.slice(1));
 
     const expired = await accept(
       events(owner).rows({

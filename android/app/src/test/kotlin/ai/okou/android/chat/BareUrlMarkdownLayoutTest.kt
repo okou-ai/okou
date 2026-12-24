@@ -4,12 +4,12 @@ import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertExists
 import ai.okou.android.inTag
 import ai.okou.android.jsonResponse
 import ai.okou.android.setOkouContent
+import ai.okou.android.setSystemThemedContent
 import ai.okou.android.testPngBytes
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
@@ -49,16 +49,6 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     private val actionContext =
         ConversationActionContext(threadId, orgId = "org_1", userId = "user_1")
     private val isButtonCard = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
-
-    private fun artifactActions(
-        images: InlineArtifactImages? = null,
-        threadId: String = "",
-        openInlineImage: ((String, String) -> Unit)? = null,
-        open: (String, String) -> Unit = { _, _ -> },
-    ) = ChatArtifactActions(open, null, {}, images, threadId, openInlineImage = openInlineImage)
-
-    private fun linkActions(open: (ConversationLink, String) -> Unit = { _, _ -> }) =
-        ConversationLinkActions(open, null, {})
 
     /** The card [name] is on: a picture or video is a tile that carries its name unseen. */
     private fun result(name: String) = hasText(name) or hasContentDescription("Preview $name")
@@ -101,8 +91,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     private fun setMarkdown(
         messageId: String,
         source: () -> String,
-        artifacts: ChatArtifactActions? = artifactActions(),
-        links: ConversationLinkActions? = linkActions(),
+        artifacts: ChatArtifactActions? = testArtifactActions(),
+        links: ConversationLinkActions? = testLinkActions(),
         requireUrlTerminator: () -> Boolean = { false },
         context: ConversationActionContext? = actionContext,
         dark: Boolean = false,
@@ -158,7 +148,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "reply-1",
             { source },
-            artifacts = artifactActions { link, _ -> opened += link },
+            artifacts = testArtifactActions { link, _ -> opened += link },
         )
         for ((title, detail) in
             listOf(
@@ -222,8 +212,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "reply-code",
             { source },
-            artifacts = artifactActions { link, _ -> opened += link },
-            links = linkActions { link, _ -> openedLinks += link },
+            artifacts = testArtifactActions { link, _ -> opened += link },
+            links = testLinkActions { link, _ -> openedLinks += link },
         )
         text("abcd123456.pdf").performClick()
         assertEquals(listOf(afterCode), opened)
@@ -249,7 +239,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "stream-reply",
             { draft },
-            artifacts = artifactActions { link, _ -> opened += link },
+            artifacts = testArtifactActions { link, _ -> opened += link },
             requireUrlTerminator = { streaming },
         )
         assertNoCard("j0cekeay38.png")
@@ -273,7 +263,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "stream-wrap",
             { draft },
-            links = linkActions { link, _ -> opened += link },
+            links = testLinkActions { link, _ -> opened += link },
             requireUrlTerminator = { true },
         )
         assertNoCard("j0cekeay38.png")
@@ -303,7 +293,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "unicode-spaces",
             { "Result\u00A0$url\u3000下一步" },
-            artifacts = artifactActions { link, _ -> opened += link },
+            artifacts = testArtifactActions { link, _ -> opened += link },
             links = null,
             requireUrlTerminator = { true },
             context = null,
@@ -323,7 +313,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "action-narrow",
             { "Before\n\n$retired\n\n$crossChat\n\n$validAction" },
-            links = linkActions { link, _ -> opened += link },
+            links = testLinkActions { link, _ -> opened += link },
             dark = true,
             scrollable = true,
             width = 320.dp,
@@ -394,8 +384,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "emphasis-url",
             { source },
-            artifacts = artifactActions { link, _ -> cardOpened += link },
-            links = linkActions { link, _ -> inlineOpened += link },
+            artifacts = testArtifactActions { link, _ -> cardOpened += link },
+            links = testLinkActions { link, _ -> inlineOpened += link },
             scrollable = true,
         )
         assertUnavailableCards(3)
@@ -474,13 +464,11 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Working")),
             )
         val opened = mutableListOf<String>()
-        compose.setContent {
-            OkouTheme {
-                ConversationMessageRow(
-                    conversationTurns(listOf(earlier, latest), setOf("run")).messages.single(),
-                    artifactActions = artifactActions { link, _ -> opened += link },
-                )
-            }
+        compose.setSystemThemedContent {
+            ConversationMessageRow(
+                conversationTurns(listOf(earlier, latest), setOf("run")).messages.single(),
+                artifactActions = testArtifactActions { link, _ -> opened += link },
+            )
         }
         assertCardDisplayed("aaaaaaaaaa.pdf")
         assertNoCard("bbbbbbbbbb.pdf")
@@ -498,19 +486,17 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         var messageId by mutableStateOf("bold-url")
         var source by mutableStateOf("**$promoted**")
         var requireTerminator by mutableStateOf(true)
-        compose.setContent {
-            OkouTheme {
-                HistoryMarkdown(
-                    source = source,
-                    style = MaterialTheme.typography.bodyLarge,
-                    artifacts = artifactActions(),
-                    messageId = messageId,
-                    artifactTurnKey = messageId,
-                    links = linkActions(),
-                    requireUrlTerminator = requireTerminator,
-                    actionContext = actionContext,
-                )
-            }
+        compose.setSystemThemedContent {
+            HistoryMarkdown(
+                source = source,
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = testArtifactActions(),
+                messageId = messageId,
+                artifactTurnKey = messageId,
+                links = testLinkActions(),
+                requireUrlTerminator = requireTerminator,
+                actionContext = actionContext,
+            )
         }
         assertCardDisplayed("j0cekeay38.png")
         assertNoText("**")
@@ -559,7 +545,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             {
                 "$uploadedNamed\n\n$uploadedBare\n\n$pageOne\n\n$pageTwo\n\n[Open spec again]($pageOne)"
             },
-            links = linkActions { link, _ -> inlineOpened += link },
+            links = testLinkActions { link, _ -> inlineOpened += link },
         )
         compose.onAllNodes(result("diagram.png") and isButtonCard).assertCountEquals(1)
         compose.onAllNodes(hasText("spec.pdf") and isButtonCard).assertCountEquals(1)
@@ -616,7 +602,9 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             "msg-mixed/0",
             { source },
             artifacts =
-                artifactActions(openInlineImage = { link, key -> galleryOpened += link to key }),
+                testArtifactActions(
+                    openInlineImage = { link, key -> galleryOpened += link to key },
+                ),
             links = null,
             requireUrlTerminator = { streaming },
         )
@@ -702,7 +690,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             "table-pipe",
             { source },
             artifacts = null,
-            links = linkActions { link, _ -> opened += link },
+            links = testLinkActions { link, _ -> opened += link },
         )
         text("A | B $url").assertIsDisplayed().performFirstLinkClick()
         partialText(quotedUrl).performFirstLinkClick()
@@ -734,7 +722,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         setMarkdown(
             "welcome-and-lt",
             { source },
-            links = linkActions { link, _ -> inlineOpened += link },
+            links = testLinkActions { link, _ -> inlineOpened += link },
         )
         compose.onNode(result("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
         compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
@@ -763,7 +751,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                         ConversationMessage(
                             assistantMessage(messageId, replyText, runId = "run_1"),
                         ),
-                        artifactActions = artifactActions(),
+                        artifactActions = testArtifactActions(),
                         links =
                             ConversationLinkActions(
                                 { _, key -> clickedLinkKey = key },
@@ -804,7 +792,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     "gallery",
                     { "$reply\n\nContinue reading" },
                     artifacts =
-                        artifactActions(catalog.inlineImages, threadId)
+                        testArtifactActions(catalog.inlineImages, threadId)
                             .copy(mediaGalleryEnabled = true),
                     scrollable = true,
                     width = 240.dp,
@@ -861,7 +849,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                         "Before\n\n![01](https://a.okou.io/aaaaaaaaaa.png)\n\n![02](https://a.okou.io/bbbbbbbbbb.png)\n\n![Film](https://a.okou.io/cccccccccc.mp4)\n\nafter"
                     },
                     artifacts =
-                        artifactActions(catalog.inlineImages, threadId)
+                        testArtifactActions(catalog.inlineImages, threadId)
                             .copy(mediaGalleryEnabled = true),
                     scrollable = true,
                 )
@@ -924,12 +912,12 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     "img-action",
                     { source },
                     artifacts =
-                        artifactActions(
+                        testArtifactActions(
                             catalog.inlineImages,
                             threadId,
                             openInlineImage = { link, _ -> openedImages += link },
                         ),
-                    links = linkActions { link, _ -> openedLinks += link },
+                    links = testLinkActions { link, _ -> openedLinks += link },
                     scrollable = true,
                 )
                 assertUnavailableCards(3)

@@ -171,5 +171,17 @@
       "ic_verified_user": "shield-check",
       "ic_volunteer_activism": "hand-heart"
     }
+  },
+  "shortcuts": {
+    "module": "app",
+    "canvasSize": 108,
+    "glyphSize": 44,
+    "color": "#653E00",
+    "icons": {
+      "ic_shortcut_camera_foreground": "camera",
+      "ic_shortcut_chat_foreground": "message-square",
+      "ic_shortcut_new_chat_foreground": "square-pen",
+      "ic_shortcut_voice_foreground": "mic"
+    }
   }
 }

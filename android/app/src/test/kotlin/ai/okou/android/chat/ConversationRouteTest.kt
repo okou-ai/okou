@@ -34,7 +34,6 @@ import ai.okou.android.setOkouContent
 import ai.okou.android.testConfirmedChat
 import ai.okou.android.testHistoryEvent
 import ai.okou.android.waitThroughRetries
-import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -43,34 +42,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
@@ -90,6 +67,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -731,14 +709,15 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun firstReplyPreservesTheMessageUnderAnActiveDrag() {
         val received = AtomicInteger(12)
         val model = openScrollHistory(received)
-        fun animatedAvatarCount() = onIdle {
+        fun imageViewCount() = onIdle {
             (compose.activity.window.decorView as ViewGroup)
                 .descendants
                 .filterIsInstance<ImageView>()
-                .count { it.drawable is AnimatedVectorDrawable }
+                .count()
         }
         val readCount = fixture.readRequests.get()
         val conversation = tag("conversation")
@@ -748,11 +727,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             withActiveDrag(conversation) {
                 val reading = anchor.bounds()
                 assertTrue(reading.bottom > latest.bottom)
-                assertEquals(1, animatedAvatarCount())
+                assertEquals(0, imageViewCount())
                 receiveFirstReply(model, received)
                 assertEquals(reading, anchor.bounds())
-                // The newest answer's avatar keeps moving after its run ends.
-                assertEquals(1, animatedAvatarCount())
+                assertEquals(0, imageViewCount())
                 conversation.performTouchInput { moveBy(Offset(x = 0f, y = 4.dp.toPx())) }
                 val moved = anchor.bounds()
                 assertEquals(4f, (moved.bottom - reading.bottom).value, 1f)
@@ -760,9 +738,23 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             }
         assertEquals(afterDrag, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
-        tag("conversation_jump").performClick()
-        assertDisplayed("The first reply")
-        awaitReadAcknowledgment(model, readCount + 1)
+        compose.runWithManualClock {
+            tag("conversation_jump").performClick()
+            advanceAndSettle(400)
+            assertDisplayed("The first reply")
+            awaitReadAcknowledgment(model, readCount + 1)
+            assertEquals(0, imageViewCount())
+            val replyAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag(messageTag(13)))
+                    .assertIsDisplayed()
+            val settledStart = replyAvatar.captureToImage().toPixelMap().buffer.copyOf()
+            advanceAndSettle(2_000)
+            val settledAfter = replyAvatar.captureToImage().toPixelMap().buffer
+            assertFalse(
+                "Expected the newest answer's avatar to keep moving after its run ends",
+                settledStart.contentEquals(settledAfter),
+            )
+        }
     }
 
     @Test

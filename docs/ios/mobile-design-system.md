@@ -837,23 +837,13 @@ feature; the catalog shows each one.
   uncertain) and Clear draft. A connector uncertainty badge stays on `+`; opening the
   sheet never enables service access. The camera, pickers and connectors open once the
   sheet has gone.
-- **The model sheet** (`ChatModelPickerView`) is a short form that drills into
-  the model list:
-  - the form: one card with Model (the drafted model's name, which opens the model list),
-    then Thinking effort and Speed (Standard or Fast) as value menus, Fast's cost heading its
-    menu since a menu shows one line per option; Set as default for new chats (a new chat
-    only) as a medium-weight ink action in a card of its own; Done pinned at the bottom;
-  - the model list is pushed, since several companies' models would crowd one menu: every
-    model under its company's heading, with the subscriptions to connect or manage after
-    them, opened scrolled to the checked model. Picking one checks it and returns to the
-    form, with the effort last chosen for that model and the standard speed;
-  - both pages keep the sheet's half height, so the list slides in where the form was; a
-    drag, or scrolling the list, takes it to full height. Changing the height as a page
-    pushes moved the page up the screen as it slid in;
-  - the choices are a draft: nothing behind the sheet changes, and Done saves model, effort
-    and speed in one write (`ChatModelSelectionStore.apply(_:)`), then closes with a
-    selection haptic and the composer's model control shows the result. A failed save keeps
-    the sheet and the draft, with the error above Done; ✕ or a swipe drops the draft.
+- **The model sheet** (`ChatModelPickerView` backed by `ChatModelSelectionStore.apply(_:)`)
+  implements the [Model panel](../../mobile/design/features/models.md#model-panel) contract:
+  a half-to-full native sheet (`.presentationDetents([.medium, .large])`) that drafts model,
+  `Thinking effort`, and `Speed` selections, commits atomically on pinned `Done` with
+  selection haptic feedback, exposes `Set as default for new chats` in its own card for new
+  chats, and pushes the provider-grouped `Chat models` list scrolled to the checked item
+  without changing sheet height.
 - **Send / stop / mic** share the composer's trailing slot. A compact empty composer shows
   the mic, or stop (`interrupt`) during an active run. The open text composer shows model, mic,
   and send or stop in that order. Send uses a solid `.borderedProminent` circle (`primary`),
@@ -1058,30 +1048,31 @@ feature; the catalog shows each one.
   method Okou enables. Clerk's own screen, in its combined sign-in-or-up mode, opens only
   where the native steps stop — an extra verification the account requires ("Continue
   securely") and password help.
-- **Signing out asks first.** Every Sign out (Settings, the workspace picker) goes through
-  `signOutConfirmation`: the system confirmation dialog anchored to the button, "Sign out of
-  Okou?", one line on what it costs, a destructive Sign out and Cancel — the same shape as
-  the app's other destructive confirmations ("Disconnect account?").
-- Account preferences live in the grouped Settings sheet: profile, workspace,
-  notifications, appearance, language, connections, models, AI data sharing, support,
-  version, then sign out.
-  Destructive session actions stay apart from preferences. The account photo and
-  the workspace mark are one size (`OkouAvatarSize.account`, 40 pt, the height of the
-  account row's two lines), and the workspace card's rows share that slot so their text
-  starts with the account name. The version is a row in Support, with no app logo at
-  the foot.
+- **Signing out and Settings sheet**: Sign-out uses `signOutConfirmation`
+  (system confirmation dialog anchored to the triggering button). `ChatSettingsView`
+  implements the grouped Settings sheet specified in
+  [Settings](../../mobile/design/features/settings.md) and
+  [Notifications](../../mobile/design/features/notifications.md), composed from
+  `SettingsConnectionsSection`, `SettingsModelsSection`, `SettingsAIDataSharingSection`,
+  and `OkouAccountRowLabel` / `OkouRowLabel` (`OkouAvatarSize.account`, 40 pt, shared by the
+  account photo and workspace mark so row titles align on one edge).
 
 ### Subscriptions and usage
 
-- Allowance appears only on the Subscriptions page; the model sheet names providers
-  without usage lines.
-- One card per account, grouped by provider (the provider header only on its first
-  card): email on one line truncated in the middle, a plan capsule and "Active", and
-  an ellipsis menu with Use account / Reconnect / Disconnect (confirmed). A
-  reconnect-needed account replaces its meters with one "Sign-in expired" row and a
-  Reconnect action, explained in the footer. Unknown usage is one muted row; a reset
-  date is shown only if it is in the future.
-- "Add account" is the last section; pull to refresh replaces a refresh button.
+Normative product contracts live in
+[Models](../../mobile/design/features/models.md) and
+[Credits](../../mobile/design/features/credits.md) (per-run chat credit usage
+lives in `ConversationRunUsageView` and `CreditUsageDisplay`).
+
+- **iOS implementation mapping:** `PersonalSubscriptionsView` (backed by
+  `PersonalSubscriptionStore` and `PersonalSubscriptionResources`),
+  `SubscriptionAuthorizationView` (backed by `PersonalSubscriptionAuthorization`),
+  `SubscriptionBrandIcon`, and `OkouUsageMeter` (`DesignSystem/Components/StatusAndFeedback`,
+  shown on the Status & feedback catalog page).
+- **Grouped card layout:** One inset-grouped section per account with
+  `.listSectionSpacing(.compact)` between cards of the same provider (provider
+  logo and title on the first card only), `.refreshable` pull-to-refresh,
+  `SubscriptionResetCreditExpiry`, and `SubscriptionUsageUpdatedAt`.
 
 ### Connectors
 

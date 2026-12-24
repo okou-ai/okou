@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.ConversationMessage
@@ -19,6 +18,7 @@ import ai.okou.android.chat.HistoryRole
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.projectMovePage
+import ai.okou.android.chat.testArtifactActions
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthGrantKind
@@ -71,38 +71,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -745,14 +714,7 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
         withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
             ChatListApiFixture().use { fixture ->
                 val images = InlineArtifactImages(fixture.service.artifacts, scope) { throw it }
-                val artifacts =
-                    ChatArtifactActions(
-                        open = { _, _ -> },
-                        restoreKey = null,
-                        restored = {},
-                        images = images,
-                        threadId = "t-1",
-                    )
+                val artifacts = testArtifactActions(images = images, threadId = "t-1")
                 compose.setContent {
                     MaterialTheme(
                         colorScheme = lightColorScheme(surfaceContainerHigh = containerHigh),

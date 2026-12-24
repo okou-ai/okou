@@ -541,7 +541,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                                 restoreKey =
                                     if (triggerRestored == 0) "trigger_source_msg-1" else null,
                                 restored = { triggerRestored++ },
-                                canOpenTrigger = { true },
                             ),
                         )
                         Box(

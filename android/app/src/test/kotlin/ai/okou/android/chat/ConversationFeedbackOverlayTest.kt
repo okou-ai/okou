@@ -31,12 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.ClipEntry
@@ -442,8 +437,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     fun longModelLabelStaysOnOneLineInTheNarrowTranscriptAtDoubleFontScale() {
         fixture.setChatHistory(input(1, "one", "auto"), input(2, "two", "next-model"))
         openNoticeRoute(fontScale = 2f)
-        val layout = unmergedText("Model: Gemini 4 Carbon").textLayoutResult()
-        assertEquals(1, layout.lineCount)
+        assertEquals(1, unmergedText("Model: Gemini 4 Carbon").textLayoutResult().lineCount)
         val row = tag("conversation_model_change").bounds()
         val viewport = tag("conversation").bounds()
         assertTrue(row.left >= viewport.left && row.right <= viewport.right)

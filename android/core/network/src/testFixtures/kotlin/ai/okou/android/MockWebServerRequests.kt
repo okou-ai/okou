@@ -21,11 +21,24 @@ fun MockWebServer.requireRequest(method: String, path: String): RecordedRequest 
     return request
 }
 
+fun MockWebServer.enqueueBody(vararg bodies: String) = bodies.forEach {
+    enqueue(MockResponse().setBody(it))
+}
+
+fun MockWebServer.enqueueJson(vararg bodies: String) = bodies.forEach {
+    enqueue(jsonResponse(it))
+}
+
 fun jsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
 fun errorResponse(code: String, message: String, status: Int): MockResponse =
     jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
+
+fun MockWebServer.testApiTransport(
+    version: String = "0.1.0",
+    tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
+) = ApiTransport(url("/"), tokens, version, allowLoopbackCleartext = true)
 
 inline fun <T> withMockApiTransport(
     tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
@@ -36,11 +49,5 @@ inline fun <T> withMockApiTransport(
     MockWebServer().use { server ->
         if (dispatcher != null) server.dispatcher = dispatcher
         server.start()
-        ApiTransport(
-                origin = server.url("/"),
-                tokens = tokens,
-                version = version,
-                allowLoopbackCleartext = true,
-            )
-            .use { transport -> block(server, transport) }
+        server.testApiTransport(version, tokens).use { transport -> block(server, transport) }
     }

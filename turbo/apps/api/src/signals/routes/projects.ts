@@ -7,7 +7,10 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
-import { publishThreadListChanged$ } from "../external/realtime";
+import {
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
+} from "../external/realtime";
 import {
   projectList,
   projectById,
@@ -56,7 +59,13 @@ const publishProjectMutation$ = command(
   async (
     { set },
     owner: { readonly orgId: string; readonly userId: string },
-    connectionId: string | null | undefined,
+    {
+      connectionId,
+      affectsUnread,
+    }: {
+      readonly connectionId?: string | null;
+      readonly affectsUnread: boolean;
+    },
     signal: AbortSignal,
   ) => {
     if (connectionId) {
@@ -69,6 +78,10 @@ const publishProjectMutation$ = command(
     }
     await set(publishThreadListChanged$, owner);
     signal.throwIfAborted();
+    if (affectsUnread) {
+      await set(publishChatIndicatorsChangedSafely$, owner);
+      signal.throwIfAborted();
+    }
   },
 );
 const list$ = computed(async (get) => {
@@ -111,7 +124,15 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!project) {
     return unavailable;
   }
-  await set(publishProjectMutation$, owner, project.connectionId, signal);
+  await set(
+    publishProjectMutation$,
+    owner,
+    {
+      connectionId: project.connectionId,
+      affectsUnread: body.data.fromThreadId !== undefined,
+    },
+    signal,
+  );
   return { status: 201 as const, body: project };
 });
 const update$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -137,10 +158,14 @@ const update$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!project) {
     return unavailable;
   }
+  const archiveChanged = body.data.archived !== undefined;
   await set(
     publishProjectMutation$,
     owner,
-    body.data.archived !== undefined ? project.connectionId : null,
+    {
+      connectionId: archiveChanged ? project.connectionId : null,
+      affectsUnread: archiveChanged,
+    },
     signal,
   );
   return { status: 200 as const, body: project };
@@ -162,7 +187,7 @@ const reorder$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result !== "written") {
     return mutationErrorResponse(result);
   }
-  await set(publishProjectMutation$, owner, null, signal);
+  await set(publishProjectMutation$, owner, { affectsUnread: false }, signal);
   return { status: 204 as const, body: undefined };
 });
 const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -188,7 +213,15 @@ const remove$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result !== "written") {
     return mutationErrorResponse(result);
   }
-  await set(publishProjectMutation$, owner, existing?.connectionId, signal);
+  await set(
+    publishProjectMutation$,
+    owner,
+    {
+      connectionId: existing?.connectionId,
+      affectsUnread: Boolean(existing?.archived || existing?.lastArchivedAt),
+    },
+    signal,
+  );
   return { status: 204 as const, body: undefined };
 });
 const skills$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -233,7 +266,7 @@ const membership$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result !== "written") {
     return mutationErrorResponse(result);
   }
-  await set(publishProjectMutation$, owner, null, signal);
+  await set(publishProjectMutation$, owner, { affectsUnread: true }, signal);
   return {
     status: 200 as const,
     body: { threadId, projectId: body.data.projectId },
