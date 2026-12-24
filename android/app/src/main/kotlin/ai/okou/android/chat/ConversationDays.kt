@@ -13,23 +13,20 @@ import ai.okou.android.LocalCalendarDay
 internal fun conversationDayLabels(
     timeline: List<ConversationTimelineRow>,
     dates: LocalActivityDates,
-    nowMillis: Long,
 ): Map<String, String> {
+    val dayOf = dates.dayLookup()
     val starts = mutableListOf<Pair<String, LocalCalendarDay>>()
     for (row in timeline.asReversed()) {
         if (row !is ConversationMessage || !row.opensDay()) continue
         // A message still on its way has no confirmed time yet; it was written just now.
-        val time =
-            row.message.occurredAtMillis
-                ?: nowMillis.takeIf { row.preview != null || row.message.streaming }
-        val day = dates.dayOf(time ?: continue)
+        val day =
+            row.message.occurredAtMillis?.let(dayOf)
+                ?: if (row.preview != null || row.message.streaming) dates.today else continue
         if (starts.lastOrNull()?.second != day) starts += row.key to day
     }
-    val today = dates.dayOf(nowMillis)
-    val yesterday = LocalCalendarDay(today.julianDay - 1)
-    val showsToday = starts.any { it.second == yesterday }
+    val showsToday = starts.any { it.second == dates.yesterday }
     return starts
-        .filter { (_, day) -> day != today || showsToday }
+        .filter { (_, day) -> day != dates.today || showsToday }
         .associate { (key, day) -> key to dates.dayLabel(day) }
 }
 

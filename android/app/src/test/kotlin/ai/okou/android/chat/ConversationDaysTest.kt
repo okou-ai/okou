@@ -65,7 +65,7 @@ class ConversationDaysTest {
                 "Yesterday",
             )
         val ids = messages.associate { it.key to it.message.id }
-        return conversationDayLabels(messages.reversed(), dates, now).mapKeys { (key, _) ->
+        return conversationDayLabels(messages.reversed(), dates).mapKeys { (key, _) ->
             ids.getValue(key)
         }
     }

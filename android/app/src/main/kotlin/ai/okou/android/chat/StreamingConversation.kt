@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalActivityDates
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
@@ -24,6 +25,21 @@ internal fun rememberConversationContent(
             StreamingConversation(content, blocks.isNotEmpty())
         }
     return remember(projection, output) { projection.contentFor(output) }
+}
+
+@Composable
+internal fun rememberConversationDayLabels(
+    messages: List<ConversationMessage>,
+    incomingTimeline: List<ConversationTimelineRow>,
+    visibleTimeline: List<ConversationTimelineRow>,
+    dates: LocalActivityDates,
+): Map<String, String> {
+    // Text overlays leave day boundaries intact. A shared or held timeline has its own rows.
+    val rows =
+        if (visibleTimeline === incomingTimeline && messages is StreamingRows) {
+            remember(messages.base) { messages.base.asReversed() }
+        } else visibleTimeline
+    return remember(rows, dates) { conversationDayLabels(rows, dates) }
 }
 
 // RunOutputModel publishes ordered assistant text blocks. The first nonblank chunk changes
@@ -76,7 +92,7 @@ private class StreamingConversation(private val base: ConversationContent, hasOu
 
 /** Each snapshot overlays the original rows, never the previous chunk's snapshot. */
 private class StreamingRows(
-    private val base: List<ConversationMessage>,
+    val base: List<ConversationMessage>,
     private val indices: IntArray,
     private val updates: List<ConversationMessage>,
 ) : AbstractList<ConversationMessage>(), RandomAccess {

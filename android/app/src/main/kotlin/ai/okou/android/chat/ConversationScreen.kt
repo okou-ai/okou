@@ -1259,15 +1259,13 @@ internal fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
                         ) {
-                            val dates = rememberLocalActivityDates()
                             val dayLabels =
-                                remember(visibleTimeline, dates) {
-                                    conversationDayLabels(
-                                        visibleTimeline,
-                                        dates,
-                                        System.currentTimeMillis(),
-                                    )
-                                }
+                                rememberConversationDayLabels(
+                                    content,
+                                    incomingTimeline,
+                                    visibleTimeline,
+                                    rememberLocalActivityDates(),
+                                )
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
