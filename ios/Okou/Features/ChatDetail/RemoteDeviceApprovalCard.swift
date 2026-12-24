@@ -341,8 +341,8 @@ private struct RemoteDeviceApprovalCardContent: View {
     case .retry: return String(localized: "Check request status")
     case .cancelled: return String(localized: "Cancelled")
     case .continued: return String(localized: "Chat continued")
-    case .rejected: return String(localized: "Request to continue rejected", table: "Computers")
-    case .revoked: return String(localized: "Request to continue withdrawn", table: "Computers")
+    case .rejected: return String(localized: "Continuation rejected", table: "Computers")
+    case .revoked: return String(localized: "Continuation withdrawn", table: "Computers")
     case .allowed: return String(localized: "Device access granted")
     case .requested:
       if value.working { return String(localized: "Updating access…") }
