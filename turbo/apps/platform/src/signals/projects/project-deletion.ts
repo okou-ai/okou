@@ -79,6 +79,15 @@ const navigateAfterProjectDeletion$ = command(
 
 type DeleteDialog = Extract<ProjectDialog, { kind: "delete" }>;
 
+function hasPendingThreadAction(
+  threads: readonly EventDrivenChatThread[],
+  pending: ReadonlySet<string>,
+) {
+  return threads.some((thread) => {
+    return pending.has(thread.id);
+  });
+}
+
 function createDeletionSession(dialog: DeleteDialog) {
   const { projectId } = dialog;
   const confirmation$ = state<readonly EventDrivenChatThread[] | null>(null);
@@ -86,16 +95,6 @@ function createDeletionSession(dialog: DeleteDialog) {
   const deletedThreadIds$ = state<readonly string[]>([]);
   const attemptedThreadIds$ = state<readonly string[]>([]);
   const projectDeleteEventId$ = state<string | null>(null);
-  const blocked$ = computed((get) => {
-    const confirmed = get(confirmation$);
-    if (!confirmed) {
-      return false;
-    }
-    const pending = get(pendingChatThreadActions$);
-    return confirmed.some((thread) => {
-      return pending.has(thread.id);
-    });
-  });
 
   const review$ = command(
     (
@@ -162,7 +161,7 @@ function createDeletionSession(dialog: DeleteDialog) {
       return;
     }
     // Check the whole confirmed batch before deleting even its first member.
-    if (get(blocked$)) {
+    if (hasPendingThreadAction(confirmed, get(pendingChatThreadActions$))) {
       return;
     }
     const client = get(apiClient$)(chatThreadByIdContract);
@@ -213,7 +212,6 @@ function createDeletionSession(dialog: DeleteDialog) {
 
   return {
     dialog,
-    blocked$,
     confirmation$: computed((get) => {
       return get(confirmation$);
     }),
@@ -245,8 +243,11 @@ export const projectDeletionConfirmation$ = computed((get) => {
   return session ? get(session.confirmation$) : null;
 });
 export const projectThreadDeletionBlocked$ = computed((get) => {
-  const session = get(deletionSession$);
-  return session ? get(session.blocked$) : false;
+  const confirmed = get(projectDeletionConfirmation$);
+  return (
+    confirmed !== null &&
+    hasPendingThreadAction(confirmed, get(pendingChatThreadActions$))
+  );
 });
 export const projectDeletionChanged$ = computed((get) => {
   const session = get(deletionSession$);
