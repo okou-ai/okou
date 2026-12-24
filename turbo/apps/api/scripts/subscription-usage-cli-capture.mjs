@@ -456,6 +456,8 @@ async function withConnectMitmProxy(tlsMaterial, signal, respond, capture) {
     innerHttpServer.emit("connection", tlsSocket);
   });
 
+  const errors = [];
+  let result;
   try {
     proxyServer.listen(0, "127.0.0.1");
     await once(proxyServer, "listening");
@@ -468,7 +470,9 @@ async function withConnectMitmProxy(tlsMaterial, signal, respond, capture) {
         return captured.splice(0, captured.length);
       },
     };
-    return await capture(proxy, tlsMaterial);
+    result = await capture(proxy, tlsMaterial);
+  } catch (error) {
+    errors.push(error);
   } finally {
     const closed = once(proxyServer, "close");
     proxyServer.close();
@@ -477,10 +481,24 @@ async function withConnectMitmProxy(tlsMaterial, signal, respond, capture) {
       socket.destroy();
     }
     await closed;
-    // A CLI can ignore a background 404 or send a request during shutdown.
-    if (unhandled.size) {
-      assert.fail(`Unhandled CLI requests: ${[...unhandled].join(", ")}`);
-    }
+  }
+
+  // Check shutdown traffic without masking a failure from the CLI itself.
+  if (unhandled.size) {
+    errors.push(
+      new Error(`Unhandled CLI requests: ${[...unhandled].join(", ")}`),
+    );
+  }
+  throwCaptureErrors(errors);
+  return result;
+}
+
+function throwCaptureErrors(errors) {
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  if (errors.length > 1) {
+    throw new AggregateError(errors, errors.map(String).join("\n"));
   }
 }
 

@@ -33,6 +33,7 @@ const availableModels = {
 
 const inferencePath = "/v1internal:streamGenerateContent";
 const cloudCodePost = `POST https://${cloudCode}/v1internal:`;
+const quota = `${cloudCodePost}retrieveUserQuotaSummary`;
 const startupResponses = new Map([
   ...CLI_PREREQUISITE_RESPONSES,
   ...Array.from(PARITY_STATIC_RESPONSES).filter(([key]) => {
@@ -173,10 +174,26 @@ test(
   { timeout: 30_000 },
   async ({ signal }) => {
     const startup = new Map(startupResponses);
-    const quota = `${cloudCodePost}retrieveUserQuotaSummary`;
     startup.delete(quota);
     await assert.rejects(prompt(signal, reconnect, { startup }), {
       message: `Unhandled CLI requests: ${quota}`,
+    });
+  },
+);
+
+test(
+  "AGY capture reports a model selection failure alongside a missing fixture",
+  { timeout: 30_000 },
+  async ({ signal }) => {
+    const startup = new Map(startupResponses);
+    startup.delete(quota);
+    startup.set(`${cloudCodePost}fetchAvailableModels`, { models: {} });
+    await assert.rejects(prompt(signal, reconnect, { startup }), (error) => {
+      assert.ok(error instanceof AggregateError);
+      const [rpc, missing] = error.errors;
+      assert.match(rpc.message, /session\/set_config_option/);
+      assert.equal(missing.message, `Unhandled CLI requests: ${quota}`);
+      return true;
     });
   },
 );
