@@ -9,11 +9,21 @@ pluginManagement {
     }
 }
 
+val mavenCentralMirrorUrl = providers.environmentVariable("OKOU_MAVEN_CENTRAL_MIRROR_URL").orNull
+
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        mavenCentral()
+        if (!mavenCentralMirrorUrl.isNullOrBlank()) {
+            val mirrorUri = URI(mavenCentralMirrorUrl)
+            maven {
+                url = mirrorUri
+                isAllowInsecureProtocol = mirrorUri.host == "127.0.0.1"
+            }
+        } else {
+            mavenCentral()
+        }
         exclusiveContent {
             forRepository {
                 maven(

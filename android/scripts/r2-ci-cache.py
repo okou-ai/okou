@@ -1,12 +1,14 @@
-"""Zero-dependency R2 CI cache proxy for Android Gradle Build Cache.
+"""Zero-dependency R2 CI cache proxy for Android Gradle Build Cache and Maven Central.
 
-Shares immutable, per-entry Gradle Build Cache artifacts across trusted PR,
-merge_group, and main runs under the development bucket's 14-day
-android-gradle-dependencies/ lifecycle prefix, matching setup-r2-sccache's
-trust boundary without exposing R2 credentials to Gradle or test subprocesses.
+Shares immutable, per-entry Gradle Build Cache artifacts and pull-through Maven
+Central artifacts across trusted PR, merge_group, and main runs under the
+development bucket's 14-day android-gradle-dependencies/ lifecycle prefix,
+matching setup-r2-sccache's trust boundary without exposing R2 credentials to
+Gradle or test subprocesses.
 """
 
 import argparse
+from collections.abc import Iterator
 import contextlib
 from datetime import datetime, timezone
 import hashlib
@@ -26,22 +28,171 @@ import sys
 import tempfile
 import threading
 import time
+from typing import BinaryIO
 from urllib.parse import quote, urlsplit
 
 BUCKET_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 ACCOUNT_PATTERN = re.compile(r"[a-f0-9]{32}")
 TOKEN_PATTERN = re.compile(r"[a-f0-9]{32}")
 GRADLE_KEY_PATTERN = re.compile(r"[a-f0-9]{32,64}")
+MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
 
 GRADLE_PREFIX = "android-gradle-dependencies/gradle-cache-v1"
+MAVEN_PREFIX = "android-gradle-dependencies/maven-central-v1"
+MAVEN_UPSTREAM_URLS = (
+    "https://repo.maven.apache.org/maven2",
+    "https://maven-central.storage-download.googleapis.com/maven2",
+)
+MAVEN_CHECKSUM_SUFFIXES = (
+    (".sha1", "sha1"),
+    (".sha256", "sha256"),
+    (".sha512", "sha512"),
+    (".md5", "md5"),
+)
 
 MAX_GRADLE_ENTRY_BYTES = 128 * 1024 * 1024
+MAX_MAVEN_ENTRY_BYTES = 512 * 1024 * 1024
 MAX_DRAIN_BYTES = 512 * 1024 * 1024
+MAX_MAVEN_PATH_LEN = 1024
+STREAM_CHUNK_BYTES = 64 * 1024
 HTTP_TIMEOUT_SECONDS = 30
 POOL_SIZE = 16
 CIRCUIT_BREAKER_THRESHOLD = 5
 RETRYABLE_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 AUTH_ERROR_STATUSES = frozenset({401, 403})
+EMPTY_SHA256 = hashlib.sha256(b"").hexdigest()
+
+
+def _open_http_connection(
+    scheme: str,
+    host: str,
+    port: int | None,
+    *,
+    timeout: float,
+    ssl_context: ssl.SSLContext | None,
+) -> http.client.HTTPConnection:
+    if scheme == "https":
+        # Python 3.11+ with explicit ssl.create_default_context() verifies certificates and hostnames.
+        return http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+            host, port, timeout=timeout, context=ssl_context
+        )
+    return http.client.HTTPConnection(host, port, timeout=timeout)
+
+
+def default_gradle_user_home() -> Path:
+    raw = os.environ.get("GRADLE_USER_HOME", "").strip()
+    return Path(raw) if raw else (Path.home() / ".gradle")
+
+
+def is_dependency_seed_writer() -> bool:
+    return (
+        os.getenv("GITHUB_EVENT_NAME") == "push"
+        and os.getenv("GITHUB_REF") == "refs/heads/main"
+        and os.getenv("GITHUB_JOB") == "instrumentation"
+        and os.getenv("SHARD_INDEX") == "0"
+    )
+
+
+def validate_maven_relpath(raw_segments: list[str]) -> str | None:
+    if not raw_segments:
+        return None
+    for seg in raw_segments:
+        if seg in ("", ".", "..") or not MAVEN_SEGMENT_PATTERN.fullmatch(seg):
+            return None
+    relpath = "/".join(raw_segments)
+    if len(relpath) > MAX_MAVEN_PATH_LEN:
+        return None
+    return relpath
+
+
+def is_cacheable_maven_path(relpath: str) -> bool:
+    parts = relpath.split("/")
+    filename = parts[-1]
+    if filename == "maven-metadata.xml" or filename.startswith("maven-metadata.xml."):
+        return False
+    return not any("snapshot" in part.lower() for part in parts)
+
+
+def _maven_content_type(relpath: str) -> str:
+    lower = relpath.lower()
+    if lower.endswith((".sha1", ".sha256", ".sha512", ".md5", ".asc")):
+        return "text/plain"
+    if lower.endswith((".pom", ".xml")):
+        return "application/xml"
+    if lower.endswith(".module"):
+        return "application/json"
+    return "application/octet-stream"
+
+
+def resolve_local_gradle_artifact(
+    files_root: Path | None, relpath: str
+) -> tuple[Path, str | None] | None:
+    if files_root is None or not is_cacheable_maven_path(relpath):
+        return None
+    parts = relpath.split("/")
+    if len(parts) < 4:
+        return None
+    filename = parts[-1]
+    version = parts[-2]
+    artifact = parts[-3]
+    group = ".".join(parts[:-3])
+    base_name = filename
+    hash_alg: str | None = None
+    for suffix, alg in MAVEN_CHECKSUM_SUFFIXES:
+        if filename.endswith(suffix):
+            base_name = filename[: -len(suffix)]
+            hash_alg = alg
+            break
+    if not base_name:
+        return None
+    try:
+        if files_root.is_symlink() or not files_root.is_dir():
+            return None
+        resolved_root = files_root.resolve(strict=True)
+        version_dir = files_root / group / artifact / version
+        if version_dir.is_symlink() or not version_dir.is_dir():
+            return None
+        if not version_dir.resolve(strict=True).is_relative_to(resolved_root):
+            return None
+        matches: list[Path] = []
+        for entry in version_dir.iterdir():
+            if entry.is_symlink() or not entry.is_dir():
+                continue
+            candidate = entry / base_name
+            if not os.path.lexists(candidate):
+                continue
+            if candidate.is_symlink() or not candidate.is_file():
+                return None
+            if not candidate.resolve(strict=True).is_relative_to(resolved_root):
+                return None
+            matches.append(candidate)
+            if len(matches) > 1:
+                return None
+    except OSError:
+        return None
+    if len(matches) != 1:
+        return None
+    return matches[0], hash_alg
+
+
+def _parse_content_length(headers: dict[str, str]) -> int | None:
+    raw = headers.get("content-length")
+    if raw is None:
+        return None
+    try:
+        declared = int(raw)
+    except ValueError as exc:
+        raise http.client.HTTPException("invalid Content-Length") from exc
+    if declared < 0:
+        raise http.client.HTTPException("negative Content-Length")
+    return declared
+
+
+def _drain_response_if_small(resp: http.client.HTTPResponse, limit: int = 64 * 1024) -> tuple[bytes, bool]:
+    data = resp.read(limit + 1)
+    if len(data) > limit:
+        return b"", False
+    return data, resp.isclosed() and not resp.will_close
 
 
 def validate_r2_config(bucket: str, account: str, access_key: str, secret_key: str) -> None:
@@ -150,12 +301,13 @@ class R2Client:
         self._closed = False
 
     def _new_connection(self) -> http.client.HTTPConnection:
-        if self.scheme == "https":
-            # Python 3.11+ with explicit ssl.create_default_context() verifies certificates and hostnames.
-            return http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
-                self.host, self.port, timeout=self.timeout, context=self._ssl_context
-            )
-        return http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
+        return _open_http_connection(
+            self.scheme,
+            self.host,
+            self.port,
+            timeout=self.timeout,
+            ssl_context=self._ssl_context,
+        )
 
     def _acquire(self, *, fresh: bool = False) -> http.client.HTTPConnection:
         with self._close_lock:
@@ -264,6 +416,114 @@ class R2Client:
     ) -> tuple[int, dict[str, str], bytes]:
         return self._request("GET", key, max_response_bytes=max_bytes)
 
+    def head_object(self, key: str) -> tuple[int, dict[str, str]]:
+        uri = self._canonical_uri(key)
+        last_error: Exception | None = None
+        for attempt in range(2):
+            headers = sigv4_sign(
+                "HEAD",
+                self.host_header,
+                uri,
+                EMPTY_SHA256,
+                self.access_key,
+                self.secret_key,
+            )
+            conn = self._acquire(fresh=attempt > 0)
+            resp: http.client.HTTPResponse | None = None
+            reusable = False
+            try:
+                conn.request("HEAD", uri, headers=headers)
+                resp = conn.getresponse()
+                status = resp.status
+                if status in RETRYABLE_STATUSES and attempt == 0:
+                    continue
+                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+                _parse_content_length(resp_headers)
+                resp.read()
+                reusable = resp.isclosed() and not resp.will_close
+                return status, resp_headers
+            except (http.client.HTTPException, OSError) as exc:
+                last_error = exc
+                if attempt == 0 and not isinstance(exc, TimeoutError):
+                    continue
+                raise
+            finally:
+                if resp is not None and not reusable:
+                    resp.close()
+                self._release(conn, reusable=reusable)
+        raise last_error or OSError("R2 HEAD failed")
+
+    @contextlib.contextmanager
+    def open_object_stream(
+        self, key: str, *, max_bytes: int
+    ) -> Iterator[tuple[int, int | None, dict[str, str], http.client.HTTPResponse | None]]:
+        uri = self._canonical_uri(key)
+        last_error: Exception | None = None
+        conn: http.client.HTTPConnection | None = None
+        resp: http.client.HTTPResponse | None = None
+        status = 0
+        declared: int | None = None
+        resp_headers: dict[str, str] = {}
+
+        for attempt in range(2):
+            headers = sigv4_sign(
+                "GET",
+                self.host_header,
+                uri,
+                EMPTY_SHA256,
+                self.access_key,
+                self.secret_key,
+            )
+            attempt_conn = self._acquire(fresh=attempt > 0)
+            attempt_resp: http.client.HTTPResponse | None = None
+            keep_open = False
+            reusable = False
+            try:
+                attempt_conn.request("GET", uri, headers=headers)
+                attempt_resp = attempt_conn.getresponse()
+                status = attempt_resp.status
+                if status in RETRYABLE_STATUSES and attempt == 0:
+                    continue
+                resp_headers = {k.lower(): v for k, v in attempt_resp.getheaders()}
+                if status == 200:
+                    declared = _parse_content_length(resp_headers)
+                    if declared is None:
+                        raise http.client.HTTPException("missing Content-Length")
+                    if declared > max_bytes:
+                        raise ValueError("object exceeds maximum size")
+                    conn = attempt_conn
+                    resp = attempt_resp
+                    keep_open = True
+                    break
+                _, reusable = _drain_response_if_small(attempt_resp)
+                declared = None
+                break
+            except (http.client.HTTPException, OSError) as exc:
+                last_error = exc
+                if attempt == 0 and not isinstance(exc, TimeoutError):
+                    continue
+                raise
+            finally:
+                if not keep_open:
+                    if attempt_resp is not None and not reusable:
+                        attempt_resp.close()
+                    self._release(attempt_conn, reusable=reusable)
+        else:
+            raise last_error or OSError("R2 GET stream failed")
+
+        if conn is None or resp is None:
+            yield status, None, resp_headers, None
+            return
+
+        try:
+            yield 200, declared, resp_headers, resp
+        finally:
+            reusable = resp.isclosed() and not resp.will_close and getattr(resp, "length", None) == 0
+            if not reusable:
+                with contextlib.suppress(OSError):
+                    resp.close()
+            self._release(conn, reusable=reusable)
+
     def put_object(
         self,
         key: str,
@@ -276,6 +536,198 @@ class R2Client:
             extra["if-none-match"] = "*"
         status, _, _ = self._request("PUT", key, body=body, extra_headers=extra)
         return status
+
+    def put_file(
+        self,
+        key: str,
+        file_obj: BinaryIO,
+        size: int,
+        payload_sha256: str,
+        *,
+        if_none_match: bool = True,
+    ) -> int:
+        uri = self._canonical_uri(key)
+        extra: dict[str, str] = {}
+        if if_none_match:
+            extra["if-none-match"] = "*"
+        last_error: Exception | None = None
+        for attempt in range(2):
+            headers = sigv4_sign(
+                "PUT",
+                self.host_header,
+                uri,
+                payload_sha256,
+                self.access_key,
+                self.secret_key,
+                extra_headers=extra,
+            )
+            conn = self._acquire(fresh=attempt > 0)
+            resp: http.client.HTTPResponse | None = None
+            reusable = False
+            try:
+                file_obj.seek(0)
+                conn.putrequest("PUT", uri)
+                for header_name, header_val in headers.items():
+                    conn.putheader(header_name, header_val)
+                conn.putheader("Content-Length", str(size))
+                conn.endheaders()
+                remaining = size
+                while remaining > 0:
+                    chunk = file_obj.read(min(remaining, STREAM_CHUNK_BYTES))
+                    if not chunk:
+                        raise OSError("unexpected EOF while streaming R2 PUT")
+                    conn.send(chunk)
+                    remaining -= len(chunk)
+                resp = conn.getresponse()
+                status = resp.status
+                if status in RETRYABLE_STATUSES and attempt == 0:
+                    continue
+                _, reusable = _drain_response_if_small(resp)
+                return status
+            except (http.client.HTTPException, OSError) as exc:
+                last_error = exc
+                if attempt == 0 and not isinstance(exc, TimeoutError):
+                    continue
+                raise
+            finally:
+                if resp is not None and not reusable:
+                    resp.close()
+                self._release(conn, reusable=reusable)
+        raise last_error or OSError("R2 PUT failed")
+
+
+class UpstreamMavenClient:
+    """Pull-through HTTPS client for Maven Central with mirror fallback on 429/5xx."""
+
+    def __init__(
+        self,
+        upstream_urls: tuple[str, ...] = MAVEN_UPSTREAM_URLS,
+        *,
+        timeout: float = HTTP_TIMEOUT_SECONDS,
+    ) -> None:
+        if not upstream_urls:
+            raise ValueError("at least one upstream Maven URL is required")
+        parsed_upstreams: list[tuple[str, str, int | None, str]] = []
+        for url in upstream_urls:
+            parsed = urlsplit(url.rstrip("/"))
+            if parsed.scheme not in ("http", "https") or not parsed.hostname:
+                raise ValueError("invalid upstream Maven URL")
+            parsed_upstreams.append((parsed.scheme, parsed.hostname, parsed.port, parsed.path.rstrip("/")))
+        self._upstreams = tuple(parsed_upstreams)
+        self.timeout = timeout
+        self._ssl_context = ssl.create_default_context()
+
+    def _request_path(self, base_path: str, relpath: str) -> str:
+        quoted = quote(relpath, safe="/-_.~+")
+        return f"{base_path}/{quoted}" if base_path else f"/{quoted}"
+
+    def head(self, relpath: str) -> tuple[int, dict[str, str]]:
+        last_status = 502
+        for scheme, host, port, base_path in self._upstreams:
+            conn = _open_http_connection(
+                scheme,
+                host,
+                port,
+                timeout=self.timeout,
+                ssl_context=self._ssl_context if scheme == "https" else None,
+            )
+            try:
+                conn.request(
+                    "HEAD",
+                    self._request_path(base_path, relpath),
+                    headers={"Connection": "close", "Accept-Encoding": "identity"},
+                )
+                resp = conn.getresponse()
+                status = resp.status
+                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+                resp.read()
+                if status == 200:
+                    _parse_content_length(resp_headers)
+                    return 200, resp_headers
+                if status == 404:
+                    return 404, {}
+                if status in RETRYABLE_STATUSES:
+                    last_status = status
+                    continue
+                return status, {}
+            except (http.client.HTTPException, OSError):
+                last_status = 502
+                continue
+            finally:
+                with contextlib.suppress(OSError):
+                    conn.close()
+        return last_status, {}
+
+    def fetch_to_tempfile(
+        self, relpath: str, *, max_bytes: int = MAX_MAVEN_ENTRY_BYTES
+    ) -> tuple[int, BinaryIO | None, int, str | None, dict[str, str]]:
+        last_status = 502
+        for scheme, host, port, base_path in self._upstreams:
+            conn = _open_http_connection(
+                scheme,
+                host,
+                port,
+                timeout=self.timeout,
+                ssl_context=self._ssl_context if scheme == "https" else None,
+            )
+            temp_file: BinaryIO | None = None
+            try:
+                conn.request(
+                    "GET",
+                    self._request_path(base_path, relpath),
+                    headers={"Connection": "close", "Accept-Encoding": "identity"},
+                )
+                resp = conn.getresponse()
+                status = resp.status
+                if status == 404:
+                    resp.read(64 * 1024)
+                    return 404, None, 0, None, {}
+                if status in RETRYABLE_STATUSES:
+                    last_status = status
+                    continue
+                if status != 200:
+                    resp.read(64 * 1024)
+                    return status, None, 0, None, {}
+                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+                declared = _parse_content_length(resp_headers)
+                if declared is not None and declared > max_bytes:
+                    return 502, None, 0, None, {}
+                temp_file = tempfile.TemporaryFile()
+                hasher = hashlib.sha256()
+                total = 0
+                oversized = False
+                while True:
+                    chunk = resp.read(STREAM_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > max_bytes:
+                        oversized = True
+                        break
+                    temp_file.write(chunk)
+                    hasher.update(chunk)
+                if oversized:
+                    temp_file.close()
+                    temp_file = None
+                    return 502, None, 0, None, {}
+                if declared is not None and total != declared:
+                    temp_file.close()
+                    temp_file = None
+                    last_status = 502
+                    continue
+                temp_file.seek(0)
+                returned = temp_file
+                temp_file = None
+                return 200, returned, total, hasher.hexdigest(), resp_headers
+            except (http.client.HTTPException, OSError):
+                last_status = 502
+                continue
+            finally:
+                if temp_file is not None:
+                    temp_file.close()
+                with contextlib.suppress(OSError):
+                    conn.close()
+        return last_status, None, 0, None, {}
 
 
 def client_from_env() -> R2Client:
@@ -291,12 +743,30 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
 
-    def __init__(self, server_address: tuple[str, int], client: R2Client, token: str) -> None:
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        client: R2Client,
+        token: str,
+        *,
+        gradle_user_home: Path | None = None,
+        maven_upstreams: tuple[str, ...] = MAVEN_UPSTREAM_URLS,
+        maven_timeout: float = HTTP_TIMEOUT_SECONDS,
+    ) -> None:
         self.r2_client = client
         self.token = token
+        self.local_files_root = (
+            (gradle_user_home if gradle_user_home is not None else default_gradle_user_home())
+            / "caches"
+            / "modules-2"
+            / "files-2.1"
+        )
+        self.maven_client = UpstreamMavenClient(maven_upstreams, timeout=maven_timeout)
         self.stats_lock = threading.Lock()
         self._consecutive_errors = 0
         self._circuit_open = False
+        self._maven_locks_guard = threading.Lock()
+        self._maven_inflight: dict[str, tuple[threading.Lock, int]] = {}
         self.stats = {
             "hits": 0,
             "misses": 0,
@@ -307,8 +777,37 @@ class GradleCacheProxyServer(ThreadingHTTPServer):
             "errors": 0,
             "bytes_read": 0,
             "bytes_written": 0,
+            "maven_local_hits": 0,
+            "maven_r2_hits": 0,
+            "maven_upstream_hits": 0,
+            "maven_puts": 0,
+            "maven_already_cached": 0,
+            "maven_errors": 0,
+            "maven_bytes_read": 0,
+            "maven_bytes_written": 0,
         }
         super().__init__(server_address, GradleCacheRequestHandler)
+
+    @contextlib.contextmanager
+    def maven_key_lock(self, relpath: str) -> Iterator[bool]:
+        with self._maven_locks_guard:
+            lock, count = self._maven_inflight.get(relpath, (None, 0))
+            if lock is None:
+                lock = threading.Lock()
+            self._maven_inflight[relpath] = (lock, count + 1)
+        contended = not lock.acquire(blocking=False)
+        if contended:
+            lock.acquire()
+        try:
+            yield contended
+        finally:
+            lock.release()
+            with self._maven_locks_guard:
+                cur_lock, cur_count = self._maven_inflight[relpath]
+                if cur_count <= 1:
+                    del self._maven_inflight[relpath]
+                else:
+                    self._maven_inflight[relpath] = (cur_lock, cur_count - 1)
 
     def bump(self, key: str, delta: int = 1) -> None:
         with self.stats_lock:
@@ -356,31 +855,82 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
         *,
         content_type: str | None = None,
         close: bool = False,
+        extra_headers: dict[str, str] | None = None,
+        head_only: bool = False,
+        content_length: int | None = None,
     ) -> None:
         self.send_response(status)
         if content_type and status != 204:
             self.send_header("Content-Type", content_type)
+        if extra_headers:
+            for name, value in extra_headers.items():
+                self.send_header(name, value)
         if status != 204:
-            self.send_header("Content-Length", str(len(body)))
+            length = content_length if content_length is not None else len(body)
+            self.send_header("Content-Length", str(length))
         if close:
             self.send_header("Connection", "close")
             self.close_connection = True
         self.end_headers()
-        if body and status != 204:
+        if not head_only and body and status != 204:
             self.wfile.write(body)
         self.wfile.flush()
 
+    def _stream_file_response(
+        self, file_obj: BinaryIO, size: int, *, content_type: str, head_only: bool
+    ) -> bool:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(size))
+        self.end_headers()
+        if head_only:
+            self.wfile.flush()
+            return True
+        remaining = size
+        while remaining > 0:
+            chunk = file_obj.read(min(remaining, STREAM_CHUNK_BYTES))
+            if not chunk:
+                self.close_connection = True
+                return False
+            try:
+                self.wfile.write(chunk)
+            except OSError:
+                self.close_connection = True
+                return False
+            remaining -= len(chunk)
+        try:
+            self.wfile.flush()
+        except OSError:
+            self.close_connection = True
+            return False
+        return True
+
     def _parse_route(self) -> tuple[str | None, str | None]:
-        path = urlsplit(self.path).path
-        parts = [p for p in path.split("/") if p]
-        if len(parts) != 2 or not hmac.compare_digest(parts[0], self.server.token):
+        parsed = urlsplit(self.path)
+        if not parsed.path.startswith("/"):
             return None, None
-        return parts[0], parts[1]
+        raw_parts = parsed.path[1:].split("/")
+        if not raw_parts or not hmac.compare_digest(raw_parts[0], self.server.token):
+            return None, None
+        if len(raw_parts) >= 3 and raw_parts[1] == "maven-central":
+            if parsed.query:
+                return None, None
+            relpath = validate_maven_relpath(raw_parts[2:])
+            if relpath is None:
+                return None, None
+            return "maven-central", relpath
+        parts = [p for p in raw_parts if p]
+        if len(parts) != 2:
+            return None, None
+        return "gradle", parts[1]
 
     def handle_expect_100(self) -> bool:
         if self.command == "PUT":
-            _, target = self._parse_route()
-            if target is None or not GRADLE_KEY_PATTERN.fullmatch(target):
+            kind, target = self._parse_route()
+            if kind == "maven-central":
+                self._send(405, close=True, extra_headers={"Allow": "GET, HEAD"})
+                return False
+            if kind != "gradle" or target is None or not GRADLE_KEY_PATTERN.fullmatch(target):
                 self._send(404, close=True)
                 return False
             if self.server.is_circuit_open():
@@ -479,9 +1029,253 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             return None, False
         return data, False
 
+    def _try_serve_maven_from_local(self, relpath: str, *, head_only: bool) -> bool:
+        resolved = resolve_local_gradle_artifact(self.server.local_files_root, relpath)
+        if resolved is None:
+            return False
+        local_path, hash_alg = resolved
+        headers_sent = False
+        try:
+            with local_path.open("rb") as source:
+                if hash_alg is not None:
+                    digest = hashlib.file_digest(source, hash_alg).hexdigest().encode("ascii")
+                    headers_sent = True
+                    self._send(
+                        200,
+                        b"" if head_only else digest,
+                        content_type="text/plain",
+                        head_only=head_only,
+                        content_length=len(digest),
+                    )
+                    self.server.bump("maven_local_hits")
+                    if not head_only:
+                        self.server.bump("maven_bytes_read", len(digest))
+                    return True
+                size = os.fstat(source.fileno()).st_size
+                headers_sent = True
+                if self._stream_file_response(
+                    source, size, content_type=_maven_content_type(relpath), head_only=head_only
+                ):
+                    self.server.bump("maven_local_hits")
+                    if not head_only:
+                        self.server.bump("maven_bytes_read", size)
+                return True
+        except OSError:
+            if headers_sent:
+                self.close_connection = True
+                return True
+            return False
+
+    def _try_serve_maven_from_r2(self, r2_key: str, relpath: str, *, head_only: bool) -> bool:
+        if head_only:
+            try:
+                status, headers = self.server.r2_client.head_object(r2_key)
+            except (http.client.HTTPException, OSError, ValueError):
+                self.server.record_upstream_error()
+                return False
+            if status == 200:
+                declared = _parse_content_length(headers)
+                if declared is None:
+                    self.server.record_upstream_error()
+                    return False
+                self.server.record_upstream_success()
+                self.server.bump("maven_r2_hits")
+                self._send(
+                    200,
+                    content_type=_maven_content_type(relpath),
+                    head_only=True,
+                    content_length=declared,
+                )
+                return True
+            if status == 404:
+                self.server.record_upstream_success()
+                return False
+            self.server.record_upstream_error(immediate=status in AUTH_ERROR_STATUSES)
+            return False
+
+        headers_sent = False
+        try:
+            with self.server.r2_client.open_object_stream(
+                r2_key, max_bytes=MAX_MAVEN_ENTRY_BYTES
+            ) as (status, declared, _, resp):
+                if status == 404:
+                    self.server.record_upstream_success()
+                    return False
+                if status != 200 or declared is None or resp is None:
+                    self.server.record_upstream_error(immediate=status in AUTH_ERROR_STATUSES)
+                    return False
+                self.server.record_upstream_success()
+                self.send_response(200)
+                self.send_header("Content-Type", _maven_content_type(relpath))
+                self.send_header("Content-Length", str(declared))
+                self.end_headers()
+                headers_sent = True
+                sent = 0
+                while sent < declared:
+                    try:
+                        chunk = resp.read(min(declared - sent, STREAM_CHUNK_BYTES))
+                    except (http.client.HTTPException, OSError):
+                        self.server.record_upstream_error()
+                        self.close_connection = True
+                        return True
+                    if not chunk:
+                        self.server.record_upstream_error()
+                        self.close_connection = True
+                        return True
+                    try:
+                        self.wfile.write(chunk)
+                    except OSError:
+                        self.close_connection = True
+                        return True
+                    sent += len(chunk)
+                try:
+                    self.wfile.flush()
+                except OSError:
+                    self.close_connection = True
+                    return True
+                self.server.bump("maven_r2_hits")
+                self.server.bump("maven_bytes_read", sent)
+                return True
+        except (http.client.HTTPException, OSError, ValueError):
+            if headers_sent:
+                self.close_connection = True
+                return True
+            self.server.record_upstream_error()
+            return False
+
+    def _store_maven_in_r2(self, r2_key: str, temp_file: BinaryIO, size: int, sha256: str) -> None:
+        if self.server.is_circuit_open():
+            return
+        try:
+            put_status = self.server.r2_client.put_file(
+                r2_key, temp_file, size, sha256, if_none_match=True
+            )
+        except (http.client.HTTPException, OSError, ValueError):
+            self.server.record_upstream_error()
+            return
+        if put_status in (200, 201, 204):
+            self.server.record_upstream_success()
+            self.server.bump("maven_puts")
+            self.server.bump("maven_bytes_written", size)
+        elif put_status == 412:
+            self.server.record_upstream_success()
+            self.server.bump("maven_already_cached")
+        else:
+            self.server.record_upstream_error(immediate=put_status in AUTH_ERROR_STATUSES)
+
+    def _fetch_and_serve_maven_upstream(
+        self, relpath: str, r2_key: str, *, cacheable: bool, head_only: bool
+    ) -> None:
+        if head_only:
+            status, headers = self.server.maven_client.head(relpath)
+            if status == 200:
+                declared = None
+                with contextlib.suppress(http.client.HTTPException):
+                    declared = _parse_content_length(headers)
+                self.server.bump("maven_upstream_hits")
+                self._send(
+                    200,
+                    content_type=_maven_content_type(relpath),
+                    head_only=True,
+                    content_length=declared if declared is not None else 0,
+                    close=declared is None,
+                )
+                return
+            if status == 404:
+                self._send(404, head_only=True)
+                return
+            self.server.bump("maven_errors")
+            self._send(status, head_only=True)
+            return
+
+        status, temp_file, size, sha256, _ = self.server.maven_client.fetch_to_tempfile(
+            relpath, max_bytes=MAX_MAVEN_ENTRY_BYTES
+        )
+        if status != 200 or temp_file is None or sha256 is None:
+            if status != 404:
+                self.server.bump("maven_errors")
+            self._send(status)
+            return
+        try:
+            if cacheable:
+                self._store_maven_in_r2(r2_key, temp_file, size, sha256)
+            temp_file.seek(0)
+            self.server.bump("maven_upstream_hits")
+            if self._stream_file_response(
+                temp_file, size, content_type=_maven_content_type(relpath), head_only=False
+            ):
+                self.server.bump("maven_bytes_read", size)
+        finally:
+            temp_file.close()
+
+    def _handle_maven_request(self, relpath: str, *, head_only: bool) -> None:
+        if self._try_serve_maven_from_local(relpath, head_only=head_only):
+            return
+        cacheable = is_cacheable_maven_path(relpath)
+        r2_key = f"{MAVEN_PREFIX}/{relpath}"
+        if cacheable and not self.server.is_circuit_open():
+            if self._try_serve_maven_from_r2(r2_key, relpath, head_only=head_only):
+                return
+        if head_only or not cacheable:
+            self._fetch_and_serve_maven_upstream(
+                relpath, r2_key, cacheable=False, head_only=head_only
+            )
+            return
+
+        # Deduplicate concurrent cold misses on the same artifact within this runner.
+        # Uncontended callers populate R2 while holding the lock, then release it
+        # before streaming to the client; contended waiters release and read R2 in parallel.
+        temp_file: BinaryIO | None = None
+        fetched_size = 0
+        upstream_status = 0
+        waiter_retry_r2 = False
+        try:
+            with self.server.maven_key_lock(relpath) as contended:
+                if contended and not self.server.is_circuit_open():
+                    waiter_retry_r2 = True
+                else:
+                    upstream_status, temp_file, fetched_size, sha256, _ = (
+                        self.server.maven_client.fetch_to_tempfile(
+                            relpath, max_bytes=MAX_MAVEN_ENTRY_BYTES
+                        )
+                    )
+                    if upstream_status == 200 and temp_file is not None and sha256 is not None:
+                        self._store_maven_in_r2(r2_key, temp_file, fetched_size, sha256)
+            if waiter_retry_r2:
+                if self._try_serve_maven_from_r2(r2_key, relpath, head_only=False):
+                    return
+                self._fetch_and_serve_maven_upstream(
+                    relpath, r2_key, cacheable=True, head_only=False
+                )
+                return
+            if upstream_status != 200 or temp_file is None:
+                if upstream_status != 404:
+                    self.server.bump("maven_errors")
+                self._send(upstream_status)
+                return
+            temp_file.seek(0)
+            self.server.bump("maven_upstream_hits")
+            if self._stream_file_response(
+                temp_file, fetched_size, content_type=_maven_content_type(relpath), head_only=False
+            ):
+                self.server.bump("maven_bytes_read", fetched_size)
+        finally:
+            if temp_file is not None:
+                temp_file.close()
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        kind, target = self._parse_route()
+        if kind == "maven-central" and target is not None:
+            self._handle_maven_request(target, head_only=True)
+            return
+        self._send(404, head_only=True)
+
     def do_GET(self) -> None:  # noqa: N802
-        _, target = self._parse_route()
-        if target is None:
+        kind, target = self._parse_route()
+        if kind == "maven-central" and target is not None:
+            self._handle_maven_request(target, head_only=False)
+            return
+        if kind != "gradle" or target is None:
             self._send(404)
             return
         if target == "health":
@@ -517,8 +1311,11 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             self._send(404)
 
     def do_PUT(self) -> None:  # noqa: N802
-        _, target = self._parse_route()
-        if target is None or not GRADLE_KEY_PATTERN.fullmatch(target):
+        kind, target = self._parse_route()
+        if kind == "maven-central":
+            self._send(405, close=True, extra_headers={"Allow": "GET, HEAD"})
+            return
+        if kind != "gradle" or target is None or not GRADLE_KEY_PATTERN.fullmatch(target):
             self._send(404, close=True)
             return
         circuit_open = self.server.is_circuit_open()
@@ -564,8 +1361,8 @@ class GradleCacheRequestHandler(BaseHTTPRequestHandler):
             self._send(204)
 
     def do_POST(self) -> None:  # noqa: N802
-        _, target = self._parse_route()
-        if target != "shutdown":
+        kind, target = self._parse_route()
+        if kind != "gradle" or target != "shutdown":
             self._send(404, close=True)
             return
         payload = json.dumps(self.server.snapshot_stats(), sort_keys=True).encode("utf-8")
@@ -730,11 +1527,14 @@ def start_gradle_proxy(control_file: Path) -> int:
     try:
         print(f"::add-mask::{token}")
         remote_url = f"http://127.0.0.1:{port}/{token}/"
+        maven_url = f"http://127.0.0.1:{port}/{token}/maven-central/"
         github_env = os.environ.get("GITHUB_ENV")
         if github_env:
             with open(github_env, "a", encoding="utf-8") as env_file:
                 print(f"OKOU_GRADLE_REMOTE_CACHE_URL={remote_url}", file=env_file)
                 print("OKOU_GRADLE_REMOTE_CACHE_PUSH=true", file=env_file)
+                if not is_dependency_seed_writer():
+                    print(f"OKOU_MAVEN_CENTRAL_MIRROR_URL={maven_url}", file=env_file)
         github_output = os.environ.get("GITHUB_OUTPUT")
         if github_output:
             with open(github_output, "a", encoding="utf-8") as out_file:
@@ -790,6 +1590,17 @@ def stop_gradle_proxy(control_file: Path) -> int:
             f"circuit_open={stats.get('circuit_open', 0)} "
             f"errors={stats.get('errors', 0)} bytes_read={stats.get('bytes_read', 0)} "
             f"bytes_written={stats.get('bytes_written', 0)}"
+        )
+        print(
+            "Android R2 Maven Central mirror: "
+            f"local_hits={stats.get('maven_local_hits', 0)} "
+            f"r2_hits={stats.get('maven_r2_hits', 0)} "
+            f"upstream_hits={stats.get('maven_upstream_hits', 0)} "
+            f"puts={stats.get('maven_puts', 0)} "
+            f"already_cached={stats.get('maven_already_cached', 0)} "
+            f"errors={stats.get('maven_errors', 0)} "
+            f"bytes_read={stats.get('maven_bytes_read', 0)} "
+            f"bytes_written={stats.get('maven_bytes_written', 0)}"
         )
     else:
         print("Android R2 Gradle build cache: proxy stopped (stats unavailable)")
