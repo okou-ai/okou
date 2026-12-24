@@ -190,7 +190,14 @@ test("chat-hosted-site-url-002 shows the owner's current banner and public audie
 
 test("chat-hosted-site-url-004 follows both saved addresses through the preview and Resources", async () => {
   const viewer = await publishedReport();
-  const frame = await within(viewer).findByTestId("artifact-sidebar-body-html");
+  const frame = await within(viewer).findByTestId<HTMLIFrameElement>(
+    "artifact-sidebar-body-html",
+  );
+  // Model a choice in the report while remote iframe loading is disabled.
+  frame.srcdoc = '<label><input type="checkbox">Include projections</label>';
+  click(
+    within(frame.contentDocument!.body).getByLabelText("Include projections"),
+  );
   const user = userEvent.setup({ delay: null, writeToClipboard: false });
   for (const [current, next] of [
     [original, "renamed-site"],
@@ -209,10 +216,14 @@ test("chat-hosted-site-url-004 follows both saved addresses through the preview 
       ).toHaveAttribute("href", url + "/");
     });
     const shareCopy = await findNamedButton("Copy link");
-    // Renaming the public alias leaves the selected deployment running.
-    expect(within(viewer).getByTestId("artifact-sidebar-body-html")).toBe(
-      frame,
+    const report = within(viewer).getByTestId<HTMLIFrameElement>(
+      "artifact-sidebar-body-html",
     );
+    expect(
+      within(report.contentDocument!.body).getByLabelText(
+        "Include projections",
+      ),
+    ).toBeChecked();
     const clipboard = context.mocks.browser.clipboardWriteText();
     click(shareCopy);
     await waitFor(() => {

@@ -712,24 +712,26 @@ function scheduleDraftWrites({
 }) {
   const reset$ = resetSignal();
   const debouncedWrite$ = debounceCommand(write$, 500);
-  // A pending save can outlive the editor while it waits for authentication.
-  // A new editor must never join that aborted throttle's trailing promise.
-  const writer$ = state<typeof write$ | null>(null);
-  const saveLiveDraft$ = command(({ get, set }, signal: AbortSignal) => {
+  // The draft can survive its editor. Give each owner its own trailing save
+  // so a pending authentication request cannot block a later editor.
+  const editorKeys = new WeakMap<AbortSignal, symbol>();
+  const writeLive$ = throttleCommand(
+    command(({ set }, _editor: symbol, signal: AbortSignal) => {
+      return set(write$, "save", signal);
+    }),
+    150,
+    (editor) => {
+      return editor;
+    },
+  );
+  const saveLiveDraft$ = command(({ set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    let writer = get(writer$);
-    if (!writer) {
-      writer = throttleCommand(write$, 150);
-      set(writer$, writer);
-      signal.addEventListener(
-        "abort",
-        () => {
-          set(writer$, null);
-        },
-        { once: true },
-      );
+    let editor = editorKeys.get(signal);
+    if (!editor) {
+      editor = Symbol();
+      editorKeys.set(signal, editor);
     }
-    return set(writer, "save", signal);
+    return set(writeLive$, editor, signal);
   });
   return {
     queueDraftSync$: command(async ({ get, set }, signal: AbortSignal) => {

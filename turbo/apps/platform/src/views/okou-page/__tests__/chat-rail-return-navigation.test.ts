@@ -113,7 +113,7 @@ test.each([
   ).toBe(keepPanel ? side : null);
 });
 
-test("switching chats keeps the pinned presentation running in the same frame", async () => {
+test("switching chats preserves the selected slide in a pinned presentation", async () => {
   const deck = attachment("release.html", "text/html");
   serveReference(context, deck);
   mockMessageArtifactDetails(context, () => {
@@ -139,18 +139,27 @@ test("switching chats keeps the pinned presentation running in the same frame", 
   const presentation = await screen.findByTestId(
     "presentation-artifact-viewport",
   );
-  const frame = await within(presentation).findByTestId(
+  const frame = await within(presentation).findByTestId<HTMLIFrameElement>(
     "artifact-sidebar-body-html",
   );
   expect(frame).toHaveAttribute("src", deck.url);
+  // Remote iframe loading is disabled in page tests. Model the deck's own controls.
+  frame.srcdoc = `<label><input type="radio" name="slide" checked>Slide 1</label>
+    <label><input type="radio" name="slide">Slide 2</label>`;
+  click(within(frame.contentDocument!.body).getByLabelText("Slide 2"));
 
   for (const title of ["Incident notes", "Release plan"]) {
     click(await findFastControl("link", title));
     await screen.findByText(title, {
       selector: '[data-testid="chat-thread-header-title"]',
     });
-    expect(screen.getByTestId("artifact-sidebar-body-html")).toBe(frame);
-    expect(frame).toHaveAttribute("src", deck.url);
+    const preview = screen.getByTestId<HTMLIFrameElement>(
+      "artifact-sidebar-body-html",
+    );
+    expect(preview).toHaveAttribute("src", deck.url);
+    expect(
+      within(preview.contentDocument!.body).getByLabelText("Slide 2"),
+    ).toBeChecked();
   }
 });
 
