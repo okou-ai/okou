@@ -40,10 +40,14 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         return app.fixture
     }
 
-    private fun templates() {
+    private fun openTemplates() {
         tag("chat-options-button").performClick()
         waitExists(hasText("Templates") and isEnabled())
         text("Templates").performScrollTo().performClick()
+    }
+
+    private fun templates() {
+        openTemplates()
         waitExists(hasText("周报") and isEnabled())
     }
 
@@ -55,6 +59,46 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             Json.parseToJsonElement("""{"version":1,"parts":[$expected]}"""),
             fixture.inputs.values.single().getValue("userMessage"),
         )
+    }
+
+    @Test
+    fun lateWorkspaceResultsShowAtTheTopAndRestoreTheScrolledRowAfterRecreation() {
+        val fixture = start()
+        val first = LatchGate()
+        val reload = LatchGate()
+        val workspace =
+            (1..24).joinToString(prefix = "[", postfix = "]") { index ->
+                ComposerTemplateFixture.Workspace.removeSurrounding("[", "]")
+                    .replace("周报", "Report $index")
+                    .replace(
+                        ComposerTemplateFixture.CustomId,
+                        "94275ba7-29a4-41c4-8248-${100000000000L + index}",
+                    )
+            }
+        releaseLatches(first.release, reload.release) {
+            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
+                first.hold()
+                jsonResponse(workspace)
+            }
+            waitExists(hasTestTag("message_input") and isEnabled())
+            openTemplates()
+            awaitMatch(hasText("Weekly Review") and isEnabled()).assertIsDisplayed()
+            first.release.countDown()
+            awaitMatch(hasText("Report 1") and isEnabled()).assertIsDisplayed()
+            node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
+            val row = text("Report 13").assertIsDisplayed().displayedBounds()
+
+            fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
+                reload.hold()
+                jsonResponse(workspace)
+            }
+            recreate()
+            awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
+            reload.release.countDown()
+            val restored = awaitMatch(hasText("Report 13") and isEnabled())
+            assertEquals(row, restored.assertIsDisplayed().displayedBounds())
+            assertTrue(fixture.inputs.isEmpty())
+        }
     }
 
     @Test

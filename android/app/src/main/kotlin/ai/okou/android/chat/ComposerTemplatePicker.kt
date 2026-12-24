@@ -8,6 +8,7 @@ import ai.okou.android.SettingsDivider
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsSection
+import ai.okou.android.awaitUserDrag
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.designsystem.components.listsandrows.OkouValueRow
@@ -27,7 +28,10 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -37,6 +41,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable
 internal fun ComposerTemplatePicker(
@@ -59,6 +64,7 @@ internal fun ComposerTemplatePicker(
         }
     val loading = builtins.loading || workspace.loading
     val skeleton = rememberPreparationSkeleton(loading && choices.isEmpty())
+    KeepTemplatePosition(catalog, search, choices, workspace, builtins)
     ComposerSuggestionPickerLayout(
         search,
         stringResource(R.string.composer_template_search),
@@ -137,6 +143,55 @@ internal fun ComposerTemplatePicker(
                     )
                 }
             }
+        }
+    }
+}
+
+private data class TemplateAnchor(val key: String, val offset: Int)
+
+@Composable
+private fun KeepTemplatePosition(
+    catalog: ComposerTemplateCatalog,
+    search: ComposerSuggestionPickerState,
+    choices: List<ComposerTemplate>,
+    workspace: TemplateList,
+    builtins: TemplateList,
+) {
+    val position = search.position
+    // The picker drops both catalogs on pause. A skeleton or the faster response can
+    // clamp a saved index before the original template is available again.
+    val pending = retain(catalog, search.committedQuery) { mutableStateOf<TemplateAnchor?>(null) }
+    LifecycleResumeEffect(position, pending) {
+        onPauseOrDispose {
+            val first = position.layoutInfo.visibleItemsInfo.firstOrNull()
+            val key = first?.key as? String
+            if (key != null && position.canScrollBackward && pending.value == null) {
+                pending.value = TemplateAnchor(key, position.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+    val anchor = pending.value
+    if (anchor != null) {
+        LaunchedWhenInteractive(anchor) {
+            position.awaitUserDrag()
+            pending.value = null
+        }
+    }
+    // LazyColumn follows the old first key even at the top when workspace results arrive late.
+    val atStart = Snapshot.withoutReadObservation {
+        position.firstVisibleItemIndex == 0 && position.firstVisibleItemScrollOffset == 0
+    }
+    LaunchedWhenInteractive(workspace, builtins, anchor) {
+        if (position.isScrollInProgress) return@LaunchedWhenInteractive
+        if (anchor == null) {
+            if (atStart) position.requestScrollToItem(0)
+        } else {
+            val index = choices.indexOfFirst { it.key == anchor.key }
+            if (index >= 0) {
+                val notices = listOf(workspace, builtins).count { it.failed }
+                position.requestScrollToItem(index + notices, anchor.offset)
+            }
+            if (index >= 0 || (!workspace.loading && !builtins.loading)) pending.value = null
         }
     }
 }
