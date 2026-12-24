@@ -611,6 +611,7 @@ export const iosClientContracts: readonly {
     route: platformRealtimeTokenContract.get,
   },
   { id: "ios.projectsContract.list", route: projectsContract.list },
+  { id: "ios.projectsContract.skills", route: projectsContract.skills },
   { id: "ios.projectsContract.snapshot", route: projectsContract.snapshot },
   { id: "ios.projectsContract.events", route: projectsContract.events },
   { id: "ios.projectsContract.create", route: projectsContract.create },

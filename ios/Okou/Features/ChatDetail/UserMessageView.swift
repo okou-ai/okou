@@ -233,7 +233,10 @@ struct UserMessageInlineText: View {
 
 extension ChatUserMessage.Part {
   var isInlineReference: Bool {
-    ["chat_thread", "project", "template", "remote_device", "artifact", "workspace_file"].contains(
+    [
+      "chat_thread", "project", "template", "remote_device", "artifact", "workspace_file",
+      "workspace_skill"
+    ].contains(
       type)
   }
 

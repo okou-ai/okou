@@ -14,16 +14,57 @@ final class ComposerWorkflowSource {
     self.didFail = didFail
   }
 
-  func load() async throws -> [ComposerWorkflow] {
+  enum List: Equatable, Sendable {
+    case workflows
+    case skills(String)
+  }
+
+  struct Catalog: Sendable {
+    var values: [ComposerSlashCandidate] = []
+    var unavailable: List?
+  }
+
+  func load(projectID: String?) async throws -> Catalog {
     guard !isClosed else { throw CancellationError() }
+    guard let projectID else { return Catalog(values: try await fetch(.workflows).get()) }
+    async let workflows = fetch(.workflows)
+    async let skills = fetch(.skills(projectID))
+    let result = try await (workflows, skills)
+    try Task.checkCancellation()
+    guard !isClosed else { throw CancellationError() }
+    switch result {
+    case (.success(let workflows), .success(let skills)):
+      return Catalog(values: workflows + skills)
+    case (.success(let workflows), .failure):
+      return Catalog(values: workflows, unavailable: .skills(projectID))
+    case (.failure, .success(let skills)):
+      return Catalog(values: skills, unavailable: .workflows)
+    case (.failure(let error), .failure): throw error
+    }
+  }
+
+  private func fetch(_ list: List) async throws -> Result<[ComposerSlashCandidate], Error> {
     do {
-      let workflows = try await client.composerWorkflows()
+      let values: [ComposerSlashCandidate]
+      switch list {
+      case .workflows:
+        values = try await client.composerWorkflows().map(ComposerSlashCandidate.workflow)
+      case .skills(let projectID):
+        values = try await client.composerSkills(projectID: projectID).map {
+          .skill($0, projectID: projectID)
+        }
+      }
       try Task.checkCancellation()
       guard !isClosed else { throw CancellationError() }
-      return workflows
+      return .success(values)
     } catch {
-      if !isClosed, !Task.isCancelled { didFail(error) }
-      throw error
+      try Task.checkCancellation()
+      guard !isClosed else { throw CancellationError() }
+      // A project whose Desktop binding was removed has no skill catalog.
+      if case .skills = list, (error as? APIClientError)?.statusCode == 404 { return .success([]) }
+      didFail(error)
+      if (error as? APIClientError)?.statusCode == 426 { throw error }
+      return .failure(error)
     }
   }
 
@@ -40,15 +81,18 @@ enum ComposerWorkflowSearch {
     }
     let before = value.substring(to: selection.location)
     guard
-      let range = before.range(of: #"(?:^|\s)/[\p{L}\p{M}\p{N}-]*$"#, options: .regularExpression),
+      let range = before.range(
+        of: #"(?:^|\s)/[\p{L}\p{M}\p{N}_.-]*$"#, options: .regularExpression),
       let slash = before[range].lastIndex(of: "/")
     else { return nil }
     return NSRange(slash..<before.endIndex, in: before)
   }
 
-  static func matches(_ workflows: [ComposerWorkflow], query: String) -> [ComposerWorkflow] {
+  static func matches(_ workflows: [ComposerSlashCandidate], query: String)
+    -> [ComposerSlashCandidate]
+  {
     let query = query.lowercased()
-    let ranks = workflows.compactMap { workflow -> (ComposerWorkflow, Int)? in
+    let ranks = workflows.compactMap { workflow -> (ComposerSlashCandidate, Int)? in
       let name = workflow.name.lowercased()
       if let range = name.range(of: query, options: .literal) {
         return (workflow, name == query ? 0 : range.lowerBound == name.startIndex ? 1 : 2)

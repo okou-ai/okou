@@ -29,12 +29,20 @@ private struct ComposerWorkflowContent: View {
     _results = LoadableValue(task: suggestions.resources.matches)
   }
 
+  private var title: LocalizedStringKey {
+    if suggestions.projectID != nil {
+      return "\(String(localized: "Workflows and skills", table: "ComposerSkills"))"
+    }
+    return suggestions.query == "" ? "Search workflows…" : "Workflows"
+  }
+
   var body: some View {
     OkouSuggestionPanel(
       availableHeight: availableHeight,
       header: OkouSuggestionHeader(
-        title: suggestions.query == "" ? "Search workflows…" : "Workflows",
-        dismissLabel: "Dismiss Workflow suggestions", dismissIdentifier: "dismiss-workflows",
+        title: title,
+        dismissLabel: suggestions.projectID == nil ? "Dismiss Workflow suggestions" : "Dismiss",
+        dismissIdentifier: "dismiss-workflows",
         dismiss: suggestions.dismiss)
     ) { height in
       content(maximumHeight: min(OkouControl.suggestionListHeight, height))
@@ -51,40 +59,71 @@ private struct ComposerWorkflowContent: View {
       VStack(alignment: .leading, spacing: OkouSpace.sm) {
         Text(error.localizedDescription).font(.okou(.caption)).foregroundStyle(
           OkouColor.mutedForeground)
-        Button("Retry Workflows") { suggestions.reload() }.frame(
-          minHeight: OkouControl.minimumTarget)
+        Button("Retry") { suggestions.reload() }.frame(minHeight: OkouControl.minimumTarget)
       }.padding(.horizontal, OkouSpace.lg)
-    case .hasData(let result) where result.values.isEmpty:
-      Text("No matching Workflows").font(.okou(.subheadline)).foregroundStyle(
-        OkouColor.mutedForeground
-      )
-      .padding(OkouSpace.lg)
     case .hasData(let result):
-      ComposerSuggestionTable(
-        items: result.values.map { workflow in
-          ComposerSuggestionItem(
-            id: "workflow-" + workflow.id,
-            title: workflow.displayName ?? workflow.name,
-            detail: workflow.description,
-            command: "/" + workflow.name,
-            accessibilityLabel: [workflow.displayName ?? workflow.name, workflow.description]
-              .compactMap { $0 }.joined(separator: ", "),
-            accessibilityHint: String(localized: "Inserts this Workflow into your message"))
-        },
-        selectedIndex: suggestions.selectedIndex,
-        maximumHeight: maximumHeight,
-        accessibilityIdentifier: "workflow-suggestions",
-        activate: { id in
-          guard let workflow = result.values.first(where: { "workflow-" + $0.id == id }) else {
-            return
+      VStack(alignment: .leading, spacing: 0) {
+        if let missing = result.unavailable {
+          Button {
+            suggestions.reload()
+          } label: {
+            switch missing {
+            case .workflows: Text("Retry Workflows")
+            case .skills: Text("Retry skills", tableName: "ComposerSkills")
+            }
           }
-          suggestions.insert(workflow)
-        },
-        didDisplay: { owner in suggestions.registerRows(owner, result: result) },
-        didDismantle: suggestions.unregisterRows
-      )
-      // A new search owns fresh native scroll and self-sizing state.
-      .id(ResultIdentity(requestID: result.requestID, query: result.query))
+          .frame(minHeight: OkouControl.minimumTarget)
+          .padding(.horizontal, OkouSpace.lg)
+        }
+        if result.values.isEmpty {
+          if result.unavailable == nil {
+            Text("No results").font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
+              .padding(OkouSpace.lg)
+          }
+        } else {
+          ComposerSuggestionTable(
+            items: result.values.map { item($0) },
+            selectedIndex: suggestions.selection(in: result.values),
+            maximumHeight: maximumHeight,
+            accessibilityIdentifier: "workflow-suggestions",
+            activate: { id in
+              guard let candidate = result.values.first(where: { "workflow-" + $0.id == id })
+              else { return }
+              suggestions.insert(candidate)
+            },
+            didDisplay: { owner in suggestions.registerRows(owner, result: result) },
+            didDismantle: suggestions.unregisterRows
+          )
+          .id(ResultIdentity(requestID: result.requestID, query: result.query))
+        }
+      }
     }
+  }
+
+  private func item(_ candidate: ComposerSlashCandidate) -> ComposerSuggestionItem {
+    let title: String
+    let kind: String?
+    let hint: String
+    switch candidate {
+    case .workflow(let workflow):
+      title = workflow.displayName ?? workflow.name
+      kind =
+        suggestions.projectID == nil ? nil : String(localized: "Workflow", table: "ComposerSkills")
+      hint = String(localized: "Inserts this Workflow into your message")
+    case .skill(let skill, _):
+      title = skill.name
+      kind =
+        skill.scope == .workspace
+        ? String(localized: "Project skill", table: "ComposerSkills")
+        : String(localized: "Personal skill", table: "ComposerSkills")
+      hint = String(localized: "Insert skill", table: "ComposerSkills")
+    }
+    let detail = [kind, candidate.description].compactMap { $0 }.joined(separator: " · ")
+    return ComposerSuggestionItem(
+      id: "workflow-" + candidate.id, title: title,
+      detail: detail.isEmpty ? nil : detail, command: "/" + candidate.name,
+      accessibilityLabel: [title, kind, candidate.description].compactMap { $0 }.joined(
+        separator: ", "),
+      accessibilityHint: hint)
   }
 }

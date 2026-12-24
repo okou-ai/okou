@@ -8,12 +8,14 @@ final class ComposerWorkflowResources {
   struct Matches: Equatable, Sendable {
     let requestID: UUID?
     let query: String?
-    let values: [ComposerWorkflow]
+    let values: [ComposerSlashCandidate]
+    let unavailable: ComposerWorkflowSource.List?
   }
 
   private struct Request: Equatable {
     let id = UUID()
     let source: ComposerWorkflowSource
+    let projectID: String?
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
   }
 
@@ -32,7 +34,7 @@ final class ComposerWorkflowResources {
   private let request = CCState.State<Request?>(nil)
   private let filter = CCState.State(Filter())
   private let transition: Command<Void, Action>
-  private var task: Task<[ComposerWorkflow], Error>?
+  private var task: Task<ComposerWorkflowSource.Catalog, Error>?
 
   init(graph: CCState.Store) {
     store = graph
@@ -51,16 +53,16 @@ final class ComposerWorkflowResources {
 
   private lazy var candidates = makeCandidates()
 
-  private func makeCandidates() -> Computed<Task<[ComposerWorkflow], Error>> {
+  private func makeCandidates() -> Computed<Task<ComposerWorkflowSource.Catalog, Error>> {
     Computed { [weak self] get, options in
       guard let self else { throw CancellationError() }
       let request = try get(request)
       let signal = options.signal
       // A 426 may close the workspace; report it after graph evaluation has ended.
-      let task = Task<[ComposerWorkflow], Error> { @MainActor in
-        guard let request else { return [] }
+      let task = Task<ComposerWorkflowSource.Catalog, Error> { @MainActor in
+        guard let request else { return .init() }
         try Task.checkCancellation()
-        let result = try await request.source.load()
+        let result = try await request.source.load(projectID: request.projectID)
         try Task.checkCancellation()
         try signal.checkCancellation()
         return result
@@ -77,21 +79,24 @@ final class ComposerWorkflowResources {
       let filter = try get(filter)
       let pending = try get(candidates)
       let signal = options.signal
-      let workflows = try await pending.value
+      let catalog = try await pending.value
       try Task.checkCancellation()
       try signal.checkCancellation()
-      let values = filter.query.map { ComposerWorkflowSearch.matches(workflows, query: $0) } ?? []
-      return Matches(requestID: request?.id, query: filter.query, values: values)
+      let values =
+        filter.query.map { ComposerWorkflowSearch.matches(catalog.values, query: $0) } ?? []
+      return Matches(
+        requestID: request?.id, query: filter.query, values: values,
+        unavailable: catalog.unavailable)
     }
 
   func update(query: String) {
     perform(.filter(Filter(query: query)))
   }
 
-  func reload(source: ComposerWorkflowSource) {
+  func reload(source: ComposerWorkflowSource, projectID: String? = nil) {
     task?.cancel()
     task = nil
-    perform(.reload(Request(source: source)))
+    perform(.reload(Request(source: source, projectID: projectID)))
   }
 
   func dismiss() {
