@@ -5,7 +5,14 @@ import {
   terminalChannel,
   type TerminalAction,
 } from "@okouai/core/node-tunnel/terminal";
-import { command, computed, state, type Computed, type Command } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Computed,
+  type Command,
+  type State,
+} from "ccstate";
 import { uuid } from "zod";
 
 import { searchParams$, panelSearchParams$ } from "./route.ts";
@@ -36,13 +43,17 @@ interface View {
 function initial(): View {
   return { phase: "connecting", ids: [], control: false };
 }
+interface TerminalClient {
+  send: (action: TerminalAction) => void;
+}
 interface TerminalNavigation {
   dashboard: ReturnType<typeof createResourceMonitor>;
   active$: Computed<boolean>;
   empty$: Command<void, []>;
 }
 export function createTerminalSignals(sidebar?: TerminalNavigation) {
-  const { view$, client$, ...controls } = createTerminalState();
+  const view$ = state<View>(initial());
+  const client$ = state<TerminalClient | null>(null);
   const opened$ = state(false);
   const resetView$ = resetSignal();
   const mountTerminal$ = onRef(
@@ -156,7 +167,7 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
   );
 
   return {
-    ...controls,
+    ...createTerminalControls(view$, client$),
     resources: sidebar?.dashboard ?? createResourceMonitor(),
     opened$: computed((get) => {
       return get(opened$);
@@ -409,15 +420,13 @@ async function runView(
   }
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.view$
-function createTerminalState() {
-  const view$ = state<View>(initial());
+function createTerminalControls(
+  view$: State<View>,
+  client$: State<TerminalClient | null>,
+) {
   const terminalView$ = computed((get) => {
     return get(view$);
   });
-  const client$ = state<{ send: (action: TerminalAction) => void } | null>(
-    null,
-  );
   const terminalAction$ = command(({ get }, action: TerminalAction) => {
     get(client$)?.send(action);
   });
@@ -445,8 +454,6 @@ function createTerminalState() {
         );
       }
     }),
-    view$,
-    client$,
     terminalView$,
     terminalAction$,
     terminalAttempt$,

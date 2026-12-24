@@ -21,7 +21,6 @@ const draftSchema = object({
 // Session storage retains drafts across navigation and Clerk workspace changes.
 // Keys include both owners; neither the public executor ID nor the last page
 // supplies ownership. A retained version still participates in stale-write checks.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
 function createPersonalInstructionsDraft(orgId: string, userId: string) {
   const storage = sessionStorageSignals(
     `instructions-draft:${orgId}:${userId}`,
@@ -61,17 +60,32 @@ function createPersonalInstructionsDraft(orgId: string, userId: string) {
       return value + 1;
     });
   });
-  return { draft$, revision$, conflict$, edit$, discard$ };
+  return {
+    draft$,
+    revision$: computed((get) => {
+      return get(revision$);
+    }),
+    conflict$: computed((get) => {
+      return get(conflict$);
+    }),
+    markConflict$: command(({ set }) => {
+      set(conflict$, true);
+    }),
+    edit$,
+    discard$,
+  };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.revision$
 function createMyOkouSignals(
   orgId: string,
   userId: string,
   clerk: Pick<BrowserClerk, "organization" | "user" | "session">,
   sessionId: string,
 ) {
-  const draft = createPersonalInstructionsDraft(orgId, userId);
+  const { markConflict$, ...draft } = createPersonalInstructionsDraft(
+    orgId,
+    userId,
+  );
   const reload$ = state(0);
   const published$ = state<InstructionsResponse | null>(null);
   const client$ = computed((get) => {
@@ -149,7 +163,7 @@ function createMyOkouSignals(
     );
     signal.throwIfAborted();
     if (response.status === 409) {
-      set(draft.conflict$, true);
+      set(markConflict$);
       return;
     }
     set(published$, response.body);
@@ -170,7 +184,6 @@ function createMyOkouSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.revision$
 export const myOkouSignals$ = computed(async (get) => {
   const sessionKey = get(authenticatedSessionKey$);
   // Read the live workspace, member and session together when the key changes.

@@ -107,6 +107,39 @@ test("skill-import-dialog-001 / skill-import-dialog-002 / skill-import-dialog-01
       .textContent,
   ).toBe(originalPrompt);
 });
+test("switching workspaces closes skill import and resets the selected tool and prompt", async () => {
+  const { trigger } = await workflowPage();
+  const first = await show(trigger);
+  click(await findFastControl("radio", "Codex", first));
+  click(await findFastControl("button", "Show full prompt", first));
+  await waitFor(() => {
+    expect(
+      within(first).getByRole("region", { name: "Skill import prompt" }),
+    ).toHaveTextContent("vm0_skillimport_codex_local");
+  });
+  act(() => {
+    context.mocks.clerk().organization({
+      activeOrg: { id: "org_second", name: "Second workspace" },
+      memberships: [{ id: "org_second" }],
+    });
+    context.mocks.clerk().stateChanged();
+  });
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  const next = await show(await findFastControl("button", "Import skills"));
+  await expect(
+    findFastControl("radio", "Claude Code", next),
+  ).resolves.toBeChecked();
+  expect(
+    within(next).queryByRole("region", { name: "Skill import prompt" }),
+  ).toBeNull();
+  click(await findFastControl("button", "Show full prompt", next));
+  await expect(
+    within(next).findByRole("region", { name: "Skill import prompt" }),
+  ).resolves.toHaveTextContent("vm0_skillimport_claudeCode_local");
+});
+
 test("skill-import-dialog-005 Modified and auxiliary workflow-link activations preserve the live import session", async () => {
   const { trigger, upload } = await workflowPage();
   const dialog = await show(trigger);

@@ -18,12 +18,32 @@ import { detach, Reason, resetSignal, throttleCommand } from "./utils.ts";
 const CONNECTION_THROTTLE_MS = 1500;
 const MAX_FRAME_LENGTH = 128 * 1024;
 
-interface AgentTarget {
-  readonly threadId: string;
-  readonly runId: string;
-  readonly activity: boolean;
-  readonly frame$: State<LiveRunDiagnostics | undefined>;
+function createAgentTarget(threadId: string, runId: string, activity: boolean) {
+  const frame$ = state<LiveRunDiagnostics | undefined>(undefined);
+  return {
+    threadId,
+    runId,
+    activity,
+    frame$: computed((get) => {
+      return get(frame$);
+    }),
+    receiveFrame$: command(({ set }, snapshot: LiveRunDiagnostics) => {
+      // Panel updates and usage samples arrive independently, including after reconnect.
+      set(frame$, (previous) => {
+        if (activity && snapshot.panel) {
+          return { ...previous, panel: snapshot.panel };
+        }
+        return {
+          ...snapshot,
+          panel: previous?.panel,
+          subagents: activity ? snapshot.subagents : undefined,
+        };
+      });
+    }),
+  } as const;
 }
+
+type AgentTarget = ReturnType<typeof createAgentTarget>;
 
 const issue$ = command(
   async ({ get }, { threadId, runId }: AgentTarget, signal: AbortSignal) => {
@@ -51,7 +71,7 @@ const issue$ = command(
 
 const connect$ = command(
   async ({ get, set }, target: AgentTarget, signal: AbortSignal) => {
-    const { activity, frame$ } = target;
+    const { activity, receiveFrame$ } = target;
     const issued = await set(issue$, target, signal);
     signal.throwIfAborted();
     if (!issued) {
@@ -101,18 +121,7 @@ const connect$ = command(
             throw new Error("Invalid context frame");
           }
           const frame: unknown = JSON.parse(line);
-          const snapshot = liveRunDiagnosticsSchema.parse(frame);
-          // Panel updates and usage samples arrive independently, including after reconnect.
-          set(frame$, (previous) => {
-            if (activity && snapshot.panel) {
-              return { ...previous, panel: snapshot.panel };
-            }
-            return {
-              ...snapshot,
-              panel: previous?.panel,
-              subagents: activity ? snapshot.subagents : undefined,
-            };
-          });
+          set(receiveFrame$, liveRunDiagnosticsSchema.parse(frame));
         }
       }
     };
@@ -132,7 +141,6 @@ export function createAgentStream(
 ) {
   const openRun$ = state<string | null>(null);
   // When the panel owns the stream, opening the popover doesn't change its target.
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.frame$
   const target$ = computed((get): AgentTarget | null => {
     const visible = get(visible$);
     if (visible === false) {
@@ -142,12 +150,7 @@ export function createAgentStream(
     if (!runId || (!visible && runId !== get(liveRunId$))) {
       return null;
     }
-    return {
-      threadId,
-      runId,
-      activity: !!visible,
-      frame$: state<LiveRunDiagnostics | undefined>(undefined),
-    };
+    return createAgentTarget(threadId, runId, !!visible);
   });
   const frame$ = computed((get) => {
     const target = get(target$);
