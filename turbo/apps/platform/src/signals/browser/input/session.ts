@@ -1,4 +1,11 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import { detach, Reason, resetSignal } from "../../utils.ts";
 import type { CdpClient, CdpEvent } from "../cdp/client.ts";
@@ -10,9 +17,10 @@ import { NativeNavigationFault } from "../navigation/rejection.ts";
 import type { EditingContext, NativeInputHost } from "./port.ts";
 import type { InputGeometry, Point } from "../display/geometry.ts";
 import { navigationAddress } from "./address.ts";
-import { createInputEffects } from "./effects.ts";
+import { createInputEffects, type InputEffects } from "./effects.ts";
 import {
   createInputLifecycle,
+  type InputLifecycle,
   type InputOwner,
   type InputStop,
   type InputTransition,
@@ -86,34 +94,46 @@ interface SessionConnection {
   readonly sessionId: string;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.lifetime$
-function createSessionState(
-  connection: SessionConnection,
-  admitted$: Computed<boolean>,
-  geometry: DisplayViewport,
-  nativeHost: NativeInputHost,
-  navigation: NavigationData,
-) {
-  const { client, sessionId } = connection;
-  const lifecycle = createInputLifecycle(sessionId);
-  const effects = createInputEffects(client, sessionId);
-  const lifetime$ = state<object | null>(null);
-  const resetScope$ = resetSignal();
-  const retiring$ = state(false);
-  const navigationGate$ = state<object | null>(null);
-  const internalError$ = state<CdpFault | null>(null);
-  const internalCaret$ = state<Point | null>(null);
-  const internalEditing$ = state<EditingContext | null>(null);
-  const internalTransition$ = state<{
+interface SessionContext extends SessionConnection {
+  readonly admitted$: Computed<boolean>;
+  readonly geometry: DisplayViewport;
+  readonly nativeHost: NativeInputHost;
+  readonly navigation: NavigationData;
+  readonly lifecycle: InputLifecycle;
+  readonly effects: InputEffects;
+  readonly lifetime$: State<object | null>;
+  readonly resetScope$: ReturnType<typeof resetSignal>;
+  readonly retiring$: State<boolean>;
+  readonly navigationGate$: State<object | null>;
+  readonly internalError$: State<CdpFault | null>;
+  readonly internalCaret$: State<Point | null>;
+  readonly internalEditing$: State<EditingContext | null>;
+  readonly internalTransition$: State<{
     id: number;
     reason: InputTransition;
-  } | null>(null);
-  const clipboardVersion$ = state(0);
-  const contextId$ = state<number | null>(null);
-  const preeditSupported$ = state(true);
-  const caretJob$ = state<InputJob | null>(null);
-  const caretReading$ = state(false);
-  const caretVersion$ = state(0);
+  } | null>;
+  readonly clipboardVersion$: State<number>;
+  readonly frameId$: NavigationData["frameId$"];
+  readonly contextId$: State<number | null>;
+  readonly preeditSupported$: State<boolean>;
+  readonly caretJob$: State<InputJob | null>;
+  readonly caretReading$: State<boolean>;
+  readonly caretVersion$: State<number>;
+}
+
+function createSessionSelectors(context: SessionContext) {
+  const {
+    admitted$,
+    lifecycle,
+    lifetime$,
+    retiring$,
+    navigationGate$,
+    internalError$,
+    internalCaret$,
+    internalEditing$,
+    internalTransition$,
+    clipboardVersion$,
+  } = context;
   const available$ = computed((get) => {
     return get(lifecycle.available$);
   });
@@ -146,29 +166,6 @@ function createSessionState(
   });
 
   return {
-    client,
-    sessionId,
-    admitted$,
-    geometry,
-    nativeHost,
-    navigation,
-    lifecycle,
-    effects,
-    lifetime$,
-    resetScope$,
-    retiring$,
-    navigationGate$,
-    internalError$,
-    internalCaret$,
-    internalEditing$,
-    internalTransition$,
-    clipboardVersion$,
-    frameId$: navigation.frameId$,
-    contextId$,
-    preeditSupported$,
-    caretJob$,
-    caretReading$,
-    caretVersion$,
     available$,
     accepting$,
     owner$,
@@ -179,10 +176,11 @@ function createSessionState(
     clipboardEpoch$,
   };
 }
-type SessionBase = ReturnType<typeof createSessionState> & {
-  queue: ReturnType<typeof createInputQueue>;
-  selectionReader: ReturnType<typeof createSelectionReader>;
-};
+type SessionBase = SessionContext &
+  ReturnType<typeof createSessionSelectors> & {
+    readonly queue: ReturnType<typeof createInputQueue>;
+    readonly selectionReader: ReturnType<typeof createSelectionReader>;
+  };
 type SessionObservations = SessionBase &
   ReturnType<typeof createSessionInvalidation> &
   ReturnType<typeof createCaretObservation>;
@@ -1197,20 +1195,39 @@ export function createInputSession(
   navigation: NavigationData,
 ) {
   const { client, sessionId } = connection;
-  const values = createSessionState(
-    connection,
+  const context: SessionContext = {
+    client,
+    sessionId,
     admitted$,
     geometry,
     nativeHost,
     navigation,
-  );
+    lifecycle: createInputLifecycle(sessionId),
+    effects: createInputEffects(client, sessionId),
+    lifetime$: state(null),
+    resetScope$: resetSignal(),
+    retiring$: state(false),
+    navigationGate$: state(null),
+    internalError$: state(null),
+    internalCaret$: state(null),
+    internalEditing$: state(null),
+    internalTransition$: state(null),
+    clipboardVersion$: state(0),
+    frameId$: navigation.frameId$,
+    contextId$: state(null),
+    preeditSupported$: state(true),
+    caretJob$: state(null),
+    caretReading$: state(false),
+    caretVersion$: state(0),
+  };
+  const values = createSessionSelectors(context);
   const failed$ = command(({ set }, error?: unknown) => {
     set(transitions.failed$, error);
   });
   const queue = createInputQueue(
     client,
-    values.lifecycle,
-    values.effects,
+    context.lifecycle,
+    context.effects,
     admitted$,
     failed$,
   );
@@ -1218,13 +1235,13 @@ export function createInputSession(
     client,
     sessionId,
     queue,
-    values.lifecycle,
+    context.lifecycle,
     computed((get) => {
-      return get(values.frameId$);
+      return get(context.frameId$);
     }),
     values.clipboardEpoch$,
   );
-  const base = { ...values, queue, selectionReader };
+  const base = { ...context, ...values, queue, selectionReader };
   const observations = {
     ...base,
     ...createSessionInvalidation(base),

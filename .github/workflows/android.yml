@@ -85,7 +85,7 @@ jobs:
           PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: bash android/scripts/ci-changed.sh >> "$GITHUB_OUTPUT"
 
-  build-test:
+  app-jvm-tests:
     needs: detect
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
@@ -210,7 +210,7 @@ jobs:
         if: always() && steps.r2-gradle-cache.outputs.started == 'true'
         run: python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy
 
-  build:
+  module-tests:
     needs: detect
     if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
     runs-on: ubuntu-latest
@@ -230,7 +230,7 @@ jobs:
       - *android-sdk
       - name: Run Spotless and module tests
         working-directory: android
-        run: bash scripts/check.sh --ci-build --no-daemon --stacktrace
+        run: bash scripts/check.sh --ci-module-tests --no-daemon --stacktrace
       - name: Check core and feature JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
@@ -730,7 +730,7 @@ jobs:
 
   ci-gate-android:
     needs:
-      [detect, build, lint, build-test, node, instrumentation, release-smoke, play-bundle]
+      [detect, module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke, play-bundle]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -743,9 +743,9 @@ jobs:
           ANDROID_RELEASE: ${{ needs.detect.outputs.android-release }}
           NEEDED: ${{ needs.detect.outputs.needed }}
           BYPASS_ANDROID_TEST: ${{ needs.detect.outputs.bypass-android-test }}
-          BUILD: ${{ needs.build.result }}
+          MODULE_TESTS: ${{ needs.module-tests.result }}
           LINT: ${{ needs.lint.result }}
-          JVM: ${{ needs.build-test.result }}
+          APP_JVM_TESTS: ${{ needs.app-jvm-tests.result }}
           NODE: ${{ needs.node.result }}
           INSTRUMENTATION: ${{ needs.instrumentation.result }}
           RELEASE_SMOKE: ${{ needs.release-smoke.result }}
@@ -789,12 +789,12 @@ jobs:
               echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED, play-needed=$PLAY_NEEDED"
               exit 1
             fi
-            case "$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE:$PLAY_BUNDLE" in
+            case "$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE:$PLAY_BUNDLE" in
               skipped:skipped:skipped:skipped:skipped:skipped:skipped)
-                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (build, lint, build-test, node, instrumentation, release-smoke, play-bundle) in merge_group.'
+                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke, play-bundle) in merge_group.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE, play-bundle=$PLAY_BUNDLE"
+                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE, play-bundle=$PLAY_BUNDLE"
                 exit 1
                 ;;
             esac
@@ -806,7 +806,7 @@ jobs:
                 exit 1
                 ;;
             esac
-            case "$NEEDED:$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
+            case "$NEEDED:$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
               true:success:success:success:success:success:success)
                 echo 'All Android jobs succeeded.'
                 ;;
@@ -814,7 +814,7 @@ jobs:
                 echo 'Android checks were not needed for these changes.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+                echo "::error::Unexpected Android CI results: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
                 exit 1
                 ;;
             esac

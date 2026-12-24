@@ -59,6 +59,51 @@ async function writeNote(peer: BrowserPeer, text: string) {
   });
 }
 
+test("A late composition reply leaves the next tab focused and discards the queued commit", async () => {
+  const { cdp, original } = await openStudio();
+  const input = screen.getByLabelText("Remote browser input");
+  input.focus();
+  const preedit = cdp.holdNext("Input.imeSetComposition");
+  fireEvent.compositionStart(input);
+  fireEvent.input(input, {
+    target: { value: "cao" },
+    data: "cao",
+    inputType: "insertCompositionText",
+    isComposing: true,
+  });
+  await preedit.received;
+  fireEvent(
+    input,
+    Object.assign(new Event("compositionend", { bubbles: true }), {
+      data: "草",
+    }),
+  );
+
+  click(screen.getByLabelText("Project notes", { selector: '[role="tab"]' }));
+  await expectStreamingAt(notes);
+  await writeNote(cdp, "First line");
+  await act(() => {
+    return preedit.release();
+  });
+  await waitFor(() => {
+    expect(cdp.detached).toContain(original);
+  });
+  expect(screen.getByLabelText("Remote browser input")).toHaveFocus();
+  await writeNote(cdp, "!");
+  const inserted = cdp.input.filter(({ method }) => {
+    return method === "Input.insertText";
+  });
+  expect(inserted).toStrictEqual(
+    ["First line", "!"].map((text) => {
+      return {
+        sessionId: cdp.pageSession("notes"),
+        method: "Input.insertText",
+        params: { text },
+      };
+    }),
+  );
+});
+
 test("browser-pointer-recovery-005 the interrupted drag fences its tab while notes remain editable", async () => {
   const telemetry = context.mocks.sentry();
   const { cdp, image, original } = await openStudio();
@@ -393,6 +438,23 @@ test("browser-touch-regression-05 lifting a floor-plan contact after selecting e
   });
 });
 
+test("The floor plan receives a pending mouse move before a tap at a different position", async () => {
+  const { image, cdp } = await openPlans();
+  const sessionId = cdp.pageSession("floor");
+  move(image, 360);
+  tap(image, 12, 720, 450);
+  await waitFor(() => {
+    expect(cdp.input).toStrictEqual([
+      {
+        sessionId,
+        method: "Input.dispatchMouseEvent",
+        params: expect.objectContaining({ type: "mouseMoved", x: 360, y: 120 }),
+      },
+      ...stroke(sessionId, 720, 450),
+    ]);
+  });
+});
+
 test("browser-touch-regression-07 the desktop plan receives the click before the scroll at the wheel position", async () => {
   const { image, cdp } = await openPlans();
   const mouse = {
@@ -403,6 +465,8 @@ test("browser-touch-regression-07 the desktop plan receives the click before the
     button: 0,
     detail: 1,
   };
+  // The press already carries the position of a hover in the same frame.
+  fireEvent.pointerMove(image, { ...mouse, buttons: 0 });
   fireEvent.pointerDown(image, { ...mouse, buttons: 1 });
   fireEvent.mouseDown(image, { ...mouse, buttons: 1 });
   fireEvent.pointerUp(image, { ...mouse, buttons: 0 });

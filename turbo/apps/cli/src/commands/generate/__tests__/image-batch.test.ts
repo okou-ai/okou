@@ -8,7 +8,6 @@ import chalk from "chalk";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
-import { deferred } from "../../../test-fixtures/ably-realtime";
 import { createGenerateCommand } from "../index";
 import { imageBatchCommand } from "../image-batch";
 import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
@@ -336,6 +335,12 @@ if (args[0] === "stop") {
         "outside code fences",
       ),
     });
+    expect(metadata.artifactPresentationContext).toContain(
+      "consecutive preview paragraphs",
+    );
+    expect(metadata.artifactPresentationContext).toContain(
+      "Avoid rows of numbered links",
+    );
     await writeFile(join(stateDirectory, "pid"), String(process.pid));
     mockConsoleLog.mockClear();
     await generateCommand.parseAsync([
@@ -864,6 +869,7 @@ if (args[0] === "stop") {
 
   it.each([
     "request-timeout",
+    "disconnect",
     "refresh-503",
     "query-503",
     "invalid-capability",
@@ -875,17 +881,6 @@ if (args[0] === "stop") {
       const stateDirectory = join(root, "state");
       await writeFile(manifestPath, "hero\tA blue circle\n", "utf8");
       await mkdir(stateDirectory);
-      const started = deferred<void>();
-      const aborted = deferred<void>();
-      const deadline = new AbortController();
-      const originalTimeout = AbortSignal.timeout;
-      const timeout = vi
-        .spyOn(AbortSignal, "timeout")
-        .mockImplementation((milliseconds) => {
-          return milliseconds === 60_000
-            ? deadline.signal
-            : originalTimeout(milliseconds);
-        });
       let submissions = 0;
       let refreshes = 0;
       let queries = 0;
@@ -904,18 +899,19 @@ if (args[0] === "stop") {
             { status: 202 },
           );
         }),
-        http.post(`${IMAGE_STATUS_URL}/reconcile`, async ({ request }) => {
+        http.post(`${IMAGE_STATUS_URL}/reconcile`, () => {
           refreshes++;
+          if (failure === "disconnect") return HttpResponse.error();
           if (failure === "request-timeout") {
-            request.signal.addEventListener(
-              "abort",
-              () => {
-                aborted.resolve();
-              },
-              { once: true },
+            return new HttpResponse(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(
+                    new DOMException("Request timed out", "TimeoutError"),
+                  );
+                },
+              }),
             );
-            started.resolve();
-            await aborted.promise;
           }
           return failure === "query-503"
             ? HttpResponse.json({
@@ -936,35 +932,28 @@ if (args[0] === "stop") {
           );
         }),
       );
-      try {
-        const finished = generateCommand.parseAsync([
-          "node",
-          "cli",
-          "image-batch",
-          "__run",
-          manifestPath,
-          stateDirectory,
-        ]);
-        if (failure === "request-timeout") {
-          await started.promise;
-          deadline.abort(new DOMException("Request timed out", "TimeoutError"));
-        }
-        await finished;
-        expect(submissions).toBe(1);
-        expect(refreshes).toBe(failure === "invalid-capability" ? 0 : 1);
-        expect(queries).toBe(failure === "query-503" ? 1 : 0);
-        await expect(
-          readFile(join(stateDirectory, "done"), "utf8"),
-        ).resolves.toBe("1\n");
-        expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
-          "Retrying image batch job hero once",
-        );
-        const stderr = mockConsoleError.mock.calls.flat().join("\n");
-        expect(stderr).toContain(IMAGE_GENERATION_ID);
-        expect(stderr).toContain("do not submit another job");
-      } finally {
-        timeout.mockRestore();
-      }
+      await generateCommand.parseAsync([
+        "node",
+        "cli",
+        "image-batch",
+        "__run",
+        manifestPath,
+        stateDirectory,
+      ]);
+      expect(submissions).toBe(1);
+      expect(refreshes).toBe(failure === "invalid-capability" ? 0 : 1);
+      expect(queries).toBe(failure === "query-503" ? 1 : 0);
+      await expect(
+        readFile(join(stateDirectory, "done"), "utf8"),
+      ).resolves.toBe("1\n");
+      expect(mockConsoleLog.mock.calls.flat().join("\n")).not.toContain(
+        "Retrying image batch job hero once",
+      );
+      const stderr = mockConsoleError.mock.calls.flat().join("\n");
+      if (failure === "request-timeout")
+        expect(stderr).toContain("Request timed out");
+      expect(stderr).toContain(IMAGE_GENERATION_ID);
+      expect(stderr).toContain("do not submit another job");
     },
   );
 

@@ -1,6 +1,6 @@
 import type { claudeCodeDeviceAuthContract } from "@okouai/api-contracts/client/claude-code-device-auth";
 import type { codexDeviceAuthContract } from "@okouai/api-contracts/client/codex-device-auth";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$ } from "../../api-client.ts";
@@ -11,7 +11,6 @@ export type PersonalDeviceAuthArgs =
   | { readonly mode: "connect"; readonly showPlanUsageNotice?: boolean }
   | { readonly mode: "reconnect"; readonly modelProviderId: string };
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.dialog$
 export function createPersonalDeviceDialog<
   Result,
   Pending extends { readonly status: "pending"; readonly sessionToken: string },
@@ -71,9 +70,27 @@ export function createPersonalDeviceDialog<
     signal.throwIfAborted();
   });
   return {
-    dialog$,
-    flow$,
-    internalOperation$,
+    open$: command(({ set }, args: PersonalDeviceAuthArgs) => {
+      set(dialog$, args);
+    }),
+    run$: command(
+      (
+        { set },
+        execute$: Command<Promise<Result>, [AbortSignal]>,
+        signal: AbortSignal,
+      ) => {
+        set(flow$, { status: "idle" });
+        const operation = set(execute$, signal);
+        set(internalOperation$, operation);
+        return operation;
+      },
+    ),
+    showPending$: command(({ set }, session: Pending) => {
+      set(flow$, session);
+    }),
+    showFailure$: command(({ set }, failure: Failure) => {
+      set(flow$, failure);
+    }),
     reset$,
     requestBody$,
     clear$,

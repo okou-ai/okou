@@ -320,7 +320,8 @@ function sanitizeAllowedProperty(
 
 declare module "hast" {
   interface Data {
-    /** Numeric layout hint only. The original Markdown title is still stripped. */
+    /** Only recognized layout hints survive. Never forward arbitrary titles to the DOM. */
+    imageLayout?: "image_grid" | "image_list";
     imageAspectRatio?: number;
   }
 }
@@ -334,11 +335,17 @@ function sanitizeElementProperties(
 
   if (node.tagName === "img" || node.tagName === "a") {
     const { title } = node.properties;
-    const size =
-      typeof title === "string"
-        ? /^([1-9]\d{0,6})x([1-9]\d{0,6})$/u.exec(title)
-        : null;
-    if (size) {
+    const hint = typeof title === "string" ? title : "";
+    const [layout, dimensions] = hint.split(" ");
+    const size = /^([1-9]\d{0,6})x([1-9]\d{0,6})$/u.exec(dimensions ?? hint);
+    if (
+      node.tagName === "img" &&
+      (layout === "image_list" || layout === "image_grid") &&
+      (hint === layout || (size && hint === `${layout} ${dimensions}`))
+    ) {
+      node.data = { ...node.data, imageLayout: layout };
+    }
+    if (size && (dimensions === undefined || node.data?.imageLayout)) {
       node.data = {
         ...node.data,
         imageAspectRatio: Number(size[1]) / Number(size[2]),

@@ -45,12 +45,16 @@ struct ConnectionReadout: View {
           .foregroundStyle(tint(sample?.network.rttMs))
         Text(sample?.network.route ?? "—")
         Text(value(sample?.network.rttMs) + " ms")
-        if session.mode == .desktop { Text(value(sample?.fps) + " FPS") }
+        if session.mode == .desktop { Image(systemName: "chevron.up").font(.caption2) }
       }.monospacedDigit()
     }
     .buttonStyle(.plain)
     .accessibilityLabel("Connection quality")
-    .popover(isPresented: $expanded) { ConnectionDetails(session: session) }
+    .popover(isPresented: $expanded) {
+      ConnectionDetails(session: session)
+        .font(.body).lineLimit(nil).foregroundStyle(.primary)
+        .onAppear { session.surface?.suspend() }
+    }
   }
 
   private func tint(_ latency: Double?) -> Color {
@@ -79,6 +83,13 @@ struct ConnectionDetails: View {
       chart("Round-trip latency", samples.map(\.network.rttMs), "ms", .blue)
       if session.mode == .desktop {
         chart("Frame rate", samples.map(\.fps), "FPS", .green)
+        if let input = session.input, input.hasVideo {
+          Divider()
+          LabeledContent("Resolution", value: "\(input.format.width) × \(input.format.height)")
+          LabeledContent("Quality limit", value: String(session.quality.height) + "p")
+        }
+        Text("Frame rate can drop to zero when the screen is still.")
+          .font(.caption).foregroundStyle(.secondary)
       }
     }.padding().frame(width: 320)
   }

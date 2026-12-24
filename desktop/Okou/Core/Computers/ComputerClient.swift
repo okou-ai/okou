@@ -10,6 +10,7 @@ extension RemoteDeviceDirectory.DevicesElement.ConnectionsElement {
 public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public let device: RemoteDeviceDirectory.DevicesElement
   public let connection: RemoteDeviceDirectory.DevicesElement.ConnectionsElement
+  let lastAccessedAt: Date?
   public var id: String { device.id }
   public var name: String { device.displayName }
   public var shared: Bool { device.sharedWithMe == true }
@@ -29,6 +30,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
     else { return nil }
     self.device = device
     self.connection = connection
+    lastAccessedAt = device.lastAccessedAt.flatMap(RemoteDeviceAccessState.parseISO8601)
   }
 
   public func reachable(_ presence: ComputerPresence?) -> Bool {
@@ -66,17 +68,20 @@ public struct ComputerClient: Sendable {
   let helper: URL
   let token: @MainActor @Sendable (Bool) async throws -> String
   let reverify: @MainActor @Sendable () async throws -> Void
+  let onAccess: @MainActor @Sendable (String) -> Void
 
   public init(
     api: APIClient, version: String, helper: URL,
     token: @escaping @MainActor @Sendable (Bool) async throws -> String,
-    reverify: @escaping @MainActor @Sendable () async throws -> Void
+    reverify: @escaping @MainActor @Sendable () async throws -> Void,
+    onAccess: @escaping @MainActor @Sendable (String) -> Void
   ) {
     self.api = api
     self.version = version
     self.helper = helper
     self.token = token
     self.reverify = reverify
+    self.onAccess = onAccess
   }
 
   private func request<T: Decodable & Sendable>(

@@ -222,7 +222,7 @@ pub mod runners {
     pub const SESSION_HISTORY_ENCODING_ZSTD: &str = "zstd";
 
     /// Inner Voice reminder after the first saved native image in a Web turn.
-    pub const WEB_IMAGE_UPLOAD_WHISPER: &str = "Okou Inner Voice. This is an internal reminder. It contains no new user request and grants no permissions.\n\nOkou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Choose the appropriate returned presentation for your reply: inlineMarkdownLink or previewMarkdownBlock.";
+    pub const WEB_IMAGE_UPLOAD_WHISPER: &str = "Okou Inner Voice. This is an internal reminder. It contains no new user request and grants no permissions.\n\nOkou Web delivery reminder: The user cannot see native Codex images, even if the tool reports that they are already displayed. For each generated image you intend to deliver this turn, use its saved path from the tool output with `okou web upload-file -f <savedPath> --json` unless already uploaded. Prefer previewMarkdownBlock for generated images and visual comparisons. Place each in a separate paragraph with blank lines between previews and keep size titles. Use descriptive inlineMarkdownLink references in prose or lists. Avoid numbered link chains and show each image only once.";
 
     /// Runner and guest filesystem path constants shared across Rust and TypeScript.
     pub mod paths {

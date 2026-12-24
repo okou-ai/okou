@@ -6,6 +6,7 @@ import {
 // @vitest-environment-options {"url":"https://app.okou.ai/","settings":{"disableIframePageLoading":true,"disableCSSFileLoading":true,"handleDisabledFileLoadingAsSuccess":true}}
 import { test, expect } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { unzipSync, strFromU8 } from "fflate";
 import { HttpResponse } from "msw";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
@@ -25,6 +26,10 @@ import {
   catPng,
 } from "./hosted-download-boundaries.ts";
 const context = testContext();
+async function startDownload(container: HTMLElement) {
+  click(await findAction("button", "Download artifact", container));
+  click(await findNamedMenuItem("Download"));
+}
 async function downloadFromLink(
   path: string,
   kind?: "presentation-html" | "hosted-site",
@@ -47,8 +52,7 @@ async function downloadFromLink(
   });
   click(await findAction("link", label));
   const panel = await screen.findByTestId("artifact-sidebar");
-  click(await findAction("button", "Download artifact", panel));
-  click(await findNamedMenuItem("Download"));
+  await startDownload(panel);
   return panel;
 }
 test.each([
@@ -176,6 +180,89 @@ test("shows byte-weighted progress while a publication member is still streaming
   );
   expect(strFromU8(archive["index.html"]!)).toBe(entryHtml);
 });
+test.each([
+  ["the same URL", publication, "75"],
+  ["different URLs with the same filename", publication + "notes", "25"],
+] as const)(
+  "overlapping downloads of %s keep the earlier transfer visible after the later one finishes",
+  async (_case, secondUrl, sidebarPercent) => {
+    const browser = context.mocks.browser.blobDownload();
+    servePublication(context, "single");
+    const html = new TextEncoder().encode(entryHtml);
+    const first = context.mocks.deferred<void>();
+    const second = context.mocks.deferred<void>();
+    const transfers = [
+      { split: Math.ceil(html.length / 4), release: first.promise },
+      { split: Math.ceil((html.length * 3) / 4), release: second.promise },
+    ];
+    context.mocks.http.get(
+      new URL(`/.okou/download/${"a".repeat(48)}`, publication).href,
+      () => {
+        const { split, release } = transfers.shift()!;
+        return new HttpResponse(
+          new ReadableStream<Uint8Array>({
+            async start(controller) {
+              controller.enqueue(html.slice(0, split));
+              await release;
+              controller.enqueue(html.slice(split));
+              controller.close();
+            },
+          }),
+        );
+      },
+    );
+    await conversation(context, {
+      chatEvents: [
+        assistantRow(`[Overview](${publication}) and [Notes](${secondUrl})`),
+      ],
+      artifacts: [...new Set([publication, secondUrl])].map((url) => {
+        return artifactFile("launch-site.html", {
+          id: crypto.randomUUID(),
+          url,
+          contentType: "text/html",
+        });
+      }),
+    });
+    click(await findAction("link", "Overview"));
+    const panel = await screen.findByTestId("artifact-sidebar");
+    await startDownload(panel);
+    const ring = await within(panel).findByRole("progressbar", {
+      name: "Download artifact",
+    });
+    try {
+      await waitFor(() => {
+        expect(ring).toHaveAttribute("aria-valuenow", "25");
+      });
+      await userEvent.hover(await findAction("link", "Notes"));
+      const card = await screen.findByTestId("artifact-link-hover-card");
+      await startDownload(card);
+      try {
+        await waitFor(() => {
+          expect(within(card).getByRole("progressbar")).toHaveAttribute(
+            "aria-valuenow",
+            "75",
+          );
+          expect(ring).toHaveAttribute("aria-valuenow", sidebarPercent);
+        });
+      } finally {
+        second.resolve();
+      }
+      await waitFor(() => {
+        expect(browser.downloads).toHaveLength(1);
+        expect(ring).toHaveAttribute("aria-valuenow", "25");
+      });
+    } finally {
+      first.resolve();
+    }
+    await waitFor(() => {
+      expect(browser.downloads).toMatchObject([
+        { filename: "launch-site.html" },
+        { filename: "launch-site.html" },
+      ]);
+      expect(ring).not.toBeInTheDocument();
+    });
+  },
+);
 test.each([
   ["chat-hosted-site-download-008", "hosted-site", "website"],
   ["chat-hosted-site-download-009", "presentation-html", "presentation"],

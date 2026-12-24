@@ -5,6 +5,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
+import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -17,16 +18,16 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -34,7 +35,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -48,8 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -61,9 +61,10 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -80,6 +81,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -104,6 +107,72 @@ private val swipeFeedback = OkouMotion.press<Float>()
 private fun Density.swipeCapsule(height: Int): Float =
     maxOf(swipeCapsuleWidth.toPx(), height.toFloat())
 
+/** Resolves a node's [LayoutCoordinates] lazily on gesture events without layout/scroll hooks. */
+private class CoordinatesRef {
+    var node: Modifier.Node? = null
+
+    val coordinates: LayoutCoordinates?
+        get() = node?.takeIf { it.isAttached }?.requireLayoutCoordinates()
+}
+
+private data class CoordinatesRefElement(private val ref: CoordinatesRef) :
+    ModifierNodeElement<CoordinatesRefNode>() {
+    override fun create(): CoordinatesRefNode = CoordinatesRefNode(ref)
+
+    override fun update(node: CoordinatesRefNode) {
+        node.update(ref)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "swipeCoordinatesRef"
+    }
+}
+
+private class CoordinatesRefNode(private var ref: CoordinatesRef) : Modifier.Node() {
+    override val shouldAutoInvalidate: Boolean = false
+
+    override fun onAttach() {
+        ref.node = this
+    }
+
+    override fun onDetach() {
+        if (ref.node === this) ref.node = null
+    }
+
+    fun update(next: CoordinatesRef) {
+        if (ref === next) return
+        if (ref.node === this) ref.node = null
+        ref = next
+        if (isAttached) ref.node = this
+    }
+}
+
+private fun Modifier.trackCoordinates(ref: CoordinatesRef): Modifier =
+    this then CoordinatesRefElement(ref)
+
+private fun View.isInSystemGestureEdge(windowX: Float): Boolean {
+    val insets =
+        ViewCompat.getRootWindowInsets(this)?.getInsets(WindowInsetsCompat.Type.systemGestures())
+    val leftEdge = insets?.left ?: 0
+    val rightEdge = insets?.right ?: 0
+    return windowX < leftEdge || windowX >= width - rightEdge
+}
+
+private class SwipeRowInput<T : Any> {
+    var startAction: T? = null
+    var endAction: T? = null
+    var secondaryEndAction: T? = null
+    var direction: LayoutDirection = LayoutDirection.Ltr
+    var view: View? = null
+    var hapticFeedback: HapticFeedback? = null
+    var reducedMotion: Boolean = false
+    var group: SwipeRowGroup? = null
+    var performAction: (T) -> Unit = {}
+    var onCommit: ((T, Float, IntSize) -> Unit)? = null
+    var lastSize: IntSize = IntSize.Zero
+    val coordinates = CoordinatesRef()
+}
+
 internal class ChatSwipeTransition(
     val thread: ConfirmedChat,
     val action: ChatRowAction,
@@ -112,7 +181,7 @@ internal class ChatSwipeTransition(
     val size: IntSize,
     val wasLastProjectChild: Boolean,
 ) {
-    private val fromStart = action == ChatRowAction.MarkRead || action == ChatRowAction.MarkUnread
+    internal val fromStart = action == ChatRowAction.MarkRead || action == ChatRowAction.MarkUnread
 
     var offset by mutableFloatStateOf(initialOffset)
         private set
@@ -163,9 +232,38 @@ internal class ChatSwipeTransition(
  */
 @Stable
 internal class SwipeRowGroup {
-    var open: Any? by mutableStateOf(null)
+    private var currentOpen: Any? = null
+    private var closeOpenRow: (() -> Unit)? = null
+
+    var open: Any?
+        get() = currentOpen
+        set(value) {
+            if (currentOpen === value) return
+            val previousClose = closeOpenRow
+            currentOpen = value
+            closeOpenRow = null
+            openRow = null
+            previousClose?.invoke()
+        }
+
     /** Where the open row stands, in the root. */
     var openRow: LayoutCoordinates? = null
+
+    fun claim(token: Any, coordinates: LayoutCoordinates?, onClose: () -> Unit) {
+        val previousClose = if (currentOpen !== token) closeOpenRow else null
+        currentOpen = token
+        openRow = coordinates
+        closeOpenRow = onClose
+        previousClose?.invoke()
+    }
+
+    fun release(token: Any) {
+        if (currentOpen === token) {
+            currentOpen = null
+            closeOpenRow = null
+            openRow = null
+        }
+    }
 }
 
 internal val LocalSwipeRowGroup = compositionLocalOf<SwipeRowGroup?> { null }
@@ -189,40 +287,29 @@ internal fun ProvideSwipeRowGroup(listState: LazyListState, content: @Composable
  */
 @Composable
 internal fun Modifier.closeSwipeRowOnTouchElsewhere(group: SwipeRowGroup): Modifier {
-    val list = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    return onGloballyPositioned { list[0] = it }
-        .pointerInput(group) {
-            awaitEachGesture {
-                val down =
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (group.open == null) return@awaitEachGesture
-                val touched = list[0]?.takeIf { it.isAttached }?.localToRoot(down.position)
-                val row = group.openRow?.takeIf { it.isAttached }?.boundsInRoot()
-                if (touched == null || row?.contains(touched) == true) return@awaitEachGesture
-                group.open = null
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val moved =
-                        event.changes.any {
-                            (it.position - down.position).getDistance() >
-                                viewConfiguration.touchSlop
-                        }
-                    if (moved) return@awaitEachGesture
-                    if (event.changes.all { it.changedToUpIgnoreConsumed() }) {
-                        event.changes.forEach { it.consume() }
-                        return@awaitEachGesture
+    val list = remember { CoordinatesRef() }
+    return trackCoordinates(list).pointerInput(group) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (group.open == null) return@awaitEachGesture
+            val touched = list.coordinates?.localToRoot(down.position)
+            val row = group.openRow?.takeIf { it.isAttached }?.boundsInRoot()
+            if (touched == null || row?.contains(touched) == true) return@awaitEachGesture
+            group.open = null
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val moved =
+                    event.changes.any {
+                        (it.position - down.position).getDistance() > viewConfiguration.touchSlop
                     }
+                if (moved) return@awaitEachGesture
+                if (event.changes.all { it.changedToUpIgnoreConsumed() }) {
+                    event.changes.forEach { it.consume() }
+                    return@awaitEachGesture
                 }
             }
         }
-}
-
-/** Where a row stands; [ready] means a release here commits the side's first action. */
-internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
-    val layoutOffset = offset.roundToInt()
-
-    val fromStart: Boolean
-        get() = offset > 0f
+    }
 }
 
 // Consume the horizontal drag at touch slop so a ListItem cannot treat its release as a tap.
@@ -254,6 +341,7 @@ internal fun ChatRowSwipe(
     activeSwipe: ChatSwipeTransition? = null,
     commitSwipe: ((ChatRowAction, Float, IntSize) -> Unit)? = null,
     deleteAction: ChatRowAction? = null,
+    reducedMotion: Boolean = rememberReducedMotion(),
     content: @Composable (Modifier) -> Unit,
 ) =
     ListRowSwipe(
@@ -269,8 +357,10 @@ internal fun ChatRowSwipe(
         endTint = LocalOkouColors.current.swipeNeutral,
         secondaryEndAction = deleteAction,
         committedAction = activeSwipe?.action,
-        committedReveal = activeSwipe?.let { SwipeReveal(it.offset, ready = true) },
+        committedOffset = activeSwipe?.let { it::offset },
+        committedFromStart = activeSwipe?.fromStart == true,
         onCommit = commitSwipe,
+        reducedMotion = reducedMotion,
         content = content,
     )
 
@@ -293,104 +383,119 @@ internal fun <T : Any> ListRowSwipe(
     secondaryEndAction: T? = null,
     secondaryEndTint: Color = LocalOkouColors.current.swipeDestructive,
     committedAction: T? = null,
-    committedReveal: SwipeReveal? = null,
+    committedOffset: (() -> Float)? = null,
+    committedFromStart: Boolean = false,
     onCommit: ((T, Float, IntSize) -> Unit)? = null,
+    reducedMotion: Boolean = rememberReducedMotion(),
     content: @Composable (Modifier) -> Unit,
 ) {
-    val action by rememberUpdatedState(performAction)
-    val commit by rememberUpdatedState(onCommit)
-    val hapticFeedback by rememberUpdatedState(LocalHapticFeedback.current)
-    var reveal by remember { mutableStateOf(SwipeReveal()) }
+    val revealOffset = remember { mutableFloatStateOf(0f) }
+    var revealDisplaced by remember { mutableStateOf(false) }
+    var revealFromStart by remember { mutableStateOf(false) }
+    var revealReady by remember { mutableStateOf(false) }
     // An action committed here, still drawn while the row returns.
     var settledAction by remember { mutableStateOf<T?>(null) }
     var settleTarget by remember { mutableStateOf<Float?>(null) }
     var dragging by remember { mutableStateOf(false) }
-    var windowX by remember { mutableFloatStateOf(0f) }
-    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    var rowSize by remember { mutableStateOf(IntSize.Zero) }
     val group = LocalSwipeRowGroup.current
     val token = remember { Any() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val view = LocalView.current
-    val gestures = WindowInsets.systemGestures
-    val leftEdge = gestures.getLeft(density, direction)
-    val rightEdge = gestures.getRight(density, direction)
-    val reducedMotion = rememberReducedMotion()
-    val reducedMotionState by rememberUpdatedState(reducedMotion)
+    val hapticFeedback = LocalHapticFeedback.current
+    val inputState = remember { SwipeRowInput<T>() }
+    SideEffect {
+        inputState.startAction = startAction
+        inputState.endAction = endAction
+        inputState.secondaryEndAction = secondaryEndAction
+        inputState.direction = direction
+        inputState.view = view
+        inputState.hapticFeedback = hapticFeedback
+        inputState.reducedMotion = reducedMotion
+        inputState.group = group
+        inputState.performAction = performAction
+        inputState.onCommit = onCommit
+    }
 
-    fun claimOpen() {
-        group?.openRow = placed[0]
-        group?.open = token
+    fun setReveal(offset: Float, ready: Boolean = false) {
+        revealOffset.floatValue = offset
+        val displacedNow = offset.roundToInt() != 0
+        if (revealDisplaced != displacedNow) revealDisplaced = displacedNow
+        if (offset != 0f) {
+            val start = offset > 0f
+            if (revealFromStart != start) revealFromStart = start
+        }
+        if (revealReady != ready) revealReady = ready
     }
 
     fun close() {
-        if (reveal.offset != 0f && settledAction == null) settleTarget = 0f
-        if (group?.open === token) group.open = null
+        if (revealOffset.floatValue != 0f && settledAction == null) settleTarget = 0f
+        inputState.group?.release(token)
+    }
+
+    fun claimOpen() {
+        inputState.group?.claim(token, inputState.coordinates.coordinates) {
+            if (!dragging) close()
+        }
     }
 
     fun commitAction(committed: T) {
-        val offset = reveal.offset
-        val onRelease = commit
-        if (group?.open === token) group.open = null
+        val offset = revealOffset.floatValue
+        val onRelease = inputState.onCommit
+        val rowSize = inputState.coordinates.coordinates?.size ?: inputState.lastSize
+        inputState.group?.release(token)
         if (onRelease == null) {
-            if (reducedMotionState) reveal = SwipeReveal()
+            if (inputState.reducedMotion) setReveal(0f)
             else {
                 settledAction = committed
-                reveal = reveal.copy(ready = true)
+                setReveal(offset, ready = true)
                 settleTarget = 0f
             }
-            action(committed)
+            inputState.performAction(committed)
         } else {
-            reveal = SwipeReveal()
+            setReveal(0f)
             onRelease(committed, offset, rowSize)
         }
     }
 
-    LaunchedEffect(settleTarget, reducedMotion) {
-        val target = settleTarget ?: return@LaunchedEffect
-        val keepReady = settledAction != null
-        if (!reducedMotion) {
-            animate(reveal.offset, target, animationSpec = swipeSettle) { value, _ ->
-                reveal = SwipeReveal(offset = value, ready = keepReady)
+    if (settleTarget != null) {
+        LaunchedEffect(settleTarget, reducedMotion) {
+            val target = settleTarget ?: return@LaunchedEffect
+            val keepReady = settledAction != null
+            if (!reducedMotion) {
+                animate(revealOffset.floatValue, target, animationSpec = swipeSettle) { value, _ ->
+                    setReveal(value, ready = keepReady)
+                }
             }
+            setReveal(target)
+            if (target == 0f) settledAction = null
+            settleTarget = null
         }
-        reveal = SwipeReveal(target)
-        if (target == 0f) settledAction = null
-        settleTarget = null
     }
-    if (group != null) {
-        LaunchedEffect(group) {
-            snapshotFlow { group.open }.collect { open -> if (open !== token && !dragging) close() }
-        }
+    if (group != null && (revealDisplaced || dragging || settleTarget != null)) {
+        DisposableEffect(group) { onDispose { group.release(token) } }
     }
     // A row whose actions went away (a pending change, an open menu) cannot stay open.
     val openSideGone =
-        reveal.offset != 0f &&
+        revealDisplaced &&
             settledAction == null &&
             !dragging &&
             settleTarget == null &&
-            (if (reveal.fromStart) startAction == null else endAction == null)
-    LaunchedEffect(openSideGone) { if (openSideGone) close() }
+            (if (revealFromStart) startAction == null else endAction == null)
+    if (openSideGone) {
+        LaunchedEffect(Unit) { close() }
+    }
 
+    val hasActions = startAction != null || endAction != null
     val input =
-        if (startAction == null && endAction == null) Modifier.cancelClickOnRowSwipe()
+        if (!hasActions) Modifier.cancelClickOnRowSwipe()
         else
-            Modifier.pointerInput(
-                startAction,
-                endAction,
-                secondaryEndAction,
-                direction,
-                leftEdge,
-                rightEdge,
-            ) {
-                val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
-                val flingSpeed = swipeFlingSpeed.toPx()
+            Modifier.pointerInput(Unit) {
                 fun actionsOnSide(fromStart: Boolean): List<T> =
                     when {
-                        fromStart -> listOfNotNull(startAction)
-                        endAction == null -> emptyList()
-                        else -> listOfNotNull(endAction, secondaryEndAction)
+                        fromStart -> listOfNotNull(inputState.startAction)
+                        inputState.endAction == null -> emptyList()
+                        else -> listOfNotNull(inputState.endAction, inputState.secondaryEndAction)
                     }
 
                 fun openOffset(fromStart: Boolean): Float {
@@ -408,41 +513,41 @@ internal fun <T : Any> ListRowSwipe(
                         ),
                     )
 
-                fun updateReveal(base: Float, drag: Offset) {
+                fun updateReveal(base: Float, drag: Offset, directionSign: Float) {
                     val raw = base + drag.x * directionSign
                     val fromStart = raw > 0f
-                    val next =
-                        if (raw == 0f || actionsOnSide(fromStart).isEmpty()) SwipeReveal()
-                        else {
-                            val width = size.width.toFloat()
-                            val offset = raw.coerceIn(-width, width)
-                            SwipeReveal(
-                                offset,
-                                ready =
-                                    abs(offset) >= fullSwipe(fromStart) &&
-                                        abs(drag.x) >= SwipeHorizontalRatio * abs(drag.y),
-                            )
-                        }
-                    if (next.ready && (!reveal.ready || reveal.fromStart != next.fromStart)) {
-                        hapticFeedback.performHapticFeedback(
+                    val previousReady = revealReady
+                    val previousFromStart = revealFromStart
+                    if (raw == 0f || actionsOnSide(fromStart).isEmpty()) {
+                        setReveal(0f, ready = false)
+                        return
+                    }
+                    val width = size.width.toFloat()
+                    val offset = raw.coerceIn(-width, width)
+                    val nextReady =
+                        abs(offset) >= fullSwipe(fromStart) &&
+                            abs(drag.x) >= SwipeHorizontalRatio * abs(drag.y)
+                    if (nextReady && (!previousReady || previousFromStart != fromStart)) {
+                        inputState.hapticFeedback?.performHapticFeedback(
                             HapticFeedbackType.GestureThresholdActivate,
                         )
                     }
-                    reveal = next
+                    setReveal(offset, ready = nextReady)
                 }
 
                 fun release(velocity: Float) {
-                    val fromStart = reveal.fromStart
+                    val offset = revealOffset.floatValue
+                    val fromStart = offset > 0f
                     val first = actionsOnSide(fromStart).firstOrNull()
                     when {
-                        first == null || reveal.offset == 0f -> close()
-                        reveal.ready -> commitAction(first)
+                        first == null || offset == 0f -> close()
+                        revealReady -> commitAction(first)
                         else -> {
                             val open = openOffset(fromStart)
                             val outward = if (fromStart) velocity else -velocity
                             val opens =
-                                if (abs(velocity) >= flingSpeed) outward > 0f
-                                else abs(reveal.offset) >= abs(open) / 2f
+                                if (abs(velocity) >= swipeFlingSpeed.toPx()) outward > 0f
+                                else abs(offset) >= abs(open) / 2f
                             if (opens) {
                                 claimOpen()
                                 settleTarget = open
@@ -453,17 +558,22 @@ internal fun <T : Any> ListRowSwipe(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val x = windowX + down.position.x
+                    val hostView = inputState.view
+                    val windowX =
+                        (inputState.coordinates.coordinates?.positionInWindow()?.x ?: 0f) +
+                            down.position.x
                     if (
                         down.type != PointerType.Touch ||
-                            x < leftEdge ||
-                            x >= view.width - rightEdge
-                    )
+                            (hostView != null && hostView.isInSystemGestureEdge(windowX))
+                    ) {
                         return@awaitEachGesture
+                    }
                     val settling = settleTarget != null
                     val start = awaitRowSwipe(down) ?: return@awaitEachGesture
                     if (settling) return@awaitEachGesture
-                    val base = reveal.offset
+                    inputState.lastSize = size
+                    val base = revealOffset.floatValue
+                    val directionSign = if (inputState.direction == LayoutDirection.Ltr) 1f else -1f
                     claimOpen()
                     dragging = true
                     val velocity = VelocityTracker()
@@ -471,7 +581,7 @@ internal fun <T : Any> ListRowSwipe(
                     velocity.addPointerInputChange(start)
                     var released = false
                     try {
-                        updateReveal(base, start.position - down.position)
+                        updateReveal(base, start.position - down.position, directionSign)
                         while (true) {
                             val change = awaitDragOrCancellation(down.id) ?: break
                             if (change.id != down.id) break
@@ -482,41 +592,39 @@ internal fun <T : Any> ListRowSwipe(
                                 release(velocity.calculateVelocity().x * directionSign)
                                 break
                             }
-                            updateReveal(base, change.position - down.position)
+                            updateReveal(base, change.position - down.position, directionSign)
                             change.consume()
                         }
                     } finally {
                         dragging = false
                         if (!released) {
-                            reveal = reveal.copy(ready = false)
+                            setReveal(revealOffset.floatValue, ready = false)
                             close()
                         }
                     }
                 }
             }
-    val currentReveal = committedReveal ?: reveal
-    val displaced = currentReveal.layoutOffset != 0
+    val displaced = committedOffset != null || revealDisplaced
+    val fromStart = if (committedOffset != null) committedFromStart else revealFromStart
+    val ready = committedOffset != null || revealReady
     val resting =
-        committedReveal == null &&
+        committedOffset == null &&
             settledAction == null &&
             !dragging &&
             settleTarget == null &&
-            reveal.offset != 0f
+            revealDisplaced
+    val currentOffsetPx: () -> Int =
+        if (committedOffset != null) {
+            { committedOffset().roundToInt() }
+        } else {
+            { revealOffset.floatValue.roundToInt() }
+        }
     Box(
         modifier
-            .graphicsLayer {
-                shape = CircleShape
-                clip = displaced
-            }
-            .onGloballyPositioned {
-                windowX = it.positionInWindow().x
-                placed[0] = it
-                if (group?.open === token) group.openRow = it
-            }
-            .onSizeChanged { rowSize = it }
-            .then(input),
+            .trackCoordinates(inputState.coordinates)
+            .then(input)
+            .then(if (displaced) Modifier.clip(CircleShape) else Modifier),
     ) {
-        val fromStart = currentReveal.fromStart
         val revealed: List<T> =
             (committedAction ?: settledAction)?.let { listOf(it) }
                 ?: when {
@@ -525,19 +633,24 @@ internal fun <T : Any> ListRowSwipe(
                     else -> listOfNotNull(endAction, secondaryEndAction)
                 }
         if (displaced && revealed.isNotEmpty()) {
+            val rowHeight =
+                inputState.coordinates.coordinates?.size?.height ?: inputState.lastSize.height
             key(fromStart) {
                 SwipeActions(
                     revealed,
                     label,
                     icon,
                     tints = if (fromStart) listOf(startTint) else listOf(endTint, secondaryEndTint),
-                    reveal = currentReveal,
-                    capsuleWidth = with(density) { swipeCapsule(rowSize.height).toDp() },
+                    fromStart = fromStart,
+                    ready = ready,
+                    offsetPx = currentOffsetPx,
+                    capsuleWidth = with(density) { swipeCapsule(rowHeight).toDp() },
                     resting = resting,
+                    reducedMotion = reducedMotion,
                     onAction = { tapped ->
                         if (tapped == revealed.first()) commitAction(tapped)
                         else {
-                            action(tapped)
+                            inputState.performAction(tapped)
                             close()
                         }
                     },
@@ -546,14 +659,14 @@ internal fun <T : Any> ListRowSwipe(
             }
         }
         content(
-            Modifier.offset { IntOffset(currentReveal.layoutOffset, 0) }
+            Modifier.offset { IntOffset(currentOffsetPx(), 0) }
                 .then(if (displaced) Modifier.clip(CircleShape) else Modifier),
         )
         if (resting) {
             // As on iOS, a tap on an open row closes it rather than opening it.
             Box(
                 Modifier.matchParentSize()
-                    .offset { IntOffset(reveal.layoutOffset, 0) }
+                    .offset { IntOffset(revealOffset.floatValue.roundToInt(), 0) }
                     .pointerInput(Unit) { detectTapGestures(onTap = { close() }) },
             )
         }
@@ -566,17 +679,19 @@ private fun <T : Any> SwipeActions(
     label: (T) -> Int,
     icon: (T) -> Int,
     tints: List<Color>,
-    reveal: SwipeReveal,
+    fromStart: Boolean,
+    ready: Boolean,
+    offsetPx: () -> Int,
     capsuleWidth: Dp,
     resting: Boolean,
+    reducedMotion: Boolean,
     onAction: (T) -> Unit,
     modifier: Modifier,
 ) {
-    val reducedMotion = rememberReducedMotion()
     // The first delivered drag sample can already clear the full-swipe threshold.
-    val feedback = remember { Animatable(if (reducedMotion && reveal.ready) 1f else 0f) }
-    LaunchedEffect(reveal.ready, reducedMotion) {
-        val target = if (reveal.ready) 1f else 0f
+    val feedback = remember { Animatable(if (reducedMotion && ready) 1f else 0f) }
+    LaunchedEffect(ready, reducedMotion) {
+        val target = if (ready) 1f else 0f
         if (feedback.value != target) {
             if (reducedMotion) feedback.snapTo(target)
             else feedback.animateTo(target, swipeFeedback)
@@ -586,20 +701,18 @@ private fun <T : Any> SwipeActions(
     val painters = actions.map { painterResource(icon(it)) }
     Box(
         modifier.drawBehind {
-            val armed = if (reducedMotion) (if (reveal.ready) 1f else 0f) else feedback.value
-            drawSwipeActions(painters, tints, glyph, reveal, armed)
+            val armed = if (reducedMotion) (if (ready) 1f else 0f) else feedback.value
+            drawSwipeActions(painters, tints, glyph, fromStart, offsetPx(), armed)
         },
     ) {
         if (resting) {
             // The open row's capsules, in their drawn places; the first stays at the outer edge.
             Row(
-                Modifier.align(
-                        if (reveal.fromStart) Alignment.CenterStart else Alignment.CenterEnd,
-                    )
+                Modifier.align(if (fromStart) Alignment.CenterStart else Alignment.CenterEnd)
                     .fillMaxHeight(),
                 horizontalArrangement = Arrangement.spacedBy(swipeActionGap),
             ) {
-                for (action in if (reveal.fromStart) actions else actions.asReversed()) {
+                for (action in if (fromStart) actions else actions.asReversed()) {
                     val name = stringResource(label(action))
                     Box(
                         Modifier.fillMaxHeight()
@@ -624,11 +737,12 @@ private fun DrawScope.drawSwipeActions(
     painters: List<Painter>,
     tints: List<Color>,
     glyph: Color,
-    reveal: SwipeReveal,
+    fromStart: Boolean,
+    layoutOffset: Int,
     armed: Float,
 ) {
     // Use the same physical edge as the row's rounded, layout-relative offset.
-    val revealed = abs(reveal.layoutOffset).toFloat().coerceAtMost(size.width)
+    val revealed = abs(layoutOffset).toFloat().coerceAtMost(size.width)
     if (revealed <= 0f) return
     val count = painters.size
     val height = size.height
@@ -636,7 +750,7 @@ private fun DrawScope.drawSwipeActions(
     val open = count * (capsule + swipeActionGap.toPx())
     val gap = swipeActionGap.toPx() * (revealed / open).coerceAtMost(1f)
     val slot = revealed / count
-    val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
+    val fromLeft = fromStart == (layoutDirection == LayoutDirection.Ltr)
     val iconSize = OkouIconSize.standard.toPx()
     for (index in count - 1 downTo 0) {
         val outer = index * slot

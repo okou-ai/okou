@@ -12,10 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -86,24 +85,20 @@ private fun Modifier.cornerCut(visible: Boolean, radius: Dp, inset: Dp = OkouSpa
     if (!visible) this
     else
         drawWithCache {
-            val layerPaint = Paint()
-            val layerBounds = Rect(Offset.Zero, size)
             val offset = inset.toPx()
             val cutRadius = radius.toPx()
+            val cutout = Path()
+            var cutoutDirection: LayoutDirection? = null
             onDrawWithContent {
-                val centerX =
-                    if (layoutDirection == LayoutDirection.Rtl) offset else size.width - offset
-                drawIntoCanvas { it.saveLayer(layerBounds, layerPaint) }
-                try {
-                    drawContent()
-                    drawCircle(
-                        Color.Black,
-                        radius = cutRadius,
-                        center = Offset(centerX, offset),
-                        blendMode = BlendMode.Clear,
-                    )
-                } finally {
-                    drawIntoCanvas { it.restore() }
+                if (cutoutDirection != layoutDirection) {
+                    cutoutDirection = layoutDirection
+                    val centerX =
+                        if (layoutDirection == LayoutDirection.Rtl) offset else size.width - offset
+                    cutout.rewind()
+                    cutout.addOval(Rect(Offset(centerX, offset), cutRadius))
+                }
+                clipPath(cutout, clipOp = ClipOp.Difference) {
+                    this@onDrawWithContent.drawContent()
                 }
             }
         }

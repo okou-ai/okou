@@ -5,7 +5,6 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.TestImeController
-import ai.okou.android.remotedevices.WorkspaceFileMatch
 import ai.okou.android.selectionRange
 import ai.okou.android.setOkouContent
 import ai.okou.android.waitMainIdle
@@ -47,8 +46,8 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
     private val target = ComposerTarget(projectId = CHAT_PROJECT)
     private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
     private var host: String? = CHAT_IN_PROJECT
-    private val folder = WorkspaceFileMatch("docs/设计 notes", "directory")
-    private val file = WorkspaceFileMatch("src/设计 notes", "file")
+    private val folder = ComposerWorkspaceFile("docs/设计 notes", "directory")
+    private val file = ComposerWorkspaceFile("src/设计 notes", "file")
     private val input
         get() = tag("message_input")
 
@@ -56,11 +55,11 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
         draft: EditableComposerDraft = EditableComposerDraft(),
         projectReady: CompletableDeferred<Unit>? = null,
         ime: TestImeController? = null,
-        search: suspend (String, String) -> List<WorkspaceFileMatch>,
+        search: suspend (String, String) -> List<ComposerWorkspaceFile>,
         test: (ChatComposerModel) -> Unit,
     ) {
         val files =
-            ComposerWorkspaceFiles(
+            composerWorkspaceFiles(
                 projectDetail = { id ->
                     projectReady?.await()
                     ConfirmedProject(

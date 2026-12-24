@@ -214,7 +214,8 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                             { true },
                             {},
                             {},
-                            recovery,
+                            recovery.composerRecovery(),
+                            activeHistory.composerHistory(),
                         )
                         .also { owners.put("composer", it) }
                 val cards =

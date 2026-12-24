@@ -111,19 +111,31 @@ env:
   npm_config_audit: "false"
 
 jobs:
-  ci-admission:
-    name: Check PR CI limits
+  preflight:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      skip: ${{ steps.release.outputs.skip }}
+      lookup-failed: ${{ steps.release.outputs.lookup-failed }}
+      turbo-ts-checks-needed: ${{ steps.ts-checks.outputs.turbo-ts-checks-needed }}
+      ios-only: ${{ steps.ts-checks.outputs.ios-only }}
+      browser-contract: ${{ steps.ts-checks.outputs.browser-contract }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 2
+          # Admission and change selection compare Git trees or query GitHub API,
+          # so only their scripts need checkout.
+          sparse-checkout: |
+            .github/actions/detect-release
+            .github/scripts/checks
+          persist-credentials: false
 
       - name: Check PR CI limits
+        if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
@@ -133,31 +145,35 @@ jobs:
           CI_PR_ADMISSION_BYPASS_LIST: ${{ vars.CI_PR_ADMISSION_BYPASS_LIST }}
         run: bash .github/scripts/checks/check-pr-ci-capacity.sh
 
-  # Detect release-please context across all event types (PR, push, merge queue).
-  # github.head_ref is empty in merge_group events, so we extract the PR number
-  # from the merge queue head_ref and check via GitHub API.
-  detect-release:
-    needs: [ci-admission]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      skip: ${{ steps.check.outputs.skip }}
-      lookup-failed: ${{ steps.check.outputs.lookup-failed }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions/detect-release
-          persist-credentials: false
+      # Detect release-please context across all event types (PR, push, merge queue).
+      # github.head_ref is empty in merge_group events, so we extract the PR number
+      # from the merge queue head_ref and check via GitHub API.
       - uses: ./.github/actions/detect-release
-        id: check
+        id: release
+
+      - name: Detect Turbo TypeScript check need
+        id: ts-checks
+        if: steps.release.outputs.skip != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHECKOUT_REF: ${{ github.ref }}
+          PULL_REQUEST_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: |
+          selection=$(bash .github/scripts/checks/detect-native-only.sh)
+          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
+          # A runner-only CLI upgrade must also exercise the real Chrome bridge.
+          if [[ "$EVENT_NAME" != push ]]; then
+            base=$(bash .github/scripts/checks/changed-base-ref.sh)
+            if ! git diff --quiet "$base" HEAD -- crates/runner/scripts/build-template.sh; then
+              echo 'browser-contract=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
 
   validate-release-presence:
     name: Validate release presence
-    needs: [detect-release]
-    if: ${{ github.event_name == 'merge_group' && (needs.detect-release.outputs.skip == 'true' || needs.detect-release.outputs.lookup-failed == 'true') }}
+    needs: [preflight]
+    if: ${{ github.event_name == 'merge_group' && (needs.preflight.outputs.skip == 'true' || needs.preflight.outputs.lookup-failed == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -212,43 +228,11 @@ jobs:
             "$MERGE_GROUP_HEAD_SHA" \
             "$release_pr_head"
 
-  detect-turbo-ts-checks:
-    needs: [detect-release]
-    if: needs.detect-release.outputs.skip != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      turbo-ts-checks-needed: ${{ steps.detect.outputs.turbo-ts-checks-needed }}
-      ios-only: ${{ steps.detect.outputs.ios-only }}
-      browser-contract: ${{ steps.detect.outputs.browser-contract }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-
-      - name: Detect Turbo TypeScript check need
-        id: detect
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          CHECKOUT_REF: ${{ github.ref }}
-          PULL_REQUEST_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
-        run: |
-          selection=$(bash .github/scripts/checks/detect-native-only.sh)
-          printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
-          # A runner-only CLI upgrade must also exercise the real Chrome bridge.
-          if [[ "$EVENT_NAME" != push ]]; then
-            base=$(bash .github/scripts/checks/changed-base-ref.sh)
-            if ! git diff --quiet "$base" HEAD -- crates/runner/scripts/build-template.sh; then
-              echo 'browser-contract=true' >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
   # Prepare: detect changes and set job-ref identifier
   prepare:
-    needs: [detect-release]
+    needs: [preflight]
     # Skip for release-please PRs (only version bumps and changelogs)
-    if: needs.detect-release.outputs.skip != 'true'
+    if: needs.preflight.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
@@ -449,11 +433,11 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   file-size-check:
-    needs: [detect-release]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Code checks are already required on the merge-group SHA before main.
-    if: github.event_name != 'push' && needs.detect-release.outputs.skip != 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -492,10 +476,10 @@ jobs:
 
   # Lint jobs - split into independent parallel jobs for faster CI
   lint-eslint:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -520,10 +504,10 @@ jobs:
         run: pnpm lint --filter='!api' --filter='!@okouai/app'
 
   lint-eslint-api:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -540,10 +524,10 @@ jobs:
         run: pnpm --filter api run lint
 
   lint-eslint-app:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -557,10 +541,10 @@ jobs:
         run: pnpm --filter @okouai/app run lint
 
   lint-db-dependencies:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -607,10 +591,10 @@ jobs:
           fi
 
   lint-style:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -623,10 +607,10 @@ jobs:
         run: pnpm lint:style
 
   lint-types:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -651,10 +635,10 @@ jobs:
         run: pnpm turbo run check-types --concurrency=1 --filter='!api' --filter='!@okouai/app'
 
   lint-type-app:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     env:
       TSC_CHECKERS: "2"
     container:
@@ -710,10 +694,10 @@ jobs:
           exit "$status"
 
   lint-type-api:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     env:
       TSC_CHECKERS: "2"
     container:
@@ -769,10 +753,10 @@ jobs:
           exit "$status"
 
   lint-format:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -783,10 +767,10 @@ jobs:
         run: pnpm prettier --check .
 
   lint-knip:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     steps:
@@ -905,8 +889,8 @@ jobs:
         run: pnpm test:migration-consistency
 
   test-cli:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
@@ -919,8 +903,8 @@ jobs:
         run: pnpm vitest run --project=@okouai/cli
 
   test-app:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -936,8 +920,8 @@ jobs:
         run: pnpm vitest run --project=@okouai/app --shard=${{ matrix.shard }}/8
 
   test-api:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
@@ -982,8 +966,8 @@ jobs:
         run: pnpm vitest run --project=api --shard=${{ matrix.shard }}/8
 
   test-subscription-usage-cli-parity:
-    needs: [detect-release, prepare]
-    if: github.event_name != 'push' && needs.detect-release.outputs.skip != 'true' && (needs.prepare.outputs.api-changed == 'true' || needs.prepare.outputs.crates-changed == 'true' || needs.prepare.outputs.ci-changed == 'true')
+    needs: [preflight, prepare]
+    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true' && (needs.prepare.outputs.api-changed == 'true' || needs.prepare.outputs.crates-changed == 'true' || needs.prepare.outputs.ci-changed == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -1046,8 +1030,8 @@ jobs:
         run: bash .github/scripts/checks/install-subscription-usage-clis.sh publish "$RUNNER_TEMP/subscription-usage-clis"
 
   test-discord-gateway:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -1068,8 +1052,8 @@ jobs:
         run: pnpm vitest run --project=@okouai/discord-gateway-worker --no-file-parallelism
 
   test-link-approval:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
@@ -1086,8 +1070,8 @@ jobs:
         run: pnpm vitest run --project=@okouai/link-approval-worker --no-file-parallelism
 
   test-dev-stack:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
@@ -1100,8 +1084,8 @@ jobs:
         run: node --test scripts/dev-stack.node-test.mjs
 
   test-wechat-gateway:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
@@ -1118,8 +1102,8 @@ jobs:
         run: pnpm vitest run --project=@okouai/wechat-gateway-worker --no-file-parallelism
 
   test-browser-extension-package:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1136,11 +1120,11 @@ jobs:
         run: pnpm --dir turbo --filter @okouai/browser-extension verify-package
 
   test-browser-extension:
-    needs: [detect-turbo-ts-checks]
+    needs: [preflight]
     if: >-
       github.event_name != 'push' &&
-      (needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true' ||
-       needs.detect-turbo-ts-checks.outputs.browser-contract == 'true')
+      (needs.preflight.outputs.turbo-ts-checks-needed == 'true' ||
+       needs.preflight.outputs.browser-contract == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -1161,8 +1145,8 @@ jobs:
         run: pnpm --dir turbo --filter @okouai/desktop-browser-extension test:agent-browser
 
   test-other:
-    needs: [detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container:
@@ -1457,7 +1441,7 @@ jobs:
   # immutable resources to R2, and upload the small application shell with a
   # standalone Cloudflare Worker version behind the public omby preview gateway.
   deploy-app:
-    needs: [detect-release, detect-turbo-ts-checks]
+    needs: [preflight]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
@@ -1471,9 +1455,10 @@ jobs:
     if: >-
       ${{
         !cancelled() &&
+        needs.preflight.result == 'success' &&
         (
-          needs.detect-release.outputs.skip == 'true' ||
-          (needs.detect-turbo-ts-checks.result == 'success' && needs.detect-turbo-ts-checks.outputs.ios-only == 'false')
+          needs.preflight.outputs.skip == 'true' ||
+          needs.preflight.outputs.ios-only == 'false'
         ) &&
         github.actor != 'dependabot[bot]' &&
         (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -2716,8 +2701,8 @@ jobs:
   lint-runtime-api-compat:
     runs-on: ubuntu-latest
     timeout-minutes: 8
-    needs: [detect-release, detect-turbo-ts-checks]
-    if: github.event_name != 'push' && needs.detect-release.outputs.skip != 'true'
+    needs: [preflight]
+    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true'
     # Blocking for Desktop-, iOS- and Android-owned routes (docs/deployment-compatibility.md#desktop-contract-gate);
     # Runner, Guest Agent, and MITM findings only warn.
     container:
@@ -2949,10 +2934,8 @@ jobs:
     timeout-minutes: 5
     # Runner cleanup is handled by cleanup.yml (pull_request_target:closed).
     needs:
-      - ci-admission
-      - detect-release
+      - preflight
       - validate-release-presence
-      - detect-turbo-ts-checks
       - prepare
       - file-size-check
       - lint-eslint
@@ -2997,17 +2980,17 @@ jobs:
     steps:
       - name: Validate CI results
         env:
-          CI_ADMISSION_RESULT: ${{ needs.ci-admission.result }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
           EVENT_NAME: ${{ github.event_name }}
-          IS_RELEASE: ${{ needs.detect-release.outputs.skip }}
-          RELEASE_LOOKUP_FAILED: ${{ needs.detect-release.outputs.lookup-failed }}
+          IS_RELEASE: ${{ needs.preflight.outputs.skip }}
+          RELEASE_LOOKUP_FAILED: ${{ needs.preflight.outputs.lookup-failed }}
           RELEASE_MQ_ENTRY: ${{ needs.validate-release-presence.outputs.release-entry }}
           RELEASE_PRESENCE_RESULT: ${{ needs.validate-release-presence.result }}
           RELEASE_DEPLOY_APP_RESULT: ${{ needs.deploy-app.result }}
           PRODUCTION_RELEASE_FREEZE: ${{ vars.PRODUCTION_RELEASE_FREEZE }}
         run: |
-          if [[ "$CI_ADMISSION_RESULT" != "success" ]]; then
-            echo "::error::CI admission did not pass ($CI_ADMISSION_RESULT). See the Check PR CI limits job and workflow summary for the reason and retry instructions."
+          if [[ "$PREFLIGHT_RESULT" != "success" ]]; then
+            echo "::error::Preflight checks did not pass ($PREFLIGHT_RESULT). See the preflight job and workflow summary for details and retry instructions."
             exit 1
           fi
 
@@ -3037,7 +3020,7 @@ jobs:
           FAILED=0
           TS_CHECK_SKIP_ALLOWED=""
           FILE_SIZE_SKIP_ALLOWED=""
-          if [ "${{ needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed }}" = "false" ]; then
+          if [ "${{ needs.preflight.outputs.turbo-ts-checks-needed }}" = "false" ]; then
             TS_CHECK_SKIP_ALLOWED="skipped"
           fi
           if [ "$EVENT_NAME" = "push" ]; then
@@ -3057,7 +3040,7 @@ jobs:
           fi
           CF_APP_SKIP_ALLOWED=""
           RUNTIME_API_COMPAT_SKIP_ALLOWED=""
-          if [ "${{ needs.detect-turbo-ts-checks.outputs.ios-only }}" = "true" ]; then
+          if [ "${{ needs.preflight.outputs.ios-only }}" = "true" ]; then
             CF_APP_SKIP_ALLOWED="true"
           fi
           if [ "$EVENT_NAME" = "push" ]; then
@@ -3106,8 +3089,7 @@ jobs:
 
           # Required foundation jobs: only 'success' is acceptable. File-size
           # validation is already complete for staging's merge-group SHA.
-          check_result "detect-release" "${{ needs.detect-release.result }}" ""
-          check_result "detect-turbo-ts-checks" "${{ needs.detect-turbo-ts-checks.result }}" ""
+          check_result "preflight" "${{ needs.preflight.result }}" ""
           check_result "prepare" "${{ needs.prepare.result }}" ""
           check_result "file-size-check" "${{ needs.file-size-check.result }}" "$FILE_SIZE_SKIP_ALLOWED"
           # Turbo checks: only 'success' is acceptable unless
@@ -3130,7 +3112,7 @@ jobs:
           check_result "test-other" "${{ needs.test-other.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension-package" "${{ needs.test-browser-extension-package.result }}" "$TS_CHECK_SKIP_ALLOWED"
           BROWSER_SKIP_ALLOWED="$TS_CHECK_SKIP_ALLOWED"
-          if [ "${{ needs.detect-turbo-ts-checks.outputs.browser-contract }}" = "true" ]; then
+          if [ "${{ needs.preflight.outputs.browser-contract }}" = "true" ]; then
             BROWSER_SKIP_ALLOWED=""
           fi
           check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$BROWSER_SKIP_ALLOWED"

@@ -46,6 +46,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -63,7 +64,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val TITLE_TEST_DATE = "2026-12-14T00:00:00.000Z"
+private const val TITLE_TEST_DATE_NEWER = "2026-12-14T01:00:00.000Z"
 private const val TITLE_CHAT_A = "11111111-1111-4111-8111-111111111111"
+private const val TITLE_CHAT_B = "22222222-2222-4222-8222-222222222222"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -509,6 +512,64 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             }
             advanceUntil("chat row settles Renamed chat at zero scale") { hasAny(renamed) }
             assertInstantBitmapChange(rowTag, settled)
+        }
+    }
+
+    @Test
+    fun chatListInitialConfirmedLoadSkipsFrameTwoRecompositionAndAnimatesFirstRowInsertion() {
+        val uiState = mutableStateOf(ChatListUiState(source = ChatListSource.Network))
+        var headerCompositions = 0
+        compose.setOkouContent {
+            TestChatListScreen(
+                state = uiState.value,
+                startupRecovery = { SideEffect { headerCompositions++ } },
+            )
+        }
+        val rowTagA = "chat_$TITLE_CHAT_A"
+        compose.runWithManualClock {
+            val beforeConfirm = headerCompositions
+            updateAndSettle { uiState.value = titleListState(title = "First chat") }
+            advanceUntil("initial confirmed chat appears") { hasAny(hasTestTag(rowTagA)) }
+            pumpFrames(3)
+            assertEquals(
+                "rowsShown flip on frame 2 should not recompose ChatListScreen",
+                beforeConfirm + 1,
+                headerCompositions,
+            )
+
+            val initialTop = tag(rowTagA).getUnclippedBoundsInRoot().top
+            val chatA =
+                testConfirmedChat(TITLE_CHAT_A, title = "First chat", sortAt = TITLE_TEST_DATE)
+            val chatB =
+                testConfirmedChat(
+                    TITLE_CHAT_B,
+                    title = "Inserted chat",
+                    sortAt = TITLE_TEST_DATE_NEWER,
+                )
+            updateAndSettle {
+                uiState.value =
+                    ChatListUiState(
+                        threads = listOf(chatB, chatA),
+                        confirmedAt = 100L,
+                        source = ChatListSource.Network,
+                    )
+            }
+            val sampledTops = buildList {
+                repeat(12) {
+                    advanceFrame()
+                    add(tag(rowTagA).getUnclippedBoundsInRoot().top)
+                }
+            }
+            advance(300)
+            val settledTop = tag(rowTagA).getUnclippedBoundsInRoot().top
+            assertTrue(
+                "Expected row A to shift down: $initialTop -> $settledTop",
+                settledTop > initialTop,
+            )
+            assertTrue(
+                "Expected animated placement between $initialTop and $settledTop: $sampledTops",
+                sampledTops.any { it > initialTop && it < settledTop },
+            )
         }
     }
 

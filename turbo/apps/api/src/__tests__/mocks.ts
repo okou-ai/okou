@@ -53,9 +53,6 @@ type SignalTimerDelayOptions = { readonly signal?: AbortSignal };
 type SignalTimerDelayMock = Mock<
   (ms: number, options?: SignalTimerDelayOptions) => Promise<void>
 >;
-type AbortSignalTimeoutMock = Mock<
-  (milliseconds: number) => AbortSignal | undefined
->;
 type SyncMock = Mock<(...args: unknown[]) => void>;
 type UnknownMock = Mock<(...args: unknown[]) => unknown>;
 type AxiomSdkConstructor = typeof import("@axiomhq/js").Axiom;
@@ -133,9 +130,6 @@ export interface ApiTestMocks {
     readonly resolve6: Mock<(hostname: string) => Promise<string[]>>;
   };
   readonly clerkRetryJitter: (value: number) => () => void;
-  readonly abortSignal: {
-    readonly timeout: AbortSignalTimeoutMock;
-  };
   readonly axiom: {
     readonly useRealTelemetry: Mock<AxiomTelemetryMode>;
     readonly clientError: Mock<(error: Error) => void>;
@@ -592,9 +586,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
         spy.mockRestore();
       };
     },
-    abortSignal: {
-      timeout: vi.fn<(milliseconds: number) => AbortSignal | undefined>(),
-    },
     ably: {
       channelGet: vi.fn<(channelName: string) => void>(),
       batchPublish: vi.fn<AblyBatchPublish>(),
@@ -672,14 +663,6 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
       }),
     },
   };
-});
-
-const originalAbortSignalTimeout = AbortSignal.timeout.bind(AbortSignal);
-vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
-  return (
-    apiTestMocks.abortSignal.timeout(milliseconds) ??
-    originalAbortSignalTimeout(milliseconds)
-  );
 });
 
 const browserUseCdpCommandSchema = object({
@@ -1710,7 +1693,6 @@ export function apiTestS3PresignedUrl(command: unknown): string {
 export function resetApiTestMocks(): void {
   apiTestMocks.dns.resolve4.mockReset();
   apiTestMocks.dns.resolve6.mockReset();
-  apiTestMocks.abortSignal.timeout.mockReset();
   apiTestMocks.ably.channelGet.mockReset();
   apiTestMocks.ably.batchPublish.mockReset();
   apiTestMocks.ably.useRealBatchPublish.mockReset();

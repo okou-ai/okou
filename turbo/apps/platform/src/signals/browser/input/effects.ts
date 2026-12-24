@@ -1,4 +1,4 @@
-import { command, state } from "ccstate";
+import { command, state, type State } from "ccstate";
 import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
 import { detach, Reason } from "../../utils.ts";
 import type { CdpClient } from "../cdp/client.ts";
@@ -88,18 +88,14 @@ function pendingRequiredReceipts(
     });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.receipts$
-function createEffectState(client: CdpClient, sessionId: string) {
-  return {
-    client,
-    sessionId,
-    receipts$: state<ReadonlyMap<object, PendingEffect>>(new Map()),
-    failed$: state<CdpFault | null>(null),
-    imeSupported$: state(false),
-    imeUnsupported$: state<CdpFault | null>(null),
-  };
+interface EffectState {
+  readonly client: CdpClient;
+  readonly sessionId: string;
+  readonly receipts$: State<ReadonlyMap<object, PendingEffect>>;
+  readonly failed$: State<CdpFault | null>;
+  readonly imeSupported$: State<boolean>;
+  readonly imeUnsupported$: State<CdpFault | null>;
 }
-type EffectState = ReturnType<typeof createEffectState>;
 
 function createEffectReceipts(graph: EffectState) {
   const {
@@ -312,7 +308,14 @@ function createEffectRequests(
 
 /** Native receipts retain their original session, independently of input admission. */
 export function createInputEffects(client: CdpClient, sessionId: string) {
-  const graph = createEffectState(client, sessionId);
+  const graph: EffectState = {
+    client,
+    sessionId,
+    receipts$: state(new Map()),
+    failed$: state(null),
+    imeSupported$: state(false),
+    imeUnsupported$: state(null),
+  };
   const receipts = createEffectReceipts(graph);
   return createEffectRequests(graph, receipts);
 }

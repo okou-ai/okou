@@ -6,7 +6,7 @@ import {
   chatEventRunlessInputPredicate,
   chatEvents,
 } from "@okouai/db/schema/chat-event";
-import { and, eq, isNull, ne, notExists, or } from "drizzle-orm";
+import { and, eq, exists, isNull, lte, ne, notExists, or } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
 import type { PreparedChatEventRow } from "./chat-event-append.service";
 import { pendingThreadInputWatermarkCondition } from "./chat-queued-event.service";
@@ -77,8 +77,8 @@ export interface RunWorkflowAutomationNowArgs {
    * Plain source facts are never serialized into the durable queue payload.
    */
   readonly sourcePlan?: WorkflowQueueSourcePlan;
-  /** The observed ordinary cron or loop slot to consume with its queue event. */
-  readonly recurringScheduleClaim?: WorkflowRecurringScheduleClaim;
+  /** The observed user schedule slot to consume with its queue event. */
+  readonly scheduleClaim?: WorkflowScheduleClaim;
   readonly timing?: ApiDispatchTimingCollector;
 }
 
@@ -104,7 +104,7 @@ export function scheduleTriggerContext(args: {
   };
 }
 
-export interface WorkflowRecurringScheduleClaim {
+export interface WorkflowScheduleClaim {
   readonly scheduledAnchorAt: Date;
   readonly claimedAt: Date;
   readonly automationSnapshot: WorkflowAutomationSnapshot | undefined;
@@ -189,6 +189,40 @@ export function workflowAutomationQueueEventPlan(
     conflict:
       args.queueEventId === undefined ? ("none" as const) : ("id" as const),
   };
+}
+
+/** Recheck ownership after the Runner handoff, including an edit during dispatch. */
+export function onceScheduleInputCondition(inputId: string) {
+  return and(
+    eq(workflowAutomations.scheduleType, "once"),
+    or(
+      eq(workflowAutomations.pendingScheduleEventId, inputId),
+      // Run now and pre-upgrade ticks have no marker. They may consume the
+      // original schedule only while no newer edit or input owns it.
+      and(
+        isNull(workflowAutomations.pendingScheduleEventId),
+        exists(
+          new QueryBuilder()
+            .select({ id: chatAutomationContext.id })
+            .from(chatAutomationContext)
+            .where(
+              and(
+                eq(chatAutomationContext.id, inputId),
+                eq(chatAutomationContext.automationId, workflowAutomations.id),
+                lte(
+                  workflowAutomations.updatedAt,
+                  chatAutomationContext.createdAt,
+                ),
+                or(
+                  eq(chatAutomationContext.eventType, "manual"),
+                  isNull(workflowAutomations.nextRunAt),
+                ),
+              ),
+            ),
+        ),
+      ),
+    ),
+  );
 }
 
 export function pendingWorkflowAutomationInputCondition(args: {

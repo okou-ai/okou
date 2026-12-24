@@ -187,6 +187,7 @@ async function tabInfo(ctx, tab, icons) {
     ...ctx.describe(tab),
     title: safeName(tab.title),
     ...resource(ctx, tab)[0],
+    pinned: tab.pinned,
     window: ctx.scope.save("window", tab.windowId),
     group: tab.groupId >= 0 ? ctx.scope.save("group", tab.groupId) : null,
     icon,
@@ -215,38 +216,60 @@ async function queryTabs(ctx, a) {
     ),
   };
 }
-async function editTabs(ctx, a, op) {
-  const tabs = await Promise.all(list(a.tabs).map((id) => ctx.tab(id)));
-  const ids = tabs.map((t) => t.id);
-  const group = a.group ? await groupTabs(ctx, a.group) : null;
+function checkGrouping(tabs, windowId, group) {
+  check(
+    tabs.every((tab) => !tab.pinned),
+    "Skip pinned tabs. Only unpin them when explicitly requested.",
+  );
+  check(
+    tabs.every((tab) => tab.windowId === windowId) &&
+      (!group || group.tabs.every((tab) => tab.windowId === windowId)),
+    "Group tabs separately in their original window. Inspect the targets again.",
+  );
+}
+async function editTabs(ctx, a, op, targets) {
   const window = a.window ? await liveWindow(ctx, a.window) : null;
-  await Promise.all(tabs.map((t, i) => ctx.verify(t, a.tabs[i])));
+  const group = a.group ? await groupTabs(ctx, a.group) : null;
+  const tabs = await Promise.all(
+    targets.map((t, i) => ctx.verify(t, a.tabs[i])),
+  );
+  const ids = tabs.map((t) => t.id);
   ctx.check();
   switch (op) {
     case "tabs.group": {
-      check(
-        tabs.every((t) => t.windowId === tabs[0].windowId) &&
-          (!group || group.tabs[0].windowId === tabs[0].windowId),
+      const windowId = targets[0].windowId;
+      checkGrouping(tabs, windowId, group);
+      // Without a destination Chrome moves the tabs into the current window.
+      const groupId = await chrome.tabs.group(
+        group
+          ? { tabIds: ids, groupId: group.groupId }
+          : { tabIds: ids, createProperties: { windowId } },
       );
-      const groupId = await chrome.tabs.group({
-        tabIds: ids,
-        groupId: group?.groupId,
-      });
       if (a.title) {
         ctx.check();
         await chrome.tabGroups.update(groupId, { title: text(a.title, 80) });
       }
-      const actual = await chrome.tabs.query({ groupId });
+      const [actual, details] = await Promise.all([
+        chrome.tabs.query({ groupId }),
+        chrome.tabGroups.get(groupId),
+      ]);
       const expected = [
         ...new Set([...ids, ...(group?.tabs.map((t) => t.id) ?? [])]),
       ];
       check(
-        actual.length === expected.length &&
-          actual.every((t) => expected.includes(t.id) && ctx.eligible(t)),
-        "Group membership changed. Inspect the group before continuing.",
+        details.windowId === windowId &&
+          actual.length === expected.length &&
+          actual.every(
+            (t) =>
+              expected.includes(t.id) &&
+              ctx.eligible(t) &&
+              t.windowId === windowId &&
+              !t.pinned,
+          ),
+        "Group changed. Inspect the group before continuing.",
       );
       return {
-        group: toGroup(ctx, await chrome.tabGroups.get(groupId)),
+        group: toGroup(ctx, details),
         members: actual.map((t) => ctx.describe(t).id),
         count: ids.length,
       };
@@ -370,12 +393,24 @@ function memberList(ctx, tabs) {
         " / " +
         t.index +
         " · group " +
-        t.groupId,
+        t.groupId +
+        (t.pinned ? " · pinned" : " · unpinned"),
     )
     .join("\n");
 }
-export async function describeChange(ctx, op, a) {
+export async function prepareChange(ctx, op, a) {
   check(Object.hasOwn(edits, op));
+  // Bind the last verification to the same tabs and window described here.
+  const tabs = op.startsWith("tabs.")
+    ? await Promise.all(list(a.tabs).map((id) => ctx.tab(id)))
+    : null;
+  return {
+    detail: await describeChange(ctx, op, a, tabs),
+    apply: () =>
+      tabs ? editTabs(ctx, a, op, tabs) : performCatalog(ctx, op, a),
+  };
+}
+async function describeChange(ctx, op, a, tabs) {
   if (op.startsWith("bookmarks.")) {
     const item =
       op === "bookmarks.create" ? null : await liveBookmark(ctx, a.id);
@@ -395,14 +430,15 @@ export async function describeChange(ctx, op, a) {
       .map(safeName)
       .join(" → ");
   }
-  if (op.startsWith("tabs.")) {
-    const tabs = await Promise.all(list(a.tabs).map((id) => ctx.tab(id)));
+  if (tabs) {
     const description = memberList(ctx, tabs);
     switch (op) {
       case "tabs.group": {
         check(!a.group || !a.title, "Rename an existing group separately.");
-        if (a.group) {
-          const group = await groupTabs(ctx, a.group);
+        const group = a.group ? await groupTabs(ctx, a.group) : null;
+        const windowId = tabs[0].windowId;
+        checkGrouping(tabs, windowId, group);
+        if (group) {
           const details = await chrome.tabGroups.get(group.groupId);
           return (
             description +
@@ -410,13 +446,16 @@ export async function describeChange(ctx, op, a) {
             safeName(details.title) +
             " (#" +
             group.groupId +
-            ")"
+            ") in window " +
+            windowId
           );
         }
         return (
           description +
-          "\nNew group " +
-          (a.title ? safeName(text(a.title, 80)) : "")
+          "\nNew group" +
+          (a.title ? " " + safeName(text(a.title, 80)) : "") +
+          " in window " +
+          windowId
         );
       }
       case "tabs.move": {
@@ -457,8 +496,6 @@ export async function performCatalog(ctx, op, a) {
     return Object.hasOwn(edits, op)
       ? editBookmark(ctx, a, op)
       : readBookmarks(ctx, a, op);
-  if (Object.hasOwn(edits, op) && op.startsWith("tabs."))
-    return editTabs(ctx, a, op);
   switch (op) {
     case "history.search":
       return history(ctx, a);

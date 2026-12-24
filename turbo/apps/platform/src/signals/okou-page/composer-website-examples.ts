@@ -1,6 +1,6 @@
 import { findChildren } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { command, state, type Command } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 import type {
   ComposerTemplateAttachment,
@@ -67,7 +67,6 @@ export function hasWebsiteExampleCopy(
   return Object.hasOwn(WEBSITE_EXAMPLE_PURPOSES, slug);
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.query$
 export function createWebsiteExampleSignals(
   editor: WorkflowComposerSignals["editor"],
   insertTemplate$: WorkflowComposerSignals["insertTemplate$"],
@@ -112,8 +111,18 @@ export function createWebsiteExampleSignals(
     set(query$, "");
   });
   return {
-    query$,
-    category$,
+    query$: computed((get) => {
+      return get(query$);
+    }),
+    search$: command(({ set }, query: string) => {
+      set(query$, query);
+    }),
+    category$: computed((get) => {
+      return get(category$);
+    }),
+    selectCategory$: command(({ set }, category: WebsiteExampleCategory) => {
+      set(category$, category);
+    }),
     resetFilters$,
     choose$,
   };

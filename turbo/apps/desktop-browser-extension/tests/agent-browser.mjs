@@ -321,6 +321,84 @@ test(
     assert.equal(await page.title(), "Checkout");
     assert.equal(await page.locator("output").textContent(), "");
     await t.test(
+      "read and set ARIA switches and checkboxes once, even with a stale snapshot",
+      async () => {
+        await page.route("https://shop.test/preferences", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<button role="switch" aria-checked="true">Newsletter</button>
+              <div role="checkbox" aria-checked="false">Reminders</div>
+              <button role="switch" aria-checked="false" aria-disabled="true">Locked</button>
+              <div role="checkbox" aria-checked="mixed">All</div>
+              <button role="switch">Unknown</button>
+              <button role="switch" aria-checked="true">Rejected</button>
+              <script>
+                document.onclick = ({ target }) => {
+                  document.title += target.textContent + "!";
+                  if (target.textContent !== "Rejected")
+                    target.ariaChecked = String(target.ariaChecked !== "true");
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/preferences");
+        snapshot = await cli("snapshot", "-i");
+        assert.match(snapshot, /switch "Newsletter".*checked=true/);
+        assert.match(snapshot, /checkbox "Reminders".*checked=false/);
+        assert.match(snapshot, /switch "Locked".*disabled/);
+        const newsletter = ref("Newsletter");
+        assert.equal(await cli("is", "checked", newsletter), "true");
+        await cli("check", newsletter);
+        await cli("uncheck", newsletter);
+        await cli("uncheck", newsletter);
+        assert.equal(await cli("is", "checked", newsletter), "false");
+        await cli("check", ref("Reminders"));
+        await assert.rejects(cli("check", ref("Locked")), /disabled/);
+        await assert.rejects(cli("uncheck", ref("All")));
+        await assert.rejects(cli("is", "checked", ref("Unknown")));
+        await assert.rejects(cli("check", ref("Unknown")));
+        await assert.rejects(
+          cli("uncheck", ref("Rejected")),
+          /Checked state unconfirmed/,
+        );
+        assert.equal(await page.title(), "Newsletter!Reminders!Rejected!");
+        snapshot = await cli("snapshot", "-i");
+        assert.match(snapshot, /switch "Newsletter".*checked=false/);
+        assert.match(snapshot, /checkbox "Reminders".*checked=true/);
+        assert.match(snapshot, /switch "Rejected".*checked=true/);
+      },
+    );
+    await t.test(
+      "a blur can change the switch before the press and a click can replace it",
+      async () => {
+        await page.route("https://shop.test/alerts", (route) =>
+          route.fulfill({
+            contentType: "text/html",
+            body: `<label>Email<input></label>
+              <button role="switch" aria-checked="false">Alerts</button>
+              <script>
+                const alerts = document.querySelector("button");
+                document.querySelector("input").onblur = () => alerts.ariaChecked = "true";
+                alerts.onclick = () => {
+                  document.title += "Clicked";
+                  alerts.replaceWith(alerts.cloneNode(true));
+                };
+              </script>`,
+          }),
+        );
+        await page.goto("https://shop.test/alerts");
+        snapshot = await cli("snapshot", "-i");
+        await cli("type", ref("Email"), "a");
+        await assert.rejects(cli("check", ref("Alerts")), /Click blocked/);
+        assert.equal(await cli("is", "checked", ref("Alerts")), "true");
+        await assert.rejects(
+          cli("uncheck", ref("Alerts")),
+          /Checked state unconfirmed/,
+        );
+        assert.equal(await page.title(), "Clicked");
+      },
+    );
+    await t.test(
       "refuse form Enter on an existing tab before page handlers can submit",
       async () => {
         await page.route("https://shop.test/compose", (route) =>

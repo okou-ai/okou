@@ -128,14 +128,21 @@ readers in authored order (including inside lists and table cells, and
 across streaming/history). Keep raw syntax editable in user input,
 Personal Instructions, and workflow editors.
 
-- **Reply gallery.** When enabled, group adjacent images and videos in ordinary
-  assistant paragraphs, including eligible artifact links. Whitespace, paragraph
-  breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
-  the group. Show each source once per group. Images wrapped in links keep
-  their own tile and destination. Use individual tiles outside galleries.
+- **Reply gallery.** Group consecutive top-level preview paragraphs containing
+  only explicit images or videos and whitespace. Keep media links in the
+  sentence or list with their punctuation, even for a row of numbered links.
+  Prose, headings, lists and other actions end the group. Show each source
+  once per group. Images wrapped in links keep their own tile and destination.
+- **Explicit layouts.** For side-by-side comparisons use the Markdown title
+  `"image_grid WxH"` on each preview paragraph. Wrap at three columns on phones.
+  For a picture with one explanation use `![Title](<url> "image_list WxH") Description`
+  in its own paragraph. Place the square thumbnail at the start, next to its
+  title and plain description. A link or rich text in the description keeps
+  the paragraph inline. Omit the space and `WxH` when dimensions are unknown.
+  Other readers can use standard Markdown without a new message format.
 - **Gallery grouping.** Compare consecutive previews at the same width. Start
   a new group when the tallest preview would exceed the shortest by more than
-  10%. Images without dimensions and video posters share a separate square
+  10%. Images without dimensions and video posters share a separate 16:9
   frame up to `480dp` wide. Preserve the original viewer order across groups.
 - **Gallery layout.** Start on the first item and use the shortest preview's
   height throughout each group. Limit portraits and squares to `400dp` wide

@@ -13,6 +13,8 @@ interface MediaSource {
   readonly label: string;
   readonly card?: Artifact;
   readonly poster?: string;
+  readonly layout?: "image_list" | "image_grid";
+  readonly caption?: string;
 }
 
 interface Display {
@@ -193,16 +195,7 @@ function imageRatio(node: Element) {
 }
 
 function mediaItem(node: Element): MediaSource | undefined {
-  const child = node.children[0];
-  if (
-    ["strong", "em"].includes(node.tagName) &&
-    node.children.length === 1 &&
-    child?.type === "element"
-  ) {
-    return mediaItem(child);
-  }
-  if (node.tagName === "a" && node.children.some(containsImage)) {
-    // A linked image already has its own destination.
+  if (node.tagName !== "img" && node.tagName !== "video") {
     return;
   }
   const card = node.data?.card;
@@ -252,90 +245,76 @@ function explicitMedia(node: Element): MediaSource | undefined {
   return undefined;
 }
 
-function containsImage(node: ElementContent): boolean {
-  return (
-    node.type === "element" &&
-    (node.tagName === "img" || node.children.some(containsImage))
-  );
+function whitespace(node: RootContent) {
+  return node.type === "text" && !node.value.trim();
 }
 
-function separator(node: RootContent) {
-  return node.type === "text"
-    ? /^[\s·•|、]*$/u.test(node.value)
-    : node.type === "element" && node.tagName === "br";
+// A caption, bullet or punctuation belongs to the same sentence as its
+// reference. Keep the registered target, including the original viewer action.
+function inlineReferences(node: Element) {
+  if (["a", "pre", "code", "table"].includes(node.tagName)) {
+    return;
+  }
+  const item = mediaItem(node);
+  if (item && node.tagName === "img" && item.label) {
+    node.tagName = "a";
+    node.properties = { href: item.url };
+    node.children = [{ type: "text", value: item.label }];
+    return;
+  }
+  for (const child of node.children) {
+    if (child.type === "element") {
+      inlineReferences(child);
+    }
+  }
 }
 
-// Split only paragraphs with media. A table, code sample, or enclosing link
-// keeps its native semantics and never participates in a gallery.
-function downloadRow(children: ElementContent[]): Element[] {
-  const previews: Element[] = [];
-  let otherFile = false;
+function previewItems(node: Element) {
+  const children = node.tagName === "p" ? node.children : [node];
+  const previews: { node: Element; item: MediaSource }[] = [];
+  // An illustrated row has exactly one marked preview and a plain-text
+  // description. Never consume links or rich text as a caption.
+  const [first, description] = children;
+  if (
+    children.length === 2 &&
+    first?.type === "element" &&
+    first.data?.imageLayout === "image_list" &&
+    description?.type === "text" &&
+    description.value.trim()
+  ) {
+    const item = mediaItem(first);
+    if (item?.kind === "image" && labelOf(first).trim()) {
+      return [
+        {
+          node: first,
+          item: {
+            ...item,
+            layout: first.data.imageLayout,
+            caption: description.value.trim(),
+          },
+        },
+      ];
+    }
+  }
   for (const child of children) {
-    if (separator(child)) {
+    if (whitespace(child)) {
       continue;
     }
     if (child.type !== "element") {
       return [];
     }
-    const link =
-      child.tagName === "strong" && child.children.length === 1
-        ? child.children[0]
-        : child;
-    if (
-      link?.type !== "element" ||
-      link.tagName !== "a" ||
-      link.data?.card?.kind !== "artifact" ||
-      link.children.some(containsImage)
-    ) {
+    const item = mediaItem(child);
+    if (!item) {
       return [];
     }
-    if (mediaItem(link)) {
-      previews.push(link);
-    } else {
-      otherFile = true;
-    }
+    const grid =
+      item.kind === "image" && child.data?.imageLayout === "image_grid";
+    previews.push({
+      node: child,
+      item: grid ? { ...item, layout: "image_grid" } : item,
+    });
   }
-  return otherFile ? previews : [];
-}
-
-function splitParagraph(node: Element): Element[] {
-  // A mixed row of downloads keeps its filenames and original click targets.
-  const downloads = downloadRow(node.children);
-  if (downloads.length > 0) {
-    return [node, ...downloads];
-  }
-  let start = 0;
-  const parts: Element[] = [];
-  function prose(end: number) {
-    const children = node.children.slice(start, end);
-    if (
-      children.some((child) => {
-        return !separator(child);
-      })
-    ) {
-      const last = children.at(-1);
-      if (
-        end < node.children.length &&
-        last?.type === "text" &&
-        /^[\s·•|、]+$/u.test(last.value)
-      ) {
-        children.pop();
-      }
-      parts.push({ ...node, children });
-    }
-  }
-  for (const [index, child] of node.children.entries()) {
-    if (child.type === "element" && mediaItem(child)) {
-      prose(index);
-      parts.push(child);
-      start = index + 1;
-    }
-  }
-  if (start === 0) {
-    return [node];
-  }
-  prose(node.children.length);
-  return parts;
+  return previews;
 }
 
 export function createChatMediaGalleries(threadId: string) {
@@ -345,70 +324,65 @@ export function createChatMediaGalleries(threadId: string) {
   }, createSelection);
   return command(({ set }, tree: Root, eventId: string) => {
     let ordinal = 0;
-    function group<T extends RootContent>(children: T[]): (T | Element)[] {
-      const result: (T | Element)[] = [];
-      let active: Element | undefined;
-      let items: ChatMedia[] = [];
-      let narrowest = 0;
-      let widest = 0;
-      const seen = new Set<string>();
-      for (const node of children) {
-        if (
-          node.type === "element" &&
-          ["blockquote", "ul", "ol", "li"].includes(node.tagName)
-        ) {
-          node.children = group(node.children);
-        }
-        const parts =
-          node.type === "element" && node.tagName === "p"
-            ? splitParagraph(node)
-            : [node];
-        for (const part of parts) {
-          const item = part.type === "element" ? mediaItem(part) : undefined;
-          if (part.type !== "element" || !item) {
-            if (active && separator(part)) {
-              continue;
-            }
-            active = undefined;
-            seen.clear();
-            result.push(part);
-            continue;
-          }
-          if (seen.has(item.url)) {
-            active?.children.push(part);
-            continue;
-          }
-          // Compare the whole run, not just the previous pair. Untitled
-          // legacy media share a stable frame even as thumbnails arrive.
-          const ratio = item.ratio ? galleryFrameRatio(item.ratio) : 0;
-          narrowest = Math.min(narrowest, ratio);
-          widest = Math.max(widest, ratio);
-          if (!active || widest > narrowest * maximumHeightRatio) {
-            items = [];
-            narrowest = ratio;
-            widest = ratio;
-            ordinal++;
-            const selection = set(
-              registry.register$,
-              JSON.stringify([eventId, ordinal, item.url]),
-            );
-            active = {
-              type: "element",
-              tagName: "div",
-              properties: {},
-              data: { mediaGallery: { items, selection } },
-              children: [],
-            };
-            result.push(active);
-          }
-          // Keep original nodes discoverable by folded-work and artifact navigation.
-          active.children.push(part);
-          items.push({ ...item, threadId, eventId });
-          seen.add(item.url);
-        }
+    const result: RootContent[] = [];
+    let active: Element | undefined;
+    let items: ChatMedia[] = [];
+    let narrowest = 0;
+    let widest = 0;
+    const seen = new Set<string>();
+    for (const node of tree.children) {
+      if (active && whitespace(node)) {
+        continue;
       }
-      return result;
+      const previews = node.type === "element" ? previewItems(node) : [];
+      if (!previews.length) {
+        if (node.type === "element") {
+          inlineReferences(node);
+        }
+        active = undefined;
+        seen.clear();
+        result.push(node);
+        continue;
+      }
+      for (const { node: part, item } of previews) {
+        if (items[0]?.layout !== item.layout) {
+          active = undefined;
+          seen.clear();
+        }
+        if (item.layout !== "image_list" && seen.has(item.url)) {
+          active?.children.push(part);
+          continue;
+        }
+        // Compare the whole run, not just the previous pair. Untitled
+        // legacy media share a stable frame even as thumbnails arrive.
+        const ratio =
+          item.ratio && !item.layout ? galleryFrameRatio(item.ratio) : 0;
+        narrowest = Math.min(narrowest, ratio);
+        widest = Math.max(widest, ratio);
+        if (!active || widest > narrowest * maximumHeightRatio) {
+          items = [];
+          narrowest = ratio;
+          widest = ratio;
+          ordinal++;
+          const selection = set(
+            registry.register$,
+            JSON.stringify([eventId, ordinal, item.url]),
+          );
+          active = {
+            type: "element",
+            tagName: "div",
+            properties: {},
+            data: { mediaGallery: { items, selection } },
+            children: [],
+          };
+          result.push(active);
+        }
+        // Keep original nodes discoverable by folded-work and artifact navigation.
+        active.children.push(part);
+        items.push({ ...item, threadId, eventId });
+        seen.add(item.url);
+      }
     }
-    tree.children = group(tree.children);
+    tree.children = result;
   });
 }

@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { readStoredDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { presentationPreferenceContextPart } from "@okouai/api-contracts/contracts/presentation-preference-context";
@@ -131,6 +131,41 @@ test("Switching chats cancels a pending draft and returning reads a fresh copy",
       "Updated agenda",
     );
   });
+});
+
+test("Reopening a chat after a workspace switch loads the new workspace's draft", async () => {
+  const plan = continuityThread(768, 1, "Release plan");
+  const notes = continuityThread(768, 2, "Release notes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 768,
+    threads: [plan, notes],
+    drafts: new Map([
+      [plan.id, textContinuityDraft("Private plan")],
+      [notes.id, textContinuityDraft("Notes in progress")],
+    ]),
+  });
+  const clerk = context.mocks.clerk();
+  await setupPage({
+    context,
+    path: "/chats/" + plan.id,
+    ...workspace.pageOptions,
+  });
+  await screen.findByText("Private plan");
+  click(continuitySidebarLink(notes.id));
+  await screen.findByText("Notes in progress");
+  workspace.setDraft(plan.id, textContinuityDraft("Shared workspace plan"));
+  act(() => {
+    clerk.organization({
+      activeOrg: { id: "another-workspace", name: "Another Workspace" },
+      memberships: [{ id: "another-workspace" }],
+    });
+    clerk.stateChanged();
+  });
+  click(continuitySidebarLink(plan.id));
+  await screen.findByText("Shared workspace plan");
+  await expect(findComposerEditor()).resolves.not.toHaveTextContent(
+    "Private plan",
+  );
 });
 
 test("Editing a side chat leaves the main chat's pending draft save intact", async () => {

@@ -813,10 +813,10 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 fun anchor() = text("Continue reading").getUnclippedBoundsInRoot()
                 val single = anchor()
                 val frame = desc("First").getUnclippedBoundsInRoot()
-                assertEquals(frame.width, frame.height)
+                assertEquals(135.dp, frame.height)
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
 
-                compose.runOnIdle { reply += " · ![Second](/artifacts/bbbbbbbbbb.png)" }
+                compose.runOnIdle { reply += "\n\n![Second](/artifacts/bbbbbbbbbb.png)" }
                 waitDesc("Media thumbnails, 1 of 2")
                 val multiple = anchor()
                 assertEquals(single.top + 64.dp, multiple.top)
@@ -848,7 +848,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
     }
 
     @Test
-    fun mediaThumbnailsSwitchBetweenLinkedPhotosAndVideoAcrossParagraphs() {
+    fun mediaThumbnailsSwitchBetweenExplicitPhotosAndVideoAcrossParagraphs() {
         ChatListApiFixture().use { api ->
             compose.withViewModel(
                 "gallery images",
@@ -858,7 +858,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 setMarkdown(
                     "gallery",
                     {
-                        "Before [01](https://a.okou.io/aaaaaaaaaa.png) · [02](https://a.okou.io/bbbbbbbbbb.png)\n\n[Film](https://a.okou.io/cccccccccc.mp4) after"
+                        "Before\n\n![01](https://a.okou.io/aaaaaaaaaa.png)\n\n![02](https://a.okou.io/bbbbbbbbbb.png)\n\n![Film](https://a.okou.io/cccccccccc.mp4)\n\nafter"
                     },
                     artifacts =
                         artifactActions(catalog.inlineImages, threadId)

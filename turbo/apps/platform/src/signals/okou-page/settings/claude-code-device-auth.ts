@@ -47,7 +47,7 @@ const start$ = command(
       [200],
     );
     signal.throwIfAborted();
-    set(dialog.flow$, {
+    set(dialog.showPending$, {
       status: "pending",
       sessionToken: body.sessionToken,
       browserUrl: body.browserUrl,
@@ -70,9 +70,7 @@ export const runClaudeCodeDeviceAuthPersonal$ = command(
       },
       { once: true },
     );
-    set(dialog.flow$, { status: "idle" });
-    const operation = set(start$, signal);
-    set(dialog.internalOperation$, operation);
+    const operation = set(dialog.run$, start$, signal);
     await operation.finally(() => {
       set(reloadThirdPartySubscriptions$);
     });
@@ -81,29 +79,33 @@ export const runClaudeCodeDeviceAuthPersonal$ = command(
 
 export const openClaudeCodeDeviceAuthDialogPersonal$ = command(
   async ({ set }, args: PersonalDeviceAuthArgs, signal: AbortSignal) => {
-    set(dialog.dialog$, args);
+    set(dialog.open$, args);
     await set(runClaudeCodeDeviceAuthPersonal$, signal);
   },
 );
 
 export const setClaudeCodeDeviceAuthAuthorizationCodePersonal$ = command(
   ({ get, set }, authorizationCode: string) => {
-    const current = get(dialog.flow$);
+    const current = get(dialog.flowState$);
     if (current.status === "pending") {
-      set(dialog.flow$, { ...current, authorizationCode, errorMessage: null });
+      set(dialog.showPending$, {
+        ...current,
+        authorizationCode,
+        errorMessage: null,
+      });
     }
   },
 );
 
 export const submitClaudeCodeDeviceAuthPersonal$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const current = get(dialog.flow$);
+    const current = get(dialog.flowState$);
     if (current.status !== "pending") {
       return false;
     }
     if (current.expiresAtMs <= now()) {
       set(reloadThirdPartySubscriptions$);
-      set(dialog.flow$, {
+      set(dialog.showFailure$, {
         status: "expired",
         message: i18n.t(($) => {
           return $.settings.models.deviceAuth.claude.expired;
@@ -112,7 +114,7 @@ export const submitClaudeCodeDeviceAuthPersonal$ = command(
       return false;
     }
     if (!current.authorizationCode.trim()) {
-      set(dialog.flow$, {
+      set(dialog.showPending$, {
         ...current,
         errorMessage: i18n.t(($) => {
           return $.settings.models.deviceAuth.claude.codeRequired;
@@ -122,8 +124,8 @@ export const submitClaudeCodeDeviceAuthPersonal$ = command(
     }
 
     // Editing the code replaces the form, but only a new session replaces its start.
-    const session = get(dialog.internalOperation$);
-    set(dialog.flow$, { ...current, errorMessage: null });
+    const session = get(dialog.operation$);
+    set(dialog.showPending$, { ...current, errorMessage: null });
     const client = get(apiClient$)(claudeCodeDeviceAuthContract, {
       apiBase: "api",
     });
@@ -141,15 +143,12 @@ export const submitClaudeCodeDeviceAuthPersonal$ = command(
     });
     signal.throwIfAborted();
 
-    const latest = get(dialog.flow$);
-    if (
-      latest.status !== "pending" ||
-      get(dialog.internalOperation$) !== session
-    ) {
+    const latest = get(dialog.flowState$);
+    if (latest.status !== "pending" || get(dialog.operation$) !== session) {
       return false;
     }
     if (completed.status === 400) {
-      set(dialog.flow$, {
+      set(dialog.showPending$, {
         ...latest,
         errorMessage: completed.body.error.message,
       });

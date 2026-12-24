@@ -22,10 +22,15 @@ const envelopeSchema = object({
   data: object({ status: number().int(), body: zUnknown() }),
 });
 const argumentsSchema = record(string(), json());
-interface RequestOptions {
-  signal: AbortSignal;
-  timeout: number;
-  maxTotalTimeout: number;
+
+const DATA_ROUTER_TIMEOUT_MS = 300_000;
+
+// The SDK owns each wire timer. Charge discovery and history reads to the same
+// budget and never dispatch a paid call after that budget has been spent.
+function requestOptions(deadline: number) {
+  const remaining = Math.ceil(deadline - performance.now());
+  if (remaining <= 0) throw new Error("Data Router operation timed out");
+  return { timeout: remaining, maxTotalTimeout: remaining };
 }
 
 async function ownedRequestIds(): Promise<string[]> {
@@ -43,12 +48,11 @@ export function getDataRouterUrl(): URL {
 }
 
 async function withDataRouter<T>(
-  operation: (client: Client, options: RequestOptions) => Promise<T>,
+  operation: (client: Client, deadline: number) => Promise<T>,
 ): Promise<T> {
   await getClientConfig();
-  const signal = AbortSignal.timeout(300_000);
+  const deadline = performance.now() + DATA_ROUTER_TIMEOUT_MS;
   const transport = new StreamableHTTPClientTransport(getDataRouterUrl(), {
-    requestInit: { signal },
     reconnectionOptions: {
       initialReconnectionDelay: 1_000,
       maxReconnectionDelay: 1_000,
@@ -69,10 +73,9 @@ async function withDataRouter<T>(
       inputRequired: { autoFulfill: false },
     },
   );
-  const options = { signal, timeout: 300_000, maxTotalTimeout: 300_000 };
   try {
-    await client.connect(transport, options);
-    return await operation(client, options);
+    await client.connect(transport, requestOptions(deadline));
+    return await operation(client, deadline);
   } finally {
     const [closed] = await Promise.allSettled([client.close()]);
     if (closed.status === "rejected")
@@ -87,7 +90,7 @@ interface DataRouterCatalog {
 
 async function discoverCatalog(
   client: Client,
-  options: RequestOptions,
+  deadline: number,
 ): Promise<DataRouterCatalog> {
   const tools: DataRouterTool[] = [];
   const families = new Map<string, DataRouterFamily>();
@@ -97,7 +100,7 @@ async function discoverCatalog(
     const page = dataRouterToolsPageSchema.parse(
       await client.request(
         { method: "tools/list", params: cursor ? { cursor } : {} },
-        options,
+        requestOptions(deadline),
       ),
     );
     tools.push(...page.tools);
@@ -131,8 +134,8 @@ export async function callDataRouterTool(
   name: string,
   input: Record<string, unknown>,
 ): Promise<DataRouterCallResult> {
-  return withDataRouter(async (client, options) => {
-    const { tools } = await discoverCatalog(client, options);
+  return withDataRouter(async (client, deadline) => {
+    const { tools } = await discoverCatalog(client, deadline);
     const tool = tools.find((entry) => {
       return entry.name === name;
     });
@@ -147,7 +150,7 @@ export async function callDataRouterTool(
           method: "tools/call",
           params: { name, arguments: argumentsSchema.parse(args) },
         },
-        options,
+        requestOptions(deadline),
       )
       .catch((cause: unknown) => {
         throw new Error(

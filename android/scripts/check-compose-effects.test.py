@@ -129,6 +129,14 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "suspend fun ShimmerClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             module="core/ui",
         )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouRunningSpinner.kt",
+            "suspend fun Clock(l: Lifecycle) {\n"
+            "    val active = l.currentState.isAtLeast(Lifecycle.State.STARTED)\n"
+            "    l.repeatOnLifecycle(Lifecycle.State.STARTED) {}\n"
+            "}\n",
+            module="core/ui",
+        )
         self.assert_findings(0)
 
     def test_rejects_retired_interactive_lifecycle_start_effect(self) -> None:
@@ -782,6 +790,92 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "}\n",
         )
         self.assert_findings(0)
+
+    def test_rejects_modifier_composed_and_allows_non_matching_identifiers_and_replacements(self) -> None:
+        self.main_source(
+            "GoodModifiers.kt",
+            "import androidx.compose.ui.*\n"
+            "// Modifier.composed { Modifier } import androidx.compose.ui.composed\n"
+            "/* nested /* androidx.compose.ui.composed */ composed(\"k\") { Modifier } */\n"
+            "data class ComposeState(val composed: Boolean)\n"
+            "fun decomposed() = Unit\n"
+            "fun recomposed(block: () -> Unit) = block()\n"
+            "fun isComposed(): Boolean = true\n"
+            "@Composable\n"
+            "fun Modifier.goodChain(): Modifier {\n"
+            '    val literal = "Modifier.composed { Modifier } import androidx.compose.ui.composed"\n'
+            '    val raw = """composed("k") { Modifier }"""\n'
+            "    val composed = isComposed()\n"
+            "    if (composed) {\n"
+            "        decomposed()\n"
+            "        recomposed {}\n"
+            "    }\n"
+            "    return this\n"
+            "}\n"
+            "private class GoodNode : Modifier.Node()\n",
+        )
+        self.write_source(
+            "app/src/test/kotlin/ai/okou/android/ComposedModifierTest.kt",
+            "import androidx.compose.ui.composed\n"
+            "fun Modifier.testOnly(): Modifier = composed { Modifier }\n",
+        )
+        self.assert_findings(0)
+
+        self.main_source(
+            "BadDirectAndKeyed.kt",
+            "import androidx.compose.ui.composed\n"
+            "fun Modifier.a(): Modifier = Modifier.composed { Modifier }\n"
+            "fun Modifier.b(): Modifier = composed { Modifier }\n"
+            "fun Modifier.c(): Modifier = Modifier.`composed` { Modifier }\n"
+            "fun Modifier.d(): Modifier = Modifier.composed /* inline */ (\n"
+            "    \"myKey\",\n"
+            "    1,\n"
+            ") { Modifier }\n"
+            "fun Modifier.e(): Modifier = composed(inspectorInfo = {}, factory = { Modifier })\n"
+            "val template = \"${Modifier.composed { Modifier }}\"\n",
+        )
+        self.main_source(
+            "BadAliasedImport.kt",
+            "import androidx.compose.ui.composed as customComposed\n"
+            "import androidx . compose . ui . `composed` as spacedComposed\n"
+            "fun Modifier.aliased(): Modifier = customComposed { Modifier }\n",
+        )
+        self.main_source(
+            "BadQualified.kt",
+            "fun Modifier.q1(): Modifier = androidx.compose.ui.composed { Modifier }\n"
+            "fun Modifier.q2(): Modifier = androidx.compose.ui.composed(\"k\", 1) { Modifier }\n"
+            "fun Modifier.q3(): Modifier = androidx.compose.ui.`composed` { Modifier }\n",
+        )
+        self.main_source(
+            "BadWildcard.kt",
+            "import androidx.compose.ui.*\n"
+            "fun Modifier.w1(): Modifier = composed { Modifier }\n"
+            "fun Modifier.w2(): Modifier = Modifier.composed(\"k\") { Modifier }\n",
+        )
+        findings = MODULE.violations(self.root)
+        self.assertEqual(14, len(findings), findings)
+        expected_locations = (
+            "BadDirectAndKeyed.kt:1:",
+            "BadDirectAndKeyed.kt:2:",
+            "BadDirectAndKeyed.kt:3:",
+            "BadDirectAndKeyed.kt:4:",
+            "BadDirectAndKeyed.kt:5:",
+            "BadDirectAndKeyed.kt:9:",
+            "BadDirectAndKeyed.kt:10:",
+            "BadAliasedImport.kt:1:",
+            "BadAliasedImport.kt:2:",
+            "BadQualified.kt:1:",
+            "BadQualified.kt:2:",
+            "BadQualified.kt:3:",
+            "BadWildcard.kt:2:",
+            "BadWildcard.kt:3:",
+        )
+        for location in expected_locations:
+            self.assertTrue(any(location in item for item in findings), (location, findings))
+        for item in findings:
+            self.assertIn("Modifier.Node", item)
+            self.assertIn("@Composable fun Modifier.*", item)
+            self.assertIn("Modifier.composed", item)
 
 
 if __name__ == "__main__":

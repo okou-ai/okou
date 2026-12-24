@@ -4,7 +4,6 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.artifacts.ArtifactMentionPage
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -18,6 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 
 internal data class MentionDestination(
     val threadId: String?,
@@ -34,22 +34,48 @@ internal fun ComposerEntry.mentionDestination(target: ComposerTarget) =
 
 internal data class MentionProject(val id: String, val anchor: String, val members: Set<String>)
 
-internal fun ChatListUiState.mentionProject(destination: MentionDestination): MentionProject? {
-    if (destination.unavailable) return null
-    val threadId = destination.threadId
-    val projectId =
-        if (threadId == null) destination.destination.projectId
-        else confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true }?.projectId
-    if (projectId == null || projects.none { it.id == projectId }) return null
-    val members =
-        confirmedThreads
-            .asSequence()
-            .filter { it.hidden != true && it.projectId == projectId }
-            .map { it.id }
-            .toSet()
-    val anchor = threadId ?: members.firstOrNull() ?: return null
-    return MentionProject(projectId, anchor, members)
+internal data class ComposerMentionCatalog(
+    val projects: List<ComposerMentionTarget.Project> = emptyList(),
+    val chats: List<ComposerMentionTarget.Chat> = emptyList(),
+    val project: MentionProject? = null,
+)
+
+internal interface ComposerMentionDirectory {
+    fun catalog(destination: MentionDestination): Flow<ComposerMentionCatalog>
+
+    fun currentCatalog(destination: MentionDestination): ComposerMentionCatalog
 }
+
+internal data class ComposerArtifactMention(
+    val id: String,
+    val title: String,
+    val sourceChatTitle: String? = null,
+)
+
+internal data class ComposerArtifactMentionPage(
+    val projectId: String?,
+    val items: List<ComposerArtifactMention>,
+    val hasMore: Boolean,
+)
+
+internal data class ComposerMentionInvalidation(
+    val refreshDevices: Boolean = false,
+    val refreshAllArtifacts: Boolean = false,
+    val artifactThreads: Set<String> = emptySet(),
+) {
+    fun invalidatesArtifacts(project: MentionProject): Boolean =
+        refreshAllArtifacts || artifactThreads.any(project.members::contains)
+}
+
+internal class ComposerMentions(
+    val directory: ComposerMentionDirectory,
+    val loadComputers: (suspend () -> List<ComposerMentionTarget.Computer>)?,
+    val loadArtifacts: (suspend (threadId: String, query: String?) -> ComposerArtifactMentionPage)?,
+    val invalidations: Flow<ComposerMentionInvalidation>,
+    val authorized: () -> Boolean,
+    val sessionFailure: (Exception) -> Unit,
+    val chrome: ChromeProfileSource? = null,
+)
 
 internal class MentionChoices(
     val source: ComposerMentionSource,
@@ -81,9 +107,10 @@ private fun <T> ComposerMentions.mentionRead(
 
 @Composable
 private fun ComposerMentions.artifactResults(
+    loadArtifacts: suspend (threadId: String, query: String?) -> ComposerArtifactMentionPage,
     project: MentionProject,
     query: String,
-): State<Result<ArtifactMentionPage>?> {
+): State<Result<ComposerArtifactMentionPage>?> {
     // Keep only the active page. After a server search the original page may contain
     // removed artifacts, even if the current chat list has not caught up yet.
     var searchRemotely by remember(rememberDestinationResumed()) { mutableStateOf(false) }
@@ -91,7 +118,7 @@ private fun ComposerMentions.artifactResults(
     return key(keyword) {
         mentionRead {
             if (keyword != null) delay(250)
-            val page = artifacts.mentionCandidates(project.anchor, keyword)
+            val page = loadArtifacts(project.anchor, keyword)
             if (keyword == null) {
                 currentCoroutineContext().ensureActive()
                 searchRemotely = page.projectId == project.id && page.hasMore
@@ -112,47 +139,42 @@ internal fun currentComposerMentionSource(
         val model = editor.model
         val target = editor.target
         val inputs = checkNotNull(model.mentionSource)
-        val chats by inputs.chats.collectAsStateWithLifecycle()
+        val catalogFlow =
+            remember(inputs.directory, destination) { inputs.directory.catalog(destination) }
+        val initialCatalog =
+            remember(inputs.directory, destination) { inputs.directory.currentCatalog(destination) }
+        val catalog by catalogFlow.collectAsStateWithLifecycle(initialValue = initialCatalog)
         val local =
-            remember(chats.projects, chats.confirmedThreads) {
-                composerMentionSource(chats.projects, chats.confirmedThreads)
+            remember(catalog.projects, catalog.chats) {
+                ComposerMentionSource(catalog.projects, catalog.chats)
             }
-        val project =
-            remember(chats.projects, chats.confirmedThreads, destination) {
-                chats.mentionProject(destination)
-            }
+        val project = catalog.project
         val deviceRefresh = remember { mutableIntStateOf(0) }
         val artifactRefresh = remember { mutableIntStateOf(0) }
         LaunchedWhileInteractive(project) {
             inputs.invalidations.collect { change ->
-                if (change.resync || change.remoteDevices) deviceRefresh.intValue++
-                if (
-                    project != null &&
-                        (change.resync || change.artifactThreads.any(project.members::contains))
-                )
+                if (change.refreshDevices) deviceRefresh.intValue++
+                if (project != null && change.invalidatesArtifacts(project)) {
                     artifactRefresh.intValue++
+                }
             }
         }
         val deviceVersion = deviceRefresh.intValue
         val artifactVersion = artifactRefresh.intValue
         val devices =
-            inputs.computers?.let { service ->
+            inputs.loadComputers?.let { load ->
                 key(deviceVersion) {
-                    inputs.mentionRead {
-                        service.listDevices().mapNotNull {
-                            if (!it.isLinkedComputer) null
-                            else
-                                ComposerMentionTarget.Computer(it.id, it.displayName)
-                                    .takeIf(ComposerMentionTarget::isValidMention)
-                        }
-                    }
+                    inputs.mentionRead { load().filter(ComposerMentionTarget::isValidMention) }
                 }
             }
-        val results = project?.let {
-            key(it, artifactVersion) { inputs.artifactResults(it, query) }
-        }
+        val results =
+            if (project != null && inputs.loadArtifacts != null) {
+                key(project, artifactVersion) {
+                    inputs.artifactResults(inputs.loadArtifacts, project, query)
+                }
+            } else null
         val page = results?.value?.getOrNull()
-        val items = page?.takeIf { it.projectId == project.id }?.items.orEmpty()
+        val items = page?.takeIf { project != null && it.projectId == project.id }?.items.orEmpty()
         val resumed = rememberDestinationResumed()
         val source =
             remember(local, devices?.value, results?.value, project) {
@@ -170,7 +192,7 @@ internal fun currentComposerMentionSource(
                     unavailable =
                         devices?.value?.isFailure == true ||
                             results?.value?.isFailure == true ||
-                            page != null && page.projectId != project.id,
+                            page != null && page.projectId != project?.id,
                 )
             }
         MentionChoices(source.copy(workspace = workspace)) { item ->
@@ -186,17 +208,13 @@ internal fun currentComposerMentionSource(
                     is ComposerMentionTarget.Artifact ->
                         artifactRefresh.intValue == artifactVersion &&
                             project != null &&
-                            inputs.chats.value.mentionProject(destination) == project &&
+                            inputs.directory.currentCatalog(destination).project == project &&
                             results?.value?.getOrNull() == page &&
                             item in source.artifacts
                     is ComposerMentionTarget.Project ->
-                        inputs.chats.value.projects.any {
-                            it.id == item.projectId && it.name == item.title
-                        }
+                        item in inputs.directory.currentCatalog(destination).projects
                     is ComposerMentionTarget.Chat ->
-                        inputs.chats.value.confirmedThreads.any {
-                            it.hidden != true && it.id == item.threadId && it.title == item.title
-                        }
+                        item in inputs.directory.currentCatalog(destination).chats
                     else -> false
                 }
         }

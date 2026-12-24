@@ -9,7 +9,7 @@ import { onRejection } from "../utils";
 
 const L = logger("AgentPhoneRunTyping");
 
-export const AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS = 3000;
+const AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS = 3000;
 
 interface TypingContext {
   readonly conversationId: string;
@@ -52,14 +52,12 @@ function recordTypingOutcome(
 /** Cosmetic progress must not block admission or suppress recovery on failure. */
 export async function sendAgentPhoneRunTyping(
   context: TypingContext,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<void> {
-  signal.throwIfAborted();
+  signal?.throwIfAborted();
   const startedAt = now();
-  const typingSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS),
-  ]);
+  const deadline = AbortSignal.timeout(AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS);
+  const typingSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   await onRejection(
     sendAgentPhoneTypingIndicator(
       { conversationId: context.conversationId },

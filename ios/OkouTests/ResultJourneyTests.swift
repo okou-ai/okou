@@ -45,22 +45,57 @@ final class ResultJourneyTests: XCTestCase {
     XCTAssertEqual(session.state.value.withLock { $0.transfers }, count)
   }
 
-  func testLongSwipePreparesTheDestinationWithoutFetchingTheEntireAlbum() async throws {
+  func testWideGalleryKeepsARoomyViewportFromStretchingTheStripOrLoadingEveryPhoto() async throws {
     let session = try await ArtifactReadFixture.make(owner: self)
-    let album = (1...6).map { image($0) }
+    let album = (1...6).map { image($0, ratio: 2) }
+    let lead = try XCTUnwrap(album.first)
+    let card = MessageArtifactCard(
+      resource: lead.resource, label: lead.label, destination: nil, images: album.map(\.resource),
+      group: nil, viewer: session.viewer, loadsContent: false, gallery: album)
+    let screen = UIHostingController(rootView: card)
+    let portrait = screen.sizeThatFits(in: CGSize(width: 360, height: 900))
+    let expected = 180 + OkouSpace.sm + OkouControl.largeHeight + 2 * OkouSpace.xs
+    XCTAssertEqual(portrait.height, expected, accuracy: 1)
     let frames = session.viewer.reads.galleryFrames(
       in: album, selected: album[1], target: album[5].id)
     XCTAssertEqual(Set(frames.keys), Set([album[0].id, album[1].id, album[2].id, album[5].id]))
     XCTAssertEqual(session.state.value.withLock { $0.transfers }, 0)
   }
 
-  func testMixingPortraitAndLandscapePhotosPreservesReadingOrder() {
-    let items = [
-      image(1, ratio: 0.5), image(2, ratio: 0.51), image(3, ratio: 2), image(4, ratio: 0.5)
-    ]
-    let rows = MessageArtifactBody.mediaRows(items)
+  func testIllustratedReplySeparatesItsInlineReferenceGridAndCaptionInReadingOrder() async throws {
+    let link = try XCTUnwrap(URL(string: "https://app.example.org"))
+    let source = """
+      See ![original](/artifacts/image00001.png) for context.
+
+      ![Day](/artifacts/image00002.png "image_grid 300x600")
+      ![Night](/artifacts/image00003.png "image_grid 1200x600")
+
+      ![Route](/artifacts/image00004.png "image_list") North to south
+      """
+    let parsed = await MessageMarkdownCache(baseURL: link).content(for: source)
+    var paragraphs = [String]()
+    var groups = [[Item]]()
+    let files = (1...4).map { image($0).resource }
+    MessageArtifactBody.forEachReplyPart(
+      in: parsed,
+      resolve: { value in
+        guard let n = (1...4).first(where: { value.hasSuffix("image0000\($0).png") }) else {
+          return nil
+        }
+        return files[n - 1]
+      }, galleryEnabled: true, markdown: { paragraphs.append(String($0.characters)) },
+      card: { card in
+        guard let group = card.gallery else { return XCTFail("Unexpected duplicate attachment") }
+        groups.append(group)
+      })
     XCTAssertEqual(
-      rows.map { $0.items.map(\.id) }, [[items[0].id, items[1].id], [items[2].id], [items[3].id]])
+      paragraphs.joined().trimmingCharacters(in: .whitespacesAndNewlines),
+      "See original for context.")
+    XCTAssertEqual(groups.map { $0.map(\.label) }, [["Day", "Night"], ["Route"]])
+    let grid = try XCTUnwrap(groups.first)
+    XCTAssertTrue(grid.allSatisfy(\.grid))
+    XCTAssertEqual(MessageArtifactBody.mediaRows(grid).map(\.ratio), [0.5, 2])
+    XCTAssertEqual(groups.last?.first?.caption, "North to south")
   }
 
   func testExpiredSignInPreventsFetchingTheOriginalFile() async throws {

@@ -22,8 +22,9 @@ type PhaseMarkOutcome =
 /** Best-effort telemetry: one bounded HTTP attempt and no automatic retry. */
 export async function markRunPhase(
   body: RunPhaseMark,
+  startTimer: typeof AbortSignal.timeout = AbortSignal.timeout,
 ): Promise<PhaseMarkOutcome> {
-  const signal = AbortSignal.timeout(500);
+  const signal = startTimer(500);
   try {
     const client = initClient(runPhaseTimingContract, await getClientConfig());
     const result = await client.mark({

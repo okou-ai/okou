@@ -52,6 +52,7 @@ import ai.okou.android.chat.ChatHistoryWarmingService
 import ai.okou.android.chat.ChatListService
 import ai.okou.android.chat.ChromeProfileDiscovery
 import ai.okou.android.chat.ComposerTemplateService
+import ai.okou.android.chat.ComposerWorkspaceFile
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
@@ -388,6 +389,7 @@ private constructor(
     override val workspaceFileSearch = WorkspaceFileSearch { host, root, query, checkOwner ->
         checkNotNull(remoteDeviceDirectory.sessions)
             .searchWorkspaceFiles(imageContext(), host, root, query, checkOwner)
+            .map { ComposerWorkspaceFile(it.path, it.kind) }
     }
     override val chromeProfileDiscovery = ChromeProfileDiscovery { host, checkOwner ->
         checkNotNull(remoteDeviceDirectory.sessions)

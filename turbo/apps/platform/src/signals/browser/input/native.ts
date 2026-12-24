@@ -1,4 +1,11 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import {
+  command,
+  computed,
+  state,
+  type Command,
+  type Computed,
+  type State,
+} from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import { resetSignal } from "../../utils.ts";
 import { createNativeComposition } from "./composition.ts";
@@ -127,14 +134,11 @@ export interface NativeInput extends NativeInputHost {
   readonly dismissClipboard$: Command<void, []>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.proxyType$
-function createNativeState(
+function createNativeAdapters(
   input$: Computed<NativeInputPort | null>,
-  releaseFocus$: Command<void, []>,
+  elements$: State<NativeElements | null>,
   onPageInput$?: Command<void, []>,
 ) {
-  const elements$ = state<NativeElements | null>(null);
-  const proxyType$ = state<"text" | "password">("text");
   const canvas$ = computed((get) => {
     return get(elements$)?.canvas ?? null;
   });
@@ -144,15 +148,6 @@ function createNativeState(
   const proxy$ = computed((get) => {
     return get(elements$)?.proxy ?? null;
   });
-  const resetBinding$ = resetSignal();
-  const bindingIdentity$ = state<object | null>(null);
-  const resetting$ = state(false);
-  const forwarded$ = state<ReadonlySet<string>>(new Set());
-  const clipboardKeys$ = state<ReadonlySet<string>>(new Set());
-  const pointerId$ = state<number | null>(null);
-  const pointerInput$ = state<InputBinding | null>(null);
-  const pressedButtons$ = state<ReadonlySet<number>>(new Set());
-  const admission$ = state<Admission | null>(null);
   const composition = createNativeComposition();
   const ingress = createInputIngress(input$, canvas$, onPageInput$);
   const clipboard = createNativeClipboard(
@@ -163,28 +158,28 @@ function createNativeState(
   );
 
   return {
-    input$,
-    releaseFocus$,
-    proxyType$,
-    elements$,
-    canvas$,
     proxy$,
-    resetBinding$,
-    bindingIdentity$,
-    resetting$,
-    forwarded$,
-    clipboardKeys$,
-    pointerId$,
-    pointerInput$,
-    pressedButtons$,
-    admission$,
     composition,
     ingress,
     touch: createTouchInput(elements$, ingress),
     clipboard,
   };
 }
-type NativeBase = ReturnType<typeof createNativeState>;
+type NativeBase = ReturnType<typeof createNativeAdapters> & {
+  readonly input$: Computed<NativeInputPort | null>;
+  readonly releaseFocus$: Command<void, []>;
+  readonly elements$: State<NativeElements | null>;
+  readonly proxyType$: State<"text" | "password">;
+  readonly resetBinding$: ReturnType<typeof resetSignal>;
+  readonly bindingIdentity$: State<object | null>;
+  readonly resetting$: State<boolean>;
+  readonly forwarded$: State<ReadonlySet<string>>;
+  readonly clipboardKeys$: State<ReadonlySet<string>>;
+  readonly pointerId$: State<number | null>;
+  readonly pointerInput$: State<InputBinding | null>;
+  readonly pressedButtons$: State<ReadonlySet<number>>;
+  readonly admission$: State<Admission | null>;
+};
 type NativeGraph = NativeBase &
   ReturnType<typeof createNativeReset> &
   ReturnType<typeof createNativeCoordination> &
@@ -1343,7 +1338,23 @@ export function createNativeInput(
   releaseFocus$: Command<void, []>,
   onPageInput$?: Command<void, []>,
 ): NativeInput {
-  const values = createNativeState(input$, releaseFocus$, onPageInput$);
+  const elements$ = state<NativeElements | null>(null);
+  const values: NativeBase = {
+    input$,
+    releaseFocus$,
+    elements$,
+    proxyType$: state("text"),
+    resetBinding$: resetSignal(),
+    bindingIdentity$: state(null),
+    resetting$: state(false),
+    forwarded$: state(new Set()),
+    clipboardKeys$: state(new Set()),
+    pointerId$: state(null),
+    pointerInput$: state(null),
+    pressedButtons$: state(new Set()),
+    admission$: state(null),
+    ...createNativeAdapters(input$, elements$, onPageInput$),
+  };
   const reset = createNativeReset(values);
   const coordinated = {
     ...values,

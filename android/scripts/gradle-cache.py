@@ -12,11 +12,12 @@ android-gradle-dependencies/:
   files/metadata, and pinned Gradle initialization outputs (published on main
   instrumentation shard 0).
 - unit-test-v1/<os>-<arch>/<wrapper>.tar.zst: files-2.1 delta for JVM unit-test,
-  checks, spotless, and lint dependencies, restored in parallel on build-test,
-  build, lint, and play-bundle (published on main build).
+  checks, spotless, and lint dependencies, restored in parallel on
+  app-jvm-tests, module-tests, lint, and play-bundle (published on main
+  module-tests).
 - robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst: preinstrumented
   Robolectric Android SDK JARs unpacked into ~/.m2/repository, restored in
-  parallel on build-test and build (published on main build).
+  parallel on app-jvm-tests and module-tests (published on main module-tests).
 
 Both commands log safe numeric phase timings without URLs, keys or credentials.
 Configuration errors fail the step. Restore misses let Gradle and Robolectric
@@ -60,8 +61,8 @@ INPUTS_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}")
 ROBOLECTRIC_VERSION_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,64}")
 MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
 HELPER_MS_PATTERN = re.compile(r"[0-9]{1,7}")
-UNIT_TEST_SEED_JOBS = frozenset({"build-test", "build", "lint", "play-bundle"})
-ROBOLECTRIC_SEED_JOBS = frozenset({"build-test", "build"})
+UNIT_TEST_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests", "lint", "play-bundle"})
+ROBOLECTRIC_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests"})
 BASE_FILES_MANIFEST = "android-gradle-base-files.json"
 ROBOLECTRIC_MANIFEST = "android-robolectric-restored.json"
 METRIC_ORDER = (
@@ -383,7 +384,7 @@ def is_test_seed_writer():
     return (
         os.getenv("GITHUB_EVENT_NAME") == "push"
         and os.getenv("GITHUB_REF") == "refs/heads/main"
-        and os.getenv("GITHUB_JOB") == "build"
+        and os.getenv("GITHUB_JOB") == "module-tests"
     )
 
 
@@ -505,7 +506,7 @@ def fetch_and_stage_unit_test(temp_dir, inputs):
         if result is None:
             return {"hit": None, "metrics": metrics, "start": start, "stage": stage, "error": None, "extracted": False}
         hit = classify_hit(result, inputs)
-        # Skip unpacking a stale unit-test overlay on the main build publisher so
+        # Skip unpacking a stale unit-test overlay on the main module-tests publisher so
         # obsolete dependency versions do not accumulate in the refreshed delta.
         if is_test_seed_writer() and hit != "exact":
             return {"hit": hit, "metrics": metrics, "start": start, "stage": stage, "error": None, "extracted": False}

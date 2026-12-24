@@ -2,7 +2,9 @@ import { Command, Option } from "commander";
 import { runGenerationKindSchema } from "@okouai/api-contracts/contracts/run-phase-timing";
 import { markRunPhase } from "../../lib/api/domains/run-phase-timing";
 
-export function createRunMarkCommand(): Command {
+export function createRunMarkCommand(
+  startTimer?: typeof AbortSignal.timeout,
+): Command {
   return new Command("mark")
     .description("Record a best-effort phase boundary for the current Run")
     .addHelpText(
@@ -18,7 +20,10 @@ Valid marks are quiet by default and never fail the task on an API or transport 
         .description("Mark the first research action before generation")
         .option("--json", "Print the versioned outcome")
         .action(async (options: { readonly json?: boolean }) => {
-          const result = await markRunPhase({ phase: "research-start" });
+          const result = await markRunPhase(
+            { phase: "research-start" },
+            startTimer,
+          );
           if (options.json) console.log(JSON.stringify(result));
         }),
     )
@@ -44,11 +49,14 @@ Valid marks are quiet by default and never fail the task on an API or transport 
             readonly skipResearch?: boolean;
             readonly json?: boolean;
           }) => {
-            const result = await markRunPhase({
-              phase: "generation-start",
-              kind: runGenerationKindSchema.parse(options.kind),
-              skipResearch: options.skipResearch ?? false,
-            });
+            const result = await markRunPhase(
+              {
+                phase: "generation-start",
+                kind: runGenerationKindSchema.parse(options.kind),
+                skipResearch: options.skipResearch ?? false,
+              },
+              startTimer,
+            );
             if (options.json) console.log(JSON.stringify(result));
           },
         ),

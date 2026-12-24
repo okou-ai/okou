@@ -23,6 +23,7 @@ import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { array, object, string, unknown as zUnknown } from "zod";
 
+import { requestDeadline } from "../../../__tests__/deadline";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -666,7 +667,8 @@ describe("Antigravity execution", () => {
           "recover-after-503";
         let refreshCalls = 0;
         let transientRecoveryCalls = 0;
-        let timeoutDeadline: AbortController | undefined;
+        const deadline = requestDeadline(15_000);
+        let refreshRequest: Request | undefined;
         server.use(
           http.post(TOKEN_URL, async ({ request }) => {
             const form = new URLSearchParams(await request.text());
@@ -695,13 +697,8 @@ describe("Antigravity execution", () => {
               );
             }
             if (refreshBehavior === "timeout") {
-              const deadline = timeoutDeadline;
-              timeoutDeadline = undefined;
-              context.mocks.abortSignal.timeout.mockReset();
-              deadline?.abort(
-                new DOMException("Google refresh timeout", "TimeoutError"),
-              );
-              expect(request.signal.aborted).toBeTruthy();
+              refreshRequest = request;
+              deadline.expire();
               return HttpResponse.json({
                 access_token: "must-not-succeed-after-timeout",
                 expires_in: 3599,
@@ -771,19 +768,14 @@ describe("Antigravity execution", () => {
 
         // Per-attempt 15s deadline expires without retry or reconnect_required.
         refreshBehavior = "timeout";
-        context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
-          if (milliseconds !== 15_000) {
-            return undefined;
-          }
-          timeoutDeadline = new AbortController();
-          return timeoutDeadline.signal;
+        const timedOut = await deadline.run(() => {
+          return firewall.requestFirewallAuth(
+            firewallHeaders,
+            forcedBody,
+            [502],
+          );
         });
-        const timedOut = await firewall.requestFirewallAuth(
-          firewallHeaders,
-          forcedBody,
-          [502],
-        );
-        context.mocks.abortSignal.timeout.mockReset();
+        expect(refreshRequest?.signal.reason).toBe(deadline.timeout);
         expect(timedOut.body).toMatchObject({
           error: {
             code: "TOKEN_REFRESH_FAILED",

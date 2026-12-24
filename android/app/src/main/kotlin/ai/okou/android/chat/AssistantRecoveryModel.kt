@@ -57,11 +57,6 @@ data class FailureRecoveryState(
     val data: FailureRecoveryData? = null,
 )
 
-class RecoveryUnavailable : Exception("The original recovery context is no longer eligible")
-
-internal class RecoverySupersededByNewerMessage :
-    Exception("A newer message already supersedes recovery continuation")
-
 /** Owns replaceable failure reads only. The shared composer owns every business mutation. */
 class AssistantRecoveryModel(
     internal val service: AssistantRecoveryService,

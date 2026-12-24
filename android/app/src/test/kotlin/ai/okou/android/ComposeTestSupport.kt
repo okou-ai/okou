@@ -943,6 +943,7 @@ internal fun TestChatListScreen(
     chatActionsEnabled: Boolean = true,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
+    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
     management?.let { active ->
@@ -986,7 +987,7 @@ internal fun TestChatListScreen(
         chatActionsEnabled = chatActionsEnabled,
         cachedRowsOpen = false,
         startupPending = false,
-        startupRecovery = null,
+        startupRecovery = startupRecovery,
         ground = { Color.White },
         forYou = forYou,
         expandProjects = expandProjects,

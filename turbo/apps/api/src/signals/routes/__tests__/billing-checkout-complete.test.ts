@@ -84,7 +84,30 @@ function setup() {
   }
 
   async function readCredits() {
-    return (await accept(credits.get({ headers }), [200])).body;
+    const body = (await accept(credits.get({ headers }), [200])).body;
+    const sortGrants = (grants: typeof body.creditGrants) => {
+      // Timestamp ties have no grant ordering contract; break ties by grant id.
+      return [...grants].sort((left, right) => {
+        return (
+          right.createdAt.localeCompare(left.createdAt) ||
+          left.id.localeCompare(right.id)
+        );
+      });
+    };
+    return {
+      ...body,
+      creditGrants: sortGrants(body.creditGrants),
+      ...(body.memberCredits
+        ? {
+            memberCredits: body.memberCredits.map((member) => {
+              return {
+                ...member,
+                creditGrants: sortGrants(member.creditGrants),
+              };
+            }),
+          }
+        : {}),
+    };
   }
 
   async function complete(sessionId: string) {

@@ -33,6 +33,7 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
         Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouRunningSpinner.kt"),
     }
 )
 
@@ -464,6 +465,15 @@ RULES = (
         "share one clock across repeated instances, stop completely under rememberReducedMotion(), "
         "pause when back-stacked (OkouNavDisplay underlay), off-screen, or stopped, "
         "and use delay() instead of vsync for low-frequency polling",
+    ),
+    (
+        re.compile(
+            r"\bandroidx\s*\.\s*compose\s*\.\s*ui\s*\.\s*composed\b"
+            r"|\bcomposed\s*[({]"
+        ),
+        frozenset(),
+        "use Modifier.Node (for stateful, CompositionLocal-reading, layout/draw/focus, or hot-path modifiers) "
+        "or @Composable fun Modifier.* (for simple composition-time chaining) instead of Modifier.composed",
     ),
 )
 

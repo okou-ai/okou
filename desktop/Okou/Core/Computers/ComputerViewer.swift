@@ -23,6 +23,7 @@ extension ComputerClient {
       guard welcome.streamGrants == true else { throw ComputerFailure.unsupported }
       let grant = try await authorize(
         host: welcome.nodeId, session: welcome.sessionId, operation: operation)
+      await onAccess(computer.id)
       let features = welcome.screenFeatures ?? []
       let stream = try await ComputerMux.setup(abort: stop) {
         let channel = try await ComputerChannel.connect(path: path)
@@ -51,7 +52,7 @@ extension ComputerClient {
 
   /// The owner of the task must cancel it when closing the window or changing accounts.
   public func view(
-    _ computer: RemoteComputer, control: Bool, quality: DesktopQuality = .fullHD,
+    _ computer: RemoteComputer, control: Bool = false, quality: DesktopQuality = .fullHD,
     network: @escaping @MainActor @Sendable (ComputerNetwork) -> Void = { _ in },
     connected: @escaping @MainActor @Sendable (ComputerInput) throws -> Void,
     resetVideo: @escaping @MainActor @Sendable () -> Void,

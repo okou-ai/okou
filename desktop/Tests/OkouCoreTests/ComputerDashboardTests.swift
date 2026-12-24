@@ -22,7 +22,7 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
     let json: String
     let status: Int
     let requiresVerification = url.host == "verify.test"
-    let viewer = requiresVerification || url.host == "viewer.test"
+    let viewer = requiresVerification || url.host == "viewer.test" || url.host == "revoked.test"
     switch (request.httpMethod, url.path) {
     case ("GET", "/api/org/reverification") where viewer:
       XCTAssertNil(url.query)
@@ -46,11 +46,17 @@ private final class DashboardAPI: URLProtocol, @unchecked Sendable {
       let body = try? JSONDecoder().decode(JSONValue.self, from: data)
       XCTAssertEqual(body?["connectionId"].string, hostID)
       if url.path == ApiRoutes.nodeV3AuthorizeStream.path {
-        XCTAssertEqual(url.host, "viewer.test")
         XCTAssertNil(url.query)
-        status = 200
         XCTAssertEqual(body?["sessionId"].string, "40000000-0000-0000-0000-000000000002")
         let operation = try? XCTUnwrap(body?["operation"].string)
+        if url.host == "revoked.test" {
+          XCTAssertEqual(operation, "terminal")
+          status = 403
+          json = #"{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Access denied"}}"#
+          break
+        }
+        XCTAssertEqual(url.host, "viewer.test")
+        status = 200
         json = """
           {"id":"30000000-0000-0000-0000-000000000003","ticket":"\(operation ?? "")-grant"}
           """
@@ -104,6 +110,9 @@ final class ComputerDashboardTests: XCTestCase {
     _ host: String, helper: URL = URL(fileURLWithPath: "/unused"),
     reverify: @escaping @MainActor @Sendable () async throws -> Void = {
       XCTFail("Unexpected verification prompt")
+    },
+    onAccess: @escaping @MainActor @Sendable (String) -> Void = { _ in
+      XCTFail("Only a successful interactive grant counts as access")
     }
   ) -> ComputerClient {
     let config = URLSessionConfiguration.ephemeral
@@ -113,7 +122,7 @@ final class ComputerDashboardTests: XCTestCase {
         baseURL: URL(string: "https://\(host)")!, version: "1",
         session: URLSession(configuration: config)),
       version: "1", helper: helper, token: { refresh in refresh ? "fresh" : "test" },
-      reverify: reverify)
+      reverify: reverify, onAccess: onAccess)
   }
 
   func testSearchAndOverviewOnlyCountConfirmedPresenceOnOwnedDevices() async throws {
@@ -267,12 +276,23 @@ final class ComputerDashboardTests: XCTestCase {
     return helper
   }
 
+  func testRejectedStreamGrantDoesNotRecordAccess() async throws {
+    let client = try client("revoked.test", helper: makePeer())
+    let computer = try computer("Shared", shared: true, terminal: true)
+    do {
+      try await client.terminal(computer, network: { _ in }, connected: { _ in XCTFail() })
+      XCTFail("A rejected grant must stop the terminal")
+    } catch ComputerFailure.denied {}
+  }
+
   func testTerminalOnlyHostCreatesShellAndWaitsForControlBeforeAllowingInput() async throws {
-    let client = try client("viewer.test", helper: makePeer())
+    var accessed: String?
+    let client = try client("viewer.test", helper: makePeer(), onAccess: { accessed = $0 })
     let computer = try computer("Build", resources: false, terminal: true)
     let echoed = expectation(description: "Interactive terminal output")
     let task = Task {
       try await client.terminal(computer, network: { _ in }) { terminal in
+        XCTAssertEqual(accessed, computer.id)
         terminal.display = { [weak terminal] event in
           switch event {
           case .control(true): terminal?.input(Data("echo test".utf8))
@@ -291,18 +311,21 @@ final class ComputerDashboardTests: XCTestCase {
   }
 
   func testClipboardUsesLiveDesktopGrantAndStopsWhenControlIsReleased() async throws {
-    let client = try client("viewer.test", helper: makePeer())
+    var accessed: String?
+    let client = try client("viewer.test", helper: makePeer(), onAccess: { accessed = $0 })
     let computer = try computer("Display", desktop: true)
     let received = expectation(description: "Remote acknowledged the local clipboard")
     var transfer: Task<Void, Never>?
     let task = Task {
       try await client.view(
-        computer, control: false, quality: .quadHD,
+        computer, quality: .quadHD,
         connected: { input in
+          XCTAssertEqual(accessed, computer.id)
           transfer = Task { @MainActor in
             do {
               let clipboard = try XCTUnwrap(input.clipboard)
               while !input.hasVideo { try await Task.sleep(for: .milliseconds(10)) }
+              XCTAssertFalse(input.controlling, "Opening Desktop must wait for Take control")
               XCTAssertFalse(clipboard.ready)
               input.control(true)
               while clipboard.remote == nil { try await Task.sleep(for: .milliseconds(10)) }

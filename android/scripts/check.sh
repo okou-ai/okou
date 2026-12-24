@@ -4,7 +4,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 
-build_checks=(
+module_test_checks=(
   spotlessCheck :checks:test :core:api:test :core:api-artifacts:test :core:api-banking:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
   :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
@@ -16,9 +16,9 @@ build_checks=(
   :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest
   :feature:workflows:testDebugUnitTest
 )
-if [[ ${1:-} == --ci-build ]]; then
+if [[ ${1:-} == --ci-module-tests ]]; then
   shift
-  exec bash scripts/gradle.sh "${build_checks[@]}" "$@"
+  exec bash scripts/gradle.sh "${module_test_checks[@]}" "$@"
 fi
 
 module_lint=(
@@ -126,5 +126,5 @@ if [[ ${1:-} == --ci-lint ]]; then
   shift
   exec bash scripts/gradle.sh :app:lintDebug "${module_lint[@]}" "$@"
 fi
-exec bash scripts/gradle.sh "${build_checks[@]}" :app:testDebugUnitTest "${module_lint[@]}" \
+exec bash scripts/gradle.sh "${module_test_checks[@]}" :app:testDebugUnitTest "${module_lint[@]}" \
   :app:lintDebug :app:assembleDebug "$@"

@@ -429,6 +429,47 @@ test("one Holiday Studio defaults to New Year and switches sites, cards and sear
   );
 });
 
+test("shared fireworks keep separate requests per season until Holiday Studio reopens", async () => {
+  await start(true, false, true);
+  async function openStudio() {
+    click(await findAction("button", "Holiday Studio"));
+    return screen.findByRole("region", { name: "Holiday Studio" });
+  }
+  async function fireworksRequest(
+    studio: HTMLElement,
+    expected: string,
+    edit?: string,
+  ) {
+    click(await findAction("button", "Wish fireworks", studio));
+    const dialog = await screen.findByRole("dialog");
+    const request = within(dialog).getByLabelText("Your request");
+    expect(request).toHaveValue(expected);
+    if (edit) {
+      await fill(request, edit);
+    }
+    click(await findAction("button", "Close", dialog));
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+  }
+  const studio = await openStudio();
+  await fireworksRequest(studio, "", "Count down to midnight.");
+  click(await findAction("radio", "Christmas", studio));
+  await findAction("button", "Starlit tree", studio);
+  await fireworksRequest(studio, "", "Light up the tree.");
+  click(await findAction("radio", "New Year", studio));
+  await findAction("button", "Golden Fortune 2027", studio);
+  await fireworksRequest(studio, "Count down to midnight.");
+  click(await findAction("radio", "Christmas", studio));
+  await fill(within(studio).getByLabelText("Search templates"), "fireworks");
+  await fireworksRequest(studio, "Light up the tree.");
+  click(await findAction("button", "All capabilities", studio));
+  const reopened = await openStudio();
+  await findAction("button", "Golden Fortune 2027", reopened);
+  expect(within(reopened).getByLabelText("Search templates")).toHaveValue("");
+  await fireworksRequest(reopened, "");
+});
+
 test("the New Year gallery lists each design once and opens its matching editor", async () => {
   await start(false, false, true);
   click(await findAction("button", "New Year Studio"));
