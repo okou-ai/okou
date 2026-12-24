@@ -34,8 +34,6 @@ on:
         required: false
       CLERK_WEBHOOK_SIGNING_SECRET:
         required: false
-      CODECOV_TOKEN:
-        required: false
       CRON_SECRET:
         required: false
       FAL_KEY:
@@ -918,26 +916,7 @@ jobs:
       - uses: ./.github/actions/toolchain-init
       - name: Test CLI
         working-directory: turbo
-        run: pnpm vitest run --project=@okouai/cli --coverage.enabled --coverage.reporter=json
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: cli
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: cli
-          files: turbo/junit.xml
-          report_type: test_results
+        run: pnpm vitest run --project=@okouai/cli
 
   test-app:
     needs: [detect-turbo-ts-checks]
@@ -954,29 +933,7 @@ jobs:
       - uses: ./.github/actions/toolchain-init
       - name: Test App
         working-directory: turbo
-        # v8 coverage adds about 20% to every shard. Pull request iterations
-        # only need pass/fail; the merge queue still reports coverage for every
-        # change that lands.
-        run: pnpm vitest run --project=@okouai/app --shard=${{ matrix.shard }}/8 ${{ github.event_name == 'merge_group' && '--coverage.enabled --coverage.reporter=json' || '' }}
-      - name: Upload coverage to Codecov
-        if: github.event_name == 'merge_group' && (success() || failure())
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: app
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: app
-          files: turbo/junit.xml
-          report_type: test_results
+        run: pnpm vitest run --project=@okouai/app --shard=${{ matrix.shard }}/8
 
   test-api:
     needs: [detect-turbo-ts-checks]
@@ -1022,26 +979,7 @@ jobs:
           # test deadlines while preserving visibility across connections.
           PGOPTIONS: "-c synchronous_commit=off"
           FAL_KEY: ${{ secrets.FAL_KEY }}
-        run: pnpm vitest run --project=api --shard=${{ matrix.shard }}/8 --coverage.enabled --coverage.reporter=json
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: api
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: api
-          files: turbo/junit.xml
-          report_type: test_results
+        run: pnpm vitest run --project=api --shard=${{ matrix.shard }}/8
 
   test-subscription-usage-cli-parity:
     needs: [detect-release, prepare]
@@ -1127,26 +1065,7 @@ jobs:
         working-directory: turbo
         env:
           TMPDIR: /dev/shm
-        run: pnpm vitest run --project=@okouai/discord-gateway-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: discord-gateway
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: discord-gateway
-          files: turbo/junit.xml
-          report_type: test_results
+        run: pnpm vitest run --project=@okouai/discord-gateway-worker --no-file-parallelism
 
   test-link-approval:
     needs: [detect-turbo-ts-checks]
@@ -1164,26 +1083,7 @@ jobs:
       # Miniflare runs a real workerd process and SQLite Durable Object per file.
       - name: Test Link approval Worker
         working-directory: turbo
-        run: pnpm vitest run --project=@okouai/link-approval-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: link-approval
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: link-approval
-          files: turbo/junit.xml
-          report_type: test_results
+        run: pnpm vitest run --project=@okouai/link-approval-worker --no-file-parallelism
 
   test-dev-stack:
     needs: [detect-turbo-ts-checks]
@@ -1215,26 +1115,7 @@ jobs:
       # Miniflare runs a real workerd process and SQLite Durable Object per file.
       - name: Test WeChat Gateway worker
         working-directory: turbo
-        run: pnpm vitest run --project=@okouai/wechat-gateway-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: wechat-gateway
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: wechat-gateway
-          files: turbo/junit.xml
-          report_type: test_results
+        run: pnpm vitest run --project=@okouai/wechat-gateway-worker --no-file-parallelism
 
   test-browser-extension-package:
     needs: [detect-turbo-ts-checks]
@@ -1291,7 +1172,7 @@ jobs:
       - uses: ./.github/actions/toolchain-init
       - name: Test Other Packages
         working-directory: turbo
-        run: pnpm vitest run --project=@okouai/core --project=@okouai/ui --project=@okouai/api-contracts --project=@okouai/db --project=@okouai/browser-extension-client --coverage.enabled --coverage.reporter=json
+        run: pnpm vitest run --project=@okouai/core --project=@okouai/ui --project=@okouai/api-contracts --project=@okouai/db --project=@okouai/browser-extension-client
       # Every Pi runtime suite runs here; the RPC settlement and cancellation
       # suites keep their own single-worker step below.
       - name: Test Pi agent runtime
@@ -1326,25 +1207,6 @@ jobs:
       - name: Test API waitUntil policy
         working-directory: turbo
         run: pnpm -F @okouai/eslint-rules exec vitest run src/api/__tests__/no-wait-until.test.ts src/api/__tests__/wait-until-policy.test.ts --maxWorkers=1
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: core-ui
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: core-ui
-          files: turbo/junit.xml
-          report_type: test_results
 
   # PRs, merge groups and staging use the same API Worker for all consumers.
   deploy-api:
@@ -2316,17 +2178,6 @@ jobs:
             cat /tmp/e2e-trace.log
           fi
 
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: e2e-serial
-          files: e2e/results/*.xml
-          report_type: test_results
-
       - name: Upload JUnit XML artifact
         if: ${{ !cancelled() }}
         continue-on-error: true
@@ -2752,16 +2603,6 @@ jobs:
           if [[ -f /tmp/e2e-trace.log ]]; then
             cat /tmp/e2e-trace.log
           fi
-      - name: Upload runner E2E test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: e2e-runner
-          files: e2e/results/runner-${{ matrix.index }}/*.xml
-          report_type: test_results
       - name: Upload runner E2E JUnit and retry logs
         if: ${{ !cancelled() }}
         # JUnit artifacts are diagnostic; the BATS step determines test success.

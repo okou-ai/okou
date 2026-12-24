@@ -251,20 +251,19 @@ execution requires explicitly selecting the ignored native case. Keep native
 execution separate from ordinary mock-boundary coverage, and report unavailable
 native prerequisites as unverified rather than a passing result.
 
-## Coverage in CI
+## Workspace Tests in CI
 
-The Crates coverage job installs pinned `cargo-llvm-cov` and `cargo-nextest`
-versions and runs the full target/feature selection through nextest. It limits
-execution to eight concurrent tests on the eight-core runner, while retaining
-R2 sccache, line-tables-only debug information, and the locked Python addon
-setup.
+The Crates `coverage` job installs pinned `cargo-nextest` and runs the full
+target/feature selection through nextest without LLVM coverage instrumentation
+or Codecov uploads. It limits execution to eight concurrent tests on the
+eight-core runner, while retaining R2 sccache, line-tables-only debug
+information, and the locked Python addon setup.
 
 After preparing the addon environment from the repository root, run the same
-coverage command from `crates/`:
+test command from `crates/`:
 
 ```bash
-cargo llvm-cov nextest --all-targets --all-features --test-threads 8 \
-  --lcov --output-path lcov.info --timings
+cargo nextest run --workspace --all-targets --all-features --test-threads 8
 ```
 
 Nextest schedules tests across executables and runs each case in a separate
@@ -275,29 +274,6 @@ test slots for large-payload Guest Agent delivery scenarios. Their
 multi-MiB JSON processing must fit the existing real delivery and termination
 deadlines without competing with other tests. Each scenario retains its own
 process and HTTP concurrency; other tests keep the configured parallelism.
-On Linux CI, `LLVM_PROFILE_FILE_NAME=crates-%b-%8m.profraw` separates executable
-build IDs and gives each profile signature up to eight raw files. LLVM manages
-locking and merging across test processes and their children. Default fresh
-coverage cleanup still removes profiles from earlier invocations.
-The job requires a nonempty LCOV report with at least one source file, then
-logs the unique normalized source-file count and source-set SHA-256 before
-uploading to Codecov. It does not compare the digest against an expected value;
-failed coverage still fails the Crates gate.
-
-The coverage job retains its fresh Cargo build timing report for seven days in
-the run's `rust-coverage-build-timings-<attempt>` artifact. Open `cargo-timing.html`
-to inspect build-unit durations, dependencies and concurrent work. Each unit
-includes its compilation and linking work; these timings do not isolate linker
-CPU time, and overlapping unit durations do not add up to total build wall time.
-Timing uploads are best-effort diagnostics and do not replace the coverage result.
-
-The job also logs the count and summed file bytes of its fresh raw profiles.
-The `rust-coverage-profile-evidence-<attempt>` artifact retains those statistics
-and the fresh LCOV report for seven days. Match its attempt and source checkout
-when comparing coverage or collection cost; asynchronous hit counts can vary.
-Raw-profile file bytes measure retained data footprint, not physical writes,
-process memory or runner cost. Evidence uploads are bounded diagnostics and
-cannot replace a failed coverage run.
 
 ## Test Organization
 
