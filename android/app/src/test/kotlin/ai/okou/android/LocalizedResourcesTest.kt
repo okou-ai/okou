@@ -126,14 +126,12 @@ class LocalizedResourcesTest {
         val resources = resourcesFor("ja-JP")
         assertEquals("1秒", formatWorkDuration(resources, WorkDuration(0, 0, 1)))
         assertEquals("46秒", formatWorkDuration(resources, WorkDuration(0, 0, 46)))
-        assertEquals("1分", formatWorkDuration(resources, WorkDuration(0, 1, 0)))
+        val minute = formatWorkDuration(resources, WorkDuration(0, 1, 0))
+        assertEquals("1分", minute)
         assertEquals("2時間", formatWorkDuration(resources, WorkDuration(2, 0, 0)))
         assertEquals(
             "1分作業中",
-            resources.getString(
-                R.string.conversation_work_elapsed,
-                formatWorkDuration(resources, WorkDuration(0, 1, 0)),
-            ),
+            resources.getString(R.string.conversation_work_elapsed, minute),
         )
     }
 
@@ -167,9 +165,6 @@ class LocalizedResourcesTest {
 
     @Test
     fun connectorAccountNamingPromptAndPresetsResolveAcrossAllSupportedLocales() {
-        val englishTitle =
-            resourcesFor("en-US").getString(ConnectorsR.string.connector_name_prompt_title, "Gmail")
-        val englishSkip = resourcesFor("en-US").getString(ConnectorsR.string.connector_name_skip)
         val cases =
             listOf(
                 Triple("en-US", "Name your Gmail account", "Skip"),
@@ -203,10 +198,6 @@ class LocalizedResourcesTest {
             assertEquals(tag, expectedTitle, title)
             assertEquals(tag, expectedSkip, skip)
             assertTrue(tag, description.isNotBlank())
-            if (tag != "en-US") {
-                assertTrue(tag, title != englishTitle)
-                assertTrue(tag, skip != englishSkip)
-            }
             val presets = presetIds.map(resources::getString)
             assertTrue(tag, presets.all(String::isNotBlank))
             assertEquals(tag, 6, presets.toSet().size)
@@ -215,8 +206,6 @@ class LocalizedResourcesTest {
 
     @Test
     fun previewFindStringsAndPluralsResolveAcrossAllSupportedLocales() {
-        val englishFind = resourcesFor("en-US").getString(MediaR.string.artifact_find)
-        val englishHint = resourcesFor("en-US").getString(ArtifactsR.string.artifact_find_hint)
         val cases =
             listOf(
                 Triple("en-US", "Find", "Find in preview"),
@@ -238,33 +227,25 @@ class LocalizedResourcesTest {
             val hint = resources.getString(ArtifactsR.string.artifact_find_hint)
             assertEquals(tag, expectedFind, find)
             assertEquals(tag, expectedHint, hint)
-            if (tag != "en-US") {
-                assertTrue(tag, find != englishFind)
-                assertTrue(tag, hint != englishHint)
+            for (id in
+                listOf(
+                    ArtifactsR.string.artifact_find_no_matching_files,
+                    ArtifactsR.string.artifact_find_no_matching_rows,
+                )) {
+                assertTrue(tag, resources.getString(id).isNotBlank())
             }
-            listOf(
-                    resources.getString(ArtifactsR.string.artifact_find_no_matching_files),
-                    resources.getString(ArtifactsR.string.artifact_find_no_matching_rows),
-                    resources.getQuantityString(
-                        ArtifactsR.plurals.artifact_find_filtered_files,
-                        3,
-                        1,
-                        3,
-                    ),
-                    resources.getQuantityString(
-                        ArtifactsR.plurals.artifact_find_filtered_rows,
-                        3,
-                        1,
-                        3,
-                    ),
-                )
-                .forEach { assertTrue(tag, it.isNotBlank()) }
+            for (id in
+                listOf(
+                    ArtifactsR.plurals.artifact_find_filtered_files,
+                    ArtifactsR.plurals.artifact_find_filtered_rows,
+                )) {
+                assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
+            }
         }
     }
 
     @Test
     fun conversationOpenBrowserResolvesAcrossAllSupportedLocales() {
-        val english = resourcesFor("en-US").getString(R.string.conversation_open_browser)
         val cases =
             listOf(
                 "en-US" to "Open browser",
@@ -283,9 +264,6 @@ class LocalizedResourcesTest {
         for ((tag, expected) in cases) {
             val actual = resourcesFor(tag).getString(R.string.conversation_open_browser)
             assertEquals(tag, expected, actual)
-            if (tag != "en-US") {
-                assertTrue(tag, actual != english)
-            }
         }
     }
 }

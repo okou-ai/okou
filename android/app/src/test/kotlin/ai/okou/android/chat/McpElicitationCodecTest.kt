@@ -7,13 +7,7 @@ import ai.okou.android.testHistoryEvent
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test

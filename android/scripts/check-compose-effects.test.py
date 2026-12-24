@@ -546,11 +546,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "fun BadD() { GlobalScope.launch {} }\n",
         )
         findings = MODULE.violations(self.root)
-        self.assertTrue(any("BadScopes.kt:2:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:4:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:5:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:6:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:7:" in item for item in findings))
+        for line in (2, 4, 5, 6, 7):
+            self.assertTrue(any(f"BadScopes.kt:{line}:" in item for item in findings), (line, findings))
         self.assertTrue(all("structured owner scope" in item for item in findings))
 
     def test_rejects_raw_collect_as_state_prefs_sleep_storage_switch_and_exported_receiver(

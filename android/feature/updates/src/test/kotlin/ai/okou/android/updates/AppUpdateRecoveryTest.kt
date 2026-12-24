@@ -13,16 +13,23 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppUpdateRecoveryTest {
+    private fun pendingVerification(
+        setup: ControlledUpdates.() -> Unit,
+    ): Pair<ControlledUpdates, CompletableDeferred<Unit>> {
+        val gate = CompletableDeferred<Unit>()
+        val service = ControlledUpdates().apply(setup)
+        service.heldRecovery = gate
+        return service to gate
+    }
+
     @Test
     fun strongerRejectionSurvivesRestartBeforeApkVerificationFinishes() = runTest {
         val selected = updateRelease()
         val latest = updateRelease("0.14.0")
         val saved = UpdateRecord("0.12.0", UpdateInfo(null, selected), target = selected)
         val store = MemoryUpdateStore(saved)
-        val verification = CompletableDeferred<Unit>()
-        val service =
-            ControlledUpdates().apply {
-                heldRecovery = verification
+        val (service, verification) =
+            pendingVerification {
                 downloaded = File("verified.apk")
                 response = UpdateInfo(null, latest)
             }
@@ -67,10 +74,8 @@ class AppUpdateRecoveryTest {
             MemoryUpdateStore(
                 UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected),
             )
-        val verification = CompletableDeferred<Unit>()
-        val service =
-            ControlledUpdates().apply {
-                heldRecovery = verification
+        val (service, verification) =
+            pendingVerification {
                 recoverFailure = UpdateProblem.Integrity
             }
         createOwner(service, store).use { owner ->
@@ -98,10 +103,8 @@ class AppUpdateRecoveryTest {
         for (saved in listOf(optional, optional.copy(blocked = true, minimum = selected.version))) {
             val load = CompletableDeferred<Unit>()
             val store = MemoryUpdateStore(saved).apply { heldLoad = load }
-            val verification = CompletableDeferred<Unit>()
-            val service =
-                ControlledUpdates().apply {
-                    heldRecovery = verification
+            val (service, verification) =
+                pendingVerification {
                     downloaded = File("verified.apk")
                 }
             createOwner(service, store).use { owner ->
@@ -136,10 +139,8 @@ class AppUpdateRecoveryTest {
             )
         val save = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore(saved).apply { heldSave = save }
-        val verification = CompletableDeferred<Unit>()
-        val service =
-            ControlledUpdates().apply {
-                heldRecovery = verification
+        val (service, verification) =
+            pendingVerification {
                 checkRejection = ApiFailure.Http(403, null, null, null)
             }
         createOwner(service, store).use { owner ->

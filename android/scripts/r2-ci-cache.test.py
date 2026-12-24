@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).with_name("r2-ci-cache.py").resolve()
 SPEC = importlib.util.spec_from_file_location("r2_ci_cache", SCRIPT)
@@ -261,26 +262,21 @@ class R2CiCacheTest(unittest.TestCase):
     def test_sigv4_sign_deterministic_headers(self) -> None:
         fixed = datetime(2026, 12, 22, 6, 30, 0, tzinfo=timezone.utc)
         empty_sha = hashlib.sha256(b"").hexdigest()
-        h1 = MOD.sigv4_sign(
-            "PUT",
-            f"{ACCOUNT}.r2.cloudflarestorage.com",
-            f"/{BUCKET}/android-gradle-dependencies/gradle-cache-v1/{'a' * 32}",
-            empty_sha,
-            ACCESS_KEY,
-            SECRET_KEY,
-            extra_headers={"If-None-Match": "*"},
-            now=fixed,
-        )
-        h2 = MOD.sigv4_sign(
-            "PUT",
-            f"{ACCOUNT}.r2.cloudflarestorage.com",
-            f"/{BUCKET}/android-gradle-dependencies/gradle-cache-v1/{'a' * 32}",
-            empty_sha,
-            ACCESS_KEY,
-            SECRET_KEY,
-            extra_headers={"if-none-match": "*"},
-            now=fixed,
-        )
+
+        def sign(header):
+            return MOD.sigv4_sign(
+                "PUT",
+                f"{ACCOUNT}.r2.cloudflarestorage.com",
+                f"/{BUCKET}/android-gradle-dependencies/gradle-cache-v1/{'a' * 32}",
+                empty_sha,
+                ACCESS_KEY,
+                SECRET_KEY,
+                extra_headers={header: "*"},
+                now=fixed,
+            )
+
+        h1 = sign("If-None-Match")
+        h2 = sign("if-none-match")
         self.assertEqual(h1, h2)
         self.assertIn("SignedHeaders=host;if-none-match;x-amz-content-sha256;x-amz-date", h1["Authorization"])
         self.assertTrue(h1["Authorization"].startswith(f"AWS4-HMAC-SHA256 Credential={ACCESS_KEY}/20261222/auto/s3/aws4_request"))
@@ -307,13 +303,13 @@ class R2CiCacheTest(unittest.TestCase):
         )
 
     @contextmanager
-    def proxy(self, client, token, *, gradle_user_home=None, maven_upstreams=None):
+    def proxy(self, token, *, gradle_user_home=None, maven_upstreams=None):
         kwargs = {}
         if gradle_user_home is not None:
             kwargs["gradle_user_home"] = gradle_user_home
         if maven_upstreams is not None:
             kwargs["maven_upstreams"] = maven_upstreams
-        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), client, token, **kwargs)
+        proxy = MOD.GradleCacheProxyServer(("127.0.0.1", 0), self.client, token, **kwargs)
         thread = threading.Thread(target=proxy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
         try:
@@ -350,7 +346,7 @@ class R2CiCacheTest(unittest.TestCase):
         token = "0" * 32
         key1 = "a" * 32
         key2 = "b" * 32
-        with self.proxy(self.client, token) as (proxy, port, t):
+        with self.proxy(token) as (proxy, port, t):
             with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                 # Wrong token rejected
                 self.assert_request(conn, 404, "GET", f"/wrong/{key1}")
@@ -375,14 +371,10 @@ class R2CiCacheTest(unittest.TestCase):
 
                 # Raw socket PUT with Expect: 100-continue AND Transfer-Encoding: chunked
                 with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                    req_head = (
-                        f"PUT /{token}/{key2} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Expect: 100-continue\r\n"
-                        f"Transfer-Encoding: chunked\r\n"
-                        f"Connection: close\r\n\r\n"
-                    ).encode("ascii")
-                    sock.sendall(req_head)
+                    self.send_put(
+                        sock, port, f"/{token}/{key2}", "Expect: 100-continue",
+                        "Transfer-Encoding: chunked", "Connection: close",
+                    )
                     interim = sock.recv(1024)
                     self.assertIn(b"100 Continue", interim)
                     sock.sendall(b"5\r\nhello\r\n6\r\n-world\r\n0\r\n\r\n")
@@ -420,7 +412,7 @@ class R2CiCacheTest(unittest.TestCase):
         key = "e" * 32
         payload = b"complete-gradle-artifact-bytes-" * 50
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"] = payload
-        with self.proxy(self.client, token) as (proxy, port, _):
+        with self.proxy(token) as (proxy, port, _):
             with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                 # Single mid-transfer truncation triggers retry and returns complete bytes
                 self.mock_r2.truncate_next_get = 1
@@ -437,23 +429,26 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(status, 404)
                 self.assertEqual(self.client._pool.qsize(), 0)
 
+    @staticmethod
+    def send_put(sock, port, path, *headers, body=b""):
+        lines = [f"PUT {path} HTTP/1.1", f"Host: 127.0.0.1:{port}", *headers, "", ""]
+        sock.sendall("\r\n".join(lines).encode("ascii") + body)
+
+    def assert_healthy(self, sock, port, token):
+        sock.sendall(f"GET /{token}/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode("ascii"))
+        response = read_response(sock)
+        self.assertIn(b"200 OK", response)
+        self.assertTrue(response.endswith(b"ok"))
+
     def test_oversized_expect_100_and_chunked_puts_degrade_without_rst(self) -> None:
         token = "2" * 32
         key = "f" * 32
         orig_limit = MOD.MAX_GRADLE_ENTRY_BYTES
         orig_drain = MOD.MAX_DRAIN_BYTES
-        with self.proxy(self.client, token) as (proxy, port, _):
+        with self.proxy(token) as (proxy, port, _):
             # Oversized Expect: 100-continue with Content-Length returns 204 without 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                oversized_len = orig_limit + 1024
-                sock.sendall(
-                    (
-                        f"PUT /{token}/{key} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Expect: 100-continue\r\n"
-                        f"Content-Length: {oversized_len}\r\n\r\n"
-                    ).encode("ascii")
-                )
+                self.send_put(sock, port, f"/{token}/{key}", "Expect: 100-continue", f"Content-Length: {orig_limit + 1024}")
                 resp = read_response(sock)
                 self.assertNotIn(b"100 Continue", resp)
                 self.assertIn(b"204 No Content", resp)
@@ -461,14 +456,7 @@ class R2CiCacheTest(unittest.TestCase):
 
             # Invalid route with Expect: 100-continue returns 404 without 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                sock.sendall(
-                    (
-                        f"PUT /wrong/{key} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Expect: 100-continue\r\n"
-                        f"Content-Length: 10\r\n\r\n"
-                    ).encode("ascii")
-                )
+                self.send_put(sock, port, f"/wrong/{key}", "Expect: 100-continue", "Content-Length: 10")
                 resp = sock.recv(4096)
                 self.assertNotIn(b"100 Continue", resp)
                 self.assertIn(b"404", resp)
@@ -485,27 +473,14 @@ class R2CiCacheTest(unittest.TestCase):
 
             # Content-Length exceeding MAX_DRAIN_BYTES closes cleanly and increments errors
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                sock.sendall(
-                    (
-                        f"PUT /{token}/{key} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Content-Length: 128\r\n\r\n"
-                    ).encode("ascii")
-                )
+                self.send_put(sock, port, f"/{token}/{key}", "Content-Length: 128")
                 resp = read_response(sock)
                 self.assertIn(b"204 No Content", resp)
                 self.assertIn(b"Connection: close", resp)
 
             # Oversized chunked PUT drains cleanly and preserves keep-alive for next request
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                sock.sendall(
-                    (
-                        f"PUT /{token}/{key} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Expect: 100-continue\r\n"
-                        f"Transfer-Encoding: chunked\r\n\r\n"
-                    ).encode("ascii")
-                )
+                self.send_put(sock, port, f"/{token}/{key}", "Expect: 100-continue", "Transfer-Encoding: chunked")
                 interim = sock.recv(1024)
                 self.assertIn(b"100 Continue", interim)
                 sock.sendall(b"a\r\n0123456789\r\na\r\nabcdefghij\r\n0\r\n\r\n")
@@ -513,14 +488,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertIn(b"204 No Content", resp1)
                 self.assertNotIn(b"Content-Length", resp1)
                 # Keep-alive connection remains usable
-                sock.sendall(
-                    f"GET /{token}/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode(
-                        "ascii"
-                    )
-                )
-                resp2 = read_response(sock)
-                self.assertIn(b"200 OK", resp2)
-                self.assertTrue(resp2.endswith(b"ok"))
+                self.assert_healthy(sock, port, token)
 
             stats = proxy.snapshot_stats()
             self.assertEqual(stats["skipped_oversized"], 3)
@@ -531,7 +499,7 @@ class R2CiCacheTest(unittest.TestCase):
         token = "3" * 32
         key = "1" * 32
         self.mock_r2.objects[f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key}"] = b"pooled-value"
-        with self.proxy(self.client, token) as (proxy, port, _):
+        with self.proxy(token) as (proxy, port, _):
             for _ in range(5):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{key}", headers={"Connection": "close"}, expected=b"pooled-value")
@@ -553,27 +521,42 @@ class R2CiCacheTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data, b"fresh-after-stale")
 
+    @staticmethod
+    def proxy_command(command, control):
+        return [sys.executable, "-I", "-W", "error", str(SCRIPT), command, "--control-file", str(control)]
+
+    @staticmethod
+    def proxy_env(**overrides):
+        return {
+            "PATH": os.environ.get("PATH", ""),
+            "R2_BUCKET_NAME": BUCKET,
+            "R2_ACCOUNT_ID": ACCOUNT,
+            "AWS_ACCESS_KEY_ID": ACCESS_KEY,
+            "AWS_SECRET_ACCESS_KEY": SECRET_KEY,
+            **overrides,
+        }
+
+    def start_proxy(self, control, gh_env, gh_out, **overrides):
+        return subprocess.run(
+            self.proxy_command("start-gradle-proxy", control),
+            env=self.proxy_env(GITHUB_ENV=str(gh_env), GITHUB_OUTPUT=str(gh_out), **overrides),
+            text=True, capture_output=True,
+        )
+
+    def stop_proxy(self, control):
+        return subprocess.run(
+            self.proxy_command("stop-gradle-proxy", control),
+            env={"PATH": os.environ.get("PATH", "")},
+            text=True, capture_output=True,
+        )
+
     def test_start_and_stop_gradle_proxy_cli_lifecycle(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             control = root / "r2-gradle-cache.json"
             gh_env = root / "github_env"
             gh_out = root / "github_output"
-            env = {
-                "PATH": os.environ.get("PATH", ""),
-                "R2_BUCKET_NAME": BUCKET,
-                "R2_ACCOUNT_ID": ACCOUNT,
-                "AWS_ACCESS_KEY_ID": ACCESS_KEY,
-                "AWS_SECRET_ACCESS_KEY": SECRET_KEY,
-                "GITHUB_ENV": str(gh_env),
-                "GITHUB_OUTPUT": str(gh_out),
-            }
-            start_res = subprocess.run(
-                [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
-                env=env,
-                text=True,
-                capture_output=True,
-            )
+            start_res = self.start_proxy(control, gh_env, gh_out)
             try:
                 self.assertEqual(start_res.returncode, 0, start_res.stderr)
                 self.assertEqual(start_res.stderr, "")
@@ -598,12 +581,7 @@ class R2CiCacheTest(unittest.TestCase):
                     self.assertNotIn(secret, start_res.stdout)
                     self.assertNotIn(secret, gh_env.read_text(encoding="utf-8"))
             finally:
-                stop_res = subprocess.run(
-                    [sys.executable, "-I", "-W", "error", str(SCRIPT), "stop-gradle-proxy", "--control-file", str(control)],
-                    env={"PATH": os.environ.get("PATH", "")},
-                    text=True,
-                    capture_output=True,
-                )
+                stop_res = self.stop_proxy(control)
             self.assertEqual(stop_res.returncode, 0, stop_res.stderr)
             self.assertEqual(stop_res.stderr, "")
             self.assertIn(
@@ -619,19 +597,14 @@ class R2CiCacheTest(unittest.TestCase):
             self.assertFalse(control.exists())
 
             # Main instrumentation shard 0 publishes dependencies-v2 and must keep canonical mavenCentral().
-            writer_env = env | {
-                "GITHUB_EVENT_NAME": "push",
-                "GITHUB_REF": "refs/heads/main",
-                "GITHUB_JOB": "instrumentation",
-                "SHARD_INDEX": "0",
-            }
             gh_env.write_text("", encoding="utf-8")
             gh_out.write_text("", encoding="utf-8")
-            writer_start = subprocess.run(
-                [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
-                env=writer_env,
-                text=True,
-                capture_output=True,
+            writer_start = self.start_proxy(
+                control, gh_env, gh_out,
+                GITHUB_EVENT_NAME="push",
+                GITHUB_REF="refs/heads/main",
+                GITHUB_JOB="instrumentation",
+                SHARD_INDEX="0",
             )
             try:
                 self.assertEqual(writer_start.returncode, 0, writer_start.stderr)
@@ -642,13 +615,7 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(writer_lines["OKOU_GRADLE_REMOTE_CACHE_PUSH"], "true")
                 self.assertNotIn("OKOU_MAVEN_CENTRAL_MIRROR_URL", writer_lines)
             finally:
-                subprocess.run(
-                    [sys.executable, "-I", "-W", "error", str(SCRIPT), "stop-gradle-proxy", "--control-file", str(control)],
-                    env={"PATH": os.environ.get("PATH", "")},
-                    text=True,
-                    capture_output=True,
-                    check=True,
-                )
+                self.stop_proxy(control).check_returncode()
 
     def test_start_gradle_proxy_gates_remote_cache_push_by_shard_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -708,21 +675,7 @@ class R2CiCacheTest(unittest.TestCase):
             gh_env = root / "github_env"
             bad_out_dir = root / "github_output_dir"
             bad_out_dir.mkdir()
-            env = {
-                "PATH": os.environ.get("PATH", ""),
-                "R2_BUCKET_NAME": BUCKET,
-                "R2_ACCOUNT_ID": ACCOUNT,
-                "AWS_ACCESS_KEY_ID": ACCESS_KEY,
-                "AWS_SECRET_ACCESS_KEY": SECRET_KEY,
-                "GITHUB_ENV": str(gh_env),
-                "GITHUB_OUTPUT": str(bad_out_dir),
-            }
-            res = subprocess.run(
-                [sys.executable, "-I", "-W", "error", str(SCRIPT), "start-gradle-proxy", "--control-file", str(control)],
-                env=env,
-                text=True,
-                capture_output=True,
-            )
+            res = self.start_proxy(control, gh_env, bad_out_dir)
             self.assertNotEqual(res.returncode, 0)
             self.assertFalse(control.exists())
             env_lines = dict(
@@ -734,12 +687,12 @@ class R2CiCacheTest(unittest.TestCase):
                 with socket.create_connection(("127.0.0.1", port), timeout=1):
                     pass
 
-    def test_circuit_breaker_trips_on_auth_error_and_consecutive_failures(self) -> None:
+    def test_circuit_breaker_trips_on_auth_error(self) -> None:
         token = "4" * 32
         key = "3" * 32
 
-        # Case 1: Immediate trip on 403 stops further R2 calls on GET, PUT, and Expect: 100-continue PUT
-        with self.proxy(self.client, token) as (proxy, port, _):
+        # Immediate trip on 403 stops further R2 calls on GET, PUT, and Expect: 100-continue PUT
+        with self.proxy(token) as (proxy, port, _):
             self.mock_r2.force_status = 403
             with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                 self.assert_request(conn, 404, "GET", f"/{token}/{key}")
@@ -757,35 +710,14 @@ class R2CiCacheTest(unittest.TestCase):
 
             # Chunked PUT while circuit is open drains cleanly and preserves keep-alive
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                sock.sendall(
-                    (
-                        f"PUT /{token}/{key} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Transfer-Encoding: chunked\r\n\r\n"
-                        f"5\r\nhello\r\n0\r\n\r\n"
-                    ).encode("ascii")
-                )
+                self.send_put(sock, port, f"/{token}/{key}", "Transfer-Encoding: chunked", body=b"5\r\nhello\r\n0\r\n\r\n")
                 resp1 = read_response(sock, headers_only=True)
                 self.assertIn(b"204 No Content", resp1)
-                sock.sendall(
-                    f"GET /{token}/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode(
-                        "ascii"
-                    )
-                )
-                resp2 = read_response(sock)
-                self.assertIn(b"200 OK", resp2)
-                self.assertTrue(resp2.endswith(b"ok"))
+                self.assert_healthy(sock, port, token)
 
             # Expect: 100-continue PUT short-circuits before 100 Continue
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
-                sock.sendall(
-                    (
-                        f"PUT /{token}/{key} HTTP/1.1\r\n"
-                        f"Host: 127.0.0.1:{port}\r\n"
-                        f"Expect: 100-continue\r\n"
-                        f"Content-Length: 1024\r\n\r\n"
-                    ).encode("ascii")
-                )
+                self.send_put(sock, port, f"/{token}/{key}", "Expect: 100-continue", "Content-Length: 1024")
                 resp = read_response(sock)
                 self.assertNotIn(b"100 Continue", resp)
                 self.assertIn(b"204 No Content", resp)
@@ -796,30 +728,31 @@ class R2CiCacheTest(unittest.TestCase):
             self.assertEqual(stats["errors"], 1)
             self.assertEqual(stats["short_circuited"], 5)
 
-        # Case 2: Consecutive 503 errors reset on healthy 404, then trip at threshold
-        client2 = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
-        with self.proxy(client2, token) as (proxy2, port2, _):
-            with closing(http.client.HTTPConnection("127.0.0.1", port2, timeout=5)) as conn:
+    def test_circuit_breaker_only_counts_consecutive_failures(self) -> None:
+        token = "4" * 32
+        key = "3" * 32
+        with self.proxy(token) as (proxy, port, _):
+            with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                 # 4 failures followed by a healthy 404 must reset consecutive error counter
                 self.mock_r2.force_status = 503
                 for _ in range(MOD.CIRCUIT_BREAKER_THRESHOLD - 1):
                     self.assert_request(conn, 404, "GET", f"/{token}/{key}")
-                self.assertEqual(proxy2.snapshot_stats()["circuit_open"], 0)
+                self.assertEqual(proxy.snapshot_stats()["circuit_open"], 0)
 
                 self.mock_r2.force_status = None
                 self.assert_request(conn, 404, "GET", f"/{token}/{key}")
-                self.assertEqual(proxy2.snapshot_stats()["misses"], 1)
+                self.assertEqual(proxy.snapshot_stats()["misses"], 1)
 
                 # Now CIRCUIT_BREAKER_THRESHOLD consecutive failures trip the breaker
                 self.mock_r2.force_status = 503
                 for _ in range(MOD.CIRCUIT_BREAKER_THRESHOLD):
                     self.assert_request(conn, 404, "GET", f"/{token}/{key}")
-                self.assertEqual(proxy2.snapshot_stats()["circuit_open"], 1)
+                self.assertEqual(proxy.snapshot_stats()["circuit_open"], 1)
 
                 req_before_short = len(self.mock_r2.requests)
                 self.assert_request(conn, 404, "GET", f"/{token}/{key}")
                 self.assertEqual(len(self.mock_r2.requests), req_before_short)
-                self.assertEqual(proxy2.snapshot_stats()["short_circuited"], 1)
+                self.assertEqual(proxy.snapshot_stats()["short_circuited"], 1)
 
     def test_r2_client_does_not_retry_timeout_error(self) -> None:
         # Listen on a socket that accepts but never responds so the client times out cleanly.
@@ -869,18 +802,8 @@ class R2CiCacheTest(unittest.TestCase):
     def test_stop_gradle_proxy_handles_corrupt_control_files_and_empty_runner_temp(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            # Missing control file exits 0 cleanly
-            missing = root / "missing.json"
-            res = subprocess.run(
-                [sys.executable, "-I", "-W", "error", str(SCRIPT), "stop-gradle-proxy", "--control-file", str(missing)],
-                env={"PATH": os.environ.get("PATH", "")},
-                text=True,
-                capture_output=True,
-            )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(res.stderr, "")
-
             for name, payload in (
+                ("missing.json", None),
                 ("non-utf8.json", b"\xff\xfe\xfd"),
                 ("bad-json.json", b"{not-json"),
                 ("non-dict.json", b"[]"),
@@ -892,13 +815,9 @@ class R2CiCacheTest(unittest.TestCase):
                 ("out-of-range-port.json", b'{"port": 99999, "pid": 1, "token": "00000000000000000000000000000000"}'),
             ):
                 ctrl = root / name
-                ctrl.write_bytes(payload)
-                res = subprocess.run(
-                    [sys.executable, "-I", "-W", "error", str(SCRIPT), "stop-gradle-proxy", "--control-file", str(ctrl)],
-                    env={"PATH": os.environ.get("PATH", "")},
-                    text=True,
-                    capture_output=True,
-                )
+                if payload is not None:
+                    ctrl.write_bytes(payload)
+                res = self.stop_proxy(ctrl)
                 self.assertEqual(res.returncode, 0, (name, res.stderr))
                 self.assertEqual(res.stderr, "", name)
                 self.assertFalse(ctrl.exists(), name)
@@ -907,16 +826,9 @@ class R2CiCacheTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             ctrl = root / "sigterm.json"
-            env = {
-                "PATH": os.environ.get("PATH", ""),
-                "R2_BUCKET_NAME": BUCKET,
-                "R2_ACCOUNT_ID": ACCOUNT,
-                "AWS_ACCESS_KEY_ID": ACCESS_KEY,
-                "AWS_SECRET_ACCESS_KEY": SECRET_KEY,
-            }
             proc = subprocess.Popen(
-                [sys.executable, "-I", "-W", "error", str(SCRIPT), "gradle-proxy", "--control-file", str(ctrl)],
-                env=env,
+                self.proxy_command("gradle-proxy", ctrl),
+                env=self.proxy_env(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -936,26 +848,13 @@ class R2CiCacheTest(unittest.TestCase):
                     proc.kill()
                     proc.wait(timeout=2)
 
-        old_runner_temp = os.environ.get("RUNNER_TEMP")
-        try:
-            os.environ["RUNNER_TEMP"] = ""
+        with patch.dict(os.environ, RUNNER_TEMP=""):
             ctrl_path = MOD.default_control_file()
             self.assertEqual(ctrl_path.name, "r2-gradle-cache.json")
             self.assertNotEqual(str(ctrl_path.parent), ".")
-        finally:
-            if old_runner_temp is None:
-                os.environ.pop("RUNNER_TEMP", None)
-            else:
-                os.environ["RUNNER_TEMP"] = old_runner_temp
 
     def test_cli_rejects_prod_bucket_before_starting(self) -> None:
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "R2_BUCKET_NAME": "vm0-user-storages-prod",
-            "R2_ACCOUNT_ID": ACCOUNT,
-            "AWS_ACCESS_KEY_ID": ACCESS_KEY,
-            "AWS_SECRET_ACCESS_KEY": SECRET_KEY,
-        }
+        env = self.proxy_env(R2_BUCKET_NAME="vm0-user-storages-prod")
         res = subprocess.run(
             [sys.executable, "-I", str(SCRIPT), "start-gradle-proxy"],
             env=env,
@@ -1085,7 +984,7 @@ class R2CiCacheTest(unittest.TestCase):
             )
 
             with self.proxy(
-                self.client, token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
+                token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     base = f"/{token}/maven-central/org/example/demo/1.0"
@@ -1185,7 +1084,7 @@ class R2CiCacheTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
             upstream.objects[f"/{rel}"] = payload
             with self.proxy(
-                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     # Cold miss fetches upstream and stores immutably in R2.
@@ -1293,7 +1192,6 @@ class R2CiCacheTest(unittest.TestCase):
             secondary.status_overrides[f"/{rel_down}"] = 503
 
             with self.proxy(
-                self.client,
                 token,
                 gradle_user_home=Path(tmp),
                 maven_upstreams=(primary_url, secondary_url),
@@ -1341,7 +1239,7 @@ class R2CiCacheTest(unittest.TestCase):
             upstream.objects[f"/{snap_ts}"] = b"snap-ts-v1"
             upstream.objects[f"/{release_named_snapshot}"] = b"release-jar"
             with self.proxy(
-                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{meta}", expected=b"<metadata>v1</metadata>")
@@ -1426,7 +1324,6 @@ class R2CiCacheTest(unittest.TestCase):
             primary.omit_head_length.add(f"/{rel_no_cl}")
 
             with self.proxy(
-                self.client,
                 token,
                 gradle_user_home=Path(tmp),
                 maven_upstreams=(primary_url, secondary_url),
@@ -1465,7 +1362,7 @@ class R2CiCacheTest(unittest.TestCase):
             upstream.release[f"/{rel}"] = release
 
             with self.proxy(
-                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 results: list[tuple[int, bytes]] = []
                 errors: list[Exception] = []
@@ -1525,7 +1422,7 @@ class R2CiCacheTest(unittest.TestCase):
             local_empty.write_bytes(b"")
 
             with self.proxy(
-                self.client, token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
+                token, gradle_user_home=ghome, maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/maven-central/{rel_local}", expected=b"")
@@ -1556,7 +1453,7 @@ class R2CiCacheTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, self.maven_server() as (upstream, upstream_url):
             upstream.objects[f"/{rel_up}"] = payload
             with self.proxy(
-                self.client, token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
+                token, gradle_user_home=Path(tmp), maven_upstreams=(upstream_url,)
             ) as (proxy, port, _):
                 # Mid-stream R2 truncation closes client socket so client raises IncompleteRead.
                 self.mock_r2.truncate_next_get = 1

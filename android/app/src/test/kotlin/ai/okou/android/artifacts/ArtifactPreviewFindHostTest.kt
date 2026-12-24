@@ -24,12 +24,7 @@ import ai.okou.android.waitMainIdle
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
@@ -44,7 +39,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
@@ -479,18 +473,13 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitTag("artifact_plain_text_source", 5_000)
         openPopupItem("Find").performClick()
         waitTag("artifact_find_bar", 5_000)
-        fun pressModalBack() = compose.runOnIdle {
-            (ShadowDialog.getLatestDialog() as ComponentDialog)
-                .onBackPressedDispatcher
-                .onBackPressed()
-        }
         // First System Back on the modal Dialog closes Find without dismissing the modal.
-        pressModalBack()
+        pressDialogBack()
         waitTag("artifact_image_toolbar", 5_000)
         tag("artifact_find_bar").assertDoesNotExist()
         assertEquals(0, modalDismissed)
         // Second System Back dismisses the modal Dialog.
-        pressModalBack()
+        pressDialogBack()
         compose.waitUntil(5_000) { modalDismissed == 1 }
     }
 

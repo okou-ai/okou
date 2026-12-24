@@ -279,45 +279,40 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun parseDelimitedTableReturnsNullForEmptyMalformedRaggedOrOverBudgetInputs() {
-        assertNull(parseDelimitedTable("", ',', "CSV"))
-        assertNull(parseDelimitedTable("   \r\n\n  ", ',', "CSV"))
-        assertNull(parseDelimitedTable("\"unclosed", ',', "CSV"))
-        assertNull(parseDelimitedTable("\"quoted\"extra,b\n1,2", ',', "CSV"))
-        assertNull(parseDelimitedTable("mid\"quote,b\n1,2", ',', "CSV"))
-        assertNull(parseDelimitedTable("a,b\n1", ',', "CSV"))
-        assertNull(parseDelimitedTable("a,b\n1,2,3", ',', "CSV"))
-        assertNull(parseDelimitedTable("a,b\n\n1,2", ',', "CSV"))
+        fun csv(source: String) = parseDelimitedTable(source, ',', "CSV")
+        fun checkRows(source: String, rows: Int, truncated: Boolean) {
+            val table = checkNotNull(csv(source))
+            assertEquals(rows, table.rows.size)
+            assertEquals(truncated, table.truncated)
+        }
+        assertNull(csv(""))
+        assertNull(csv("   \r\n\n  "))
+        assertNull(csv("\"unclosed"))
+        assertNull(csv("\"quoted\"extra,b\n1,2"))
+        assertNull(csv("mid\"quote,b\n1,2"))
+        assertNull(csv("a,b\n1"))
+        assertNull(csv("a,b\n1,2,3"))
+        assertNull(csv("a,b\n\n1,2"))
 
         // Column limit: 64 passes, 65 returns null.
         val cols64 = (1..MAX_STRUCTURED_TABLE_COLUMNS).joinToString(",") { "c$it" }
         val cols65 = (1..(MAX_STRUCTURED_TABLE_COLUMNS + 1)).joinToString(",") { "c$it" }
-        assertNotNull(parseDelimitedTable(cols64, ',', "CSV"))
-        assertNull(parseDelimitedTable(cols65, ',', "CSV"))
+        assertNotNull(csv(cols64))
+        assertNull(csv(cols65))
 
         // Row limit: 500 is complete, 501 returns bounded 500-row truncated prefix table.
         val rows500 = (1..MAX_STRUCTURED_TABLE_ROWS).joinToString("\n") { "r$it,v$it" }
-        val rows500TrailingBlank = rows500 + "\n\n"
         val rows501 = (1..(MAX_STRUCTURED_TABLE_ROWS + 1)).joinToString("\n") { "r$it,v$it" }
-        val exact500 = checkNotNull(parseDelimitedTable(rows500, ',', "CSV"))
-        assertEquals(MAX_STRUCTURED_TABLE_ROWS, exact500.rows.size)
-        assertFalse(exact500.truncated)
-        val exact500Trailing = checkNotNull(parseDelimitedTable(rows500TrailingBlank, ',', "CSV"))
-        assertEquals(MAX_STRUCTURED_TABLE_ROWS, exact500Trailing.rows.size)
-        assertFalse(exact500Trailing.truncated)
-        val truncated500 = checkNotNull(parseDelimitedTable(rows501, ',', "CSV"))
-        assertEquals(MAX_STRUCTURED_TABLE_ROWS, truncated500.rows.size)
-        assertTrue(truncated500.truncated)
+        checkRows(rows500, MAX_STRUCTURED_TABLE_ROWS, truncated = false)
+        checkRows(rows500 + "\n\n", MAX_STRUCTURED_TABLE_ROWS, truncated = false)
+        checkRows(rows501, MAX_STRUCTURED_TABLE_ROWS, truncated = true)
 
         // Cell limit: 4000 (200x20) is complete, 4020 (201x20) returns 200-row truncated table.
         val row20 = (1..20).joinToString(",") { "v$it" }
         val cells4000 = (1..200).joinToString("\n") { row20 }
         val cells4020 = (1..201).joinToString("\n") { row20 }
-        val exactCells = checkNotNull(parseDelimitedTable(cells4000, ',', "CSV"))
-        assertEquals(200, exactCells.rows.size)
-        assertFalse(exactCells.truncated)
-        val truncatedCells = checkNotNull(parseDelimitedTable(cells4020, ',', "CSV"))
-        assertEquals(200, truncatedCells.rows.size)
-        assertTrue(truncatedCells.truncated)
+        checkRows(cells4000, 200, truncated = false)
+        checkRows(cells4020, 200, truncated = true)
     }
 
     @Test

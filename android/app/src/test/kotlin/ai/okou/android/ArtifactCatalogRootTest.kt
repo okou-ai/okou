@@ -36,7 +36,6 @@ import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
@@ -97,7 +96,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
@@ -2368,10 +2366,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         // What the page's header used to say is kept in the sheet.
         awaitText("Preview only")
         text(fixture.sourceTitle).assertIsDisplayed()
-        compose.runOnIdle {
-            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-        }
+        pressDialogBack()
         waitGone(hasText("Preview only"))
         openSource()
         tag("conversation").assertIsDisplayed()

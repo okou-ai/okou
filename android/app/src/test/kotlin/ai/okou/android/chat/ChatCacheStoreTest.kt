@@ -26,18 +26,14 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chatEventWire
 import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
 import ai.okou.android.testHistoryEvent
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -541,20 +537,18 @@ class ChatCacheStoreTest : AppFilesFixture() {
         val initial = historyCheckpoint(listOf(first))
         lease.saveHistory(initial, 1234)
         val next = historyEvent("next", 2)
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
+        val entered = RequestBarrier()
         val writer = async {
             lease.saveWarmedHistory(
                 historyCheckpoint(listOf(first, next)),
                 2345,
                 lease.warmBaselineFor(CHAT_PERSONAL),
             ) {
-                entered.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
+                entered.hold()
                 null
             }
         }
-        releaseLatches(release) {
+        entered.run {
             entered.await()
             assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
             assertEquals(list, lease.load()?.checkpoint)
@@ -566,8 +560,7 @@ class ChatCacheStoreTest : AppFilesFixture() {
     @Test
     fun retirementDuringAWriteRollsBackWithoutDeletingThePreviousConfirmedCache() = runTest {
         val root = temporary.newFolder()
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
+        val entered = RequestBarrier()
         val holdInsert = AtomicBoolean(false)
         val driver = interceptingSqliteDriver { connection, sql ->
             val statement = connection.prepare(sql)
@@ -578,8 +571,7 @@ class ChatCacheStoreTest : AppFilesFixture() {
                             sql.contains("chat_thread_events") &&
                             holdInsert.compareAndSet(true, false)
                     ) {
-                        entered.complete(Unit)
-                        check(release.await(5, TimeUnit.SECONDS))
+                        entered.hold()
                     }
                     return statement.step()
                 }
@@ -605,13 +597,13 @@ class ChatCacheStoreTest : AppFilesFixture() {
                 withContext(Dispatchers.IO) {
                     val reading = async(start = CoroutineStart.UNDISPATCHED) { replacement.load() }
                     assertFalse(reading.isCompleted)
-                    release.countDown()
+                    entered.release()
                     assertTrue(writer.await().exceptionOrNull() is CancellationException)
                     assertEquals(original, checkNotNull(reading.await()).checkpoint)
                 }
             }
         } finally {
-            release.countDown()
+            entered.release()
             old.close()
         }
     }

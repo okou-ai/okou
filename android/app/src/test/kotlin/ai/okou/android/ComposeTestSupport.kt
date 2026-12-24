@@ -31,18 +31,12 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.FloatState
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -101,6 +95,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 internal class TestBrowser {
     private val opened = mutableListOf<Intent>()
@@ -209,6 +204,20 @@ internal interface ComposeRuleFixture {
             )) {
             tag(chipTag).performScrollTo().assertIsDisplayed()
         }
+    }
+
+    fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
+        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
+    }
+
+    fun SemanticsNodeInteraction.selectNextSuggestion() = performKeyInput {
+        pressKey(Key.DirectionDown)
+        pressKey(Key.Enter)
+    }
+
+    fun pressDialogBack() = compose.runOnIdle {
+        val dialog = checkNotNull(ShadowDialog.getLatestDialog()) as ComponentDialog
+        dialog.onBackPressedDispatcher.onBackPressed()
     }
 
     fun clickBack() {

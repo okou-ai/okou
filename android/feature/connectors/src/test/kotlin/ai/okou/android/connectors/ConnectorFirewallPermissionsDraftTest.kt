@@ -1,5 +1,8 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.connectors.ConnectorFirewallChoice.AllowAlways
+import ai.okou.android.connectors.ConnectorFirewallChoice.AllowHour
+import ai.okou.android.connectors.ConnectorFirewallChoice.Deny
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 import org.junit.Assert.*
@@ -47,13 +50,12 @@ class ConnectorFirewallPermissionsDraftTest {
         val grants =
             mapOf("create_filter" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, null))
         val draft =
-            ConnectorFirewallDraft(resetPending = true)
-                .stage(listOf("trash_message"), ConnectorFirewallChoice.AllowHour)
+            ConnectorFirewallDraft(resetPending = true).stage(listOf("trash_message"), AllowHour)
         val plan = draft.savePlan(tools, grants, now)
         assertEquals(
             ConnectorFirewallSavePlan(
                 true,
-                mapOf("trash_message" to ConnectorFirewallChoice.AllowHour),
+                mapOf("trash_message" to AllowHour),
             ),
             plan,
         )
@@ -73,36 +75,30 @@ class ConnectorFirewallPermissionsDraftTest {
         )
     }
 
+    private fun timedReadGrant() =
+        mapOf(
+            "events_read" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, now + 1.hours),
+        )
+
     @Test
     fun savingOneRuleLeavesUntouchedTimersOutOfPatch() {
-        val grants =
-            mapOf(
-                "events_read" to
-                    ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, now + 1.hours),
+        val grants = timedReadGrant()
+        for ((key, choice) in listOf("events_write" to Deny, "events_read" to AllowAlways)) {
+            val edited = ConnectorFirewallDraft().stage(listOf(key), choice)
+            assertEquals(
+                key,
+                ConnectorFirewallSavePlan(false, mapOf(key to choice)),
+                edited.savePlan(catalog, grants, now),
             )
-        val edited =
-            ConnectorFirewallDraft().stage(listOf("events_write"), ConnectorFirewallChoice.Deny)
-        assertEquals(
-            ConnectorFirewallSavePlan(false, mapOf("events_write" to ConnectorFirewallChoice.Deny)),
-            edited.savePlan(catalog, grants, now),
-        )
-        assertEquals(
-            ConnectorFirewallSavePlan(
-                false,
-                mapOf("events_read" to ConnectorFirewallChoice.AllowAlways),
-            ),
-            ConnectorFirewallDraft()
-                .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
-                .savePlan(catalog, grants, now),
-        )
+        }
     }
 
     @Test
     fun revertingToPermanentDefaultOrConfirmedRuleMakesTheDraftClean() {
         val draft =
             ConnectorFirewallDraft()
-                .stage(listOf("events_read"), ConnectorFirewallChoice.AllowHour)
-                .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
+                .stage(listOf("events_read"), AllowHour)
+                .stage(listOf("events_read"), AllowAlways)
         assertNull(draft.savePlan(catalog, emptyMap(), now))
         assertFalse(draft.canReset(catalog, emptyMap()))
     }
@@ -123,14 +119,14 @@ class ConnectorFirewallPermissionsDraftTest {
         )
         val edit =
             reset
-                .stage(listOf("events_read"), ConnectorFirewallChoice.AllowHour)
-                .stage(listOf(OTHER_CONNECTOR_ENDPOINTS), ConnectorFirewallChoice.AllowAlways)
+                .stage(listOf("events_read"), AllowHour)
+                .stage(listOf(OTHER_CONNECTOR_ENDPOINTS), AllowAlways)
         assertEquals(
             ConnectorFirewallSavePlan(
                 true,
                 mapOf(
-                    "events_read" to ConnectorFirewallChoice.AllowHour,
-                    OTHER_CONNECTOR_ENDPOINTS to ConnectorFirewallChoice.AllowAlways,
+                    "events_read" to AllowHour,
+                    OTHER_CONNECTOR_ENDPOINTS to AllowAlways,
                 ),
             ),
             edit.savePlan(catalog, grants, now),
@@ -170,22 +166,18 @@ class ConnectorFirewallPermissionsDraftTest {
             )
         val draft =
             ConnectorFirewallDraft()
-                .stage(listOf("events_read"), ConnectorFirewallChoice.Deny)
-                .stage(listOf("events_write"), ConnectorFirewallChoice.Deny)
-                .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
+                .stage(listOf("events_read"), Deny)
+                .stage(listOf("events_write"), Deny)
+                .stage(listOf("events_read"), AllowAlways)
                 .prune(catalog, grants, now)
-        assertEquals(mapOf("events_write" to ConnectorFirewallChoice.Deny), draft.edits)
-        val updated =
-            mapOf(
-                "events_read" to
-                    ConnectorPermissionGrant(ConnectorFirewallPolicy.Allow, now + 1.hours),
-            )
+        assertEquals(mapOf("events_write" to Deny), draft.edits)
+        val updated = timedReadGrant()
         assertEquals(
             ConnectorFirewallRule(ConnectorFirewallPolicy.Allow, now + 1.hours),
             draft.rule(catalog, updated, "events_read", now),
         )
         assertEquals(
-            ConnectorFirewallSavePlan(false, mapOf("events_write" to ConnectorFirewallChoice.Deny)),
+            ConnectorFirewallSavePlan(false, mapOf("events_write" to Deny)),
             draft.savePlan(catalog, updated, now),
         )
     }
@@ -198,7 +190,7 @@ class ConnectorFirewallPermissionsDraftTest {
             )
         val draft =
             ConnectorFirewallDraft(resetPending = true)
-                .stage(listOf("events_write"), ConnectorFirewallChoice.AllowAlways)
+                .stage(listOf("events_write"), AllowAlways)
                 .prune(catalog, grants, now)
         assertEquals(ConnectorFirewallDraft(), draft)
     }

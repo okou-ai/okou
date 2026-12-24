@@ -186,13 +186,9 @@ class ConversationCodeSourceTest {
         assertEquals(sample, styled.text)
         val tokens =
             styled.spanStyles.associate { styled.text.substring(it.start, it.end) to it.item.color }
-        assertTrue(tokens.containsKey("\"key\""))
-        assertTrue(tokens.containsKey("\"value\""))
-        assertTrue(tokens.containsKey("-42"))
-        assertTrue(tokens.containsKey("1.5e-10"))
-        assertTrue(tokens.containsKey("2E+8"))
-        assertTrue(tokens.containsKey("true"))
-        assertTrue(tokens.containsKey("null"))
+        for (token in listOf("\"key\"", "\"value\"", "-42", "1.5e-10", "2E+8", "true", "null")) {
+            assertTrue(token, tokens.containsKey(token))
+        }
         assertFalse(tokens.containsKey("'single'"))
         assertEquals(tokens["\"key\""], tokens["true"])
         assertEquals(tokens["\"key\""], tokens["null"])
@@ -409,25 +405,16 @@ class ConversationCodeSourceTest {
 
     @Test
     fun laysOutTheSupportedFamiliesAndAliases() {
+        fun alias(family: String, original: String, alternative: String) =
+            alternative to
+                conversationMermaidExamples.getValue(family).replaceFirst(original, alternative)
         val sources =
             conversationMermaidExamples +
                 mapOf(
-                    "graph" to
-                        conversationMermaidExamples
-                            .getValue("flowchart")
-                            .replaceFirst("flowchart", "graph"),
-                    "stateDiagram" to
-                        conversationMermaidExamples
-                            .getValue("state")
-                            .replaceFirst("stateDiagram-v2", "stateDiagram"),
-                    "classDiagram-v2" to
-                        conversationMermaidExamples
-                            .getValue("class")
-                            .replaceFirst("classDiagram", "classDiagram-v2"),
-                    "xychart" to
-                        conversationMermaidExamples
-                            .getValue("xy")
-                            .replaceFirst("xychart-beta", "xychart"),
+                    alias("flowchart", "flowchart", "graph"),
+                    alias("state", "stateDiagram-v2", "stateDiagram"),
+                    alias("class", "classDiagram", "classDiagram-v2"),
+                    alias("xy", "xychart-beta", "xychart"),
                 )
         for ((name, source) in sources) {
             val diagram =
@@ -439,9 +426,7 @@ class ConversationCodeSourceTest {
 
     @Test
     fun keepsTheEntirePieInsideTheBitmap() {
-        val pie =
-            requireNotNull(parseConversationMermaid(conversationMermaidExamples.getValue("pie")))
-        val scene = layoutConversationMermaid(pie, FixedWidthTextMeasurer)
+        val scene = layout("pie")
         val slices = scene.commands.filterIsInstance<DrawPolygon>()
         assertTrue(slices.isNotEmpty())
         assertTrue(

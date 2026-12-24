@@ -831,22 +831,19 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
     )
 
     # Stale PR payload base resolves tested base (parent 1) on shallow checkout and target checkout.
-    out, calls = run_restore(ci_restore, shallow_pr, pr_env,
-                             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
-    assert out == f'trusted restore:{tested_base}', out
-    assert calls == [
-        f'repos/owner/repo/git/commits/{merge_sha}',
-        f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={tested_base}',
-    ], calls
-    assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
+    def restore_targets(capture_env):
+        return [(ci_restore, shallow_pr, {}), (capture_restore, capture_checkout, capture_env)]
 
-    out, calls = run_restore(capture_restore, capture_checkout, pr_env | capture_caller_env,
-                             {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
-    assert out == f'trusted restore:{tested_base}', out
-    assert calls == [
+    pr_calls = [
         f'repos/owner/repo/git/commits/{merge_sha}',
         f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={tested_base}',
-    ], calls
+    ]
+    for script, cwd, caller in restore_targets(capture_caller_env):
+        out, calls = run_restore(script, cwd, pr_env | caller,
+                                 {'commit_stdout': valid_merge_json, 'expected_ref': tested_base})
+        assert out == f'trusted restore:{tested_base}', out
+        assert calls == pr_calls, calls
+    assert git_fixture(shallow_pr, 'rev-parse', '--is-shallow-repository') == 'true'
 
     # Ordinary push, merge_group, and workflow_dispatch fetch CACHE_DRIVER directly without git/commits.
     main_sha = '1' * 40
@@ -865,16 +862,10 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         ),
     ]:
         event_env = dict(GITHUB_REF=ref, GITHUB_SHA=sha, CACHE_DRIVER=driver_sha, PULL_REQUEST_HEAD_SHA='')
-        out, calls = run_restore(ci_restore, shallow_pr, event_env, {'expected_ref': driver_sha})
-        assert out == f'trusted restore:{driver_sha}', out
-        assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
-        out, calls = run_restore(
-            capture_restore, capture_checkout,
-            event_env | capture_env,
-            {'expected_ref': driver_sha},
-        )
-        assert out == f'trusted restore:{driver_sha}', out
-        assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
+        for script, cwd, caller in restore_targets(capture_env):
+            out, calls = run_restore(script, cwd, event_env | caller, {'expected_ref': driver_sha})
+            assert out == f'trusted restore:{driver_sha}', out
+            assert calls == [f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={driver_sha}'], calls
 
     # A reusable caller can run with only the two capture inputs. Direct
     # dispatch and partial grants must still reach the CLI's configuration checks.
@@ -898,17 +889,11 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
             assert calls == [], calls
 
     # Missing helper at the resolved trusted base exits 0 with warning and leaves Gradle online.
-    for script, cwd, extra in [
-        (ci_restore, shallow_pr, pr_env),
-        (capture_restore, capture_checkout, pr_env | capture_caller_env),
-    ]:
-        out, calls = run_restore(script, cwd, extra,
+    for script, cwd, caller in restore_targets(capture_caller_env):
+        out, calls = run_restore(script, cwd, pr_env | caller,
                                  {'commit_stdout': valid_merge_json, 'expected_ref': tested_base, 'content_exit': 1})
         assert '::warning::Unable to fetch the Android cache helper' in out, out
-        assert calls == [
-            f'repos/owner/repo/git/commits/{merge_sha}',
-            f'repos/owner/repo/contents/android/scripts/gradle-cache.py?ref={tested_base}',
-        ], calls
+        assert calls == pr_calls, calls
 
     # Failed or invalid PR merge resolution warns, exits 0, and never falls back to stale CACHE_DRIVER.
     bad_pr_cases = [
@@ -928,10 +913,7 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         (pr_env | {'GITHUB_SHA': 'not-a-sha'}, {'commit_stdout': valid_merge_json, 'expected_ref': stale_base}),
     ]
     for extra, config in bad_pr_cases:
-        for script, cwd, caller_extra in [
-            (ci_restore, shallow_pr, {}),
-            (capture_restore, capture_checkout, capture_caller_env),
-        ]:
+        for script, cwd, caller_extra in restore_targets(capture_caller_env):
             out, calls = run_restore(script, cwd, extra | caller_extra, config)
             assert '::warning::Unable to resolve the trusted Android cache helper revision' in out, (extra, config, out)
             assert all('/contents/' not in call for call in calls), (extra, config, calls)
@@ -965,7 +947,6 @@ raise AssertionError(f'unexpected gh api endpoint: {endpoint}')
         'OKOU_GRADLE_REMOTE_CACHE_PUSH=true',
         'OKOU_GRADLE_REMOTE_CACHE_PUSH=false',
     ], gh_env_lines
-    assert dict(line.split('=', 1) for line in gh_env_lines)['OKOU_GRADLE_REMOTE_CACHE_PUSH'] == 'false'
 
     # Cross-SHA target-trust provenance gate (shared by r2-gradle-cache and authorize-gmd-avd):
     # allow same-SHA non-Dependabot, main ancestors, and non-Dependabot repo branch heads;
@@ -2076,6 +2057,15 @@ for step in (smoke, device_step):
         check_parallel_build(step, failure, expected)
 check_parallel_build(device_step, 'emulator-always', 1)
 
+def device_args(shard):
+    return [
+        '-Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter',
+        f'-Pandroid.testInstrumentationRunnerArguments.okouShardIndex={shard}',
+        '-Pandroid.testInstrumentationRunnerArguments.okouShardCount=3',
+        '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
+        '--stacktrace', '--console=plain',
+    ]
+
 # Warm-daemon reuse, SDK promotion and failure propagation across all three shards.
 for shard in range(3):
     for phase2_exit in (7, 0):
@@ -2168,21 +2158,10 @@ exec {shlex.quote(real_rm)} "$@"
             if shard == 0 and phase2_exit == 0:
                 assert (work / 'rm-retried').exists()
             calls = (work / 'gradle-calls.log').read_text().splitlines()
-            expected_phase1 = (
-                ':app:assembleDebug :app:packageDebugAndroidTest --stacktrace --console=plain'
-                if shard == 2 else
-                ':app:packageDebug :app:packageDebugAndroidTest --stacktrace --console=plain'
-            )
-            expected_phase2 = (
-                ':app:pixel2Api35DebugAndroidTest '
-                '-Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter '
-                f'-Pandroid.testInstrumentationRunnerArguments.okouShardIndex={shard} '
-                '-Pandroid.testInstrumentationRunnerArguments.okouShardCount=3 '
-                '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect '
-                '--stacktrace --console=plain'
-            )
+            package = ':app:assembleDebug' if shard == 2 else ':app:packageDebug'
+            expected_phase1 = f'{package} :app:packageDebugAndroidTest --stacktrace --console=plain'
+            expected_phase2 = ' '.join([':app:pixel2Api35DebugAndroidTest', *device_args(shard)])
             assert calls == [f'phase1:{expected_phase1}', f'phase2:{expected_phase2}', '--stop'], calls
-            assert '--no-daemon' not in calls[0] and '--no-daemon' not in calls[1], calls
             gradle_log = (work / 'android/build/reports/instrumentation/gradle.log').read_text()
             assert ':app:packageDebugAndroidTest' in gradle_log and ':app:pixel2Api35DebugAndroidTest' in gradle_log
             assert (work / 'android/build/reports/instrumentation/logcat/adb.log').is_file()
@@ -2199,10 +2178,8 @@ with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
     scripts = work / 'scripts'
     scripts.mkdir()
-    shutil.copyfile(root / 'android/scripts/check.sh', scripts / 'check.sh')
-    shutil.copyfile(root / 'android/scripts/gradle.sh', scripts / 'gradle.sh')
-    shutil.copyfile(root / 'android/scripts/run-native-tests.py', scripts / 'run-native-tests.py')
-    shutil.copyfile(root / 'android/scripts/test-instrumentation.sh', scripts / 'test-instrumentation.sh')
+    for name in ('check.sh', 'gradle.sh', 'run-native-tests.py', 'test-instrumentation.sh'):
+        shutil.copyfile(root / 'android/scripts' / name, scripts / name)
     (work / 'platform-tools').mkdir()
     (work / 'platform-tools/adb').symlink_to('/bin/true')
     python = work / 'python3'
@@ -2245,11 +2222,7 @@ fi
         assembly = [':app:assembleDebug'] if shard == 2 else []
         assert result.stdout.splitlines() == [
             *assembly, ':app:pixel2Api35DebugAndroidTest', '--no-daemon',
-            '-Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter',
-            f'-Pandroid.testInstrumentationRunnerArguments.okouShardIndex={shard}',
-            '-Pandroid.testInstrumentationRunnerArguments.okouShardCount=3',
-            '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
-            '--stacktrace', '--console=plain',
+            *device_args(shard),
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
@@ -2271,7 +2244,6 @@ fi
     assert local[3:] == [
         *module_test_tasks, ':app:testDebugUnitTest', *module_lint, ':app:lintDebug', ':app:assembleDebug',
     ], local
-    assert '--no-daemon' not in local, local
 
     # Verify check.sh runs Python checks in parallel with deterministic ordered stdout/stderr,
     # fails closed before Gradle on any check error, and cleans up its temporary log directory.
@@ -2333,14 +2305,19 @@ fi
 ''')
     python.chmod(0o755)
 
-    parallel_env = ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': 'parallel'}
-    parallel_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
-                                  cwd=work, env=parallel_env, text=True, capture_output=True)
-    assert parallel_res.returncode == 0, parallel_res.stderr
+    def run_check(task, mode='parallel', expected=0):
+        result = subprocess.run(
+            ['bash', 'scripts/check.sh', task, '--no-daemon'], cwd=work, text=True, capture_output=True,
+            env=ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': mode},
+        )
+        assert result.returncode == expected, (result.returncode, result.stderr)
+        assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
+        return result
+
+    parallel_res = run_check('--ci-lint')
     assert parallel_res.stdout.splitlines()[:2] == ['first-out', 'last-out'], parallel_res.stdout
     assert parallel_res.stderr.splitlines() == ['first-err', 'last-err'], parallel_res.stderr
     assert gradle_marker.exists()
-    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
     invoked = {p.read_text().strip() for p in invoked_dir.iterdir()}
     assert invoked == {
         'scripts/gradle.test.py',
@@ -2367,10 +2344,7 @@ fi
     }, invoked
 
     gradle_marker.unlink()
-    failure_env = ci_env | {'TMPDIR': str(check_tmp), 'CHECK_TEST_MODE': 'failure'}
-    failure_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-lint', '--no-daemon'],
-                                 cwd=work, env=failure_env, text=True, capture_output=True)
-    assert failure_res.returncode == 13, (failure_res.returncode, failure_res.stderr)
+    failure_res = run_check('--ci-lint', mode='failure', expected=13)
     assert not gradle_marker.exists(), 'gradlew must not run when a Python check fails'
     assert failure_res.stdout.splitlines() == ['signing-out', 'capture-out'], failure_res.stdout
     assert failure_res.stderr.splitlines() == [
@@ -2380,15 +2354,11 @@ fi
         'saved-state-err',
         'Check failed (exit 19): python3 scripts/check-saved-state.py',
     ], failure_res.stderr
-    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
 
     for p in invoked_dir.iterdir():
         p.unlink()
-    module_tests_res = subprocess.run(['bash', 'scripts/check.sh', '--ci-module-tests', '--no-daemon'],
-                                      cwd=work, env=parallel_env, text=True, capture_output=True)
-    assert module_tests_res.returncode == 0, module_tests_res.stderr
+    run_check('--ci-module-tests')
     assert list(invoked_dir.iterdir()) == [], 'ci-module-tests must not repeat the Python checks'
-    assert list(check_tmp.iterdir()) == [], list(check_tmp.iterdir())
 
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)

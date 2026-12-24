@@ -286,11 +286,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             service.drafts[remote] = original
             val model = openIdle(create, project)
             assertTrue(model.canSend(project))
-            val release = service.gate()
-            service.firstWrite = {
-                release.await()
-                throw httpError(409, "CONFLICT")
-            }
+            val release = service.holdFirstInput { throw httpError(409, "CONFLICT") }
             runStep { model.send(project) }
             val sent = service.firstInputs.single()
             assertEquals("Select Brief custom template", sent.prompt)
@@ -307,11 +303,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     @Test
     fun rejectedFirstInputWithQuoteMergesWithNewerEdits() = check { service, _, create ->
         val newChat = ComposerTarget()
-        val release = service.gate()
-        service.firstWrite = {
-            release.await()
-            throw httpError(404, "NOT_FOUND")
-        }
+        val release = service.holdFirstInput { throw httpError(404, "NOT_FOUND") }
         val model = openIdle(create, newChat)
         assertTrue(model.addFeedback(newChat, sel("Quoted first input")))
         runStep { model.send(newChat) }
@@ -425,11 +417,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
                 )
             val empty = plainDraftDocument("")
             for (replaced in listOf(false, true)) {
-                val response = service.gate()
-                service.write = {
-                    response.await()
-                    AcceptedInput(CHAT_PERSONAL)
-                }
+                val response = service.holdWrite { AcceptedInput(CHAT_PERSONAL) }
                 model.prependSuggestion(
                     "card-$replaced",
                     "preset",

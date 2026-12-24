@@ -10,12 +10,7 @@ import ai.okou.android.api.httpError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.put
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -154,11 +149,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             assertEquals(1, commits.size)
             assertEquals(charts, model.uiState.value.visualization(existing))
-            val response = service.gate()
-            service.write = {
-                response.await()
-                AcceptedInput(CHAT_PERSONAL)
-            }
+            val response = service.holdWrite { AcceptedInput(CHAT_PERSONAL) }
             model.send(existing)
             runCurrent()
             model.editVisualization(existing) { report }
@@ -231,11 +222,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             service.drafts[remote] = plainDraftDocument("Saved")
             val model = openIdle(create)
             model.editVisualization(existing) { report }
-            val response = service.gate()
-            service.write = {
-                response.await()
-                AcceptedInput(CHAT_PERSONAL)
-            }
+            val response = service.holdWrite { AcceptedInput(CHAT_PERSONAL) }
             model.send(existing)
             runCurrent()
             assertNull(model.uiState.value.visualization(existing))
@@ -250,11 +237,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     fun acceptanceClearsOnlyTheSubmittedChoiceEvenWhenTheSameChoiceIsPickedAgain() {
         for (pickAgain in listOf(false, true)) {
             checkOpened { service, store, model ->
-                val response = service.gate()
-                service.write = {
-                    response.await()
-                    AcceptedInput(CHAT_PERSONAL)
-                }
+                val response = service.holdWrite { AcceptedInput(CHAT_PERSONAL) }
                 model.editVisualization(existing) { report }
                 editAndSend(model, existing, "Trend")
                 assertNull(model.uiState.value.visualization(existing))
@@ -271,11 +254,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     @Test
     fun retryUsesTheFrozenMessageAndLeavesTheNextSelectionAlone() =
         checkOpened { service, _, model ->
-            val response = service.gate()
-            service.write = {
-                response.await()
-                throw httpError(422)
-            }
+            val response = service.holdWrite { throw httpError(422) }
             model.editVisualization(existing) { report }
             editAndSend(model, existing, "Trend")
             val preview = model.messages().single()
@@ -303,11 +282,7 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     fun firstRejectionRestoresTheChoiceUnlessChangedOrClearedByTheFollowUp() {
         for (next in listOf(null, charts, VisualizationSelection())) {
             checkOpened(home) { service, _, model ->
-                val response = service.gate()
-                service.firstWrite = {
-                    response.await()
-                    throw httpError(422)
-                }
+                val response = service.holdFirstInput { throw httpError(422) }
                 model.editVisualization(home) { report }
                 editAndSend(model, home, "Trend")
                 if (next != null) {

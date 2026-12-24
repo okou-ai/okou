@@ -171,11 +171,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val original = service.firstInputs.single()
         assertEquals(CanonicalOptional.Present(null), original.model)
 
-        val rejection = service.gate()
-        service.firstWrite = {
-            rejection.await()
-            throw httpError(422)
-        }
+        val rejection = service.holdFirstInput { throw httpError(422) }
         val second = create(true, identity)
         runCurrent()
         val resumed = second.openFork()
@@ -244,11 +240,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         check { service, _, create ->
             val model = create(false, identity)
             runCurrent()
-            val receipt = service.gate()
-            service.firstWrite = {
-                receipt.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val receipt = service.holdFirstInput()
             val target = model.openFork()
             model.edit(target, "Branch")
             runStep { model.send(target) }
@@ -374,11 +366,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     fun rejectedFirstInputRestoresReferencesAlongsideNewerEdits() =
         check { service, store, create ->
             val target = ComposerTarget()
-            val release = service.gate()
-            service.firstWrite = {
-                release.await()
-                throw httpError(404, "NOT_FOUND")
-            }
+            val release = service.holdFirstInput { throw httpError(404, "NOT_FOUND") }
             val model = openModel(create, target)
             model.edit(
                 target,
@@ -404,11 +392,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     fun acceptedFirstInputMovesTheNextDraftAndItsSpansToTheExistingChat() =
         check { service, _, create ->
             val target = ComposerTarget()
-            val release = service.gate()
-            service.firstWrite = {
-                release.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val release = service.holdFirstInput()
             val model = openModel(create, target)
             model.edit(target, "First message")
             runStep { model.send(target) }

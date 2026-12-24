@@ -10,7 +10,6 @@ import ai.okou.android.selectionRange
 import ai.okou.android.setOkouContent
 import ai.okou.android.waitMainIdle
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -29,7 +28,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
@@ -273,10 +271,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 waitDesc("File, ${file.path}")
                 waitExists(hasText("Mention an item"))
                 desc("Folder, ${folder.path}").assertIsDisplayed()
-                input.performKeyInput {
-                    pressKey(Key.DirectionDown)
-                    pressKey(Key.Enter)
-                }
+                input.selectNextSuggestion()
                 input.assertIsFocused()
                 // Remove the normal @ completion space to leave exactly one part.
                 input.performKeyInput { pressKey(Key.Backspace) }
@@ -307,11 +302,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             search.performClick().performTextReplacement("src")
             waitDesc("File, ${file.path}")
             desc("Folder, ${folder.path}").assertDoesNotExist()
-            compose.runOnIdle {
-                (ShadowDialog.getLatestDialog() as ComponentDialog)
-                    .onBackPressedDispatcher
-                    .onBackPressed()
-            }
+            pressDialogBack()
             search.assertDoesNotExist()
             input.assertIsFocused().assertTextContains(draft)
             assertEquals(caret, input.selectionRange())

@@ -67,12 +67,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -429,11 +424,22 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
 
         fun gate() = CompletableDeferred<Unit>().also { gates += it }
 
-        fun holdFirstInput(): CompletableDeferred<Unit> {
+        fun holdWrite(result: (SendRequestVariant1) -> AcceptedInput): CompletableDeferred<Unit> {
+            val receipt = gate()
+            write = {
+                receipt.await()
+                result(it)
+            }
+            return receipt
+        }
+
+        fun holdFirstInput(
+            result: (SendRequestVariant4) -> AcceptedInput = { AcceptedInput(it.clientThreadId) },
+        ): CompletableDeferred<Unit> {
             val receipt = gate()
             firstWrite = {
                 receipt.await()
-                AcceptedInput(it.clientThreadId)
+                result(it)
             }
             return receipt
         }
@@ -1422,11 +1428,7 @@ internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() 
             settleAfter { model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion) }
             assertEquals(suggestion, service.drafts[existingRemote])
 
-            val response = service.gate()
-            service.write = {
-                response.await()
-                throw httpError(422)
-            }
+            val response = service.holdWrite { throw httpError(422) }
             runStep { model.send(existing) }
             model.edit(existing, "Next")
             runStep { response.complete(Unit) }
@@ -2219,11 +2221,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
     @Test
     fun definitiveRejectionClearsPendingAndPreservesANewerDraft() =
         checkOpened { service, _, model ->
-            val response = service.gate()
-            service.write = {
-                response.await()
-                throw httpError(422)
-            }
+            val response = service.holdWrite { throw httpError(422) }
             editAndSend(model, existing, "submitted")
             model.edit(existing, "later edit")
             runStep { response.complete(Unit) }

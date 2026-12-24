@@ -820,11 +820,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun aReceiptDuringRecordingCannotSendTheNextDraft() = check { service, _, create ->
         service.enableAttachments()
-        val receipt = service.gate()
-        service.write = {
-            receipt.await()
-            AcceptedInput(checkNotNull(it.threadId))
-        }
+        val receipt = service.holdWrite { AcceptedInput(checkNotNull(it.threadId)) }
         val model = openModel(create)
         editAndSend(model, existing, "First")
         val release = service.gate()
@@ -891,11 +887,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         check { service, _, create ->
             val label = "rebind=$rebind timing=$timing"
             service.enableAttachments { error("To text must not upload a voice draft") }
-            val otherReceipt = service.gate()
-            service.write = {
-                otherReceipt.await()
-                AcceptedInput(checkNotNull(it.threadId))
-            }
+            val otherReceipt = service.holdWrite { AcceptedInput(checkNotNull(it.threadId)) }
             val receipt = service.holdFirstInput()
             val model = openModel(create, existing)
             editAndSend(model, existing, "Other chat")
@@ -1172,11 +1164,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         editAndSend(model, home, "Previous chat")
         val previous = service.firstInputs.single().clientThreadId
         model.acknowledge(previous)
-        val rejected = service.gate()
-        service.firstWrite = {
-            rejected.await()
-            throw httpError(400, "BAD_REQUEST")
-        }
+        val rejected = service.holdFirstInput { throw httpError(400, "BAD_REQUEST") }
         editAndSend(model, home, "Restore me")
         val release = service.gate()
         runStep { startDraftRecording(model, home, release) }
@@ -1198,11 +1186,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 val remote = ServerDraftTarget()
                 val original = List(MaxVoiceClips) { sampleClip }
                 service.drafts[remote] = plainDraftDocument("First", original)
-                val rejected = service.gate()
-                service.firstWrite = {
-                    rejected.await()
-                    throw httpError(400, "BAD_REQUEST")
-                }
+                val rejected = service.holdFirstInput { throw httpError(400, "BAD_REQUEST") }
                 val model = openModel(create, home)
                 runStep { model.send(home) }
                 val release = service.gate()

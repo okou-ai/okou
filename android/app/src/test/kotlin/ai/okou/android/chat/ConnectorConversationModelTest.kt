@@ -1096,11 +1096,9 @@ private suspend fun ConnectorApiFixture.withHeldAccountReply(
     start: () -> Unit,
     whileHeld: () -> Unit,
 ) {
-    val entered = CompletableDeferred<Unit>()
-    val release = CountDownLatch(1)
+    val entered = RequestBarrier()
     onAccountListReply = {
-        entered.complete(Unit)
-        check(release.await(5, TimeUnit.SECONDS))
+        entered.hold()
     }
     try {
         start()
@@ -1108,7 +1106,7 @@ private suspend fun ConnectorApiFixture.withHeldAccountReply(
         whileHeld()
     } finally {
         onAccountListReply = null
-        release.countDown()
+        entered.release()
     }
 }
 
