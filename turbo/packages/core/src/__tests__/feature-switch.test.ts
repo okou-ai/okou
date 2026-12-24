@@ -26,6 +26,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChromeWebStoreOAuth,
     FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
+    FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ProjectGitStatus,

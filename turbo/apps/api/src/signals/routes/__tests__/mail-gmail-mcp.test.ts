@@ -13,6 +13,7 @@ import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import {
   createGmailDraftFixture,
@@ -131,6 +132,33 @@ function mockGmailMcp(requireApproval = false) {
   );
   return calls;
 }
+
+test("a staff member uses Gmail MCP review by default and can opt out on the same draft", async () => {
+  const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
+  const gmail = await connectGmail(actor);
+  const thread = await chats.createThread(actor, { model: null });
+  mockGmailMcp();
+  const { mailDraftId } = await linked(actor, thread.id, draftId);
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    gmailReview: "ready",
+    gmailMessageId: messageId,
+  });
+
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+  });
+  mockGmail(gmail.token, {
+    [draftId]: () => {
+      return HttpResponse.json(
+        gmailDraftResource(draftId, { subject: "Updated after opt-out" }),
+      );
+    },
+  });
+  await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject({
+    subject: "Updated after opt-out",
+    detailAvailable: true,
+  });
+});
 
 test("links from a Run with only Gmail MCP, then reads and sends the same reviewed revision after the Chat account changes", async () => {
   const { actor, threadId, mcp, linkFrom } = await mcpMember();

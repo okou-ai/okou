@@ -89,7 +89,6 @@ import {
 import { server } from "../../../mocks/server";
 import { prepareIsolatedBaseline } from "../../../test-fixtures/case-database";
 import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
-import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { createDeferredPromise, joinAll } from "../../utils";
 import { auditEventsRoutes } from "../audit-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -3883,13 +3882,11 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
 describe("mail bounce checks", () => {
   const context = testContext();
   const {
-    bdd,
-    chats,
     GMAIL,
     base64Url,
     mockGmail,
     gmailJson,
-    connectGmail,
+    gmailMember,
     linked,
     draftOf,
     send,
@@ -3911,9 +3908,7 @@ describe("mail bounce checks", () => {
     };
     const start = Date.parse("2026-12-09T10:00:00.000Z");
     mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
+    const { actor, gmail, thread } = await gmailMember();
     let sends = 0;
     mockGmail(
       gmail.token,
@@ -3991,9 +3986,7 @@ describe("mail bounce checks", () => {
     };
     const start = Date.parse("2026-12-09T12:00:00.000Z");
     mockNow(start);
-    const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
+    const { actor, gmail, thread } = await gmailMember();
     mockGmail(gmail.token, { "own-draft": gmailJson("own-draft") }, () => {
       return HttpResponse.json({ id: "own-sent", threadId: "own-thread" });
     });
