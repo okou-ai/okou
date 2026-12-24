@@ -15,13 +15,14 @@ workflow_script_tests_needed=false
 desktop_needed=false
 while IFS= read -r -d '' path; do
   # Only a single known native surface can omit the Turbo TypeScript suite.
-  # Binding generators and their fixtures live across the native/TS boundary.
+  # Turbo verifies generated bindings, fixtures and Android preview URLs.
   case "$path" in
     ios/* | docs/ios/*.[mM][dD]) surface=ios ;;
     crates/*) surface=crates ;;
     mobile/design/*.[mM][dD]) surface=mobile-docs ;;
     desktop/Okou/Core/Generated/* | android/*/api/generated/* | \
-      android/*/api/historyfixtures/* | android/*/api-bindings/*) surface=other ;;
+      android/*/api/historyfixtures/* | android/*/api-bindings/* | \
+      android/*/OfficialArtifactPreviews.kt) surface=other ;;
     desktop/*.swift) surface=desktop ;;
     android/*.kt | android/*.kts | android/*.xml | android/*.webp | \
       android/*.properties | android/*.toml | android/*.[mM][dD] | docs/android/*.[mM][dD]) surface=android ;;

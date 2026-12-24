@@ -246,7 +246,8 @@ shared build or cache tooling select two parallel macOS jobs. Unrelated
 changes only run detection and the gate. Manual builds always validate.
 
 Pure Desktop Swift and Android native changes skip Turbo TypeScript checks.
-Generated API bindings, mixed changes, scripts and unknown inputs keep them.
+Generated API bindings, generated Android preview URLs, mixed changes,
+scripts and unknown inputs keep them.
 Desktop previews still need the web deployment. API compatibility and security
 checks use their own selection rules.
 

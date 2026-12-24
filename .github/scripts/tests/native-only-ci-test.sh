@@ -166,6 +166,7 @@ with tempfile.TemporaryDirectory() as temp:
         ('android-js', 'android/scripts/validate.mjs', True, True, False),
         ('android-contract', 'android/core/api/src/main/kotlin/ai/okou/android/api/generated/Models.kt', True, False, False),
         ('android-history', 'android/core/api/src/test/kotlin/ai/okou/android/api/historyfixtures/ApiModels.kt', True, False, False),
+        ('android-previews', 'android/feature/artifacts/src/main/kotlin/ai/okou/android/artifacts/OfficialArtifactPreviews.kt', True, False, False),
         ('desktop-contract', 'desktop/Okou/Core/Generated/ApiRoutes.swift', True, False, True),
         ('web', 'turbo/apps/platform/src/main.ts', True, True, False),
         ('api', 'turbo/apps/api/src/signals/routes/test.ts', True, True, False),
