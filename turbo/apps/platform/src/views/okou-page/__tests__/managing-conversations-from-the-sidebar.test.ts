@@ -5,7 +5,10 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
-import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
+import {
+  chatThreadByIdContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
 import {
   click,
   setupPage,
@@ -13,7 +16,9 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
+  chatListEvent,
   chatListThread,
+  installChatListStream,
   sidebarThreadTitles,
 } from "./chat-list-test-helpers.ts";
 import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
@@ -126,6 +131,54 @@ test.each([
     await expect(findComposer()).resolves.toBeVisible();
   },
 );
+function rejectMissingChat() {
+  context.mocks.api(chatThreadByIdContract.delete, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Chat thread not found" },
+    });
+  });
+}
+
+test.each([
+  ["deleted", release, "/"],
+  ["hidden", incident, route(incident.id)],
+] as const)(
+  "Confirming after the chat was %s elsewhere reconciles the sidebar and keeps other chats open",
+  async (change, active, destination) => {
+    await workspace([release, incident], route(active.id));
+    const dialog = await deletion("Release plan");
+    rejectMissingChat();
+    installChatListStream(context, {
+      caseId: 864,
+      snapshot: [release, incident],
+      events: [
+        change === "deleted"
+          ? chatListEvent(864, 2, "deleted", release.id)
+          : chatListEvent(864, 2, "sort_touched", release.id, { hidden: true }),
+        chatListEvent(864, 3, "renamed", incident.id, {
+          title: "Latest notes",
+        }),
+      ],
+    });
+    click(await findFastControl("button", "Delete", dialog));
+    await titles("Latest notes");
+    await waitFor(() => {
+      expect(location.pathname).toBe(destination);
+    });
+    expect(screen.queryByText("Chat thread not found")).toBeNull();
+  },
+);
+
+test("A rejected deletion keeps the still-visible chat accessible", async () => {
+  await workspace([release, incident], route(release.id));
+  const dialog = await deletion("Release plan");
+  rejectMissingChat();
+  click(await findFastControl("button", "Delete", dialog));
+  await screen.findByText("Chat thread not found");
+  await titles("Release plan", "Incident notes");
+  expect(location.pathname).toBe(route(release.id));
+});
+
 test("sidebar-chat-history-012 Undoing a mute restores the unread marker after explaining notification behavior", async () => {
   await workspace([release, quiet], route(release.id), quiet.id);
   await findFastControl("link", /Quiet task Unread/);

@@ -30,6 +30,7 @@ import { settle } from "../utils.ts";
 import { i18n } from "../../i18n/index.ts";
 import { firstChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import {
+  canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
   eventDrivenChatThreads$,
   registerOptimisticChatThreadEvent$,
@@ -135,6 +136,38 @@ const deleteChatThread$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
+    const client = get(apiClient$)(chatThreadByIdContract);
+    const response = await accept(
+      client.delete({
+        params: { id: threadId },
+        query: { eventId },
+        fetchOptions: { signal },
+      }),
+      [204, 404],
+      signal,
+    );
+    signal.throwIfAborted();
+
+    if (response.status === 404) {
+      // A protected task can also return NOT_FOUND while remaining visible.
+      if (response.body.error.code === "NOT_FOUND") {
+        await set(catchUpChatThreadEventSource$, signal);
+        signal.throwIfAborted();
+        const stillVisible = get(canonicalProjectChatThreads$).some(
+          (thread) => {
+            return thread.id === threadId;
+          },
+        );
+        if (!stillVisible) {
+          return;
+        }
+      }
+      await accept(Promise.resolve(response), [204], signal);
+      return;
+    }
+
+    // A rejected deletion has no matching event to settle a local edit.
+    // Realtime may already have removed the row before the 204 arrived.
     const existingThread = get(eventDrivenChatThreads$).find((thread) => {
       return thread.id === threadId;
     });
@@ -146,26 +179,11 @@ const deleteChatThread$ = command(
       });
     }
 
-    const client = get(apiClient$)(chatThreadByIdContract);
-    await accept(
-      client.delete({
-        params: { id: threadId },
-        query: { eventId },
-        fetchOptions: { signal },
-      }),
-      [204],
-    );
-    signal.throwIfAborted();
-
     toast.success(
       i18n.t(($) => {
         return $.chat.toasts.deleted;
       }),
     );
-
-    if (get(currentChatThreadId$) === threadId) {
-      await set(navigateToNewChat$, signal);
-    }
   },
 );
 
@@ -178,6 +196,10 @@ export const confirmPendingDeleteChatThread$ = command(
     }
     set(setPendingDeleteThreadId$, null);
     await set(deleteChatThread$, threadId, signal);
+    signal.throwIfAborted();
+    if (get(currentChatThreadId$) === threadId) {
+      await set(navigateToNewChat$, signal);
+    }
   },
 );
 

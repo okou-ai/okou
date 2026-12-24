@@ -1,4 +1,5 @@
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import { menuItemByText, openThreadMenu } from "./sidebar-test-helpers.tsx";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -342,6 +343,10 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
       "href",
       `/chats/${identity.id}`,
     );
+    openThreadMenu("New chat");
+    await waitFor(() => {
+      expect(menuItemByText("Delete")).toHaveAttribute("aria-disabled", "true");
+    });
   } finally {
     confirm.resolve();
   }
@@ -354,6 +359,7 @@ test("chat-list-optimistic-007 reconciles the temporary sidebar destination with
   ]);
   context.mocks.ably.trigger("threadListChanged");
   await list.findByText("Confirmed conversation");
+  expect(menuItemByText("Delete")).not.toHaveAttribute("aria-disabled", "true");
   expect(sidebarThreadTitles()).toStrictEqual(["Confirmed conversation"]);
   expect(sidebarThreadLinks()[0]).toHaveAttribute(
     "href",

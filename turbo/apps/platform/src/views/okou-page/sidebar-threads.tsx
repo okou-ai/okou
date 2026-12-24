@@ -459,6 +459,7 @@ function ChatThreadMenuItems({
 }: Pick<ChatThreadMenuProps, "signals">) {
   const { t } = useTranslation();
   const requestDelete = useSet(signals.requestDelete$);
+  const creationPending = useGet(signals.creationPending$);
   const move = useSet(openProjectMembership$);
   const fork = useSet(forkChatThread$);
   const pageSignal = useGet(pageSignal$);
@@ -491,6 +492,7 @@ function ChatThreadMenuItems({
         })}
       </DropdownMenuItem>
       <DropdownMenuItem
+        disabled={creationPending}
         onClick={() => {
           requestDelete();
         }}
