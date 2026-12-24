@@ -350,6 +350,7 @@ jobs:
             .github/scripts/runner/cloudflare-ssh-setup.sh \
             .github/scripts/download-verified.sh \
             .github/scripts/neon-preview-branch.sh \
+            .github/scripts/release/check-release-refresh-ready.sh \
             .github/scripts/release/pass-release-pr-ci-gates.sh \
             .github/scripts/release/publish-okou-app-assets.sh \
             .github/scripts/release/publish-okou-node-r2.sh \
@@ -374,6 +375,7 @@ jobs:
             .github/scripts/tests/wait-runner-image-cancellation-test.sh \
             .github/scripts/tests/check-release-please-component-releases-test.sh \
             .github/scripts/tests/check-release-please-workspace-coverage-test.sh \
+            .github/scripts/tests/check-release-refresh-ready-test.sh \
             .github/scripts/tests/check-workflow-shell-compatibility-test.sh \
             .github/scripts/tests/check-pr-ci-capacity-test.sh \
             .github/scripts/tests/ci-source-revision-workflow-test.sh \

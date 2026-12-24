@@ -35,6 +35,7 @@
 1 crate-changed-test.sh
 1 crates/runner/tests/behavior/tests/runner-behavior-process-containment-submit-test.sh
 1 wait-production-deploy-queue-test.sh
+1 check-release-refresh-ready-test.sh
 1 prepare-okou-app-worker-shell-test.sh
 1 cleanup-okou-app-artifacts-test.sh
 1 runner-guest-binaries-test.sh
