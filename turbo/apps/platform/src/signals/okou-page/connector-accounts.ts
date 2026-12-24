@@ -196,8 +196,7 @@ function createConnectorAccountQuerySubscription(
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.query$
-function createConnectorAccountQuerySignals() {
+function createConnectorAccountQuerySignals(clearPages$: Command<void, []>) {
   const query$ = state<ConnectorAccountQuery | null>(null);
   const resetQuerySignal$ = resetSignal();
   const search$ = state("");
@@ -210,7 +209,6 @@ function createConnectorAccountQuerySignals() {
     readSearch$,
     CONNECTOR_ACCOUNT_SEARCH_DEBOUNCE_MS,
   );
-  const lastPage$ = state<ConnectorAccountList | null>(null);
   const setTarget$ = command(
     (
       { get, set },
@@ -227,7 +225,7 @@ function createConnectorAccountQuerySignals() {
       }
       set(resetSearchDebounceSignal$);
       set(search$, "");
-      set(lastPage$, null);
+      set(clearPages$);
       set(debouncedSearch$, Promise.resolve(""));
       const querySignal = set(resetQuerySignal$, ownerSignal);
       set(query$, {
@@ -245,7 +243,7 @@ function createConnectorAccountQuerySignals() {
     set(debouncedSearch$, Promise.resolve(""));
     set(query$, null);
     set(search$, "");
-    set(lastPage$, null);
+    set(clearPages$);
   });
   const setSearch$ = command(
     ({ get, set }, search: string, signal: AbortSignal) => {
@@ -258,7 +256,7 @@ function createConnectorAccountQuerySignals() {
       if (!current) {
         return;
       }
-      set(lastPage$, null);
+      set(clearPages$);
       if (normalized.length > 0) {
         const searchSignal = set(resetSearchDebounceSignal$, signal);
         set(debouncedSearch$, set(debounceSearch$, searchSignal));
@@ -286,7 +284,7 @@ function createConnectorAccountQuerySignals() {
     if (!current) {
       return;
     }
-    set(lastPage$, null);
+    set(clearPages$);
     set(query$, {
       target: current.target,
       search: get(search$),
@@ -296,8 +294,9 @@ function createConnectorAccountQuerySignals() {
   });
   const subscribe$ = createConnectorAccountQuerySubscription(query$, reload$);
   return {
-    query$,
-    lastPage$,
+    query$: computed((get) => {
+      return get(query$);
+    }),
     search$: computed((get) => {
       return get(search$);
     }),
@@ -320,7 +319,11 @@ export function createConnectorAccountListSignals(
 ) {
   const includeBuiltinScopeMismatch =
     options.includeBuiltinScopeMismatch === true;
-  const querySignals = createConnectorAccountQuerySignals();
+  const lastPage$ = state<ConnectorAccountList | null>(null);
+  const clearPages$ = command(({ set }) => {
+    set(lastPage$, null);
+  });
+  const querySignals = createConnectorAccountQuerySignals(clearPages$);
   const firstPage$ = computed(async (get): Promise<ConnectorAccountList> => {
     const query = get(querySignals.query$);
     if (!query) {
@@ -346,7 +349,7 @@ export function createConnectorAccountListSignals(
     });
   });
   const accounts$ = computed(async (get): Promise<ConnectorAccountList> => {
-    return get(querySignals.lastPage$) ?? (await get(firstPage$));
+    return get(lastPage$) ?? (await get(firstPage$));
   });
   const loadMore$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -354,7 +357,7 @@ export function createConnectorAccountListSignals(
       if (!query) {
         return;
       }
-      const previous = get(querySignals.lastPage$);
+      const previous = get(lastPage$);
       const previousPage = previous ?? (await get(firstPage$));
       signal.throwIfAborted();
       if (get(querySignals.query$) !== query) {
@@ -372,16 +375,13 @@ export function createConnectorAccountListSignals(
         includeBuiltinScopeMismatch,
       });
       signal.throwIfAborted();
-      if (
-        get(querySignals.query$) !== query ||
-        get(querySignals.lastPage$) !== previous
-      ) {
+      if (get(querySignals.query$) !== query || get(lastPage$) !== previous) {
         return;
       }
       const result = page.available
         ? mergeConnectorAccountPages(previousPage, [page])
         : page;
-      set(querySignals.lastPage$, result);
+      set(lastPage$, result);
       if (!result.available) {
         set(querySignals.reload$, signal);
         await get(accounts$);

@@ -87,6 +87,49 @@ test("connectors-accounts-021 a new account query replaces the empty result with
   ).not.toBeInTheDocument();
 });
 
+test("searching after loading another account page resets the list and its cursor", async () => {
+  const primary = connectorAccountFixture(target, { displayName: "Work" });
+  const second = connectorAccountFixture(target, {
+    displayName: "Archive",
+    isDefault: false,
+  });
+  mockSavedConnectorAccounts(context, () => {
+    return [primary, second];
+  });
+  context.mocks.api(
+    connectorAccountsContract.connections,
+    ({ query, respond }) => {
+      return respond(200, {
+        connections: query.search
+          ? []
+          : query.cursor === "more"
+            ? [second]
+            : [primary],
+        defaultConnection: primary,
+        nextCursor: query.cursor || query.search ? null : "more",
+      });
+    },
+  );
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton(manage));
+  const dialog = await screen.findByRole("dialog", { name: manage });
+  const accounts = within(dialog);
+  click(await findFastControl("button", "Load more", dialog));
+  await accounts.findByRole("group", { name: "Archive" });
+  expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
+  expect(queryButton("Load more", dialog)).toBeNull();
+  const search = accounts.getByLabelText("Find accounts");
+  await fill(search, "Missing");
+  await accounts.findByText("No accounts found");
+  expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
+  await fill(search, "");
+  await expect(
+    findFastControl("button", "Load more", dialog),
+  ).resolves.toBeEnabled();
+  expect(accounts.getByRole("group", { name: "Work" })).toBeInTheDocument();
+  expect(accounts.queryByRole("group", { name: "Archive" })).toBeNull();
+});
+
 test("connectors-accounts-026 reopening GitHub account management reflects an external rename", async () => {
   const saved = connectorAccountFixture(target, { displayName: "Work" });
   mockSavedConnectorAccounts(context, () => {
