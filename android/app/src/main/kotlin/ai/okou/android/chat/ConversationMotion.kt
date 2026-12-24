@@ -474,8 +474,7 @@ internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Mo
                 val nanos = frame?.longValue ?: STATIC_RUNNING_FRAME
                 val still = nanos == STATIC_RUNNING_FRAME
                 val seconds =
-                    if (still) 0.0
-                    else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
+                    if (still) 0.0 else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
                 val phase = (seconds % 8.0) / 2.0
                 val index = phase.toInt().coerceIn(0, ThinkingPalette.lastIndex)
                 val blend = ((phase - index - 0.72) / 0.28).coerceIn(0.0, 1.0).toFloat()
