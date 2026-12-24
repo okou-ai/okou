@@ -586,13 +586,14 @@ internal fun ConversationRoute(
                             ?.message
                             ?.id
                     }
-                val atEnd by
+                val atEndState =
                     remember(position, sendMotion) {
                         derivedStateOf {
                             position.layoutInfo.totalItemsCount > 0 &&
                                 (!position.canScrollBackward || sendMotion?.movesList == true)
                         }
                     }
+                val atEnd by atEndState
                 val density = LocalDensity.current
                 val showQueue = queueOpen && !missing
                 val jumpDistance = with(density) { 80.dp.roundToPx() }
@@ -600,7 +601,7 @@ internal fun ConversationRoute(
                 val recentKeys =
                     remember(timeline) { listOf(TimelineEnd) + timeline.take(4).map { it.key } }
                 val recentSizes = remember(position) { mutableStateMapOf<String, Int>() }
-                val pastJumpThreshold by
+                val pastJumpThresholdState =
                     remember(position, jumpDistance, recentKeys) {
                         derivedStateOf { position.pastEnd(jumpDistance, recentKeys, recentSizes) }
                     }
@@ -716,21 +717,7 @@ internal fun ConversationRoute(
                         }
                     }
                 }
-                val usageResults =
-                    usageStore
-                        ?.state
-                        ?.collectAsStateWithLifecycle()
-                        ?.value
-                        ?.takeIf { it.threadId == threadId && remoteAccessVerified && !missing }
-                        ?.results
-                        .orEmpty()
-                val selectedUsage =
-                    interaction.usageRunId
-                        ?.takeIf { interactive && it in terminatedRuns && shareVisit == null }
-                        ?.let { usageResults[it]?.usage }
-                LaunchedEffect(interaction, interaction.usageRunId, selectedUsage) {
-                    if (selectedUsage == null) interaction.usageRunId = null
-                }
+                val usageState = usageStore?.state?.collectAsStateWithLifecycle()
                 val canInvokeReplyAction = { interactive && interaction.canAct() }
                 val onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? =
                     if (onForkReply != null && shareVisit == null && shareReplyId == null) {
@@ -738,21 +725,49 @@ internal fun ConversationRoute(
                             canInvokeReplyAction() && onForkReply(message, selection)
                         }
                     } else null
-                fun turnActionsFor(row: ConversationTimelineRow): ResolvedTurnActions? =
-                    resolveTurnActions(
-                        row = row,
-                        transcript = transcript,
-                        usageAnchors = usageAnchors,
-                        usageResults = usageResults,
-                        debugRunLinksEnabled = debugRunLinksEnabled,
-                        shareSelectionActive = shareVisit != null,
-                        canShareReply = onShareReply != null,
-                        canForkReply = onForkReply != null,
-                        ratingModel = ratingModel,
-                        ratings = ratings,
-                    )
+                val shareSelectionActive = shareVisit != null
+                val canShareReply = onShareReply != null
+                val canForkReply = onForkReply != null
+                val baseTurnActionsFor: (ConversationTimelineRow) -> ResolvedTurnActions? =
+                    remember(
+                        transcript,
+                        usageAnchors,
+                        debugRunLinksEnabled,
+                        shareSelectionActive,
+                        canShareReply,
+                        canForkReply,
+                        ratingModel,
+                        ratings,
+                    ) {
+                        { row ->
+                            resolveTurnActions(
+                                row = row,
+                                transcript = transcript,
+                                usageAnchors = usageAnchors,
+                                debugRunLinksEnabled = debugRunLinksEnabled,
+                                shareSelectionActive = shareSelectionActive,
+                                canShareReply = canShareReply,
+                                canForkReply = canForkReply,
+                                ratingModel = ratingModel,
+                                ratings = ratings,
+                            )
+                        }
+                    }
                 val tail = timeline.firstOrNull()
-                val tailHasTurnActions = tail != null && turnActionsFor(tail)?.isVisible == true
+                val tailBaseActions =
+                    remember(tail, baseTurnActionsFor) { tail?.let(baseTurnActionsFor) }
+                val tailHasTurnActions by
+                    remember(tailBaseActions, usageState, threadId, remoteAccessVerified, missing) {
+                        derivedStateOf {
+                            tailBaseActions != null &&
+                                tailBaseActions.isVisibleFor(
+                                    usageState,
+                                    threadId,
+                                    remoteAccessVerified,
+                                    missing,
+                                )
+                        }
+                    }
                 // Reserve end space in the stable item so the reverse list's origin stays fixed.
                 val endSpacerHeight =
                     when {
@@ -975,14 +990,14 @@ internal fun ConversationRoute(
                         content.lastOrNull { it.includes(id) }?.key
                     }
                 val completingReply = latestConfirmed?.takeIf { it == completionAnchor }
-                val latestAtReadingEdge by
-                    remember(position, latestConfirmed, completionAnchor) {
+                val latestAtReadingEdgeState =
+                    remember(position, latestConfirmed, completionAnchor, atEndState) {
                         derivedStateOf {
                             val laidOut = position.layoutInfo.visibleItemsInfo
                             val latest = laidOut.firstOrNull { it.key == latestConfirmed }
                             when {
                                 latest == null && latestConfirmed != null -> false
-                                atEnd ->
+                                atEndState.value ->
                                     position.firstVisibleItemIndex == 0 &&
                                         laidOut.any { it.key == TimelineEnd }
                                 latest != null && latest.key == completionAnchor ->
@@ -994,6 +1009,7 @@ internal fun ConversationRoute(
                             }
                         }
                     }
+                val latestAtReadingEdge by latestAtReadingEdgeState
                 val destinationResumed = rememberDestinationResumed()
                 val displayedConfirmation =
                     when {
@@ -1061,20 +1077,42 @@ internal fun ConversationRoute(
                         .filterNotNull()
                         .collect { model.rememberReadingAnchor(threadId, it.anchor) }
                 }
-                val revealHiddenReply = atEnd && completingReply != null && !latestAtReadingEdge
                 val newReplyUnseen =
                     replyBadge.newReply || (!replyBadge.hasSeenLatest && conversationRow.unread)
-                val jump =
-                    when {
-                        workflowOpen || sendMotion?.movesList == true -> null
-                        shareVisit != null -> null
-                        missing || !readingReady -> null
-                        newReplyUnseen && (position.canScrollBackward || revealHiddenReply) ->
-                            R.string.conversation_new_reply
-                        atEnd || !position.canScrollBackward -> null
-                        !pastJumpThreshold -> null
-                        activity != null -> R.string.conversation_view_progress
-                        else -> R.string.conversation_jump_latest
+                val jumpState =
+                    remember(
+                        position,
+                        sendMotion,
+                        workflowOpen,
+                        shareSelectionActive,
+                        missing,
+                        readingReady,
+                        newReplyUnseen,
+                        completingReply,
+                        activity,
+                        atEndState,
+                        latestAtReadingEdgeState,
+                        pastJumpThresholdState,
+                    ) {
+                        derivedStateOf {
+                            val atEndNow = atEndState.value
+                            val revealHiddenReply =
+                                atEndNow &&
+                                    completingReply != null &&
+                                    !latestAtReadingEdgeState.value
+                            val canScrollBackward = position.canScrollBackward
+                            when {
+                                workflowOpen || sendMotion?.movesList == true -> null
+                                shareSelectionActive -> null
+                                missing || !readingReady -> null
+                                newReplyUnseen && (canScrollBackward || revealHiddenReply) ->
+                                    R.string.conversation_new_reply
+                                atEndNow || !canScrollBackward -> null
+                                !pastJumpThresholdState.value -> null
+                                activity != null -> R.string.conversation_view_progress
+                                else -> R.string.conversation_jump_latest
+                            }
+                        }
                     }
                 val restoringLink = linkHost.restoreKey ?: linkFocusKey
                 val linkRestored = {
@@ -1082,7 +1120,7 @@ internal fun ConversationRoute(
                 }
                 val links =
                     if (interactiveLinks) {
-                        linkHost.actions(
+                        linkHost.rememberActions(
                             onLink = onLink,
                             readingAnchor = {
                                 position
@@ -1139,13 +1177,17 @@ internal fun ConversationRoute(
                             shareVisit == null &&
                             shareReplyId == null
                     ) {
-                        UserMessageActions(
-                            rowActionContext,
-                            links,
-                            visibleArtifacts,
-                            canInvoke = canInvokeReplyAction,
-                            canOpenReference = canOpenUserReference,
-                        )
+                        val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
+                        val currentCanOpenReference by rememberUpdatedState(canOpenUserReference)
+                        remember(rowActionContext, links, visibleArtifacts) {
+                            UserMessageActions(
+                                rowActionContext,
+                                links,
+                                visibleArtifacts,
+                                canInvoke = { currentCanInvoke() },
+                                canOpenReference = { currentCanOpenReference(it) },
+                            )
+                        }
                     } else null
                 if (
                     destinationResumed &&
@@ -1174,48 +1216,61 @@ internal fun ConversationRoute(
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
                     }
-                val replyActionBar: @Composable (ResolvedTurnActions, Dp) -> Unit =
-                    { actions, topGap ->
-                        ConversationReplyActions(
-                            actions = actions,
+                val currentShareReply by rememberUpdatedState(onShareReply)
+                val currentForkReply by rememberUpdatedState(onForkReply)
+                val currentCards by rememberUpdatedState(actionCards)
+                val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
+                val replyActionBar =
+                    remember(
+                        htmlPreviewEnabled,
+                        threadId,
+                        chatFormsEnabled,
+                        visibleArtifacts,
+                        copyActions,
+                        shareReplyId,
+                        forkReplyId,
+                        interaction,
+                        interactive,
+                    ) {
+                        ReplyActionBarHost(
                             htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
-                                actionCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                                currentCards?.optionsActions.textFor(threadId, chatFormsEnabled)
                             },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,
-                            canInvoke = canInvokeReplyAction,
-                            onShare = { id -> onShareReply?.invoke(id) == true },
-                            shareOpened =
-                                shareReplyId != null && shareReplyId == actions.shareReplyId,
-                            onFork = { output -> onForkReply?.invoke(output, null) == true },
-                            forkOpened =
-                                forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+                            canInvoke = { currentCanInvoke() },
+                            onShare = { id -> currentShareReply?.invoke(id) == true },
+                            shareReplyId = shareReplyId,
+                            onFork = { output -> currentForkReply?.invoke(output, null) == true },
+                            forkReplyId = forkReplyId,
                             onUsage = { interaction.usageRunId = it },
-                            usageOpened =
-                                actions.usageRunId != null &&
-                                    actions.usageRunId == interaction.usageRunId,
                             active = interactive,
-                            topGap = topGap,
                         )
                     }
                 val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
-                    ConversationCodeActions(
-                        open = { target, previewOffsetPx ->
-                            val anchor = position.firstVisibleMessage()?.readingAnchor(density)
-                            codeFocus.clearFocus()
-                            codeKeyboard?.hide()
-                            reading.open(threadId, target, anchor, previewOffsetPx)
-                        },
-                        returning =
-                            activeCodeReturn?.let {
-                                ConversationCodeReturn(it.target, it.previewOffsetPx)
+                    val currentCodeFocus by rememberUpdatedState(codeFocus)
+                    val currentCodeKeyboard by rememberUpdatedState(codeKeyboard)
+                    val currentDensity by rememberUpdatedState(density)
+                    remember(reading, threadId, position, copyActions, activeCodeReturn) {
+                        ConversationCodeActions(
+                            open = { target, previewOffsetPx ->
+                                val anchor =
+                                    position.firstVisibleMessage()?.readingAnchor(currentDensity)
+                                currentCodeFocus.clearFocus()
+                                currentCodeKeyboard?.hide()
+                                reading.open(threadId, target, anchor, previewOffsetPx)
                             },
-                        restored = { activeCodeReturn?.let(reading::restored) },
-                        feedback = copyActions.feedback,
-                        mermaid = reading.mermaid,
-                    )
+                            returning =
+                                activeCodeReturn?.let {
+                                    ConversationCodeReturn(it.target, it.previewOffsetPx)
+                                },
+                            restored = { activeCodeReturn?.let(reading::restored) },
+                            feedback = copyActions.feedback,
+                            mermaid = reading.mermaid,
+                        )
+                    }
                 }
                 val settledForMotion =
                     interactive &&
@@ -1226,6 +1281,12 @@ internal fun ConversationRoute(
                         sourceFocus == null &&
                         returningCode == null
                 val reducedMotion = rememberReducedMotion()
+                val following by
+                    remember(position, reducedMotion, atEndState) {
+                        derivedStateOf {
+                            !reducedMotion && atEndState.value && !position.isScrollInProgress
+                        }
+                    }
                 val motion =
                     if (settledForMotion) {
                         key(visit) {
@@ -1238,11 +1299,11 @@ internal fun ConversationRoute(
                                     previewId,
                                     sendCarried = sendArrives || sendMotion?.movesList == true,
                                 ),
-                                following = !reducedMotion && atEnd && !position.isScrollInProgress,
+                                following = following,
                                 send = sendMotion,
                             )
                         }
-                    } else ConversationMotion(emptyList(), null, sendMotion)
+                    } else rememberIdleConversationMotion(sendMotion)
                 // Let the restored viewport and its initial jump label lay out before enabling its
                 // fade.
                 var animateJump by
@@ -1255,10 +1316,31 @@ internal fun ConversationRoute(
                 }
                 val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
                 // iOS keeps the newest avatar moving after its run ends and holds the older ones.
-                val liveAvatarRow =
-                    timeline
-                        .takeIf { interactive && shareVisit == null }
-                        ?.liveAvatarRow { turnActionsFor(it)?.isVisible == true }
+                val liveAvatarRow by
+                    remember(
+                        timeline,
+                        interactive,
+                        shareSelectionActive,
+                        baseTurnActionsFor,
+                        usageState,
+                        threadId,
+                        remoteAccessVerified,
+                        missing,
+                    ) {
+                        derivedStateOf {
+                            timeline
+                                .takeIf { interactive && !shareSelectionActive }
+                                ?.liveAvatarRow { row ->
+                                    baseTurnActionsFor(row)
+                                        ?.isVisibleFor(
+                                            usageState,
+                                            threadId,
+                                            remoteAccessVerified,
+                                            missing,
+                                        ) == true
+                                }
+                        }
+                    }
                 val avatarPlayback =
                     if (liveAvatarRow != null && !reducedMotion)
                         rememberReplyAvatarPlayback(position)
@@ -1360,40 +1442,30 @@ internal fun ConversationRoute(
                                                 else Modifier,
                                             )
                                     val entrance = motion.entrance(entry, ConversationEntrance.Row)
-                                    val rowActions = turnActionsFor(entry)
+                                    val baseActions =
+                                        remember(baseTurnActionsFor, entry) {
+                                            baseTurnActionsFor(entry)
+                                        }
                                     when (entry) {
                                         is ConversationCompletion -> {
-                                            if (rowActions != null) {
-                                                val hasActions = rowActions.isVisible
-                                                Column(
-                                                    trackSize
-                                                        .fillMaxWidth()
-                                                        .padding(
-                                                            top =
-                                                                if (
-                                                                    hasActions &&
-                                                                        index < timeline.lastIndex
-                                                                )
-                                                                    TurnGap
-                                                                else 0.dp,
-                                                        )
-                                                        .conversationEntrance(entrance),
-                                                ) {
-                                                    if (hasActions) {
-                                                        ConversationReplyHeader(
-                                                            avatarPlayback.takeIf {
-                                                                entry.key == liveAvatarRow
-                                                            },
-                                                            phase = ReplyPhase.Completed,
-                                                        )
-                                                    }
-                                                    replyActionBar(rowActions, 0.dp)
-                                                    ConversationCompletionRow(
-                                                        entry.completedAtMillis,
-                                                        entry.phraseSeed,
-                                                        Modifier.padding(top = OkouSpace.md),
-                                                    )
-                                                }
+                                            if (baseActions != null) {
+                                                ConversationCompletionWithActions(
+                                                    entry = entry,
+                                                    baseActions = baseActions,
+                                                    usageState = usageState,
+                                                    interaction = interaction,
+                                                    threadId = threadId,
+                                                    remoteAccessVerified = remoteAccessVerified,
+                                                    missing = missing,
+                                                    hasPreviousRow = index < timeline.lastIndex,
+                                                    avatarPlayback =
+                                                        avatarPlayback.takeIf {
+                                                            entry.key == liveAvatarRow
+                                                        },
+                                                    entrance = entrance,
+                                                    modifier = trackSize.fillMaxWidth(),
+                                                    replyActionBar = replyActionBar,
+                                                )
                                             } else {
                                                 ConversationCompletionRow(
                                                     entry.completedAtMillis,
@@ -1425,15 +1497,15 @@ internal fun ConversationRoute(
                                                 // the activity line unless actions sit between.
                                                 val inlineHeader =
                                                     entry.showHeader &&
-                                                        rowActions?.isVisible != true
+                                                        baseActions?.isVisible != true
                                                 if (entry.showHeader && !inlineHeader) {
                                                     ConversationReplyHeader(
                                                         avatarPlayback = headerPlayback,
                                                     )
                                                 }
-                                                if (rowActions != null) {
-                                                    replyActionBar(rowActions, 0.dp)
-                                                    if (rowActions.isVisible)
+                                                if (baseActions != null) {
+                                                    replyActionBar.Content(baseActions, false, 0.dp)
+                                                    if (baseActions.isVisible)
                                                         Spacer(Modifier.height(OkouSpace.md))
                                                 }
                                                 ConversationActivity(
@@ -1458,6 +1530,17 @@ internal fun ConversationRoute(
                                             val entryKey = entry.key
                                             val awaitingFind by
                                                 rememberUpdatedState(awaitingFindPosition)
+                                            val beforeEarlierRepliesResize =
+                                                remember(position, entryKey) {
+                                                    {
+                                                        if (
+                                                            !awaitingFind &&
+                                                                !position.isScrollInProgress
+                                                        ) {
+                                                            position.keepReplyTop(entryKey)
+                                                        }
+                                                    }
+                                                }
                                             val beforeRichContentResize =
                                                 remember(position, entryKey) {
                                                     {
@@ -1542,17 +1625,41 @@ internal fun ConversationRoute(
                                                         ),
                                                     )
                                                 }
-                                                Spacer(
-                                                    Modifier.height(
-                                                        messageTop(
-                                                            timeline,
-                                                            index,
-                                                            dayLabel != null,
-                                                        ) {
-                                                            turnActionsFor(it)?.isVisible == true
-                                                        },
-                                                    ),
-                                                )
+                                                val aboveRow =
+                                                    timeline.getOrNull(index + 1)
+                                                        as? ConversationMessage
+                                                val aboveUsageRunId =
+                                                    if (
+                                                        dayLabel == null &&
+                                                            aboveRow != null &&
+                                                            entry.continues(aboveRow)
+                                                    ) {
+                                                        baseTurnActionsFor(aboveRow)
+                                                            ?.takeUnless { it.hasNonUsageActions }
+                                                            ?.usageRunId
+                                                    } else null
+                                                if (aboveUsageRunId != null) {
+                                                    MessageTopSpacer(
+                                                        usageRunId = aboveUsageRunId,
+                                                        usageState = usageState,
+                                                        threadId = threadId,
+                                                        remoteAccessVerified = remoteAccessVerified,
+                                                        missing = missing,
+                                                    )
+                                                } else {
+                                                    Spacer(
+                                                        Modifier.height(
+                                                            messageTop(
+                                                                timeline,
+                                                                index,
+                                                                dayLabel != null,
+                                                            ) {
+                                                                baseTurnActionsFor(it)
+                                                                    ?.hasNonUsageActions == true
+                                                            },
+                                                        ),
+                                                    )
+                                                }
                                                 entry.message.modelChange?.let {
                                                     ConversationModelNotice(
                                                         conversationModelNoticeLabel(
@@ -1569,13 +1676,28 @@ internal fun ConversationRoute(
                                                     LocalBeforeRichContentResize provides
                                                         beforeRichContentResize,
                                                 ) {
-                                                    val hasTurnActions =
-                                                        rowActions?.isVisible == true
-                                                    val spaceFinalFrame =
-                                                        hasTurnActions ||
+                                                    val staticSpaceFinalFrame =
+                                                        baseActions?.hasNonUsageActions == true ||
                                                             followedByFinish ||
                                                             (index == 0 &&
                                                                 !entry.message.isTurnFeedback())
+                                                    val dynamicSpaceUsageRunId =
+                                                        if (!staticSpaceFinalFrame)
+                                                            baseActions?.usageRunId
+                                                        else null
+                                                    val spaceFinalFrame =
+                                                        staticSpaceFinalFrame ||
+                                                            (dynamicSpaceUsageRunId != null &&
+                                                                rememberUsageVisible(
+                                                                        usageState = usageState,
+                                                                        threadId = threadId,
+                                                                        remoteAccessVerified =
+                                                                            remoteAccessVerified,
+                                                                        missing = missing,
+                                                                        usageRunId =
+                                                                            dynamicSpaceUsageRunId,
+                                                                    )
+                                                                    .value)
                                                     Box(
                                                         if (spaceFinalFrame)
                                                             Modifier.spaceAfterFinalFrame()
@@ -1605,13 +1727,8 @@ internal fun ConversationRoute(
                                                                 avatarPlayback.takeIf {
                                                                     entry.key == liveAvatarRow
                                                                 },
-                                                            beforeEarlierRepliesResize = {
-                                                                if (
-                                                                    !awaitingFindPosition &&
-                                                                        !position.isScrollInProgress
-                                                                )
-                                                                    position.keepReplyTop(entry.key)
-                                                            },
+                                                            beforeEarlierRepliesResize =
+                                                                beforeEarlierRepliesResize,
                                                             beforeDiagramResize =
                                                                 beforeRichContentResize,
                                                             onQuoteSelection =
@@ -1620,25 +1737,26 @@ internal fun ConversationRoute(
                                                                 else null,
                                                             onForkSelection = onForkSelection,
                                                             failureContent = recovery,
-                                                            motion = motion,
+                                                            motion = motion.forRow(entry),
                                                         )
                                                     }
-                                                    if (rowActions != null) {
-                                                        val isUserTurnActions =
-                                                            entry.message.role == HistoryRole.User
-                                                        if (isUserTurnActions && hasTurnActions) {
-                                                            Spacer(Modifier.height(TurnGap))
-                                                            ConversationReplyHeader(
+                                                    if (baseActions != null) {
+                                                        ConversationMessageTurnActions(
+                                                            baseActions = baseActions,
+                                                            isUserTurnActions =
+                                                                entry.message.role ==
+                                                                    HistoryRole.User,
+                                                            usageState = usageState,
+                                                            interaction = interaction,
+                                                            threadId = threadId,
+                                                            remoteAccessVerified =
+                                                                remoteAccessVerified,
+                                                            missing = missing,
+                                                            avatarPlayback =
                                                                 avatarPlayback.takeIf {
                                                                     entry.key == liveAvatarRow
                                                                 },
-                                                                phase = ReplyPhase.Completed,
-                                                            )
-                                                        }
-                                                        replyActionBar(
-                                                            rowActions,
-                                                            if (isUserTurnActions) 0.dp
-                                                            else ReplyActionTopGap,
+                                                            replyActionBar = replyActionBar,
                                                         )
                                                     }
                                                 }
@@ -1678,19 +1796,11 @@ internal fun ConversationRoute(
                                 }
                             }
                         }
-                        if (!underComposer && positioned && !atEnd && position.canScrollBackward) {
-                            val background = MaterialTheme.colorScheme.background
-                            Box(
-                                contentWidth
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .height(ReadingEdgeFadeHeight)
-                                    .testTag("conversation_reading_fade")
-                                    .background(
-                                        Brush.verticalGradient(
-                                            listOf(Color.Transparent, background),
-                                        ),
-                                    ),
+                        if (!underComposer && positioned) {
+                            ConversationReadingEdgeFade(
+                                position = position,
+                                atEndState = atEndState,
+                                modifier = contentWidth.align(Alignment.BottomCenter),
                             )
                         }
                         // The jump and feedback float over the transcript to preserve its reading
@@ -1699,8 +1809,10 @@ internal fun ConversationRoute(
                             contentWidth.align(Alignment.BottomCenter).fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            ConversationJumpOverlay(jump, animate = animateJump && !workflowOpen) {
-                                selected ->
+                            ConversationJumpOverlay(
+                                jumpState,
+                                animate = animateJump && !workflowOpen,
+                            ) { selected ->
                                 scope.launch {
                                     if (reducedMotion) position.scrollToItem(0)
                                     else position.glideTo(0, scrollItemHeight)
@@ -1752,12 +1864,16 @@ internal fun ConversationRoute(
                         queuePosition ?: rememberLazyListState(),
                         dismissQueue,
                     )
-                if (selectedUsage != null) {
-                    ConversationUsagePanel(
-                        selectedUsage,
-                        onDismiss = { interaction.usageRunId = null },
-                    )
-                }
+                ConversationUsageOverlay(
+                    interaction = interaction,
+                    usageState = usageState,
+                    threadId = threadId,
+                    interactive = interactive,
+                    terminatedRuns = terminatedRuns,
+                    remoteAccessVerified = remoteAccessVerified,
+                    missing = missing,
+                    shareSelectionActive = shareSelectionActive,
+                )
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)
                 }
@@ -1864,8 +1980,8 @@ private fun messageTop(
     val row = timeline[index] as ConversationMessage
     val above =
         timeline.getOrNull(index + 1) ?: return if (opensDay) ConversationPageInset else 0.dp
-    if (opensDay || above !is ConversationMessage || showsTurnActions(above)) return TurnGap
-    return if (row.continues(above)) ContinuedRowGap else TurnGap
+    if (opensDay || above !is ConversationMessage || !row.continues(above)) return TurnGap
+    return if (showsTurnActions(above)) TurnGap else ContinuedRowGap
 }
 
 private fun ConversationMessage.continues(above: ConversationMessage): Boolean =
@@ -2092,10 +2208,11 @@ internal fun rememberConversationReadVisit(
 /** iOS `scroll-to-bottom`: the header's round control, 8dp over the composer. */
 @Composable
 private fun ConversationJumpOverlay(
-    @StringRes labelId: Int?,
+    jump: State<Int?>,
     animate: Boolean,
     onClick: (Int) -> Unit,
 ) {
+    val labelId = jump.value
     val present = labelId != null
     val layer: Modifier
     val displayed: Int?
@@ -2140,6 +2257,264 @@ private fun ConversationJumpOverlay(
 }
 
 private const val JumpHiddenScale = 0.8f
+
+private fun State<ConversationUsageSnapshot>?.usageResultFor(
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+    usageRunId: String?,
+): RunUsageResult? {
+    if (this == null || usageRunId == null || !remoteAccessVerified || missing) return null
+    return value.takeIf { it.threadId == threadId }?.results?.get(usageRunId)
+}
+
+private fun ResolvedTurnActions.isVisibleFor(
+    usageState: State<ConversationUsageSnapshot>?,
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+): Boolean {
+    if (hasNonUsageActions) return true
+    val runId = usageRunId ?: return false
+    val result = usageState.usageResultFor(threadId, remoteAccessVerified, missing, runId)
+    return result == null || result.usage != null
+}
+
+@Composable
+private fun rememberUsageResult(
+    usageState: State<ConversationUsageSnapshot>?,
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+    usageRunId: String?,
+): State<RunUsageResult?> =
+    remember(usageState, threadId, remoteAccessVerified, missing, usageRunId) {
+        derivedStateOf {
+            usageState.usageResultFor(threadId, remoteAccessVerified, missing, usageRunId)
+        }
+    }
+
+@Composable
+private fun rememberUsageVisible(
+    usageState: State<ConversationUsageSnapshot>?,
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+    usageRunId: String,
+): State<Boolean> =
+    remember(usageState, threadId, remoteAccessVerified, missing, usageRunId) {
+        derivedStateOf {
+            val result =
+                usageState.usageResultFor(threadId, remoteAccessVerified, missing, usageRunId)
+            result == null || result.usage != null
+        }
+    }
+
+@Composable
+private fun rememberUsageOpened(
+    interaction: ConversationInteraction,
+    usageRunId: String?,
+): State<Boolean> =
+    remember(interaction, usageRunId) {
+        derivedStateOf { usageRunId != null && usageRunId == interaction.usageRunId }
+    }
+
+@Composable
+private fun MessageTopSpacer(
+    usageRunId: String,
+    usageState: State<ConversationUsageSnapshot>?,
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+) {
+    val showsAboveTurnActions by
+        rememberUsageVisible(
+            usageState = usageState,
+            threadId = threadId,
+            remoteAccessVerified = remoteAccessVerified,
+            missing = missing,
+            usageRunId = usageRunId,
+        )
+    Spacer(Modifier.height(if (showsAboveTurnActions) TurnGap else ContinuedRowGap))
+}
+
+private class ReplyActionBarHost(
+    private val htmlPreviewEnabled: Boolean,
+    private val optionsText: () -> OptionsText?,
+    private val artifacts: ChatArtifactActions?,
+    private val onCopyFeedback: (CopyFeedbackNotice) -> Unit,
+    private val canInvoke: () -> Boolean,
+    private val onShare: (String) -> Boolean,
+    private val shareReplyId: String?,
+    private val onFork: (HistoryMessage) -> Boolean,
+    private val forkReplyId: String?,
+    private val onUsage: (String) -> Unit,
+    private val active: Boolean,
+) {
+    @Composable
+    fun Content(actions: ResolvedTurnActions, usageOpened: Boolean, topGap: Dp) {
+        ConversationReplyActions(
+            actions = actions,
+            htmlPreviewEnabled = htmlPreviewEnabled,
+            optionsText = optionsText,
+            artifacts = artifacts,
+            onCopyFeedback = onCopyFeedback,
+            canInvoke = canInvoke,
+            onShare = onShare,
+            shareOpened = shareReplyId != null && shareReplyId == actions.shareReplyId,
+            onFork = onFork,
+            forkOpened = forkReplyId != null && forkReplyId == actions.forkMessage?.id,
+            onUsage = onUsage,
+            usageOpened = usageOpened,
+            active = active,
+            topGap = topGap,
+        )
+    }
+}
+
+@Composable
+private fun ConversationCompletionWithActions(
+    entry: ConversationCompletion,
+    baseActions: ResolvedTurnActions,
+    usageState: State<ConversationUsageSnapshot>?,
+    interaction: ConversationInteraction,
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+    hasPreviousRow: Boolean,
+    avatarPlayback: ReplyAvatarPlayback?,
+    entrance: RowEntrance?,
+    modifier: Modifier,
+    replyActionBar: ReplyActionBarHost,
+) {
+    val usageResult by
+        rememberUsageResult(
+            usageState = usageState,
+            threadId = threadId,
+            remoteAccessVerified = remoteAccessVerified,
+            missing = missing,
+            usageRunId = baseActions.usageRunId,
+        )
+    val usageOpened by rememberUsageOpened(interaction, baseActions.usageRunId)
+    val resolved = remember(baseActions, usageResult) { baseActions.withUsage(usageResult) }
+    val hasActions = resolved.isVisible
+    Column(
+        modifier
+            .padding(top = if (hasActions && hasPreviousRow) TurnGap else 0.dp)
+            .conversationEntrance(entrance),
+    ) {
+        if (hasActions) {
+            ConversationReplyHeader(avatarPlayback, phase = ReplyPhase.Completed)
+        }
+        replyActionBar.Content(resolved, usageOpened, 0.dp)
+        ConversationCompletionRow(
+            entry.completedAtMillis,
+            entry.phraseSeed,
+            Modifier.padding(top = OkouSpace.md),
+        )
+    }
+}
+
+@Composable
+private fun ConversationMessageTurnActions(
+    baseActions: ResolvedTurnActions,
+    isUserTurnActions: Boolean,
+    usageState: State<ConversationUsageSnapshot>?,
+    interaction: ConversationInteraction,
+    threadId: String,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+    avatarPlayback: ReplyAvatarPlayback?,
+    replyActionBar: ReplyActionBarHost,
+) {
+    val usageResult by
+        rememberUsageResult(
+            usageState = usageState,
+            threadId = threadId,
+            remoteAccessVerified = remoteAccessVerified,
+            missing = missing,
+            usageRunId = baseActions.usageRunId,
+        )
+    val usageOpened by rememberUsageOpened(interaction, baseActions.usageRunId)
+    val resolved = remember(baseActions, usageResult) { baseActions.withUsage(usageResult) }
+    if (isUserTurnActions && resolved.isVisible) {
+        Spacer(Modifier.height(TurnGap))
+        ConversationReplyHeader(avatarPlayback, phase = ReplyPhase.Completed)
+    }
+    replyActionBar.Content(
+        resolved,
+        usageOpened,
+        if (isUserTurnActions) 0.dp else ReplyActionTopGap,
+    )
+}
+
+@Composable
+private fun ConversationUsageOverlay(
+    interaction: ConversationInteraction,
+    usageState: State<ConversationUsageSnapshot>?,
+    threadId: String,
+    interactive: Boolean,
+    terminatedRuns: Set<String>,
+    remoteAccessVerified: Boolean,
+    missing: Boolean,
+    shareSelectionActive: Boolean,
+) {
+    val usageRunId = interaction.usageRunId ?: return
+    val selectedUsage by
+        remember(
+            usageState,
+            threadId,
+            usageRunId,
+            interactive,
+            terminatedRuns,
+            remoteAccessVerified,
+            missing,
+            shareSelectionActive,
+        ) {
+            derivedStateOf {
+                usageRunId
+                    .takeIf {
+                        interactive &&
+                            it in terminatedRuns &&
+                            !shareSelectionActive &&
+                            remoteAccessVerified &&
+                            !missing
+                    }
+                    ?.let { id ->
+                        usageState
+                            .usageResultFor(threadId, remoteAccessVerified, missing, id)
+                            ?.usage
+                    }
+            }
+        }
+    LaunchedEffect(interaction, usageRunId, selectedUsage) {
+        if (selectedUsage == null) interaction.usageRunId = null
+    }
+    selectedUsage?.let { usage ->
+        ConversationUsagePanel(usage, onDismiss = { interaction.usageRunId = null })
+    }
+}
+
+@Composable
+private fun ConversationReadingEdgeFade(
+    position: LazyListState,
+    atEndState: State<Boolean>,
+    modifier: Modifier = Modifier,
+) {
+    val showFade by
+        remember(position, atEndState) {
+            derivedStateOf { !atEndState.value && position.canScrollBackward }
+        }
+    if (!showFade) return
+    val background = MaterialTheme.colorScheme.background
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(ReadingEdgeFadeHeight)
+            .testTag("conversation_reading_fade")
+            .background(Brush.verticalGradient(listOf(Color.Transparent, background))),
+    )
+}
 
 @Composable
 private fun ConversationLoadFailure(retry: () -> Unit, modifier: Modifier) {

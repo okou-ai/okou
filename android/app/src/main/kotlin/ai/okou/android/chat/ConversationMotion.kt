@@ -249,6 +249,9 @@ internal class ConversationMotion(
     val placement: FiniteAnimationSpec<IntOffset>?,
     private val send: SendMotion? = null,
 ) {
+    fun forRow(row: ConversationTimelineRow): ConversationMotion =
+        if (playing.any { row.key in it.arrivals.rows }) this else Immediate
+
     fun entrance(row: ConversationTimelineRow, part: ConversationEntrance): RowEntrance? =
         arrival(row, part)
             ?: when {
@@ -301,6 +304,13 @@ internal class PresentedConversation {
 }
 
 @Composable
+internal fun rememberIdleConversationMotion(send: SendMotion? = null): ConversationMotion =
+    remember(send) {
+        if (send == null) ConversationMotion.Immediate
+        else ConversationMotion(emptyList(), null, send)
+    }
+
+@Composable
 internal fun rememberConversationMotion(
     frame: ConversationMotionFrame,
     following: Boolean,
@@ -308,6 +318,8 @@ internal fun rememberConversationMotion(
 ): ConversationMotion {
     val presented = remember { PresentedConversation() }
     val playing = remember { mutableStateListOf<ConversationArrivalAnimation>() }
+    val idleNone = rememberIdleConversationMotion(send)
+    val idleImmediate = remember(send) { ConversationMotion(emptyList(), ImmediatePlacement, send) }
     val trackPlacement = frame.output.messages.isEmpty()
     val starting =
         if (following) {
@@ -322,7 +334,7 @@ internal fun rememberConversationMotion(
         presented.record(frame)
         if (!following) playing.clear() else if (starting != null) playing.add(starting)
     }
-    if (!following) return ConversationMotion(emptyList(), null, send)
+    if (!following) return idleNone
     val visible = if (starting == null) playing.toList() else playing.toList() + starting
     for (animation in visible) {
         key(animation) {
@@ -335,7 +347,9 @@ internal fun rememberConversationMotion(
     // Even snap placement keeps the previous offset until a frame arrives. In a reverse
     // list that offset combines with the new height and briefly shifts the growing reply.
     // A send scrolls the list itself while the composer folds under it.
-    if (!trackPlacement || frame.sendCarried) return ConversationMotion(visible, null, send)
+    if (!trackPlacement || frame.sendCarried) {
+        return if (visible.isEmpty()) idleNone else ConversationMotion(visible, null, send)
+    }
     val lastPlacement = visible.lastOrNull { it.placementTimeline != null }
     val arrivalLayout = lastPlacement != null && lastPlacement.placementTimeline === frame.timeline
     var clearedPlacement by remember(lastPlacement) { mutableStateOf(false) }
@@ -355,6 +369,9 @@ internal fun rememberConversationMotion(
             // Register positions for the next arrival without moving rows on ordinary layouts.
             else -> ImmediatePlacement
         }
+    if (visible.isEmpty()) {
+        return if (placement === ImmediatePlacement) idleImmediate else idleNone
+    }
     return ConversationMotion(visible, placement, send)
 }
 

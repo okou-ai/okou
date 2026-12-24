@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -247,23 +248,27 @@ internal fun replyArtifactActions(
         }
     }
     if (markdown == null) return actions
-    return actions.copy(
-        openInlineImage = { source, key ->
-            request = ReplyMediaOpen(messageId, markdown, source, key, autoPlay = false)
-        },
-        openInlineVideo = { source, key ->
-            request = ReplyMediaOpen(messageId, markdown, source, key, autoPlay = true)
-        },
-        openGalleryItem = { source, key, autoPlay ->
-            request =
-                ReplyMediaOpen(
-                    messageId,
-                    markdown,
-                    source,
-                    key,
-                    autoPlay,
-                    ViewerCountMode.AccessibilityOnly,
-                )
-        },
-    )
+    return remember(actions, pendingMedia, messageId, markdown) {
+        actions.copy(
+            openInlineImage = { source, key ->
+                pendingMedia.value =
+                    ReplyMediaOpen(messageId, markdown, source, key, autoPlay = false)
+            },
+            openInlineVideo = { source, key ->
+                pendingMedia.value =
+                    ReplyMediaOpen(messageId, markdown, source, key, autoPlay = true)
+            },
+            openGalleryItem = { source, key, autoPlay ->
+                pendingMedia.value =
+                    ReplyMediaOpen(
+                        messageId,
+                        markdown,
+                        source,
+                        key,
+                        autoPlay,
+                        ViewerCountMode.AccessibilityOnly,
+                    )
+            },
+        )
+    }
 }
