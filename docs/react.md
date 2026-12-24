@@ -127,11 +127,23 @@ prevent that ref from mounting or abort it too early.
 
 #### DOM lifecycle: use `onRef`
 
-Use `onRef` when the process genuinely requires a mounted DOM element or when
-the acquired resource is owned by that element. Examples include:
+Most `onRef` uses are a bad smell: they use a render effect to do what a command
+should do. Mounting becomes the trigger, so the work depends on whether React
+mounts the element and runs again on every remount. The operation that caused it
+cannot await, cancel or report it. Tests have to render the element and wait for
+the effect, and users pay CPU for work they did not ask for.
 
-- focus, selection, measurement, and scrolling;
-- DOM event listeners;
+Before adding one, name what caused the work. A click, submit, selection or
+navigation continues in its own command, including the DOM work that follows the
+commit; see
+[Continue Orchestration in the Command](app/resize-observer.md#continue-orchestration-in-the-command).
+
+Use `onRef` only when the work needs the mounted element itself, or when that
+element owns the acquired resource:
+
+- the element's own initial focus, selection or scroll position;
+- a DOM event listener that a React prop cannot express;
+- registering the element so that a command can focus, measure or scroll it;
 - an editor, iframe, or browser resource whose lifetime matches the element.
 
 The inner command receives the mounted element and an `AbortSignal` that is
@@ -172,16 +184,14 @@ provides a mount signal. If the element parameter is unused, prove that the
 behavior is still about the committed presence of that DOM subtree. Otherwise,
 the DOM is only being used as a generic lifecycle trigger.
 
-Do not keep an element in state only so a click handler can use it. A component
-that calls `useGet(fileInput$)` to open a file picker renders again each time
-the input mounts. Read the element with `get` inside the command that needs it,
-such as `openFilePicker$`, and leave the component without that subscription.
+A component must not subscribe to an element that only an event handler uses.
+It renders again each time the element mounts. Read the element with `get`
+inside the command that uses it.
 
 A ref or `load` callback that has nothing new to record must not write state.
-`set(sizes$, new Map(previous))` creates a new reference and recomputes every
-subscriber even when the entries are equal. Attach a measuring ref to an element
-that stays mounted across tab changes; otherwise every switch detaches it and
-measures again.
+Copying a Map or object creates a new reference, so every subscriber recomputes
+and renders even when the entries are equal. Attach a measuring ref to an element
+that stays mounted; otherwise every remount measures again.
 
 An inline callback ref changes identity on every render and can repeatedly
 detach and attach. A wrapper can also discard the React-compatible cleanup
@@ -363,28 +373,29 @@ synchronization bridges between two mutable state systems.
 
 ### Load and Mount on Demand
 
-Most visits never open a given dialog, menu, gallery or preview. The composer,
-sidebar and toolbar are on every page, so a request or subtree they create for a
-closed feature is a cost every user pays.
+Most visits never open a given dialog, menu or preview, but a request or subtree
+created for a closed one is paid for every time its host renders. Users lose CPU
+and network time while the page loads, and every test that renders the host gets
+slower.
 
 A hook that reads an async `computed` starts its request. Call it from a
-component that mounts when the user opens the feature:
+component that mounts when the user opens the content:
 
 ```tsx
-// Wrong: every composer loads workflows, even if the user never types a slash.
-function SlashMenu({ range }: Props) {
-  const workflows = useLastLoadable(workflows$);
-  return range ? <WorkflowList workflows={workflows} /> : null;
+// Wrong: items$ loads whenever Panel renders, even if nobody opens it.
+function Panel({ open }: Props) {
+  const items = useLastLoadable(items$);
+  return open ? <PanelContent items={items} /> : null;
 }
 
-// Correct: WorkflowList reads workflows$ after the menu opens.
-function SlashMenu({ range }: Props) {
-  return range ? <WorkflowList range={range} /> : null;
+// Correct: PanelContent reads items$ after the panel opens.
+function Panel({ open }: Props) {
+  return open ? <PanelContent /> : null;
 }
 ```
 
 - Let the `computed` load the data. Do not add a preload command or request data
-  for a tab or task the user has not selected.
+  for content the user has not selected.
 - If the component must stay mounted, select between the real signal and a stable
   empty signal, as in
   [Separate Presence from Payload](#4-separate-presence-from-payload).
@@ -395,16 +406,16 @@ function SlashMenu({ range }: Props) {
   of them and replace them when the response arrives.
 
 Hiding an element with `hidden`, `invisible` or `opacity-0` does not unmount it:
-its components still render, subscribe and load media. Conditionally render
-closed dialogs, galleries, previews and inactive tabs, and mount `<video>` or
-`<iframe>` when its content is shown. CSS visibility remains correct for:
+its components still render, subscribe and load media. Conditionally render closed
+or inactive content, and mount `<video>` or `<iframe>` when it is shown. CSS
+visibility remains correct for:
 
 - light copy or controls that change at a container breakpoint;
-- an open preview that hides its own frame until the frame loads;
-- layouts that keep their geometry on purpose: the
-  [transcript](app/styles.md#the-workspace-canvas) during scroll restoration,
-  [rail pagers](app/rail-travel.md#boundaries-and-interaction) and
-  [chat card frames](chat.md#fixed-height-and-stable-layout).
+- visible content that hides its own frame until the frame loads;
+- a layout whose guide requires stable geometry, such as
+  [scroll restoration](app/styles.md#the-workspace-canvas),
+  [rails](app/rail-travel.md#boundaries-and-interaction) and
+  [chat cards](chat.md#fixed-height-and-stable-layout).
 
 ### Review Checklist
 
@@ -414,7 +425,8 @@ For each new effect or command, verify:
 - What event starts this work: user action, route setup, DOM mount, or state
   derivation?
 - Does the chosen API match that event and owner?
-- If `onRef` is used, does the command actually depend on the element?
+- If `onRef` is used, does the command actually depend on the element, or could
+  the command that caused the mount do the work?
 - Does one semantic command own the complete business transition?
 - Does every async process have an `AbortSignal` with an eventual abort path?
 - Are acquired listeners, observers, timers, URLs, and external objects released
@@ -422,8 +434,7 @@ For each new effect or command, verify:
 - Is state derived instead of synchronized through a command, ref, or effect?
 - Are signal factories created outside render and scoped to their domain
   identity?
-- Does a closed dialog, menu, gallery or inactive tab avoid requests, media and
-  hidden subtrees?
+- Does closed or inactive content avoid requests, media and hidden subtrees?
 - Would the behavior remain correct if React restarted render, remounted a ref,
   or changed which dialog subtree was mounted?
 
@@ -506,7 +517,7 @@ Do not weaken or suppress the rule.
 The following patterns are not defects by themselves:
 
 - a stable callback ref returned by `useSet`;
-- `onRef` paired with its provided `AbortSignal` and cleanup;
+- `onRef` that needs its element and pairs the provided `AbortSignal` with cleanup;
 - a signal factory owned by a clear domain lifecycle with teardown;
 - a product-visible domain phase or identity-scoped draft with explicit lifecycle
   and reconciliation;
@@ -889,16 +900,16 @@ Avoid passing volatile computed collections through several component layers.
 Subscribe in the component that uses the value. This reduces prop coupling and
 makes the subscription visible at the render boundary.
 
-A list or gallery container must not subscribe to a value that only a callback,
-a dialog or one item uses. Otherwise opening a preview renders every card again.
-Read callback-only values with `get` inside the command, and let the dialog or
-item subscribe to its own value.
+A list container must not subscribe to a value that only a callback, a dialog or
+one item uses. Each change renders the container and every item again. Read
+callback-only values with `get` inside the command, and let the dialog or item
+subscribe to its own value.
 
-In a list with dozens of cards, every primitive is multiplied by the card count.
-Do not give each card a permanently mounted tooltip trigger, a hidden `<video>`
-or its own copy of a shared translation lookup. Mount an overlay or media element
-on hover, focus or open, and render a long list in batches when most of it is
-outside the viewport.
+In a long list, every primitive is multiplied by the item count. A permanently
+mounted tooltip trigger, a hidden `<video>` or a repeated translation lookup in
+each item slows every test that renders the list and wastes user CPU, even if
+nobody touches an item. Mount an overlay or media element on hover, focus or
+open, and render a long list in batches when most of it is outside the viewport.
 
 Stable props and `React.memo` can prevent parent-driven executions, but they do
 not stop updates caused by a component's own external-store subscription.
