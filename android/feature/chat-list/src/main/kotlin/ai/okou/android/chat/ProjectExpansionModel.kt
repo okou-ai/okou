@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.launch
 
-internal data class ProjectExpansionState(
+@ConsistentCopyVisibility
+data class ProjectExpansionState
+internal constructor(
     val expandedIds: Set<String>? = null,
     val hasLocalChoices: Boolean = false,
 )
@@ -24,7 +26,7 @@ class ProjectExpansionModel(
     private val identity: WorkspaceIdentity,
 ) : ViewModel() {
     private val mutable = MutableStateFlow(ProjectExpansionState())
-    internal val state = mutable.asStateFlow()
+    val state = mutable.asStateFlow()
     private var observation: Job? = null
     private var confirmedIds: Set<String>? = null
 
@@ -69,7 +71,7 @@ class ProjectExpansionModel(
         }
     }
 
-    internal fun toggle(projectId: String) {
+    fun toggle(projectId: String) {
         setExpanded(projectId, state.value.expandedIds?.contains(projectId) != true)
     }
 

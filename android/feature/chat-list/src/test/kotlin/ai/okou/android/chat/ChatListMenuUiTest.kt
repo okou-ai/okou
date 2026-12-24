@@ -240,50 +240,49 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun projectMovePickerChecksTheChatsProjectAndOffersTheWayOut() =
-        withKeyboardInput {
-            val moves = mutableListOf<String?>()
-            var dismissed = false
-            compose.setOkouContent {
-                EditorPanel(
-                    projectMovePage(
-                        projects =
-                            listOf(
-                                confirmedProject(name = "Operations", id = "p-1"),
-                                confirmedProject(name = "Research", id = "p-2"),
-                            ),
-                        currentProjectId = "p-1",
-                        dismiss = { dismissed = true },
-                        move = { moves += it },
-                        nameProject = {},
-                    ),
+    fun projectMovePickerChecksTheChatsProjectAndOffersTheWayOut() = withKeyboardInput {
+        val moves = mutableListOf<String?>()
+        var dismissed = false
+        compose.setOkouContent {
+            EditorPanel(
+                projectMovePage(
+                    projects =
+                        listOf(
+                            confirmedProject(name = "Operations", id = "p-1"),
+                            confirmedProject(name = "Research", id = "p-2"),
+                        ),
+                    currentProjectId = "p-1",
                     dismiss = { dismissed = true },
-                )
-            }
-            val current = dialogText("Operations").assertIsDisplayed()
-            current.assertRadioButton(selected = true).assertIsFocused()
-            val rowBounds = current.bounds()
-            val label = unmergedText("Operations").bounds()
-            // iOS row: 16 dp edge, the 28 dp leading slot and a 12 dp gap before the title.
-            assertEquals(56f, (label.left - rowBounds.left).value, 1f)
-            // Every row sits on one card: the check alone marks the project it is in.
-            val other = dialogText("Research").assertRadioButton(selected = false)
-            assertSameRowGround(current, other)
-            tag("project_move_search").assertDoesNotExist()
-            dialogText("New project")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
-            other.performClick()
-            dialogText("Remove from project")
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                .performClick()
-            compose.runOnIdle { assertEquals(listOf("p-2", null), moves) }
-            current.performClick()
-            compose.runOnIdle {
-                assertTrue(dismissed)
-                assertEquals(2, moves.size)
-            }
+                    move = { moves += it },
+                    nameProject = {},
+                ),
+                dismiss = { dismissed = true },
+            )
         }
+        val current = dialogText("Operations").assertIsDisplayed()
+        current.assertRadioButton(selected = true).assertIsFocused()
+        val rowBounds = current.bounds()
+        val label = unmergedText("Operations").bounds()
+        // iOS row: 16 dp edge, the 28 dp leading slot and a 12 dp gap before the title.
+        assertEquals(56f, (label.left - rowBounds.left).value, 1f)
+        // Every row sits on one card: the check alone marks the project it is in.
+        val other = dialogText("Research").assertRadioButton(selected = false)
+        assertSameRowGround(current, other)
+        tag("project_move_search").assertDoesNotExist()
+        dialogText("New project")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
+        other.performClick()
+        dialogText("Remove from project")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .performClick()
+        compose.runOnIdle { assertEquals(listOf("p-2", null), moves) }
+        current.performClick()
+        compose.runOnIdle {
+            assertTrue(dismissed)
+            assertEquals(2, moves.size)
+        }
+    }
 
     @Test
     fun projectMovePickerSearchesALongListAndHidesRemoveOutsideAProject() {
@@ -311,20 +310,19 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() =
-        withFontScale(2f) {
-            val editor = ProjectCreationEditor(restoreFocus = false)
-            var submitted: String? = null
-            compose.setContent {
-                OkouTheme {
-                    CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
-                }
+    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = withFontScale(2f) {
+        val editor = ProjectCreationEditor(restoreFocus = false)
+        var submitted: String? = null
+        compose.setContent {
+            OkouTheme {
+                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
             }
-            text("New project").assertIsDisplayed()
-            desc("Project name").performTextReplacement("Field notes")
-            text("Create").performScrollTo().assertIsDisplayed().performClick()
-            compose.runOnIdle { assertEquals("Field notes", submitted) }
         }
+        text("New project").assertIsDisplayed()
+        desc("Project name").performTextReplacement("Field notes")
+        text("Create").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("Field notes", submitted) }
+    }
 
     @Test
     fun projectDeleteDialogHostDisablesWhileBusyAndClosesWhenHidden() {
@@ -465,11 +463,10 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         )
     }
 
-    private fun withKeyboardInput(block: () -> Unit) =
-        withTouchMode(false) {
-            compose.activityRule.scenario.recreate()
-            block()
-        }
+    private fun withKeyboardInput(block: () -> Unit) = withTouchMode(false) {
+        compose.activityRule.scenario.recreate()
+        block()
+    }
 
     private fun withFontScale(scale: Float, block: () -> Unit) {
         val previous = RuntimeEnvironment.getFontScale()

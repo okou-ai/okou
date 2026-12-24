@@ -180,9 +180,10 @@ fun chatConversationRowFailureError(
     openRenameId: String?,
     snackbar: SnackbarHostState,
 ): PaneFeedbackError? {
-    val failure = list.paneRowFailures(openRenameId).firstOrNull {
-        visibleConversationId != null && it.feedbackConversationId == visibleConversationId
-    }
+    val failure =
+        list.paneRowFailures(openRenameId).firstOrNull {
+            visibleConversationId != null && it.feedbackConversationId == visibleConversationId
+        }
     return chatRowFailureError(chats, failure, snackbar)
 }
 

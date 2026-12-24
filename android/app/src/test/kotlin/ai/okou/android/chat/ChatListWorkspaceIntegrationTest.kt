@@ -640,11 +640,11 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                 state.assertRowIdle(checkUndo = true, checkFailed = false)
                 if (status == 400) {
                     assertEquals(CHAT_PERSONAL, state.threads.single().id)
-                    assertEquals(Action.Delete, state.failedRowAction?.action)
+                    assertTrue(state.hasRowActionFailures)
                 } else {
                     if (status == 204) assertTrue(state.threads.single().hidden == true)
                     else assertTrue(state.threads.isEmpty())
-                    assertNull(state.failedRowAction)
+                    assertFalse(state.hasRowActionFailures)
                     refreshAll(model, settle = true)
                     assertTrue(model.state.threads.isEmpty())
                 }
