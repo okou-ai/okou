@@ -654,11 +654,17 @@ test("browser-viewer-interaction-017 Closing two established tabs never adopts t
 });
 test("browser-viewer-interaction-019 Concurrent closes leave one usable blank in the original window", async () => {
   const remote = await openWindow(0, [primary, { ...sibling, windowId: 0 }]);
+  const main = remote.holdNextMembership("main");
+  const notes = remote.holdNextMembership("notes");
   const first = remote.holdClose("main");
   await userEvent.click(screen.getByLabelText("Close Example"));
-  await first.received;
+  await main.received;
   const second = remote.holdClose("notes");
   await userEvent.click(screen.getByLabelText("Close Other"));
+  await notes.received;
+  await main.release();
+  await first.received;
+  await notes.release();
   await second.received;
   expect(remote.targets).toStrictEqual(
     expect.arrayContaining([

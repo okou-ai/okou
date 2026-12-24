@@ -546,12 +546,16 @@ test("A paused last-tab close keeps Ledger and lets a fresh close use the prepar
     expect.objectContaining({ url: "about:blank", windowId: primary.windowId }),
   ]);
 });
-test("A viewer replacement during a last-tab close removes only the marked blank", async () => {
+async function holdReplacementCreation() {
   const live = await online([primary, foreign]);
   initSentry();
   const creation = live.cdp.holdNextNative("createTab");
   click(screen.getByLabelText("Close Ledger"));
   await creation.received;
+  return { live, creation };
+}
+test("A viewer replacement during a last-tab close removes only the marked blank", async () => {
+  const { live, creation } = await holdReplacementCreation();
   const descriptor = await refreshWhileStreaming(live, "replacement");
   await creation.release();
   await waitFor(() => {
@@ -560,6 +564,21 @@ test("A viewer replacement during a last-tab close removes only the marked blank
   await descriptor.release();
   await expectStreamingAt(primary.url);
   await write(live, "x");
+  expect(live.errors.reports).toStrictEqual([]);
+});
+test("A late native receipt after revalidation cleans up the marked replacement and keeps Ledger", async () => {
+  const { live, creation } = await holdReplacementCreation();
+  const descriptor = await refreshWhileStreaming(live, "same");
+  await descriptor.release();
+  await expectStreamingAt(primary.url);
+  await write(live, "x");
+  await act(async () => {
+    await creation.release();
+  });
+  await waitFor(() => {
+    expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+  });
+  expect(live.cdp.targets).toStrictEqual([primary, foreign]);
   expect(live.errors.reports).toStrictEqual([]);
 });
 test("A paused close releases Ledger when the replacement disappears before CDP identifies it", async () => {
@@ -657,6 +676,35 @@ test("A temporary replacement lookup failure keeps the prepared blank usable", a
   await write(live, "x", blank.targetId);
   expect(live.errors.reports).toStrictEqual([]);
 });
+test.each(["resume", "revalidation"] as const)(
+  "A delayed replacement lookup cannot close Ledger after %s restores control",
+  async (change) => {
+    const visibility = context.mocks.browser.visibilityState("visible");
+    const { live, blank, lookup } = await holdReplacementRecheck();
+    if (change === "resume") {
+      visibility.changeTo("hidden");
+      await screen.findByText("Viewing paused");
+      visibility.changeTo("visible");
+    } else {
+      const descriptor = await refreshWhileStreaming(live, "same");
+      await descriptor.release();
+    }
+    await expectStreamingAt(primary.url);
+    await write(live, "x");
+    await act(async () => {
+      await lookup.release();
+    });
+    expect(live.cdp.targets).toStrictEqual([primary, foreign, blank]);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Close Ledger")).toBeEnabled();
+    });
+    expect(live.errors.reports).toStrictEqual([]);
+
+    click(screen.getByLabelText("Close Ledger"));
+    await expectStreamingAt("");
+    expect(live.cdp.targets).toStrictEqual([foreign, blank]);
+  },
+);
 test("A repeated replacement lookup failure leaves Ledger usable and a fresh close uses the same blank", async () => {
   const { live, blank, lookup } = await holdReplacementRecheck();
   await lookup.releaseFailure("Window lookup failed");

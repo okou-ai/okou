@@ -29,7 +29,8 @@ export class CreatedTabFault extends CdpFault {
 interface CreationOptions {
   readonly native: OkouBrowserClient;
   readonly windowId: number;
-  readonly assertAvailable$: Command<void, [AbortSignal]>;
+  readonly admission: object;
+  readonly assertCurrent$: Command<void, [object, AbortSignal]>;
 }
 interface CreationResources extends CreationOptions {
   readonly client: CdpClient;
@@ -169,7 +170,7 @@ function createCreationEvidence(resources: CreationResources) {
       sequence: number | undefined,
       signal: AbortSignal,
     ) => {
-      set(resources.assertAvailable$, signal);
+      set(resources.assertCurrent$, resources.admission, signal);
       resources.native.signal.throwIfAborted();
       resources.client.signal.throwIfAborted();
       if (attempt.candidates.size > 1) {
