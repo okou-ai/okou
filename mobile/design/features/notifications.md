@@ -16,7 +16,7 @@ cold launch, rejected sends, or devices where push is unavailable.
 
 - **Android:**
   - Placed under `On this device` above `App updates` with a `20dp`
-    `notifications` icon showing one localized value:
+    `bell` icon showing one localized value:
     - `On` when push delivery is supported and OS notifications plus the
       chat-run notification channel are enabled;
     - `Off` when push is supported and permission or notifications are disabled;

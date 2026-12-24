@@ -20,7 +20,7 @@ reads that no longer have a visible consumer.
 
 ## Credit balance
 
-Read-only child Settings page opened from the `Credit balance` row (`paid` icon)
+Read-only child Settings page opened from the `Credit balance` row (`coins` icon)
 in the Workspace Settings group (with no Web handoff, purchase actions, or
 duplicate Credit usage row). Lead with `Okou credits in “<workspace>”`, then
 display separate **Personal usage pack** and authorized administrator

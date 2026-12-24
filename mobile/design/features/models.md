@@ -33,7 +33,7 @@ Switching models resets `Speed` to `Standard` and restores the prior supported
 ### Platform differences (Model panel)
 
 - **Android:**
-  - Opened from Settings (`Default model`, `memory` icon), Chat Options
+  - Opened from Settings (`Default model`, `brain` icon), Chat Options
     (`Model`), the conversation app bar, and failed-reply recovery.
   - Hides the Model entry once `Okou` is confirmed as the sole selectable option
     and selected (keeping it visible when a specific model is saved so the user

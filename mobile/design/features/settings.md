@@ -92,8 +92,8 @@ with destructive `Sign out` last.
   - **Proactive services:** Opens from `My Okou` with workspace scope above one
     Settings group of switch rows (`20dp` icons): `Morning Brief` (`sunset`),
     `Suggestions` (`lightbulb`, when eligible), `What’s new` (`newspaper` —
-    `Get updates about new Okou features in For You.`), `Offers` (`sell` —
-    `Receive offer cards in For You.`), and `System updates` (`notifications` —
+    `Get updates about new Okou features in For You.`), `Offers` (`tag` —
+    `Receive offer cards in For You.`), and `System updates` (`bell` —
     `Receive system announcements in For You.`). Keep missing-zone repair and
     its failure inside the schedule's card right under its rows. When confirmed
     periodic checks and card delivery for `Suggestions` differ with no pending
@@ -238,7 +238,7 @@ family. Unset values default to `Nano Banana 3`. The model picker lists options
 with relative price cues (`$`, `$$`, `$$$`) and decorative `20dp` monochrome
 vendor brand marks (`OpenAI`, `Google Gemini`, `ByteDance`, `Recraft`, `Qwen`,
 `FLUX`) tinted to row content color (keeping the settings row itself on
-`memory`). Gate paid-plan choices with a `Pro` label when unconfirmed or
+`brain`). Gate paid-plan choices with a `Pro` label when unconfirmed or
 ineligible (displaying `Nano Banana 3` while retaining the stored choice if the
 plan disallows it). Image model saves independently of text model settings.
 While viewing Built-in tools, reflect changes made on another device and catch
