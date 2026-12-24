@@ -326,7 +326,7 @@ test(
         await page.route("https://shop.test/preferences", (route) =>
           route.fulfill({
             contentType: "text/html",
-            body: `<button role="switch" aria-checked="true">Marketing</button>
+            body: `<button role="switch" aria-checked="true">Newsletter</button>
               <div role="checkbox" aria-checked="false">Reminders</div>
               <button role="switch" aria-checked="false" aria-disabled="true">Locked</button>
               <div role="checkbox" aria-checked="mixed">All</div>
@@ -343,15 +343,15 @@ test(
         );
         await page.goto("https://shop.test/preferences");
         snapshot = await cli("snapshot", "-i");
-        assert.match(snapshot, /switch "Marketing".*checked=true/);
+        assert.match(snapshot, /switch "Newsletter".*checked=true/);
         assert.match(snapshot, /checkbox "Reminders".*checked=false/);
         assert.match(snapshot, /switch "Locked".*disabled/);
-        const marketing = ref("Marketing");
-        assert.equal(await cli("is", "checked", marketing), "true");
-        await cli("check", marketing);
-        await cli("uncheck", marketing);
-        await cli("uncheck", marketing);
-        assert.equal(await cli("is", "checked", marketing), "false");
+        const newsletter = ref("Newsletter");
+        assert.equal(await cli("is", "checked", newsletter), "true");
+        await cli("check", newsletter);
+        await cli("uncheck", newsletter);
+        await cli("uncheck", newsletter);
+        assert.equal(await cli("is", "checked", newsletter), "false");
         await cli("check", ref("Reminders"));
         await assert.rejects(cli("check", ref("Locked")), /disabled/);
         await assert.rejects(cli("uncheck", ref("All")));
@@ -361,9 +361,9 @@ test(
           cli("uncheck", ref("Rejected")),
           /Checked state unconfirmed/,
         );
-        assert.equal(await page.title(), "Marketing!Reminders!Rejected!");
+        assert.equal(await page.title(), "Newsletter!Reminders!Rejected!");
         snapshot = await cli("snapshot", "-i");
-        assert.match(snapshot, /switch "Marketing".*checked=false/);
+        assert.match(snapshot, /switch "Newsletter".*checked=false/);
         assert.match(snapshot, /checkbox "Reminders".*checked=true/);
         assert.match(snapshot, /switch "Rejected".*checked=true/);
       },
