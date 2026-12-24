@@ -3504,14 +3504,16 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
             assertTrue(model.resolveSearchChats(setOf(CHAT_IN_PROJECT)).isEmpty())
             assertEquals(1, reads)
         }
-
 }
 
 internal class ChatListRefreshModelTest : ChatListTestFixture() {
-    private fun ChatListModel.markersAfter(marker: OrderedDraftMarker): Set<String> =
+    private fun ChatListModel.markersAfter(
+        marker: OrderedDraftMarker,
+        threadId: String = CHAT_PERSONAL,
+    ): Set<String> =
         resolveDraftThreadIds(
             confirmedIds = state.threads.confirmedDraftIds(),
-            confirmedDrafts = mapOf(CHAT_PERSONAL to marker),
+            confirmedDrafts = mapOf(threadId to marker),
             listReadOrder = state.draftListReadOrder,
         )
 
@@ -3562,7 +3564,16 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
 
     @Test
     fun backgroundRebaseHandlesInFlightSendClearLateResponseAndOtherDeviceReplacement() =
-        refreshedModelTest { service, model ->
+        refreshedModelTest(
+            setup = {
+                listRead = {
+                    page(
+                        chatEventWire(seq = 17, thread = CHAT_PERSONAL),
+                        chatEventWire(id = AltEventId, seq = 18, thread = CHAT_IN_PROJECT),
+                    )
+                }
+            },
+        ) { service, model ->
             val syncRead = deferred<ChatEvents>()
             val rebaseSnapshot = deferred<ChatSnapshot>()
             service.listRead = { syncRead.await() }
@@ -3573,30 +3584,45 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             complete(
                 syncRead,
                 page(
-                    (18L..118L).map {
+                    (19L..119L).map {
                         chatEventWire(
                             id = seqId(it),
                             seq = it,
+                            thread = CHAT_PERSONAL,
                             kind = "sort_touched",
                             extra = ",\"hasDraft\":true",
                         )
                     },
                 ),
             )
-            val row = model.singleThread
-            assertEquals(true, row.hasDraft)
+            val personal = model.state.thread(CHAT_PERSONAL)
+            val second = model.state.thread(CHAT_IN_PROJECT)
+            assertEquals(true, personal.hasDraft)
+            assertEquals(false, second.hasDraft)
             assertTrue(model.markersAfter(sentAfterSyncStart).isEmpty())
-            // Another device replaces the cleared draft while rebase is in flight; rebase's start
-            // order is newer than the earlier send/clear so it reveals the other device's draft,
-            // while a clear confirmed during rebase still wins over that rebase response.
+            // Rebase started after sentAfterSyncStart reveals another device's hasDraft=true on
+            // CHAT_PERSONAL, while a clear confirmed during rebase beats that rebase's true flag
+            // and a local save during rebase beats that rebase's false flag on CHAT_IN_PROJECT.
             val clearedDuringRebase = ConfirmedDraftMarker(hasContent = false)
-            val replacedDuringRebase = ConfirmedDraftMarker(hasContent = true)
-            service.chatArchiveRead = { ChatArchive(listOf(row.copy(hasDraft = false))) }
+            val savedDuringRebase = ConfirmedDraftMarker(hasContent = true)
+            service.chatArchiveRead = {
+                ChatArchive(
+                    listOf(
+                        personal.copy(hasDraft = true),
+                        second.copy(hasDraft = false),
+                    ),
+                )
+            }
             service.listRead = { EmptyChatEvents }
-            complete(rebaseSnapshot, chatSnapshot(eventId = seqId(119), seqId = 119))
-            assertEquals(false, model.singleThread.hasDraft)
+            complete(rebaseSnapshot, chatSnapshot(eventId = seqId(120), seqId = 120))
+            assertEquals(true, model.state.thread(CHAT_PERSONAL).hasDraft)
+            assertEquals(false, model.state.thread(CHAT_IN_PROJECT).hasDraft)
+            assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(sentAfterSyncStart))
             assertTrue(model.markersAfter(clearedDuringRebase).isEmpty())
-            assertEquals(setOf(CHAT_PERSONAL), model.markersAfter(replacedDuringRebase))
+            assertEquals(
+                setOf(CHAT_PERSONAL, CHAT_IN_PROJECT),
+                model.markersAfter(savedDuringRebase, CHAT_IN_PROJECT),
+            )
         }
 
     @Test

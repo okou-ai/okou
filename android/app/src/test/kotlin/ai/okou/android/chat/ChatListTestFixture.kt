@@ -636,26 +636,25 @@ internal abstract class ChatListTestFixture {
         },
         onDeleted: (String) -> Unit = {},
         draftReadOrder: () -> Long = ChatDraftOrder::current,
-    ): ChatListModel =
-        store.testModel {
-            listOnlyModel(
-                service = service,
-                cache = cache,
-                projectCache = cache,
-                identity = workspace,
-                dispatcher = dispatcher,
-                readDetail = readDetail,
-                authorized = authorized,
-                monotonicMillis = { testScheduler.currentTime },
-                wallMillis = wallMillis,
-                onFailure = onFailure,
-                onNotificationsMayBeRead = onNotificationsMayBeRead,
-                automaticReadSubmission = automaticReadSubmission,
-                stopAutomaticRead = stopAutomaticRead,
-                onDeleted = onDeleted,
-                draftReadOrder = draftReadOrder,
-            )
-        }
+    ): ChatListModel = store.testModel {
+        listOnlyModel(
+            service = service,
+            cache = cache,
+            projectCache = cache,
+            identity = workspace,
+            dispatcher = dispatcher,
+            readDetail = readDetail,
+            authorized = authorized,
+            monotonicMillis = { testScheduler.currentTime },
+            wallMillis = wallMillis,
+            onFailure = onFailure,
+            onNotificationsMayBeRead = onNotificationsMayBeRead,
+            automaticReadSubmission = automaticReadSubmission,
+            stopAutomaticRead = stopAutomaticRead,
+            onDeleted = onDeleted,
+            draftReadOrder = draftReadOrder,
+        )
+    }
 
     internal suspend fun TestScope.withMainDispatcher(
         vararg stores: ViewModelStore,
