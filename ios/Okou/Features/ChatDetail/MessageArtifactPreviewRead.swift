@@ -183,15 +183,29 @@ final class MessageArtifactPreviewRead: Identifiable {
       return Content(artifact: resolved.artifact, images: group, contentURL: resolved.contentURL)
     }
     let kind = resolved.artifact.kind
+    if kind == .zip {
+      return try await loadArchive(resolved, images: group)
+    }
     let isText = [.markdown, .text, .json, .csv].contains(kind)
     let (downloaded, file) = try await service.download(
       resolved, maximumSize: isText ? 2 * 1024 * 1024 : ChatAttachment.maximumSize)
     let text = isText ? try await ArtifactTextReader.shared.read(file, kind: kind) : nil
-    let zipArchive =
-      kind == .zip ? try await ArtifactZipReader.shared.readArchive(at: file.url) : nil
     try Task.checkCancellation()
-    return Content(
-      artifact: downloaded, images: group, file: file, text: text, zipArchive: zipArchive)
+    return Content(artifact: downloaded, images: group, file: file, text: text)
+  }
+
+  private func loadArchive(_ resolved: ChatArtifactResolution, images: [ChatArtifact]) async throws
+    -> Content
+  {
+    let limit = ArtifactZipReader.maximumBytes
+    if let size = resolved.artifact.size, size > limit { throw ArtifactZipLimit.archiveTooLarge }
+    do {
+      let (artifact, file) = try await service.download(resolved, maximumSize: limit)
+      let archive = try await ArtifactZipReader.shared.readArchive(at: file.url)
+      return Content(artifact: artifact, images: images, file: file, zipArchive: archive)
+    } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
+      throw ArtifactZipLimit.archiveTooLarge
+    }
   }
 
   func start() throws {

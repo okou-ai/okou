@@ -180,6 +180,10 @@ private struct ArtifactPreviewContent: View {
         error: MessageArtifactStore.message(for: error),
         canRetry: ChatRequestFailure.canRetry(error),
         retry: viewer.retry)
+    } else if let limit = value.error as? ArtifactZipLimit {
+      OkouEmptyState(
+        "Unable to preview file", icon: "file-archive",
+        description: Text(verbatim: limit.localizedDescription))
     } else if let error = value.error {
       OkouEmptyState(
         "Unable to open result", icon: "file-warning",

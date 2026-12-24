@@ -7,6 +7,7 @@ struct ArtifactZipArchiveView: View {
   let archive: ArtifactZipArchive
   let markdown: MessageMarkdownCache
   let baseURL: URL
+  @State private var query = ""
 
   var body: some View {
     if archive.entries.isEmpty {
@@ -14,9 +15,10 @@ struct ArtifactZipArchiveView: View {
         "Empty archive", icon: "file-archive",
         description: Text("This ZIP archive does not contain previewable files."))
     } else {
+      let files = archive.files(matching: query)
       List {
         Section {
-          ForEach(archive.entries) { entry in
+          ForEach(files) { entry in
             if entry.isPreviewable {
               NavigationLink {
                 ArtifactZipEntryDetailView(
@@ -30,10 +32,19 @@ struct ArtifactZipArchiveView: View {
             }
           }
         } header: {
-          Text(String(localized: "\(archive.entries.count) files")).okouSectionHeader()
+          Text("Files (\(files.count))", tableName: "ZipPreview").okouSectionHeader()
         }
       }
       .okouGroupedBackground()
+      .overlay {
+        if files.isEmpty {
+          OkouEmptyState("No results", icon: "search", description: Text("Try another search."))
+        }
+      }
+      .searchable(
+        text: $query, placement: .navigationBarDrawer(displayMode: .always),
+        prompt: Text("Search files and folders", tableName: "ZipPreview")
+      )
       .accessibilityIdentifier("artifact-zip-list")
     }
   }

@@ -35,6 +35,26 @@ struct ArtifactZipEntry: Hashable, Identifiable, Sendable {
 struct ArtifactZipArchive: Sendable {
   let fileURL: URL
   let entries: [ArtifactZipEntry]
+
+  func files(matching query: String) -> [ArtifactZipEntry] {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !term.isEmpty else { return entries }
+    return entries.filter { $0.path.localizedCaseInsensitiveContains(term) }
+  }
+}
+
+enum ArtifactZipLimit: LocalizedError {
+  case archiveTooLarge
+  case tooManyEntries
+
+  var errorDescription: String? {
+    switch self {
+    case .archiveTooLarge:
+      String(localized: "Archives over 32 MB can’t be previewed.", table: "ZipPreview")
+    case .tooManyEntries:
+      String(localized: "This archive has too many files to preview.", table: "ZipPreview")
+    }
+  }
 }
 
 enum ArtifactZipError: LocalizedError {
@@ -53,13 +73,19 @@ enum ArtifactZipError: LocalizedError {
 
 actor ArtifactZipReader {
   static let shared = ArtifactZipReader()
-  private static let maxEntries = 256
+  static let maximumBytes = 32 * 1024 * 1024
+  private static let maxEntries = 2_000
   private static let eocdSignature: UInt32 = 0x0605_4b50
   private static let centralDirSignature: UInt32 = 0x0201_4b50
   private static let localHeaderSignature: UInt32 = 0x0403_4b50
 
   func readArchive(at fileURL: URL) throws -> ArtifactZipArchive {
     try Task.checkCancellation()
+    if let size = try fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+      size > Self.maximumBytes
+    {
+      throw ArtifactZipLimit.archiveTooLarge
+    }
     let data = try Data(contentsOf: fileURL, options: .mappedIfSafe)
     let entries = try parseCentralDirectory(data)
     return ArtifactZipArchive(fileURL: fileURL, entries: entries)
@@ -118,12 +144,16 @@ actor ArtifactZipReader {
       throw ArtifactZipError.invalidArchive
     }
 
-    var entries: [ArtifactZipEntry] = []
+    // Count directory records before filtering so hidden entries also consume the budget.
+    guard totalEntries <= Self.maxEntries else { throw ArtifactZipLimit.tooManyEntries }
+    var entries: [String: ArtifactZipEntry] = [:]
     var pos = centralOffset
     let end = centralOffset + centralSize
-    while pos + 46 <= end && entries.count < min(totalEntries, Self.maxEntries) {
+    for _ in 0..<totalEntries {
       try Task.checkCancellation()
-      guard readUInt32(data, at: pos) == Self.centralDirSignature else { break }
+      guard pos + 46 <= end, readUInt32(data, at: pos) == Self.centralDirSignature else {
+        throw ArtifactZipError.invalidArchive
+      }
       let flags = readUInt16(data, at: pos + 8)
       let method = readUInt16(data, at: pos + 10)
       let compressedSize = Int(readUInt32(data, at: pos + 20))
@@ -134,7 +164,7 @@ actor ArtifactZipReader {
       let localOffset = Int(readUInt32(data, at: pos + 42))
       let nameStart = pos + 46
       let nextPos = nameStart + nameLength + extraLength + commentLength
-      guard nextPos <= end else { break }
+      guard nextPos <= end else { throw ArtifactZipError.invalidArchive }
       pos = nextPos
 
       // Skip encrypted entries and unsafe paths.
@@ -146,13 +176,12 @@ actor ArtifactZipReader {
 
       let filename = (cleanPath as NSString).lastPathComponent
       let probe = ChatArtifact(source: .file(cleanPath), filename: filename)
-      entries.append(
-        ArtifactZipEntry(
-          path: cleanPath, filename: filename, compressionMethod: method,
-          compressedSize: compressedSize, uncompressedSize: uncompressedSize,
-          localHeaderOffset: localOffset, kind: probe.kind))
+      entries[cleanPath] = ArtifactZipEntry(
+        path: cleanPath, filename: filename, compressionMethod: method,
+        compressedSize: compressedSize, uncompressedSize: uncompressedSize,
+        localHeaderOffset: localOffset, kind: probe.kind)
     }
-    return entries.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+    return entries.values.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
   }
 
   private func sanitizedEntryPath(_ raw: String) -> String? {
