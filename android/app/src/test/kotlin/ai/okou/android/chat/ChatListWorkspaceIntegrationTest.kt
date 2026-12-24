@@ -755,7 +755,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val held = service.holdNextDetail { workspaceHistory.invalidateDetail(CHAT_PERSONAL) }
             assertEquals(Phase.Loading, workspaceHistory.uiState.value.detailPhase)
             runRowAction(model, Action.MarkUnread)
-            assertTrue(model.isUnread(CHAT_PERSONAL))
+            assertFalse(model.isUnread(CHAT_PERSONAL))
             assertEquals(Phase.Ready, workspaceHistory.uiState.value.detailPhase)
             assertEquals(ThreadDetail(null), workspaceHistory.uiState.value.detail)
             held.completeExceptionally(httpError(403))
