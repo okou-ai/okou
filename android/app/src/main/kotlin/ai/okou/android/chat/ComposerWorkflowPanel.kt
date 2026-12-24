@@ -536,7 +536,7 @@ internal fun ComposerWorkflowRows(
                     it.workflow.id == highlighted,
                     focusableRows,
                     interactive,
-                    hasSkills,
+                    candidates.showWorkflowType,
                     select,
                 )
             }
@@ -554,7 +554,7 @@ internal fun ComposerWorkflowRows(
                 it.id == highlighted,
                 focusableRows,
                 interactive,
-                hasSkills,
+                candidates.showWorkflowType,
                 select,
             )
         }

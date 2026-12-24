@@ -426,11 +426,12 @@ silently. Filter locally. Refresh open lists on skill changes and reconnect.
 A skill change also invalidates closed lists because personal skills can be
 shared across Projects. A denied or unavailable Project loses its skill rows
 and cache immediately. Keep workflows available. Show `Loading skills` only
-for a known connection. A 404 leaves the ordinary workflow picker until the
-next query or reopen. For other failures, keep any still-authorized choices
-and show `Couldn’t load skills` in the picker, since a Snackbar would dismiss
-the popup. Report a failed background refresh in the popup header so the
-rows stay in place.
+for a known connection. After a 404, show only workflows until the next
+query or reopen. Keep the type labels on visible rows so their tap targets
+do not shrink. For other failures, keep any still-authorized choices and show
+`Couldn’t load skills` in the picker, since a Snackbar would dismiss the
+popup. Report a failed background refresh in the popup header so the rows
+stay in place.
 
 Both the popup and full-screen picker keep the displayed labels, hints,
 grouping and order for the current query. Background updates populate the

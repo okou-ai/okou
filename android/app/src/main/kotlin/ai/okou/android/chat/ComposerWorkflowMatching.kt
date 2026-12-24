@@ -156,6 +156,7 @@ internal data class WorkflowCandidates(
     val all: List<SlashMatch> = emptyList(),
     val skills: ComposerSkills? = null,
     val order: SlashOrder = SlashOrder.Ranked,
+    val showWorkflowType: Boolean = false,
 ) {
     val rows = recent + all
     val skillRefreshFailed = (skills as? ComposerSkills.Loaded)?.refreshFailed == true

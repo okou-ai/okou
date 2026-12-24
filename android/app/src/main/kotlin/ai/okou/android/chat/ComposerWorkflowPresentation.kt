@@ -17,9 +17,8 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
         skills: ComposerSkills?,
         hasPendingInput: Boolean = false,
     ): SlashSuggestions {
-        val previous = retained
         val commands =
-            previous
+            retained
                 ?.directory
                 ?.takeIf { it.accessGeneration == current.accessGeneration }
                 ?.snapshot
@@ -31,17 +30,18 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
                     else -> it
                 }
             }
-        val shown = previous?.candidates?.skills as? ComposerSkills.Loaded
+        val prior = retained?.candidates
+        val shown = prior?.skills as? ComposerSkills.Loaded
         val visibleSkills =
             when {
                 // A 404 confirms a workflow-only picker for this query.
-                previous != null && previous.candidates.skills == null -> null
+                prior != null && prior.skills == null -> null
                 skills !is ComposerSkills.Loaded -> skills
                 shown != null -> shown.retainAuthorized(skills)
                 hasPendingInput -> ComposerSkills.Loading
                 else -> skills
             }
-        val order = previous?.candidates?.order ?: SlashOrder.Ranked
+        val order = prior?.order ?: SlashOrder.Ranked
         val candidates = snapshot.slashCandidates(query, visibleSkills, order)
         // After access loss the surviving rows go first, even if they arrived last.
         val visibleOrder =
@@ -52,9 +52,12 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
                     SlashOrder.WorkflowsFirst
                 else -> order
             }
+        // Dropping the type line on a late 404 would shrink rows without a description.
+        val showWorkflowType =
+            prior?.takeIf { it.rows.isNotEmpty() }?.showWorkflowType ?: (visibleSkills != null)
         return SlashSuggestions(
             current.copy(snapshot = snapshot),
-            if (visibleOrder == order) candidates else candidates.copy(order = visibleOrder),
+            candidates.copy(order = visibleOrder, showWorkflowType = showWorkflowType),
         )
     }
 

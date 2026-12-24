@@ -358,20 +358,40 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun unavailableWorkspaceKeepsTheOrdinaryWorkflowPicker() {
-        val requested = CountDownLatch(1)
+    fun aLate404KeepsWorkflowTapTargetsUntilTheNextQuery() {
+        val gate = LatchGate()
+        app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
+            jsonResponse(
+                """[
+                    {"id":"${ComposerWorkflowApiFixture.ReviewId}","name":"review","displayName":null,"description":null},
+                    {"id":"${ComposerWorkflowApiFixture.ReleaseId}","name":"review-pr","displayName":null,"description":null}
+                ]""",
+            )
+        }
         app.fixture.chats.interceptCommandPath(SKILLS) {
-            requested.countDown()
+            gate.hold()
             errorResponse("NOT_FOUND", "Unavailable", 404)
         }
-        openProjectChat()
-        input().performClick().performTextInput("Use /other")
-        awaitConversation { requested.count == 0L }
-        waitExists(hasText("No matching workflows"))
-        input().performTextReplacement("Use /rev")
-        awaitMatch(hasText("/review") and hasClickAction()).performClick()
-        input().assertIsFocused().assertTextContains("Use /review ")
-        assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
+        releaseLatches(gate.release) {
+            openProjectChat()
+            input().performClick().performTextInput("Use /rev")
+            val popup = hasAnyAncestor(hasTestTag("composer-workflow-popup"))
+            waitExists(hasText("Workflows and skills") and popup)
+            val rows =
+                listOf("/review", "/review-pr").map { awaitMatch(hasText(it) and hasClickAction()) }
+            val before = rows.map { it.getUnclippedBoundsInRoot() }
+            gate.release.countDown()
+            waitExists(hasText("Workflows") and popup)
+            assertEquals(before, rows.map { it.getUnclippedBoundsInRoot() })
+            input().performTextReplacement("Use /other")
+            waitExists(hasText("No matching workflows"))
+            input().performTextReplacement("Use /rev")
+            awaitMatch(hasText("/review") and hasClickAction())
+                .assertTextEquals("review", "/review")
+                .performClick()
+            input().assertIsFocused().assertTextContains("Use /review ")
+            assertTrue(checkNotNull(editor).uiState.value.mentions(target).isEmpty())
+        }
     }
 
     @Test
