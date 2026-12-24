@@ -298,11 +298,11 @@ message in the public chat-events API. Network telemetry is uploaded after the
 run completes, so use it only as the final ordered policy assertion, not as a
 live synchronization point.
 
-Business-outcome assertions must not require `GET /api/runs/:id/context`.
-That debugging snapshot is best-effort telemetry in Axiom, and Run completion
-does not guarantee that it is queryable. Verify model/provider identity through
-the owned Run's Activity detail (`GET /api/logs/:id`) and actual behavior
-through sandbox output and continuation. Native Runner API integration tests verify exact launch
+Check completion through public chat events and verify behavior through sandbox
+output and continuation. Only model route assertions query the private Axiom
+`run-completion` snapshot. The mock native and ordinary real Auto test accounts
+enable a one-hour Debug window through their member sessions before sharding.
+The billing account leaves capture off. Native Runner API integration tests verify exact launch
 configuration and preset selection for initial and continued Runs. Settled
 usage belongs in billing coverage after that test's public reconciliation:
 preview deployments have no production usage cron, and completion does not

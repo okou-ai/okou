@@ -4572,6 +4572,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
     CLAUDE_MODEL,
     webhooksAgentCompleteApi,
     captureRunContextIngest,
+    enableDebugRun,
     sandboxHeaders,
     setupNativeRunMember,
   } = createRunCompletionFixture(context);
@@ -4589,6 +4590,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         })
       )(cronCleanupSandboxesContract);
       const setup = await setupNativeRunMember();
+      await enableDebugRun(setup.actor);
       const ingest = captureRunContextIngest();
       const launched = await setup.launchChatRun({
         prompt: "A Run whose Runner stops sending heartbeats",

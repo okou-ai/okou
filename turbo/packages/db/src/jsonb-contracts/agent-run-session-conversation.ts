@@ -34,6 +34,8 @@ export interface ChatLaunchTail {
 /** Native history stays only in the retained sandbox/home for this producer. */
 export interface AgentRunLaunchSnapshotV5 {
   schemaVersion: 5;
+  /** Pinned at admission so terminal diagnostics use the same decision as dispatch. */
+  debugRun?: true;
   chatLaunch?: ChatLaunchTail;
   creditSteerThreshold?: number;
   framework: "claude-code" | "codex" | "pi" | "antigravity";
