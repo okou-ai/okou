@@ -612,6 +612,34 @@ it("streams Antigravity live subagents only to opted-in viewers and rejects malf
   }
 });
 
+it("reports the publishing CLI build only to viewers requesting it", async () => {
+  const node = await agentContextFixture();
+  vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
+  const lifetime = new AbortController();
+  const context = piContextService(() => {
+    return undefined;
+  });
+  const publishing = publishSandbox(
+    { ports: [], context, log: console.error, ready: () => {} },
+    lifetime.signal,
+  );
+  try {
+    await node.register();
+    const stats = node.connect("V");
+    const activity = node.connect("TV");
+    for (const viewer of [stats, activity]) {
+      const frame = await viewer.next();
+      expect(liveRunDiagnosticsSchema.parse(frame).cliVersion).toBe(
+        "0.0.0-test",
+      );
+      expect(runDiagnosticsSchema.safeParse(frame).success).toBe(false);
+    }
+  } finally {
+    lifetime.abort();
+    await publishing;
+  }
+});
+
 it("submits only the latest raw evidence on subscribe and reconnect", async () => {
   const node = await agentContextFixture();
   vi.stubEnv("OKOU_TOKEN", node.env.OKOU_TOKEN);
@@ -664,6 +692,7 @@ it("submits only the latest raw evidence on subscribe and reconnect", async () =
     const frame = update(1);
     const initial = await popover.next();
     expect(initial.context).toStrictEqual(frame);
+    expect(initial.cliVersion).toBeUndefined();
     expect(requests).toEqual([]);
     const posted = once(updates, "post");
     const viewer = node.connect("T");
@@ -678,6 +707,13 @@ it("submits only the latest raw evidence on subscribe and reconnect", async () =
     const nextFrame = await viewer.next();
     expect(nextFrame.context).toEqual(inBetween);
     expect(nextFrame.panel).toBeUndefined();
+    expect(nextFrame.cliVersion).toBeUndefined();
+    // Node can forward the version selector in a separate socket write.
+    viewer.socket.write("V");
+    expect(await viewer.next()).toMatchObject({
+      context: inBetween,
+      cliVersion: "0.0.0-test",
+    });
     expect(requests).toHaveLength(1);
     const closed = once(viewer.socket, "close");
     viewer.socket.end();

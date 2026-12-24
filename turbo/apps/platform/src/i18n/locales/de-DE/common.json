@@ -41,12 +41,12 @@
     "averageRate": "Durchschnittliche Geschwindigkeit",
     "averageTtft": "Ø TTFT",
     "calls": "Toolaufrufe",
+    "cliVersion": "Okou CLI-Version",
     "now": "Jetzt",
     "peak": "Spitze {{rate}}",
     "plan": {
       "inProgress": "In Arbeit",
-      "pending": "Ausstehend",
-      "title": "Plan"
+      "pending": "Ausstehend"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Vor 30 s",
@@ -62,7 +62,6 @@
       "running": "Aktiv",
       "search": "Suchen",
       "thinking": "Nachdenken",
-      "title": "Unteragenten",
       "tool": "Werkzeug verwenden",
       "writing": "Schreiben"
     },

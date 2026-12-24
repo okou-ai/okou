@@ -721,6 +721,7 @@ test("returning to a tab while its statistics stream closes reconnects the same 
 test("the thinking indicator shows live usage and releases it when the run finishes", async () => {
   const run = crypto.randomUUID();
   const node = mockLiveDiagnostics(run, {
+    cliVersion: "11.62.9",
     liveRates: {
       tps: [
         72,
@@ -772,6 +773,9 @@ test("the thinking indicator shows live usage and releases it when the run finis
   const panel = within(await screen.findByRole("dialog"));
   expect(panel.getByRole("heading", { name: "Stats for nerds" })).toBeVisible();
   const total = await panel.findByText("Total tokens");
+  expect(panel.getByText("Okou CLI version").parentElement).toHaveTextContent(
+    "11.62.9",
+  );
   expect(total.parentElement).toHaveTextContent("360");
   expect(panel.getByText("Cache hit rate").parentElement).toHaveTextContent(
     "33.3%",
@@ -865,39 +869,51 @@ async function openProgress(enabled: boolean) {
     await stream.promise;
     await screen.findByText("Read source");
   }
-  await userEvent
-    .setup({ delay: null })
-    .click(await findEnabledButton("Thinking...", pane));
+  const user = userEvent.setup({ delay: null });
+  await user.click(await findEnabledButton("Thinking...", pane));
   const panel = within(await screen.findByRole("dialog"));
   await panel.findByRole("img", { name: "Output speed" });
   expect(connections).toBe(1);
-  return { panel, send: await stream.promise, update };
+  return { panel, send: await stream.promise, update, user };
 }
 
-test("thinking popover uses the warm diagnostics stream and refreshes saved tasks over Ably", async () => {
-  const { panel, send, update } = await openProgress(true);
-  expect(panel.getByText("1 / 3")).toBeVisible();
-  expect(panel.getByText("Read source")).toBeVisible();
-  expect(panel.getByText("Review changes").parentElement).toHaveTextContent(
+test("statistics share the warm stream but leave tasks and subagents in Run activity", async () => {
+  const { panel, send, update, user } = await openProgress(true);
+  expect(panel.queryByText("Plan")).toBeNull();
+  expect(panel.queryByText("Read source")).toBeNull();
+  expect(panel.queryByText("Ada")).toBeNull();
+  expect(panel.queryByText("Okou CLI version")).toBeNull();
+  send({ ...speedSample(1), cliVersion: "11.63.0-rc.1" });
+  update("Revised plan");
+  await panel.findByText("11.63.0-rc.1");
+  expect(panel.getByText("1.0 t/s")).toBeVisible();
+  expect(panel.queryByText("Revised plan")).toBeNull();
+  await user.keyboard("{Escape}");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+  await rail.findByText("Revised plan");
+  expect(rail.queryByText("Verify")).toBeNull();
+  expect(rail.queryByText("Ada")).toBeNull();
+});
+
+test("Run activity shows saved task states and live subagent updates", async () => {
+  const { send, update, user } = await openProgress(true);
+  await user.keyboard("{Escape}");
+  const rail = within(
+    await screen.findByRole("complementary", { name: "Run activity" }),
+  );
+  expect(rail.getByText("Read source")).toBeVisible();
+  expect(rail.getByText("Review changes").parentElement).toHaveTextContent(
     "In progress",
   );
-  expect(panel.getByText("Verify").parentElement).toHaveTextContent("Pending");
-  expect(panel.getByText("Ada")).toBeVisible();
-  expect(panel.getByText("review")).toBeVisible();
-  expect(panel.getByText("Running a command")).toBeVisible();
-  expect(panel.getByText("1:05")).toBeVisible();
-  expect(panel.getByText("Agent 2")).toBeVisible();
-  expect(panel.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
-  send({
-    subagents: [],
-    ...speedSample(1),
-  });
-  update("Revised plan");
-  await panel.findByText("Revised plan");
-  expect(panel.getByText("0 / 1")).toBeVisible();
-  expect(panel.queryByText("1 / 3")).toBeNull();
-  expect(panel.queryByText("Verify")).toBeNull();
-  expect(panel.queryByText("Subagents")).toBeNull();
+  expect(rail.getByText("Verify").parentElement).toHaveTextContent("Pending");
+  expect(rail.getByText("Ada")).toBeVisible();
+  expect(rail.getByText("review")).toBeVisible();
+  expect(rail.getByText("Running a command")).toBeVisible();
+  expect(rail.getByText("1:05")).toBeVisible();
+  expect(rail.getByText("Agent 2")).toBeVisible();
+  expect(rail.getByText("Agent 2").closest("li")).toHaveTextContent("Done");
   update("");
   send({
     subagents: [
@@ -911,17 +927,17 @@ test("thinking popover uses the warm diagnostics stream and refreshes saved task
       },
     ],
   });
-  await panel.findByText("Failed");
+  await rail.findByText("Failed");
   await waitFor(() => {
-    expect(panel.queryByText("Plan")).toBeNull();
+    expect(rail.queryByText("Read source")).toBeNull();
   });
-  expect(panel.getByText("1:22")).toBeVisible();
+  expect(rail.getByText("1:22")).toBeVisible();
 });
 
 test("the original usage panel ignores subagents when disabled", async () => {
   const { panel } = await openProgress(false);
   expect(panel.queryByText("Plan")).toBeNull();
-  expect(panel.queryByText("Subagents")).toBeNull();
+  expect(panel.queryByText("Ada")).toBeNull();
 });
 
 test("the activity panel shows the plan, connectors and computers beside the thinking summary", async () => {
@@ -1110,10 +1126,12 @@ test("saved tasks refresh before the first diagnostics frame and hiding the tab 
   const user = userEvent.setup({ delay: null });
   await user.click(await findEnabledButton("Thinking...", pane));
   const panel = within(await screen.findByRole("dialog"));
-  await panel.findByText(label);
+  expect(panel.getByRole("status", { name: "Loading" })).toBeVisible();
+  expect(panel.queryByText(label)).toBeNull();
   label = "Check release notes";
   changeThreadActivity(RUN_THREAD_ID);
-  await panel.findByText(label);
+  await screen.findByText(label);
+  expect(panel.queryByText(label)).toBeNull();
   await user.keyboard("{Escape}");
   expect(pending.aborted).toBeFalsy();
   visibility.changeTo("hidden");

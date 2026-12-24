@@ -41,12 +41,12 @@
     "averageRate": "平均速度",
     "averageTtft": "平均首 Token 耗时",
     "calls": "工具调用",
+    "cliVersion": "Okou CLI 版本",
     "now": "现在",
     "peak": "峰值 {{rate}}",
     "plan": {
       "inProgress": "进行中",
-      "pending": "待执行",
-      "title": "执行计划"
+      "pending": "待执行"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +62,6 @@
       "running": "运行中",
       "search": "搜索中",
       "thinking": "思考中",
-      "title": "子 Agent",
       "tool": "调用工具",
       "writing": "撰写中"
     },

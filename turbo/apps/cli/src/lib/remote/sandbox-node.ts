@@ -1,5 +1,6 @@
 import { createActivityPublisher } from "./activity-publisher";
 import {
+  CLI_VERSION_REQUEST,
   LIVE_PROGRESS_REQUEST,
   RUN_ACTIVITY_REQUEST,
 } from "@okouai/core/node-tunnel/agent-context";
@@ -58,10 +59,20 @@ export async function publishSandbox(
           reader.abort();
         });
         let progress = false;
+        let version = false;
         socket.once("data", (first: Buffer) => {
           const activity = first[0] === RUN_ACTIVITY_REQUEST;
           progress = activity || first[0] === LIVE_PROGRESS_REQUEST;
+          version = first[0] === CLI_VERSION_REQUEST;
           if (activity) {
+            // The optional version byte may arrive in a separate socket read.
+            if (first.length === 1) {
+              socket.once("data", (next: Buffer) => {
+                version = next[0] === CLI_VERSION_REQUEST;
+              });
+            } else {
+              version = first[1] === CLI_VERSION_REQUEST;
+            }
             subscribe(streamSignal, (panel) => {
               if (socket.writable && !socket.writableNeedDrain) {
                 socket.write(JSON.stringify({ panel }) + "\n");
@@ -78,6 +89,9 @@ export async function publishSandbox(
             },
             () => {
               return progress;
+            },
+            () => {
+              return version;
             },
           )
           .catch(() => {

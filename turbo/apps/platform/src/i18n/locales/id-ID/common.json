@@ -41,12 +41,12 @@
     "averageRate": "Kecepatan rata-rata",
     "averageTtft": "TTFT rata-rata",
     "calls": "Panggilan alat",
+    "cliVersion": "Versi Okou CLI",
     "now": "Kini",
     "peak": "Puncak {{rate}}",
     "plan": {
       "inProgress": "Sedang berlangsung",
-      "pending": "Menunggu",
-      "title": "Rencana"
+      "pending": "Menunggu"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 dtk lalu",
@@ -62,7 +62,6 @@
       "running": "Berjalan",
       "search": "Mencari",
       "thinking": "Berpikir",
-      "title": "Subagen",
       "tool": "Menggunakan alat",
       "writing": "Menulis"
     },

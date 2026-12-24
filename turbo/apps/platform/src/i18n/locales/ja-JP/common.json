@@ -41,12 +41,12 @@
     "averageRate": "平均速度",
     "averageTtft": "平均 TTFT",
     "calls": "ツール呼び出し",
+    "cliVersion": "Okou CLI バージョン",
     "now": "現在",
     "peak": "最大 {{rate}}",
     "plan": {
       "inProgress": "進行中",
-      "pending": "未着手",
-      "title": "実行計画"
+      "pending": "未着手"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 秒前",
@@ -62,7 +62,6 @@
       "running": "実行中",
       "search": "検索中",
       "thinking": "思考中",
-      "title": "サブエージェント",
       "tool": "ツールを使用中",
       "writing": "執筆中"
     },

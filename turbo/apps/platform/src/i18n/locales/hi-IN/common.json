@@ -41,12 +41,12 @@
     "averageRate": "औसत गति",
     "averageTtft": "औसत TTFT",
     "calls": "टूल कॉल",
+    "cliVersion": "Okou CLI संस्करण",
     "now": "अभी",
     "peak": "अधिकतम {{rate}}",
     "plan": {
       "inProgress": "जारी है",
-      "pending": "लंबित",
-      "title": "योजना"
+      "pending": "लंबित"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30 से. पहले",
@@ -62,7 +62,6 @@
       "running": "चल रहा है",
       "search": "खोज जारी है",
       "thinking": "सोच रहा है",
-      "title": "उप-एजेंट",
       "tool": "टूल का उपयोग",
       "writing": "लिख रहा है"
     },

@@ -42,12 +42,12 @@
     "averageRate": "Velocidade média",
     "averageTtft": "TTFT médio",
     "calls": "Chamadas de ferramentas",
+    "cliVersion": "Versão da CLI do Okou",
     "now": "Agora",
     "peak": "Pico {{rate}}",
     "plan": {
       "inProgress": "Em andamento",
-      "pending": "Pendente",
-      "title": "Plano"
+      "pending": "Pendente"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "Há 30 s",
@@ -63,7 +63,6 @@
       "running": "Em execução",
       "search": "Pesquisando",
       "thinking": "Pensando",
-      "title": "Subagentes",
       "tool": "Usando ferramenta",
       "writing": "Escrevendo"
     },

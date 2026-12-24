@@ -89,12 +89,15 @@ impl Services {
                 return reject(&mut stream, "refused", "Local service unavailable").await;
             };
             write_json(&mut stream, &Control::Opened).await?;
-            // Context is output-only except for a single diagnostics selector.
+            // Only forward known selectors. Older nodes consume just the first byte.
             let (mut input, mut output) = tokio::io::split(stream);
             let (mut snapshots, mut selector) = local.split();
             let select = async {
-                if let Ok(byte @ (0x53 | 0x54)) = input.read_u8().await {
+                if let Ok(byte @ (0x53 | 0x54 | 0x56)) = input.read_u8().await {
                     selector.write_u8(byte).await?;
+                    if byte == 0x54 && matches!(input.read_u8().await, Ok(0x56)) {
+                        selector.write_u8(0x56).await?;
+                    }
                 }
                 io::Result::Ok(())
             };

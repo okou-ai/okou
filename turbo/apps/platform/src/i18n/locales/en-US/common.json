@@ -41,12 +41,12 @@
     "averageRate": "Average speed",
     "averageTtft": "Average TTFT",
     "calls": "Tool calls",
+    "cliVersion": "Okou CLI version",
     "now": "Now",
     "peak": "Peak {{rate}}",
     "plan": {
       "inProgress": "In progress",
-      "pending": "Pending",
-      "title": "Plan"
+      "pending": "Pending"
     },
     "rate": "{{rate}} t/s",
     "secondsAgo": "30s ago",
@@ -62,7 +62,6 @@
       "running": "Running",
       "search": "Searching",
       "thinking": "Thinking",
-      "title": "Subagents",
       "tool": "Using a tool",
       "writing": "Writing"
     },

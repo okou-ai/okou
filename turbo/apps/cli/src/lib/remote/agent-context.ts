@@ -20,6 +20,8 @@ import {
 import type { ContextSnapshot } from "@okouai/core/node-tunnel/agent-context";
 import { uuid } from "zod";
 
+declare const __CLI_VERSION__: string;
+
 export interface ContextSource {
   progress(): LiveProgress | undefined;
   start(
@@ -30,6 +32,7 @@ export interface ContextSource {
     signal: AbortSignal,
     write: (chunk: Buffer) => Promise<void>,
     wantsProgress?: () => boolean,
+    wantsVersion?: () => boolean,
   ): Promise<void>;
 }
 function record(value: unknown): value is Record<string, unknown> {
@@ -235,15 +238,24 @@ function publisher(
     progress() {
       return progress;
     },
-    async stream(signal, write, wantsProgress) {
+    async stream(signal, write, wantsProgress, wantsVersion) {
       viewers++;
       try {
         let last = "";
         while (!signal.aborted) {
           const includeProgress = wantsProgress?.();
           const subagents = includeProgress ? snapshot() : undefined;
-          if (context || usage || liveRates || subagents || last) {
+          const cliVersion = wantsVersion?.() ? __CLI_VERSION__ : undefined;
+          if (
+            context ||
+            usage ||
+            liveRates ||
+            subagents ||
+            cliVersion ||
+            last
+          ) {
             const next = JSON.stringify({
+              cliVersion,
               context,
               usage,
               liveRates,

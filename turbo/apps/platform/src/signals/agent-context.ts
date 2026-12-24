@@ -1,4 +1,7 @@
-import { RUN_ACTIVITY_REQUEST } from "@okouai/core/node-tunnel/agent-context";
+import {
+  CLI_VERSION_REQUEST,
+  RUN_ACTIVITY_REQUEST,
+} from "@okouai/core/node-tunnel/agent-context";
 import {
   liveRunDiagnosticsSchema,
   type LiveRunDiagnostics,
@@ -70,12 +73,13 @@ const connect$ = command(
     const consume = async () => {
       signal.throwIfAborted();
       const stream = await session.openStream("svc:agent:context", { signal });
-      if (activity) {
-        const writer = stream.writable.getWriter();
-        await writer.write(Uint8Array.of(RUN_ACTIVITY_REQUEST)).finally(() => {
-          writer.releaseLock();
-        });
-      }
+      const request = activity
+        ? Uint8Array.of(RUN_ACTIVITY_REQUEST, CLI_VERSION_REQUEST)
+        : Uint8Array.of(CLI_VERSION_REQUEST);
+      const writer = stream.writable.getWriter();
+      await writer.write(request).finally(() => {
+        writer.releaseLock();
+      });
       const reader = stream.readable.getReader();
       const decoder = new TextDecoder();
       let pending = "";
