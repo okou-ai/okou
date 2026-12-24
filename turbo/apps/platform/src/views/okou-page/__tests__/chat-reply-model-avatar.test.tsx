@@ -84,7 +84,7 @@ async function replyAvatar(text: string) {
   return findFastControl("button", "My Okou", group);
 }
 
-test("Each reply shows its own model logo and still opens My Okou", async () => {
+test("Each reply keeps the Okou portrait with a model badge and still opens My Okou", async () => {
   await openReplies(true, [{ model: claude }, { model: gpt, duration: 57 }]);
   const first = await replyAvatar("Answer 0");
   const second = await replyAvatar("Answer 1");
@@ -94,6 +94,12 @@ test("Each reply shows its own model logo and still opens My Okou", async () => 
   const gptLogo = await within(second).findByRole("img", {
     name: "GPT 5.6 Luna",
   });
+  expect(
+    first.querySelector<HTMLImageElement>("img[data-okou-avatar]")?.src,
+  ).toContain("/okou-avatar/");
+  expect(
+    second.querySelector<HTMLImageElement>("img[data-okou-avatar]")?.src,
+  ).toContain("/okou-avatar/");
   expect(claudeLogo.querySelector("img")?.src).toContain("/anthropic-");
   expect(gptLogo.querySelector("img")?.src).toContain("/openai-");
   await expect(

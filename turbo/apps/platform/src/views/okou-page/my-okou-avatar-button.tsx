@@ -11,34 +11,31 @@ import {
   userModelIconType,
   userModels$,
 } from "../../signals/external/user-models.ts";
-import { CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS } from "./chat-message-surface.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
 
 function ModelAvatar({
   model,
-  className,
   children,
 }: {
   model: string;
-  className: string;
   children: ReactNode;
 }) {
   const models = useLastResolved(userModels$);
   const type = userModelIconType(models, model);
-  return type && type !== "built-in" ? (
-    <span
-      role="img"
-      aria-label={userModelDisplayName(models, model)}
-      className={cn(
-        "flex items-center justify-center",
-        CHAT_THREAD_RESPONSE_LINE_HEIGHT_CLASS,
-        className,
-      )}
-    >
-      <ProviderIcon type={type} className="size-[1lh]" />
+  if (!type || type === "built-in") {
+    return children;
+  }
+  return (
+    <span className="relative inline-flex shrink-0">
+      {children}
+      <span
+        role="img"
+        aria-label={userModelDisplayName(models, model)}
+        className="pointer-events-none absolute -top-0.5 -right-1 flex size-3.5 items-center justify-center rounded-full border border-surface-border bg-background shadow-sm @[900px]:size-4"
+      >
+        <ProviderIcon type={type} className="size-2.5" />
+      </span>
     </span>
-  ) : (
-    children
   );
 }
 
@@ -81,13 +78,7 @@ export function MyOkouAvatarButton({
         detach(openSettings("my-okou", pageSignal), Reason.DomCallback);
       }}
     >
-      {model ? (
-        <ModelAvatar model={model} className={avatarClass}>
-          {portrait}
-        </ModelAvatar>
-      ) : (
-        portrait
-      )}
+      {model ? <ModelAvatar model={model}>{portrait}</ModelAvatar> : portrait}
     </IconButton>
   );
 }
