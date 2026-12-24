@@ -158,6 +158,7 @@ import {
 } from "./helpers/discord";
 import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
 import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
+import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import {
   CRON_HEADERS,
@@ -3867,6 +3868,10 @@ describe("mail bounce checks", () => {
   const {
     bdd,
     chats,
+    mail,
+    accounts,
+    connectors,
+    as,
     GMAIL,
     base64Url,
     mockGmail,
@@ -3877,10 +3882,10 @@ describe("mail bounce checks", () => {
     send,
   } = createGmailDraftFixture(context);
   const MINUTE = 60_000;
-  const { threadMessage, bounceReport } = gmailBounceThread("bounce-thread");
 
   it("mail-086 reads each due email once across overlapping runs and leaves unstarted checks due", async () => {
     // Both drafts stay scheduled and a later shared cron would claim them.
+    const { threadMessage } = gmailBounceThread("bounce-thread");
     const cron = (
       await setupApp({
         context,
@@ -3959,8 +3964,8 @@ describe("mail bounce checks", () => {
     expect(reads).toHaveLength(2);
   });
 
-  it("mail-088 records only the bounces that report on the sent email", async () => {
-    // Only Bob bounces, so a later shared cron would claim this draft.
+  it("mail-088 tracks bounces for the original email across Gmail access changes", async () => {
+    // Other cron runs could claim this draft between the two bounces.
     const cron = (
       await setupApp({
         context,
@@ -3974,21 +3979,78 @@ describe("mail bounce checks", () => {
     const start = Date.parse("2026-12-09T12:00:00.000Z");
     mockNow(start);
     const actor = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const gmail = await connectGmail(actor);
-    const thread = await chats.createThread(actor, { model: null });
-    mockGmail(gmail.token, { "own-draft": gmailJson("own-draft") }, () => {
-      return HttpResponse.json({ id: "own-sent", threadId: "own-thread" });
+    const access = createChatConnectorAccessApi(context);
+    const setRemediation = (enabled: boolean) => {
+      return connectors.updateFeatureSwitches(actor, {
+        _gmailMcpConnector: true,
+        _googleOAuthRemediation: enabled,
+      });
+    };
+    await setRemediation(true);
+    const mcp = await connectGmail(actor, {
+      connectorSlug: "google-gmail-mcp",
     });
-    const { mailDraftId } = await linked(actor, thread.id, "own-draft");
-    expect((await send(actor, mailDraftId)).status).toBe(200);
+    const thread = await chats.createThread(actor, { model: null });
+    const message = {
+      threadId: "own-thread",
+      toRecipients: ["ada@example.com"],
+      ccRecipients: ["bob@example.com"],
+    };
+    const draft = { ...message, id: "own-draft", messageId: "own-revision" };
+    const sent = { ...message, id: "own-sent" };
+    const sends: unknown[] = [];
+    server.use(
+      http.post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        async ({ request }) => {
+          const { id, params } = (await request.json()) as {
+            id: string;
+            params: { name: string; arguments: unknown };
+          };
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer " + mcp.token,
+          );
+          if (params.name === "send_message") {
+            sends.push(params.arguments);
+          }
+          const structuredContent = params.name === "get_draft" ? draft : sent;
+          return HttpResponse.json({
+            id,
+            jsonrpc: "2.0",
+            result: { structuredContent },
+          });
+        },
+      ),
+    );
+    const { mailDraftId } = await linked(actor, thread.id, draft.id);
+    await accept(
+      mail.sendReviewedDraft({
+        headers: as(actor),
+        params: { mailDraftId },
+        body: { messageId: draft.messageId },
+      }),
+      [200],
+    );
+    const grant = (authorizedConnectionId?: string) => {
+      return mail.gmailBounceAccess({
+        headers: as(actor),
+        params: { mailDraftId },
+        body: { sentMessageId: sent.id, authorizedConnectionId },
+      });
+    };
+    const oauth = await connectGmail(actor);
+    const tokens: (string | null)[] = [];
+    const { threadMessage, bounceReport } = gmailBounceThread(sent.threadId);
+    const laterReports: ReturnType<typeof threadMessage>[] = [];
     const sentId = "<own-sent@mail.gmail.com>";
     const laterId = "<later-sent@mail.gmail.com>";
     server.use(
-      http.get(`${GMAIL}/threads/own-thread`, () => {
+      http.get(`${GMAIL}/threads/${sent.threadId}`, ({ request }) => {
+        tokens.push(request.headers.get("authorization"));
         return HttpResponse.json({
-          id: "own-thread",
+          id: sent.threadId,
           messages: [
-            threadMessage("own-sent", ["SENT"], start, {
+            threadMessage(sent.id, ["SENT"], start, {
               "Content-Type": "text/plain",
               To: "ada@example.com",
               Cc: "bob@example.com",
@@ -4010,12 +4072,16 @@ describe("mail bounce checks", () => {
             threadMessage("dsn-own", ["INBOX"], start + 5000, {
               "Content-Type": REPORT_TYPE,
             }),
+            ...laterReports,
           ],
         });
       }),
-      http.get(`${GMAIL}/messages/dsn-later`, () => {
+      http.get(`${GMAIL}/messages/:id`, ({ params }) => {
+        if (params.id !== "dsn-later" && params.id !== "dsn-ada") {
+          return undefined;
+        }
         return HttpResponse.json(
-          bounceReport("dsn-later", {
+          bounceReport(params.id, {
             data: base64Url(
               deliveryStatus([
                 "Final-Recipient: rfc822; ada@example.com",
@@ -4053,6 +4119,78 @@ describe("mail bounce checks", () => {
         },
       ],
     });
+
+    await setRemediation(false);
+    await accept(grant(), [404]);
+    await setRemediation(true);
+    const gmail = { kind: "builtin", connectorSlug: "gmail" } as const;
+    expect((await accept(grant(), [200])).body.kind).toBe("ready");
+    await access.applyPermissions(actor, {
+      target: gmail,
+      mode: "patch",
+      grants: [{ permission: "threads.read", action: "deny" }],
+    });
+    await accept(grant(), [404]);
+    mockNow(start + 10 * MINUTE);
+    await expect(checkBounces()).resolves.toStrictEqual(
+      checked({ due: 1, skipped: 1 }),
+    );
+    await access.applyPermissions(actor, {
+      target: gmail,
+      mode: "replace",
+      grants: [],
+    });
+
+    // The OAuth fixture returns invalid_grant when the first token expires.
+    mockNow(start + 60 * MINUTE);
+    await expect(checkBounces()).resolves.toStrictEqual(
+      checked({ due: 1, failed: 1 }),
+    );
+    expect((await accept(grant(), [200])).body).toStrictEqual({
+      kind: "connect",
+      email: "sender@example.com",
+      account: { intent: "reconnect", connectionId: oauth.connectionId },
+    });
+    await accept(
+      accounts.delete({
+        headers: as(actor),
+        params: { connectionId: oauth.connectionId },
+        body: { target: gmail },
+      }),
+      [200],
+    );
+    expect((await accept(grant(), [200])).body).toStrictEqual({
+      kind: "connect",
+      email: "sender@example.com",
+      account: { intent: "add" },
+    });
+    // Restore access just before the six-hour check. Neither missed check is replayed.
+    mockNow(start + (6 * 60 - 1) * MINUTE);
+    const restored = await connectGmail(actor);
+    expect((await accept(grant(restored.connectionId), [200])).body.kind).toBe(
+      "ready",
+    );
+    await expect(checkBounces()).resolves.toStrictEqual(checked({}));
+    expect(tokens).toStrictEqual(["Bearer " + oauth.token]);
+
+    laterReports.push(
+      threadMessage("dsn-ada", ["INBOX"], start + 2 * 60 * MINUTE, {
+        "Content-Type": REPORT_TYPE,
+        "In-Reply-To": sentId,
+      }),
+    );
+    mockNow(start + 6 * 60 * MINUTE);
+    await expect(checkBounces()).resolves.toStrictEqual(
+      checked({ due: 1, bounced: 1 }),
+    );
+    await accept(grant(), [404]);
+    mockNow(start + 24 * 60 * MINUTE);
+    await expect(checkBounces()).resolves.toStrictEqual(checked({}));
+    expect(tokens).toStrictEqual([
+      "Bearer " + oauth.token,
+      "Bearer " + restored.token,
+    ]);
+    expect(sends).toStrictEqual([{ draftId: draft.id }]);
   });
 });
 

@@ -918,7 +918,6 @@ async function sendForBounceCheck(
     opened,
     popup,
     auth,
-    checks,
     bounce(recipient: string) {
       const sent = drafts.get(id)!;
       drafts.set(id, {
@@ -1057,7 +1056,7 @@ test("a connected Gmail mailbox needs no bounce prompt after sending", async () 
 });
 
 test("a partial bounce keeps one recovery action for the remaining recipient on the card and in details", async () => {
-  const { panel, sends, checks, opened, bounce, disconnect } =
+  const { panel, sends, opened, popup, auth, bounce, disconnect } =
     await sendForBounceCheck("ready", ["other@example.com"]);
   await closeMail(panel);
   const card = await screen.findByTestId("mail-draft-card-shell");
@@ -1065,26 +1064,34 @@ test("a partial bounce keeps one recovery action for the remaining recipient on 
   await within(card).findByText("Bounced");
   expect(screen.queryByText(enableBounceChecks)).toBeNull();
 
-  const beforeDisconnect = checks.length;
   disconnect();
   await within(card).findByText(enableBounceChecks);
-  expect(checks.slice(beforeDisconnect)).toStrictEqual([
-    { sentMessageId: "sent-review" },
-  ]);
+  expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
   const details = await openMail("Open sent email: After sending");
-  await within(details).findByText(enableBounceChecks);
+  const enable = await within(details).findByText(enableBounceChecks);
   expect(screen.getAllByText(enableBounceChecks)).toHaveLength(1);
   expect(
     within(details).getByText("reviewer@example.com · Address not found"),
   ).toBeInTheDocument();
-  expect(checks).toHaveLength(beforeDisconnect + 2);
+  expect(opened.calls).toHaveLength(0);
+  click(enable);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(auth);
+  });
+  expect(enable).toHaveAttribute("aria-disabled", "true");
+  click(enable);
+  popup.close();
+  await waitFor(() => {
+    expect(enable).not.toHaveAttribute("aria-busy", "true");
+  });
+  expect(opened.calls).toHaveLength(1);
+
   bounce("OTHER@example.com");
   await within(details).findByText("OTHER@example.com · Address not found");
   expect(screen.queryByText(enableBounceChecks)).toBeNull();
   await closeMail(details);
   expect(within(card).getByText("Bounced")).toBeInTheDocument();
-  expect(checks).toHaveLength(beforeDisconnect + 2);
-  expect(opened.calls).toHaveLength(0);
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
   expect(sends).toHaveLength(1);
 });
 
