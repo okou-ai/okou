@@ -6,6 +6,8 @@ import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-event
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
+import type { MockChatEventInput } from "./chat-event-test-helpers.ts";
+import { promptEvent, publishRunUpdate } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -24,6 +26,7 @@ import {
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import {
   click,
@@ -2013,6 +2016,167 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   await waitFor(() => {
     expect(panel).not.toBeInTheDocument();
   });
+});
+
+function installControlApproval(prompt?: string) {
+  const actionId = crypto.randomUUID();
+  const link = new URL(authorizationLink(actionId, "Run the build.", prompt));
+  link.searchParams.set("remoteService", "control");
+  let granted = false;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [],
+          services: [
+            {
+              service: "exec",
+              expiresAt: null,
+              action: granted ? "allow" : "ask",
+            },
+          ],
+        },
+      ],
+    });
+  });
+  const chatEvents: MockChatEventInput[] = [
+    {
+      id: "approval-message",
+      role: "assistant",
+      content: link.href,
+      runId,
+      seqId: 1,
+      createdAt: "2026-11-26T06:00:00Z",
+    },
+  ];
+  const sends: unknown[] = [];
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    onSendRequest(body) {
+      sends.push(body);
+    },
+    chatEvents,
+  });
+  return {
+    actionId,
+    chatEvents,
+    sends,
+    setGranted(value: boolean) {
+      granted = value;
+    },
+  };
+}
+
+async function loseApprovalResponse(prompt?: string) {
+  const { actionId, setGranted, sends } = installControlApproval(prompt);
+  context.mocks.http.put(
+    `*/api/remote-devices/${deviceId}/service-access`,
+    () => {
+      setGranted(true);
+      return HttpResponse.error();
+    },
+  );
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Could not save the device change.");
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await within(card).findByText("Device access granted");
+  expect(within(card).queryByRole("alert")).toBeNull();
+  return { card, actionId, sends, setGranted };
+}
+
+test("a live grant supersedes a lost approval response without a follow-up", async () => {
+  const { card, setGranted } = await loseApprovalResponse();
+  expect(queryFastControl("button", "Continue task", card)).toBeNull();
+
+  setGranted(false);
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  await expect(
+    findFastControl("button", "Allow for 1 hour", card),
+  ).resolves.toBeEnabled();
+  expect(within(card).queryByRole("alert")).toBeNull();
+});
+
+test("a recovered grant lets the user resume only the original follow-up", async () => {
+  const prompt = "Resume the build";
+  const { card, actionId, sends } = await loseApprovalResponse(prompt);
+  expect(sends).toStrictEqual([]);
+  click(await findFastControl("button", "Continue task", card));
+  await waitFor(() => {
+    expect(sends).toMatchObject([
+      { threadId: context.resourceId, prompt, clientEventId: actionId },
+    ]);
+  });
+});
+
+test("Continue task cannot grant access again if the user revokes it during the receipt check", async () => {
+  const { card, sends, setGranted } =
+    await loseApprovalResponse("Resume the build");
+  const receipt = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatInputStatusContract.get,
+    async ({ params, respond }) => {
+      await receipt.promise;
+      return respond(200, {
+        threadId: params.threadId,
+        eventId: params.eventId,
+        status: "unavailable",
+        input: null,
+        replacement: null,
+        runId: null,
+        terminal: null,
+      });
+    },
+  );
+  click(await findFastControl("button", "Continue task", card));
+  setGranted(false);
+  context.mocks.ably.trigger("remoteDevicesChanged");
+  const allow = await findFastControl("button", "Allow for 1 hour", card);
+  receipt.resolve();
+  await waitFor(() => {
+    expect(allow).toBeEnabled();
+  });
+  expect(within(card).queryByRole("alert")).toBeNull();
+  expect(sends).toStrictEqual([]);
+});
+
+test("a delayed chat receipt retires the failed follow-up after device approval", async () => {
+  const prompt = "Resume the build";
+  const { actionId, setGranted, chatEvents } = installControlApproval(prompt);
+  context.mocks.api(remoteDevicesContract.setServiceAccess, ({ respond }) => {
+    setGranted(true);
+    return respond(204);
+  });
+  context.mocks.http.post("*/api/chat/events", () => {
+    return HttpResponse.error();
+  });
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText(
+    "Device access was granted. The task could not continue.",
+  );
+  expect(queryFastControl("button", "Continue task", card)).toBeEnabled();
+  chatEvents.push(
+    promptEvent({
+      id: actionId,
+      seqId: 3,
+      text: prompt,
+      createdAt: "2026-11-26T06:00:03Z",
+    }),
+  );
+  publishRunUpdate(context.resourceId);
+  await screen.findByText(prompt);
+  await waitFor(() => {
+    expect(queryFastControl("button", "Continue task", card)).toBeNull();
+    expect(within(card).queryByRole("alert")).toBeNull();
+  });
+  expect(within(card).getByText("Device access granted")).toBeInTheDocument();
 });
 
 test("a failed Control approval can be retried from the card without granting Network", async () => {

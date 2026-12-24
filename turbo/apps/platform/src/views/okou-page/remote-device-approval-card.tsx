@@ -226,16 +226,6 @@ function RemoteDeviceApprovalSummary({
   );
 }
 
-function approvalFailure(
-  failed: boolean,
-  canContinue: boolean,
-): "continuation" | "save" | null {
-  if (!failed) {
-    return null;
-  }
-  return canContinue ? "continuation" : "save";
-}
-
 function RemoteDeviceApprovalLayout({
   presentation,
   summaryTitle,
@@ -346,39 +336,6 @@ function useApprovalCopy(
   };
 }
 
-function useApprovalActions({
-  signals,
-  presentation,
-  canApprove,
-  allowed,
-}: {
-  readonly signals: RemoteDeviceApprovalSignals;
-  readonly presentation: "inline" | "dialog";
-  readonly canApprove: boolean;
-  readonly allowed: boolean;
-}) {
-  const signal = useViewSignal();
-  const needsContinuation = useGet(signals.needsContinuation$);
-  const cancel = useSet(signals.cancel$);
-  const [operation, confirm] = useLoadableSet(signals.confirm$);
-  const pending = operation.state === "loading";
-  const canContinue = allowed && needsContinuation;
-  const actions = (canApprove || (canContinue && !pending)) && (
-    <RemoteDeviceApprovalActions
-      signals={signals}
-      confirmAccess={canApprove}
-      pending={pending}
-      presentation={presentation}
-      onCancel={cancel}
-      onConfirm={() => {
-        detach(confirm(signal), Reason.DomCallback);
-      }}
-    />
-  );
-  const failure = approvalFailure(operation.state === "hasError", canContinue);
-  return { pending, actions, failure } as const;
-}
-
 export function RemoteDeviceApprovalCard({
   signals,
   presentation = "inline",
@@ -394,12 +351,11 @@ export function RemoteDeviceApprovalCard({
   const allowed = statusData?.allowed ?? false;
   const cancelled = useGet(signals.cancelled$);
   const loading = load.state === "loading";
-  const { pending, actions, failure } = useApprovalActions({
-    signals,
-    presentation,
-    canApprove: !allowed && device !== undefined,
-    allowed,
-  });
+  const signal = useViewSignal();
+  const cancel = useSet(signals.cancel$);
+  const [operation, confirm] = useLoadableSet(signals.confirm$);
+  const pending = operation.state === "loading";
+  const next = statusData?.next;
   const { title, summaryTitle, description } = useApprovalCopy(
     device?.displayName,
     statusData?.scope,
@@ -408,10 +364,26 @@ export function RemoteDeviceApprovalCard({
   if (cancelled) {
     return null;
   }
+  const actions = next && (next === "save" || !pending) && (
+    <RemoteDeviceApprovalActions
+      signals={signals}
+      confirmAccess={next === "save"}
+      pending={pending}
+      presentation={presentation}
+      onCancel={cancel}
+      onConfirm={() => {
+        detach(confirm(next, signal), Reason.DomCallback);
+      }}
+    />
+  );
   const status = (
     <RemoteDeviceApprovalStatus
       unavailable={!allowed && !device && !loading}
-      failure={failure}
+      failure={
+        operation.state === "hasError"
+          ? (statusData?.errorTarget ?? null)
+          : null
+      }
     />
   );
   return (

@@ -35,8 +35,10 @@ import {
   remoteDeviceDirectory$,
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
+import { directoryRevision$ } from "../remote-device-directory.ts";
 import { computers$ } from "../computer-signals.ts";
 import {
+  createCardReceipt,
   runChatActionCallback$,
   type CardInputReceipts,
 } from "./action-callback.ts";
@@ -138,14 +140,60 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
   });
 }
 
+type ApprovalAttempt =
+  | { readonly step: "save"; readonly revision: number }
+  | { readonly step: "continuation" };
+type ApprovalStep = ApprovalAttempt["step"];
+
+function createApprovalProgress(
+  action: RemoteDeviceApprovalDescriptor,
+  receipts$?: CardInputReceipts,
+) {
+  const receipt = createCardReceipt(
+    action.threadId,
+    action.actionId,
+    receipts$,
+  );
+  const access$ = approvalStatus(action);
+  // Only a confirmation on this card can leave a follow-up to resume.
+  // The live grant may arrive before (or instead of) the HTTP response.
+  const attempt$ = state<ApprovalAttempt | null>(null);
+  const status$ = computed(async (get) => {
+    const access = await get(access$);
+    const attempt = get(attempt$);
+    let next: ApprovalStep | null = null;
+    if (access.device && !access.allowed) {
+      next = "save";
+    } else if (
+      access.allowed &&
+      attempt &&
+      action.callbackPrompt !== null &&
+      !get(receipt.status$)
+    ) {
+      next = "continuation";
+    }
+    // A later revocation must not revive a previous grant's save error.
+    const staleSave =
+      attempt?.step === "save" && attempt.revision !== get(directoryRevision$);
+    return {
+      ...access,
+      next,
+      errorTarget: !staleSave && next === attempt?.step ? next : null,
+    };
+  });
+  return { receipt, attempt$, status$ };
+}
+
 function createRemoteDeviceApprovalSignals(
   action: RemoteDeviceApprovalDescriptor,
   receipts$?: CardInputReceipts,
 ) {
   const duration$ = state<ComputerAccessDuration>("1h");
   const cancelled$ = state(false);
-  const needsContinuation$ = state(false);
-  const status$ = approvalStatus(action);
+  const { receipt, attempt$, status$ } = createApprovalProgress(
+    action,
+    receipts$,
+  );
   const cancel$ = command(({ get, set }) => {
     set(cancelled$, true);
     // Inline cards and the linked dialog can refer to the same device.
@@ -157,73 +205,77 @@ function createRemoteDeviceApprovalSignals(
       set(closeRemoteDeviceApprovalLink$);
     }
   });
-  const confirm$ = command(async ({ get, set }, signal: AbortSignal) => {
-    if (get(cancelled$)) {
-      return;
-    }
-    const current = await get(status$);
-    signal.throwIfAborted();
-    if (!current.device) {
-      return;
-    }
-    if (!current.allowed) {
-      const duration = get(duration$);
-      if (
-        !accessDurations(current.device.accessDurations).includes(duration) ||
-        !(await set(reverify$, signal))
-      ) {
+  const confirm$ = command(
+    async ({ get, set }, step: ApprovalStep, signal: AbortSignal) => {
+      if (get(cancelled$)) {
         return;
       }
-      const service = current.scope?.target;
-      if (service) {
-        await accept(
-          get(apiClient$)(remoteDevicesContract).setServiceAccess({
-            params: { deviceId: action.deviceId },
-            body: {
-              service,
-              action: "approve",
-              ...(duration === "1h" ? {} : { expiresIn: duration }),
-              threadId: action.threadId,
-            },
-            fetchOptions: { signal },
-          }),
-          [204],
-          signal,
-        );
-      } else {
-        await accept(
-          get(apiClient$)(remoteDevicesContract).approveConnection({
-            params: { threadId: action.threadId },
-            body: { deviceId: action.deviceId },
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-        );
+      if (step === "continuation" && (await set(receipt.check$, signal))) {
+        return;
       }
-      if (action.callbackPrompt !== null) {
-        set(needsContinuation$, true);
-      }
-      set(invalidateRemoteDeviceDirectory$);
-      await Promise.allSettled([get(remoteDeviceDirectory$)]);
+      const current = await get(status$);
       signal.throwIfAborted();
-    }
-    if (get(needsContinuation$) && action.callbackPrompt !== null) {
-      await set(
-        runChatActionCallback$,
-        {
-          threadId: action.threadId,
-          callbackPrompt: action.callbackPrompt,
-          callbackIds: {
-            clientEventId: action.actionId,
-            chatThreadSortEventId: action.actionId,
+      if (!current.device || step !== current.next) {
+        return;
+      }
+      if (step === "save") {
+        const duration = get(duration$);
+        if (
+          !accessDurations(current.device.accessDurations).includes(duration) ||
+          !(await set(reverify$, signal))
+        ) {
+          return;
+        }
+        set(attempt$, { step, revision: get(directoryRevision$) });
+        const service = current.scope?.target;
+        if (service) {
+          await accept(
+            get(apiClient$)(remoteDevicesContract).setServiceAccess({
+              params: { deviceId: action.deviceId },
+              body: {
+                service,
+                action: "approve",
+                ...(duration === "1h" ? {} : { expiresIn: duration }),
+                threadId: action.threadId,
+              },
+              fetchOptions: { signal },
+            }),
+            [204],
+            signal,
+          );
+        } else {
+          await accept(
+            get(apiClient$)(remoteDevicesContract).approveConnection({
+              params: { threadId: action.threadId },
+              body: { deviceId: action.deviceId },
+              fetchOptions: { signal },
+            }),
+            [200],
+            signal,
+          );
+        }
+        set(invalidateRemoteDeviceDirectory$);
+        await Promise.allSettled([get(remoteDeviceDirectory$)]);
+        signal.throwIfAborted();
+      }
+      if (action.callbackPrompt !== null && !get(receipt.status$)) {
+        set(attempt$, { step: "continuation" });
+        await set(
+          runChatActionCallback$,
+          {
+            threadId: action.threadId,
+            callbackPrompt: action.callbackPrompt,
+            callbackIds: {
+              clientEventId: action.actionId,
+              chatThreadSortEventId: action.actionId,
+            },
           },
-        },
-        signal,
-      );
-      set(needsContinuation$, false);
-    }
-  });
+          signal,
+        );
+      }
+      set(attempt$, null);
+    },
+  );
   return {
     action,
     duration$,
@@ -233,9 +285,6 @@ function createRemoteDeviceApprovalSignals(
     status$,
     cancelled$: computed((get) => {
       return get(cancelled$);
-    }),
-    needsContinuation$: computed((get) => {
-      return get(needsContinuation$);
     }),
     cancel$,
     confirm$,
