@@ -559,8 +559,9 @@ clipboard/drag grants survive slow uploads or cold start).
 
 ## Send and queue
 
-Only the active editor can start a send. Chat management, project dialogs,
-conversation card reviews, authorization panels, Credit usage and Bad response
+Only the active editor can start a send. This includes retrying a rejected
+message and choosing `Retry` or `Continue` on a failed reply. Chat management,
+project dialogs, conversation card reviews, authorization panels, Credit usage and Bad response
 block Send and manual retry as soon as they open and until dismissal. Inline
 or background authorization leaves the editor available. Opening Add to chat,
 the project picker, Model or Visualization immediately blocks Send and manual
@@ -668,6 +669,10 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
 - Switch between a conversation and a For You direction with unsent text.
   Verify each draft on return, including after covering the editor, and
   confirm that only a fresh Send from the active editor submits it.
+- Open Add to chat just before tapping `Continue` on a failed reply or retrying
+  a rejected message. Verify that neither sends until you dismiss the panel
+  and tap again. Reverse the order and verify that the continuation finishes
+  while the unsent draft stays in the editor.
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body
   saves, including during a late read or write. Check accepted and rejected

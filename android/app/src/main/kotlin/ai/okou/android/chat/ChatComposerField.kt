@@ -910,10 +910,25 @@ internal fun ChatComposerField(
     val sendContext = ComposerSendContext(target, draftKey, selectedDestination, sendContextVersion)
     var attachmentConfirmation by
         remember(model, sendContext) { mutableStateOf<AttachmentSendConfirmation?>(null) }
+    // A retained editor can outlive its page or acquire a different draft on first send.
+    val sendVisit =
+        remember(model, sendContext, resumed, sendAvailable) {
+            mutableStateOf(resumed && sendAvailable)
+        }
+    DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
+
+    // Check visibility when starting a send. An accepted send keeps its original owner.
+    fun activeEditor() = model.takeIf {
+        sendVisit.value &&
+            isCurrentDestination() &&
+            !editorCovered() &&
+            attachmentConfirmation == null
+    }
+
     if (conversationLink != null) {
         SideEffect {
             conversationLink.bindEditor(
-                covered = { editorCovered() || attachmentConfirmation != null },
+                activeEditor = ::activeEditor,
                 changeModel = {
                     if (editingEnabled && modelPicker != null)
                         openOptions(ComposerOptionsPage.Model)
@@ -947,18 +962,11 @@ internal fun ChatComposerField(
     }
     val haptics = rememberOkouHaptics()
     val sendMotion = LocalSendMotion.current.takeIf { submitInPlace == null }
-    // A retained editor can outlive its page or acquire a different draft on first send.
-    // Invalidate callbacks from the previous visit even if the same page becomes active again.
-    val sendVisit =
-        remember(model, sendContext, resumed, sendAvailable) {
-            mutableStateOf(resumed && sendAvailable)
-        }
-    DisposableEffect(sendVisit) { onDispose { sendVisit.value = false } }
 
     fun send(skip: AttachmentSkip?, askToSkip: Boolean = false): Boolean {
-        if (!sendVisit.value || !isCurrentDestination() || editorCovered()) return false
+        val editor = activeEditor() ?: return false
         synchronizeAll()
-        val current = model.uiState.value
+        val current = editor.uiState.value
         if (!sendContext.matchesDraft(current) || !current.canSend(target)) return false
         val failed = current.attachmentSkip(target)
         if (failed != skip) {
@@ -974,7 +982,7 @@ internal fun ChatComposerField(
         haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
-        if (submitInPlace == null) model.send(target, defaultModel?.state?.value?.options, skip)
+        if (submitInPlace == null) editor.send(target, defaultModel?.state?.value?.options, skip)
         else submitInPlace(skip)
         return true
     }

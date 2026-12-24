@@ -1075,7 +1075,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             )
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         val sendMotion = remember { SendMotion() }
-        val composerLink = remember(pageThread?.id) { ConversationComposerLink() }
+        val composerLink = remember(pageContext.interaction) { ConversationComposerLink() }
         CompositionLocalProvider(
             LocalSendMotion provides sendMotion.takeUnless { rememberReducedMotion() },
             LocalConversationComposerLink provides composerLink,
@@ -1166,8 +1166,7 @@ private fun WorkspaceConversationTranscriptHost(
     val pageDraft = pageContext.pageDraft
     val confirmedTarget = pageContext.confirmedTarget
     val hasComposer = pageContext.hasComposer
-    val composerLink = LocalConversationComposerLink.current
-    fun canAct() = pageContext.interaction.canAct() && composerLink?.editorCovered() != true
+    val composerLink = checkNotNull(LocalConversationComposerLink.current)
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
         val threadId = pageContext.interaction.threadId
@@ -1293,10 +1292,8 @@ private fun WorkspaceConversationTranscriptHost(
                         else emptyList(),
                     interaction = pageContext.interaction,
                     onRetryRejectedSend =
-                        composer?.let { model ->
-                            { eventId ->
-                                if (canAct()) model.retryRejectedSend(threadId, eventId)
-                            }
+                        composer?.let {
+                            { eventId -> composerLink.retryRejectedSend(threadId, eventId) }
                         },
                     historyAvailable =
                         if (chatTarget == null) session.provisionalChat != null
@@ -1443,10 +1440,12 @@ private fun WorkspaceConversationTranscriptHost(
                     },
                 ) { failure ->
                     val recovery = models.recovery
-                    if (recovery != null && composer != null && confirmedTarget != null) {
+                    val input = models.composerInput
+                    if (recovery != null && input != null && confirmedTarget != null) {
                         AssistantRecoveryPanel(
                             recovery,
-                            composer,
+                            input,
+                            composerLink,
                             confirmedTarget,
                             failure = failure,
                             restoreOpenModelAccountsFocus =
@@ -1464,7 +1463,6 @@ private fun WorkspaceConversationTranscriptHost(
                             },
                             onOpenCredits = actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
-                            onChangeModel = { if (canAct()) composerLink?.openModel() },
                             listState = models.listState,
                         )
                     } else {

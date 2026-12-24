@@ -39,6 +39,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -352,6 +353,35 @@ internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
 internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
     private val app
         get() = compose.activity.application as ComposerRootApplication
+
+    @Test
+    @Config(application = DraftModelRootApplication::class, qualifiers = "en-rUS-w1200dp-h800dp")
+    fun addToChatBlocksLateContinuationAndSendButLeavesAnAcceptedContinuationAlone() {
+        val remote = RecoveryApiFixture(app.fixture.chats)
+        remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure("execution_timeout"))
+        openPersonalChat()
+        val draft = "Keep this unsent draft"
+        input().performTextInput(draft)
+        val resume = hasText(str(UiR.string.conversation_action_continue)) and hasClickAction()
+        val options = tag("chat-options-button")
+        clickBeforeNextFrame(options, awaitMatch(resume and isEnabled()), sendButton())
+        awaitTagNode("chat-options-files").assertIsDisplayed()
+        pressDialogBack()
+        waitGone(hasTestTag("connector-sheet"))
+        input().assertTextContains(draft)
+        assertTrue(remote.inputs.isEmpty())
+
+        // Reverse the order. Covering the editor must not cancel an accepted continuation.
+        clickBeforeNextFrame(node(resume), options)
+        awaitTagNode("chat-options-files").assertIsDisplayed()
+        awaitConversation { remote.inputs.isNotEmpty() }
+        pressDialogBack()
+        waitGone(hasTestTag("connector-sheet"))
+        input().assertTextContains(draft)
+        val sent = remote.inputs.single()
+        assertEquals(CHAT_PERSONAL, sent.str("threadId"))
+        assertEquals("continue", sent.str("prompt"))
+    }
 
     @Test
     fun openingTheQueueBlocksTheOldSendUntilTheUserReturns() {

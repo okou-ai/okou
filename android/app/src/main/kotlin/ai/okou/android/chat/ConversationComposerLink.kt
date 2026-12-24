@@ -13,8 +13,8 @@ internal val LocalConversationComposerLink =
 
 /**
  * The transcript publishes Stop and the suggested next message. The composer reads only the answers
- * it draws and does not recompose with each streamed chunk. In return it lets conversation actions
- * check the current panels and open the same model picker as the toolbar.
+ * it draws and does not recompose with each streamed chunk. Transcript actions go through the
+ * mounted editor at click time, including when a panel opened since the last composition.
  */
 @Stable
 internal class ConversationComposerLink {
@@ -36,17 +36,29 @@ internal class ConversationComposerLink {
         controls?.stop()
     }
 
-    private var covered: (() -> Boolean)? = null
+    private var activeEditor: (() -> ChatComposerModel?)? = null
     private var changeModel: (() -> Unit)? = null
 
-    fun bindEditor(covered: (() -> Boolean)?, changeModel: (() -> Unit)?) {
-        this.covered = covered
+    fun bindEditor(activeEditor: (() -> ChatComposerModel?)?, changeModel: (() -> Unit)?) {
+        this.activeEditor = activeEditor
         this.changeModel = changeModel
     }
 
-    fun editorCovered() = covered?.invoke() == true
+    fun retryRejectedSend(threadId: String, eventId: String) {
+        activeEditor?.invoke()?.retryRejectedSend(threadId, eventId)
+    }
+
+    fun recover(target: ComposerTarget, failureId: String) {
+        activeEditor?.invoke()?.recover(target, failureId)
+    }
+
+    fun checkRecoveryReset(target: ComposerTarget, failureId: String, key: String) {
+        activeEditor?.invoke()?.checkRecoveryReset(target, failureId, key)
+    }
+
+    fun canOpenPanel() = activeEditor?.invoke() != null
 
     fun openModel() {
-        changeModel?.invoke()
+        if (canOpenPanel()) changeModel?.invoke()
     }
 }
