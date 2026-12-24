@@ -15,8 +15,6 @@ import {
 import { pageSignal$ } from "../page-signal.ts";
 import {
   detach,
-  isNonArrayRecord,
-  jsonParseOr,
   onDomEventFn,
   onRef,
   Reason,
@@ -30,78 +28,34 @@ export const CHAT_THREAD_PANEL_MIN_WIDTH = 400;
 // gets the rest: a 1440px browser screen is scaled to the panel, so its width
 // is what keeps pages legible.
 export const CHAT_THREAD_PANEL_MIN_THREAD_WIDTH = 420;
-// Share of the space beside the chat list a browser or a preview opens at
-// before resizing.
+// All workspace panels share the same divider position.
 export const CHAT_THREAD_PANEL_DEFAULT_SHARE = 0.55;
-// Opening widths for panels whose content has a natural measure: a list only
-// gains empty space past its rows, and a mail body reads at a letter's width.
-const CHAT_THREAD_PANEL_DEFAULT_WIDTHS: Readonly<Record<string, number>> = {
-  artifacts: 480,
-  queue: 400,
-  automations: 480,
-  "email-draft": 600,
-  "email-batch": 600,
-};
 // The frame margin the sheet gains when the chat list folds away.
 const WORKSPACE_FRAME_GAP = 8;
 const KEYBOARD_STEP = 16;
 const KEYBOARD_LARGE_STEP = 64;
 
-// Each panel kind keeps its own width, because a browser wants room while a
-// resource list reads best narrow.
-const sidebarWidthsStorage = localStorageSignals("thread-sidebar-widths");
-const internalLiveSidebarWidth$ = state<{
-  readonly key: string;
-  readonly width: number;
-} | null>(null);
+const sidebarWidthStorage = localStorageSignals("workspace-panel-width");
+const internalLiveSidebarWidth$ = state<number | null>(null);
 
-function parseSidebarWidths(
-  raw: string | null,
-): Readonly<Record<string, number>> {
-  const parsed = raw ? jsonParseOr<unknown>(raw, null) : null;
-  if (!isNonArrayRecord(parsed)) {
-    return {};
+export const workspacePanelWidth$ = computed((get) => {
+  const live = get(internalLiveSidebarWidth$);
+  if (live !== null) {
+    return live;
   }
-  return Object.fromEntries(
-    Object.entries(parsed).filter((entry): entry is [string, number] => {
-      return typeof entry[1] === "number" && Number.isFinite(entry[1]);
-    }),
-  );
-}
-
-/** Fixed width a panel kind opens at, or null when it takes the share. */
-export function workspacePanelDefaultWidth(key: string): number | null {
-  return CHAT_THREAD_PANEL_DEFAULT_WIDTHS[key] ?? null;
-}
-
-const storedSidebarWidths$ = computed((get) => {
-  return parseSidebarWidths(get(sidebarWidthsStorage.get$));
+  const stored = Number(get(sidebarWidthStorage.get$));
+  return Number.isFinite(stored) && stored >= CHAT_THREAD_PANEL_MIN_WIDTH
+    ? stored
+    : null;
 });
 
-export const workspacePanelWidths$ = computed((get) => {
-  const stored = get(storedSidebarWidths$);
-  const live = get(internalLiveSidebarWidth$);
-  return live ? { ...stored, [live.key]: live.width } : stored;
-});
-
-const writeSidebarWidth$ = command(
-  ({ get, set }, key: string, width: number | null) => {
-    const next: Record<string, number> = { ...get(storedSidebarWidths$) };
-    if (width === null) {
-      delete next[key];
-    } else {
-      next[key] = Math.round(width);
-    }
-    set(internalLiveSidebarWidth$, null);
-    set(sidebarWidthsStorage.set$, JSON.stringify(next));
-  },
-);
-
-const commitLiveSidebarWidth$ = command(({ get, set }) => {
-  const live = get(internalLiveSidebarWidth$);
-  if (live) {
-    set(writeSidebarWidth$, live.key, live.width);
+const writeSidebarWidth$ = command(({ set }, width: number | null) => {
+  if (width === null) {
+    set(sidebarWidthStorage.clear$);
+  } else {
+    set(sidebarWidthStorage.set$, String(Math.round(width)));
   }
+  set(internalLiveSidebarWidth$, null);
 });
 
 interface SidebarDragGeometry {
@@ -171,18 +125,6 @@ function sidebarDragLayout(
   return result(desired, geometry.listWidth - (desired - maxWithList), false);
 }
 
-/** Width the panel renders at before any resize, as the shell's CSS does. */
-function defaultSidebarWidth(containerWidth: number, key: string): number {
-  return Math.max(
-    CHAT_THREAD_PANEL_MIN_WIDTH,
-    Math.min(
-      workspacePanelDefaultWidth(key) ??
-        containerWidth * CHAT_THREAD_PANEL_DEFAULT_SHARE,
-      containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
-    ),
-  );
-}
-
 const internalWorkspacePanelResizing$ = state(false);
 export const workspacePanelResizing$ = computed((get) => {
   return get(internalWorkspacePanelResizing$);
@@ -191,9 +133,12 @@ export const workspacePanelResizing$ = computed((get) => {
 const resetWorkspacePanelResize$ = resetSignal();
 
 const finishWorkspacePanelResize$ = command(
-  async ({ set }, signal: AbortSignal, ownerSignal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal, ownerSignal: AbortSignal) => {
     // Persist the terminal sample before page cancellation can interrupt paint.
-    set(commitLiveSidebarWidth$);
+    const live = get(internalLiveSidebarWidth$);
+    if (live !== null) {
+      set(writeSidebarWidth$, live);
+    }
     set(commitChatListWidth$);
     // Paint the final coordinate while this gesture still owns transitions.
     await waitForBrowserPaint(signal);
@@ -205,8 +150,8 @@ const finishWorkspacePanelResize$ = command(
 );
 
 const changeSidebarWidth$ = command(
-  async ({ set }, key: string, width: number | null, signal: AbortSignal) => {
-    set(writeSidebarWidth$, key, width);
+  async ({ set }, width: number | null, signal: AbortSignal) => {
+    set(writeSidebarWidth$, width);
     await set(refreshWorkspaceLayout$, signal);
   },
 );
@@ -229,7 +174,6 @@ const startWorkspacePanelResize$ = command(
     ownerSignal.throwIfAborted();
 
     const rect = container.getBoundingClientRect();
-    const widthKey = handle.dataset.widthKey ?? "";
     const geometry: SidebarDragGeometry = {
       containerRight: rect.right,
       containerWidth: rect.width,
@@ -280,9 +224,8 @@ const startWorkspacePanelResize$ = command(
             );
           }
           const width = Math.round(next.width);
-          const live = get(internalLiveSidebarWidth$);
-          if (!live || live.key !== widthKey || live.width !== width) {
-            set(internalLiveSidebarWidth$, { key: widthKey, width });
+          if (get(internalLiveSidebarWidth$) !== width) {
+            set(internalLiveSidebarWidth$, width);
             detach(
               set(refreshWorkspaceLayout$, dragSignal),
               Reason.DomCallback,
@@ -341,7 +284,6 @@ export const workspacePanelResizeHandleRef$ = onRef(
       onDomEventFn(() => {
         return set(
           changeSidebarWidth$,
-          handle.dataset.widthKey ?? "",
           null,
           AbortSignal.any([mountSignal, get(pageSignal$)]),
         );
@@ -356,15 +298,17 @@ export const workspacePanelResizeHandleRef$ = onRef(
           return;
         }
         const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
-        const key = handle.dataset.widthKey ?? "";
         const containerWidth = container.getBoundingClientRect().width;
         const maxWidth = Math.max(
           CHAT_THREAD_PANEL_MIN_WIDTH,
           containerWidth - CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
         );
         const width = Math.min(
-          get(workspacePanelWidths$)[key] ??
-            defaultSidebarWidth(containerWidth, key),
+          get(workspacePanelWidth$) ??
+            Math.max(
+              CHAT_THREAD_PANEL_MIN_WIDTH,
+              containerWidth * CHAT_THREAD_PANEL_DEFAULT_SHARE,
+            ),
           maxWidth,
         );
         const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP;
@@ -382,7 +326,7 @@ export const workspacePanelResizeHandleRef$ = onRef(
         if (event.key === "Enter") {
           // The focused separator owns Enter as "restore the default width".
           event.preventDefault();
-          return set(changeSidebarWidth$, key, null, signal);
+          return set(changeSidebarWidth$, null, signal);
         }
         if (next === null) {
           return;
@@ -391,7 +335,6 @@ export const workspacePanelResizeHandleRef$ = onRef(
         event.preventDefault();
         return set(
           changeSidebarWidth$,
-          key,
           Math.min(Math.max(next, CHAT_THREAD_PANEL_MIN_WIDTH), maxWidth),
           signal,
         );

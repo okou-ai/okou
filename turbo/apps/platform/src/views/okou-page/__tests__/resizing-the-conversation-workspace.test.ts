@@ -4,13 +4,16 @@ import {
   findArtifactAction,
 } from "../../artifacts-page/__tests__/artifact-catalog-test-helpers.ts";
 import { fileArtifactDetail } from "./chat-navigation-artifact-test-helpers.ts";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
-import {
-  setupPage,
-  queryAllByRoleFast,
-} from "../../../__tests__/page-helper.ts";
+import { setupPage } from "../../../__tests__/page-helper.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import {
   createTestRuntime,
@@ -76,15 +79,11 @@ async function workspace(width: number) {
   });
   await setupPage({ context: runtime, path: "/chats/" + ATTACHMENT_THREAD_ID });
   const user = userEvent.setup({ delay: null });
-  await user.click(await findFastControl("button", "More actions"));
-  const entry = await waitFor(() => {
-    const el = queryAllByRoleFast("menuitemradio").find((candidate) => {
-      return candidate.textContent?.includes("Open browser");
-    });
-    expect(el).toBeDefined();
-    return el!;
-  });
-  await user.click(entry);
+  async function openPanel(action: string) {
+    await user.click(await findFastControl("button", "More actions"));
+    await user.click(within(await screen.findByRole("menu")).getByText(action));
+  }
+  await openPanel("Open browser");
   const panel = await screen.findByRole("separator", {
       name: "Resize sidebar",
     }),
@@ -99,6 +98,7 @@ async function workspace(width: number) {
     panel,
     list,
     user,
+    openPanel,
     share: () => {
       return frame.style.getPropertyValue("--chat-thread-sidebar-width");
     },
@@ -188,6 +188,25 @@ test("unified-chat-workspace-002 Dragging the side divider sets a measured width
   await waitFor(() => {
     return expect(share()).toContain("55%");
   });
+});
+test("Switching between the browser and automations preserves the default and dragged panel width", async () => {
+  const { panel, openPanel, share } = await workspace(1440);
+  expect(share()).toContain("55%");
+  await openPanel("Automations");
+  await screen.findByRole("complementary", { name: "Automations" });
+  expect(share()).toContain("55%");
+
+  capture(panel);
+  pointer(panel, "pointerdown", 648);
+  pointer(panel, "pointermove", 900);
+  pointer(panel, "pointerup", 900);
+  await waitFor(() => {
+    expect(share()).toContain("540px");
+  });
+
+  await openPanel("Open browser");
+  await screen.findByRole("complementary", { name: "Cloud browser" });
+  expect(share()).toContain("540px");
 });
 test("unified-chat-workspace-003 The conversation list folds at its minimum and reopens only after the return threshold", async () => {
   const { panel, list } = await workspace(1000);

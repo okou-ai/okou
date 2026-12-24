@@ -11,10 +11,9 @@ import {
   CHAT_THREAD_PANEL_DEFAULT_SHARE,
   CHAT_THREAD_PANEL_MIN_THREAD_WIDTH,
   CHAT_THREAD_PANEL_MIN_WIDTH,
-  workspacePanelDefaultWidth,
   workspacePanelResizing$,
   workspacePanelResizeHandleRef$,
-  workspacePanelWidths$,
+  workspacePanelWidth$,
 } from "../../signals/chat-page/workspace-panel-layout.ts";
 import { ResizeSeam } from "./resize-seam.tsx";
 import {
@@ -62,11 +61,9 @@ function panelLayout(
 }
 
 function RightResizeSeam({
-  widthKey,
   width,
   resizing,
 }: {
-  readonly widthKey: string;
   readonly width: number | null;
   readonly resizing: boolean;
 }) {
@@ -86,7 +83,6 @@ function RightResizeSeam({
       valueNow={width}
       resizing={resizing}
       className="absolute inset-y-0 right-[var(--chat-thread-sidebar-width)] hidden xl:block"
-      widthKey={widthKey}
     />
   );
 }
@@ -162,7 +158,6 @@ function Sidebar({ children }: { readonly children: ReactNode }) {
 export interface WorkspacePanel {
   readonly content: ReactNode;
   readonly open: boolean;
-  readonly widthKey?: string;
   readonly animateEntry?: boolean;
   readonly fullscreen?: boolean;
 }
@@ -187,10 +182,8 @@ export function SplitPane({
   const ready = useSet(hideAppSkeletonOnContentReadyRef$);
   const collapsed = useGet(panelCollapsed$);
   const open = panel.open && !collapsed;
-  const { widthKey = "default", animateEntry = true, fullscreen } = panel;
-  const width =
-    useGet(workspacePanelWidths$)[widthKey] ??
-    workspacePanelDefaultWidth(widthKey);
+  const { animateEntry = true, fullscreen } = panel;
+  const width = useGet(workspacePanelWidth$);
   const resizing = useGet(workspacePanelResizing$);
   const workspaceResizing = useGet(workspaceResizing$);
   const { style, transition } = panelLayout(
@@ -242,13 +235,7 @@ export function SplitPane({
             </ViewLifetime>
           )}
         </div>
-        {open && (
-          <RightResizeSeam
-            widthKey={widthKey}
-            width={width}
-            resizing={resizing}
-          />
-        )}
+        {open && <RightResizeSeam width={width} resizing={resizing} />}
       </div>
       {footer}
     </div>
