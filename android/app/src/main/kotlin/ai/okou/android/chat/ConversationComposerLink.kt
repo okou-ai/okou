@@ -12,9 +12,9 @@ internal val LocalConversationComposerLink =
     staticCompositionLocalOf<ConversationComposerLink?> { null }
 
 /**
- * What the open conversation offers its composer: stopping the current run, and the suggested next
- * message. The transcript publishes both. The run controls change with every streamed chunk, so the
- * composer reads only the answers it draws and does not recompose with the text.
+ * The transcript publishes Stop and the suggested next message. The composer reads only the answers
+ * it draws and does not recompose with each streamed chunk. In return it lets conversation actions
+ * check the current panels and open the same model picker as the toolbar.
  */
 @Stable
 internal class ConversationComposerLink {
@@ -34,5 +34,19 @@ internal class ConversationComposerLink {
 
     fun stop() {
         controls?.stop()
+    }
+
+    private var covered: (() -> Boolean)? = null
+    private var changeModel: (() -> Unit)? = null
+
+    fun bindEditor(covered: (() -> Boolean)?, changeModel: (() -> Unit)?) {
+        this.covered = covered
+        this.changeModel = changeModel
+    }
+
+    fun editorCovered() = covered?.invoke() == true
+
+    fun openModel() {
+        changeModel?.invoke()
     }
 }

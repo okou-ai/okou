@@ -48,7 +48,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -101,14 +100,7 @@ internal data class WorkspaceConversationSession(
     val copyFeedbackThreadId: String?,
     val selectedDestination: DraftSendDestination?,
     val awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
-    private val openModelDirectlyState: MutableState<Boolean>,
-) {
-    var openModelDirectly: Boolean
-        get() = openModelDirectlyState.value
-        set(value) {
-            openModelDirectlyState.value = value
-        }
-}
+)
 
 @Composable
 internal fun rememberConversationPreviews(
@@ -356,7 +348,6 @@ internal fun rememberWorkspaceConversationSession(
                 composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
             }
         }
-    val openModelDirectlyState = remember(chats, activeComposerKey) { mutableStateOf(false) }
     return WorkspaceConversationSession(
         awaitingCreatedChat = awaitingCreatedChat,
         pendingNewChat = pendingNewChat,
@@ -392,7 +383,6 @@ internal fun rememberWorkspaceConversationSession(
         copyFeedbackThreadId = copyFeedbackThreadId,
         selectedDestination = selectedDestination,
         awaitingProjectChildrenState = awaitingProjectChildrenState,
-        openModelDirectlyState = openModelDirectlyState,
     )
 }
 

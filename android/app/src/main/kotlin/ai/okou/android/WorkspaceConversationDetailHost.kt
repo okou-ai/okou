@@ -1166,6 +1166,8 @@ private fun WorkspaceConversationTranscriptHost(
     val pageDraft = pageContext.pageDraft
     val confirmedTarget = pageContext.confirmedTarget
     val hasComposer = pageContext.hasComposer
+    val composerLink = LocalConversationComposerLink.current
+    fun canAct() = pageContext.interaction.canAct() && composerLink?.editorCovered() != true
     Box(modifier) {
         // Keep the transcript mounted when the list confirms a first send.
         val threadId = pageContext.interaction.threadId
@@ -1293,8 +1295,7 @@ private fun WorkspaceConversationTranscriptHost(
                     onRetryRejectedSend =
                         composer?.let { model ->
                             { eventId ->
-                                if (pageContext.interaction.canAct())
-                                    model.retryRejectedSend(threadId, eventId)
+                                if (canAct()) model.retryRejectedSend(threadId, eventId)
                             }
                         },
                     historyAvailable =
@@ -1463,7 +1464,7 @@ private fun WorkspaceConversationTranscriptHost(
                             },
                             onOpenCredits = actions::openCreditsRecovery,
                             onNewChat = { actions.openRecoveryNewChat(confirmedTarget.projectId) },
-                            onChangeModel = { session.openModelDirectly = true },
+                            onChangeModel = { if (canAct()) composerLink?.openModel() },
                             listState = models.listState,
                         )
                     } else {
@@ -1553,8 +1554,6 @@ private fun WorkspaceConversationBottomBar(
                     defaultModel =
                         models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
                     modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
-                    openModelDirectly = currentMain && session.openModelDirectly,
-                    onDirectModelOpened = { session.openModelDirectly = false },
                     conversationSnackbar =
                         session.conversationSnackbar.takeIf {
                             currentMain &&

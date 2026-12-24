@@ -29,6 +29,7 @@ import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.ComposerOptionsPage
+import ai.okou.android.state.ComposerOptionsPresentation
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberComposerDestinationPanel
@@ -358,8 +359,6 @@ internal fun ChatComposerField(
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
-    openModelDirectly: Boolean = false,
-    onDirectModelOpened: () -> Unit = {},
     hostDraftPreviewInRoute: Boolean = false,
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
@@ -572,7 +571,6 @@ internal fun ChatComposerField(
     val restoreFocusOnResize = remember(shortWindow) { anyEditorFocused }
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
-    var openVisualization by remember(editorKey) { mutableStateOf(false) }
     // Clearing focus collapses the native selection. Keep its original range and bindings
     // across rotation without putting the draft into the Activity's saved state.
     var inputBeforeOptions by retain(model, target.key) { mutableStateOf<ComposerTextEdit?>(null) }
@@ -760,6 +758,24 @@ internal fun ChatComposerField(
     fun dismissSuggestions() {
         dismissedSuggestionInput = latestActiveInput.draftPosition()
     }
+    // Claim the panel on tap, before a second action can send with the old options.
+    fun openOptions(page: ComposerOptionsPage) {
+        synchronizeAll()
+        inputBeforeOptions = latestActiveController.snapshot()
+        dismissSuggestions()
+        val direct = page != ComposerOptionsPage.Options
+        options.value =
+            ComposerOptionsPresentation(
+                page,
+                anyEditorFocused,
+                imeVisible,
+                direct = direct,
+                blockId = activeBlock?.id,
+            )
+        // The modal has its own window. Keep keyboard focus on the direct opener underneath.
+        if (!direct || anyEditorFocused) focus.clearFocus()
+        keyboard?.hide()
+    }
     if (resumed && suggestionOpen && workflowOverlay != null) {
         DisposableEffect(workflowOverlay, workflowOwner) {
             workflowOverlay.register(workflowOwner, composerBounds, ::dismissSuggestions)
@@ -894,6 +910,20 @@ internal fun ChatComposerField(
     val sendContext = ComposerSendContext(target, draftKey, selectedDestination, sendContextVersion)
     var attachmentConfirmation by
         remember(model, sendContext) { mutableStateOf<AttachmentSendConfirmation?>(null) }
+    if (conversationLink != null) {
+        SideEffect {
+            conversationLink.bindEditor(
+                covered = { editorCovered() || attachmentConfirmation != null },
+                changeModel = {
+                    if (editingEnabled && modelPicker != null)
+                        openOptions(ComposerOptionsPage.Model)
+                },
+            )
+        }
+        DisposableEffect(conversationLink) {
+            onDispose { conversationLink.bindEditor(null, null) }
+        }
+    }
     var restoreSendFocus by remember(model, target, draftKey) { mutableStateOf(false) }
     LaunchedEffect(dismissOverlaysToken) {
         if (dismissOverlaysToken > 0) {
@@ -1418,7 +1448,7 @@ internal fun ChatComposerField(
                     VisualizationSummary(
                         selection = shown,
                         enabled = visualizationEnabled,
-                        edit = { openVisualization = true },
+                        edit = { openOptions(ComposerOptionsPage.Visualization) },
                         clear = { model.editVisualization(target) { VisualizationSelection() } },
                     )
                 }
@@ -1492,7 +1522,6 @@ internal fun ChatComposerField(
                 // Without an open toolbar the model joins the capsule, where a wide window has
                 // room.
                 val modelInCapsule = !canOpen && window.width >= ModelInCapsuleMinimumWidth
-                var modelRequested by remember(target.key) { mutableStateOf(false) }
                 val connectorOptionsButton: @Composable () -> Unit = {
                     ChatConnectorOptionsButton(
                         model,
@@ -1500,12 +1529,9 @@ internal fun ChatComposerField(
                         target,
                         options,
                         activeBlock?.id,
-                        anyEditorFocused,
                         activeFocus,
                         visualization = visualization,
                         visualizationEnabled = visualizationEnabled,
-                        openVisualizationDirectly = openVisualization,
-                        onDirectVisualizationOpened = { openVisualization = false },
                         defaultModel = defaultModel,
                         modelPicker = modelPicker,
                         conversationSnackbar = conversationSnackbar,
@@ -1513,11 +1539,6 @@ internal fun ChatComposerField(
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
                         editingEnabled = editingEnabled,
-                        openModelDirectly = openModelDirectly || modelRequested,
-                        onDirectModelOpened = {
-                            modelRequested = false
-                            onDirectModelOpened()
-                        },
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
                         onChatOptionsDismissed = {
@@ -1526,11 +1547,7 @@ internal fun ChatComposerField(
                             inputBeforeOptions = null
                             onChatOptionsDismissed()
                         },
-                        onOpen = {
-                            synchronizeAll()
-                            inputBeforeOptions = latestActiveController.snapshot()
-                            dismissSuggestions()
-                        },
+                        onOpen = { openOptions(ComposerOptionsPage.Options) },
                         onRestoreEditor = {
                             val previous = inputBeforeOptions
                             if (
@@ -1583,7 +1600,7 @@ internal fun ChatComposerField(
                             ComposerModelButton(
                                 composerModelMark(modelPicker),
                                 label = modelPicker?.label().orEmpty(),
-                                onClick = { modelRequested = true },
+                                onClick = { openOptions(ComposerOptionsPage.Model) },
                                 enabled =
                                     modelPicker?.opens == true &&
                                         editingEnabled &&

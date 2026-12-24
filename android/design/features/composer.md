@@ -562,10 +562,11 @@ clipboard/drag grants survive slow uploads or cold start).
 Only the active editor can start a send. Chat management, project dialogs,
 conversation card reviews, authorization panels, Credit usage and Bad response
 block Send and manual retry as soon as they open and until dismissal. Inline
-or background authorization leaves the editor available. Opening a composer
-panel such as Add to chat or the project picker blocks Send even before a
-selection changes. A tap or confirmation from a covered, departing or replaced
-editor cannot send the draft now on screen. Changing the selected project
+or background authorization leaves the editor available. Opening Add to chat,
+the project picker, Model or Visualization immediately blocks Send and manual
+retry. This includes opening Model from a failed reply and editing a
+visualization from its summary. A tap or confirmation from a covered, departing
+or replaced editor cannot send the draft now on screen. Changing the selected project
 keeps the draft but cancels pending taps, attachment
 confirmations and automatic sending of a voice clip. The clip stays in the
 draft. This also applies when a deleted project’s draft returns to the

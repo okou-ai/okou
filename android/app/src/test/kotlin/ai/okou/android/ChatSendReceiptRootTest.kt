@@ -113,6 +113,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         openSettingsBefore(retry)
         assertEquals(TextDisposition.Rejected, receipt(target))
         assertEquals(1, fixture.sendRequests().size)
+        clickBeforeNextFrame(tag("chat-options-button"), retry)
+        waitTag("chat-options-files")
+        dismissSheet()
+        waitGone(hasTestTag("connector-sheet"))
+        assertEquals(TextDisposition.Rejected, receipt(target))
+        assertEquals(1, fixture.sendRequests().size)
         retry.performClick()
         awaitConversation { fixture.inputs.isNotEmpty() }
         assertEquals(2, fixture.sendRequests().size)
