@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.setOkouContent
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
