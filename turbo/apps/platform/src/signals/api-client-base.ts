@@ -1,3 +1,4 @@
+import { chatThreadEventsContract } from "@okouai/api-contracts/client/chat-threads";
 import {
   initClient,
   trpcRestFetchApi,
@@ -17,7 +18,7 @@ import {
 } from "@okouai/api-contracts/contracts/client-headers";
 
 import { IN_VITEST } from "../env.ts";
-import { markGetFailure } from "../lib/network-error.ts";
+import { markReadFailure } from "../lib/network-error.ts";
 import {
   clientTelemetryOutcomeForError,
   type ClientTelemetryOperation,
@@ -26,7 +27,7 @@ import {
 } from "../lib/client-telemetry.ts";
 import { addClientHeaders } from "./client-headers.ts";
 import { reportForceUpgradeResponse } from "./force-upgrade.ts";
-import { onRejection } from "./utils.ts";
+import { isAbortError, onRejection } from "./utils.ts";
 
 export interface RequestAuth {
   readonly token: string | null;
@@ -186,18 +187,25 @@ export function createAuthedContractClient<T extends ClientRouter>(
         });
         // eslint-disable-next-line ccstate/no-on-rejection -- 存量 2026/10/21: shared network-failure telemetry.
         const result = await onRejection(request, (error) => {
-          if (args.route.method === "GET") {
-            markGetFailure(
+          const isCatchUp = args.route === chatThreadEventsContract.catchUp;
+          // A cancelled fetch can surface a transport error while reading the body.
+          const cancelled =
+            isCatchUp && signal?.aborted && isAbortError(signal.reason);
+          recordClientTelemetry(
+            measurement,
+            requestTelemetry,
+            cancelled ? "aborted" : clientTelemetryOutcomeForError(error),
+          );
+          if (cancelled) {
+            signal.throwIfAborted();
+          }
+          if (args.route.method === "GET" || isCatchUp) {
+            markReadFailure(
               error,
               { resource: "api", route: args.route },
               signal,
             );
           }
-          recordClientTelemetry(
-            measurement,
-            requestTelemetry,
-            clientTelemetryOutcomeForError(error),
-          );
         });
         recordClientTelemetry(
           measurement,

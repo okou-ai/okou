@@ -10,7 +10,7 @@ export function isNetworkRequestError(error: unknown): boolean {
   );
 }
 
-const GET_FAILURE = Symbol("okou.get-failure");
+const READ_FAILURE = Symbol("okou.read-failure");
 
 export type ResourceRead =
   | { readonly resource: "locale"; readonly operation: "app" | "clerk" }
@@ -20,8 +20,8 @@ export type ResourceRead =
       readonly operation: "projects" | "chat_threads" | "chat_events";
     };
 
-/** Keep the observation on the native exception, even across concurrent GETs. */
-export function markGetFailure(
+/** Keep the observation on the native exception, even across concurrent reads. */
+export function markReadFailure(
   error: unknown,
   read:
     ResourceRead | { readonly resource: "api"; readonly route: ClientRoute },
@@ -31,9 +31,9 @@ export function markGetFailure(
     return;
   }
   // A non-extensible error must still propagate unchanged.
-  Reflect.defineProperty(error, GET_FAILURE, {
+  Reflect.defineProperty(error, READ_FAILURE, {
     value: {
-      method: "GET",
+      method: read.resource === "api" ? read.route.method : "GET",
       resource: read.resource,
       // The generated route template never contains the expanded parameters.
       operation: read.resource === "api" ? read.route.path : read.operation,
@@ -45,6 +45,8 @@ export function markGetFailure(
 
 export function fetchFailureContext(error: unknown) {
   const detail =
-    error instanceof Error && GET_FAILURE in error ? error[GET_FAILURE] : null;
+    error instanceof Error && READ_FAILURE in error
+      ? error[READ_FAILURE]
+      : null;
   return typeof detail === "object" && detail !== null ? detail : undefined;
 }
