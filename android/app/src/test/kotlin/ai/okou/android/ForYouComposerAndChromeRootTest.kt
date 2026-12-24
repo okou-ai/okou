@@ -107,9 +107,10 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun leavingForYouIgnoresTheOldPresetButAllowsANewTapOnReturn() {
         openFeed()
+        val chat = awaitTagNode("chat_$CHAT_PERSONAL")
         val preset = text("Start a new chat and send")
         val oldSend = preset.performScrollTo().clickAction()
-        val openChat = tag("chat_$CHAT_PERSONAL").clickAction()
+        val openChat = chat.clickAction()
         compose.runOnIdle {
             assertTrue(openChat())
             assertTrue(oldSend())
@@ -177,7 +178,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         openFeed()
         openDirectionEditor()
         input.performTextInput("Card note")
-        val chat = tag("chat_$CHAT_PERSONAL")
+        val chat = awaitTagNode("chat_$CHAT_PERSONAL")
         chat.performClick()
         waitDesc(str(R.string.composer_message))
         input.performTextInput("Chat draft")
