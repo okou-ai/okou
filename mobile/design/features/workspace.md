@@ -145,7 +145,7 @@ On Android, every workspace surface participates in cold-start readiness:
 | For You                         | Leads the list from the first frame and loads its feed independently.                                                                                                                                                                  |
 
 On Android, in New and existing chats, keep `Send` disabled in place during
-preparation; enable `+` as soon as at least one Chat options entry meets its
+preparation; enable `+` as soon as at least one `Add to chat` entry meets its
 prerequisites (disabling unready items in place, or keeping `+` disabled when
 none are ready). Preserve route, scroll, draft, focus, cursor, and keyboard when
 readiness settles, and send only on explicit user action. System shares received

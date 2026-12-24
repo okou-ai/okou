@@ -232,20 +232,24 @@ no transcript notice.
 ## Sent attachments
 
 Sent attachments sit end-aligned above the user text bubble without a fill, `8`
-apart. For [one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
+apart. For historical annotated images carrying both an original and a rendered
+copy ID, both platforms project the rendered copy ID with the last extension
+replaced by `.annotated.png` (keeping any leading dot) and `image/png` media
+type so redactions survive viewing, copying, and sharing. For
+[one-run Gmail attachments](conversation-cards.md#one-run-gmail-attachments),
 show the wrapping filename with `This run only` in muted supporting text as
 static content, omitting thumbnails, paging, and file actions while keeping the
 approval card independent.
 
 - **Android:**
   - **Annotated images:** Show only the marked PNG from the first frame using
-    the rendered file as received. For older messages with two IDs, use the copy
-    ID and replace the last extension with `.annotated.png` (keeping a leading
-    dot). Use this copy in the [attachment grid](composer.md#attachments), phone
-    and detail-pane viewers, image details, sharing, and permitted file actions,
-    and show the same filename in summaries. If a file carries marks without a
-    distinct copy ID, show only its filename, omit the image and file actions,
-    and exclude the message from link sharing.
+    the rendered file as received (or the `.annotated.png` copy projection above
+    for older two-ID messages) across the
+    [attachment grid](composer.md#attachments), phone and detail-pane viewers,
+    image details, sharing, and permitted file actions, showing the same
+    filename in summaries. If a file carries marks without a distinct copy ID,
+    show only its filename, omit the image and file actions, and exclude the
+    message from link sharing.
   - **Failed thumbnail recovery & focus:** For any failed sent image thumbnail,
     keep the tile in place with a centered `refresh-cw` icon button labeled
     `Try again`; the rest of the tile still opens the
@@ -260,8 +264,9 @@ approval card independent.
     viewer, focus its message until the user moves on. Touch returns only
     restore the reading position.
 - **iOS:** Displays sent images, videos, and files above the user bubble with
-  direct preview opening in the shared viewers and Quick Look, without separate
-  `.annotated.png` copy substitution or inline thumbnail retry buttons.
+  direct preview opening in the shared viewers and Quick Look, applying the same
+  `.annotated.png` rendered-copy substitution for historical annotated images
+  while omitting inline thumbnail retry buttons.
 
 ## Reading and live history
 

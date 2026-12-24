@@ -626,7 +626,7 @@ and a primary filled `Choose file` button:
   never misroute as plain chat-jump links (keeping normal chat, message, and
   run anchor links unaffected).
 - Tapping `Choose file` launches the active chat composer’s native multi-file
-  document picker (matching the composer’s `Files` attachment flow). Disable
+  document picker (matching the composer’s `Choose Files` attachment flow). Disable
   `Choose file` when composer attachment picking is unavailable (share mode,
   reply share sheet, provisional/unconfirmed or read-only state, unloaded draft
   state, missing attachment service, or an active picker/camera session).

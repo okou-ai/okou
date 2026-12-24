@@ -257,8 +257,8 @@ and restores focus while active write locks hold the panel open.
   | Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                                          |
   | Preview or system confirmation | Restores the originating control or a surviving control in the same scope                                                                                                         |
 
-  - **Nested adaptive panels:** In multi-level adaptive panels (such as Chat
-    options and batch mail review), Back returns one level within the panel and
+  - **Nested adaptive panels:** In multi-level adaptive panels (such as
+    `Add to chat` and batch mail review), Back returns one level within the panel and
     restores originating focus (after dismissing IME and honoring any discard
     guard). At the panel root, Back dismisses the modal natively (including
     Android 14+ predictive sheet dismiss); active write locks hold the panel

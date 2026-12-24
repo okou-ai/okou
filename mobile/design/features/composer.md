@@ -379,19 +379,24 @@ Tapping `+` (`Add attachments and tools`) opens the `Add to chat` sheet.
 Workflows are reached by typing `/`. When the draft holds anything, `Clear
 draft` appears as its own section/row.
 
-- **Android:** Opens the shared adaptive panel titled `Add to chat`: an `88dp`
-  `Camera` tile when a camera exists, a card with `All photos` and
-  `Choose Files`, [`Templates`](#templates) (`layout-grid`) and
-  [`Visualization`](#visualization) (`chart-column`) as value rows (both omitted
-  in For You), `Model` only in a window too narrow and too short for the
-  composer's own model mark, and `Clear draft` in its own card while non-empty.
-  Android requests no photo library permission, so the strip shows no recent
-  photos and `All photos` launches the system Photo Picker. `Model`,
-  `Templates`, and `Visualization` stay in the same panel using
+- **Android:** Opens the shared adaptive panel titled `Add to chat` on the plain
+  page `Background` with flat rows separated by inset hairline dividers: an
+  `88dp` `Camera` tile when a camera exists; flat `All photos` and
+  `Choose Files` action rows; a divider followed by value rows for
+  [`Chrome profiles`](#at-sign-mention-suggestions) (when computer
+  mentions exist), [`Templates`](#templates) (`layout-grid`), `Model` (only in a
+  window too narrow and too short for the composer's own model mark), and
+  [`Visualization`](#visualization) (`chart-column`) (with `Templates` and
+  `Visualization` omitted in For You); and a divider followed by destructive
+  `Clear draft` while non-empty. Child subpages (`Chrome profiles`, `Model`,
+  `Templates`, and `Visualization`) switch to the grouped adaptive panel surface
+  (`GroupedBackground` cards) inside the same panel using
   [compact horizontal transitions](../shared/motion.md#adaptive-panel-transitions)
   (Back steps one level; drag/scrim dismisses directly and restores draft,
-  captured cursor, and keyboard or `+` focus). Route active conversation
-  Snackbars over the open panel without shifting content.
+  captured cursor, and keyboard or `+` focus). Android requests no photo library
+  permission, so the strip shows no recent photos and `All photos` launches the
+  system Photo Picker. Route active conversation Snackbars over the open panel
+  without shifting content.
 - **iOS:** Opens a native sheet titled `Add to chat` (medium/compact detent
   expanding to large):
   - An `88pt` horizontal media strip starting with `Camera` followed by up to
@@ -460,7 +465,7 @@ Show the selected format and charts in selection order above the composer on a
 flat `ComposerFill` row: a single-line `labelLarge` action with `chart-column` and
 a separate `x` action, ellipsizing overflow while announcing all choices.
 Tap the summary to edit and return directly to the composer. When the row would
-crowd the editor above the keyboard, keep the summary in Chat options and
+crowd the editor above the keyboard, keep the summary in `Add to chat` and
 announce it on `+`.
 
 A preference alone cannot enable Send. Only submission attaches the current
@@ -628,7 +633,7 @@ cold starts.
 
 - **Android:**
   - **Sources & previews:** Uses Android's system Photo Picker, system camera
-    (`Take photo` without requesting camera permission; `Couldn’t open a camera
+    (`Camera` without requesting camera permission; `Couldn’t open a camera
     app.` if unavailable), document picker, and rich content paste / IME media
     / drag-and-drop (accepting external content payloads only, splitting mixed
     text+file clips). Staged local images, videos (`40dp` extracted frame
