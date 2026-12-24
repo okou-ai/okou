@@ -1,12 +1,5 @@
 import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
-import {
-  command,
-  computed,
-  state,
-  type Command,
-  type Computed,
-  type State,
-} from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import { animationFrame } from "signal-timers";
 import { isEditableTarget, matchShortcut } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -407,7 +400,6 @@ function isSelectionInteractionTarget(target: EventTarget | null): boolean {
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalSelection$
 function createSelectionState(threadId: string, artifactOnly = false) {
   const internalSelection$ = state<CapturedFeedbackSelection | null>(null);
   const pendingCopyCount$ = state(0);
@@ -513,8 +505,12 @@ function createSelectionState(threadId: string, artifactOnly = false) {
     }
   });
   return {
-    internalSelection$,
-    pendingCopyCount$,
+    capturedSelection$: computed((get) => {
+      return get(internalSelection$);
+    }),
+    copyPending$: computed((get) => {
+      return get(pendingCopyCount$) !== 0;
+    }),
     resetToolbarSignal$,
     selection$,
     close$,
@@ -525,7 +521,7 @@ function createSelectionState(threadId: string, artifactOnly = false) {
 }
 
 function createStartFeedback(
-  selection$: State<CapturedFeedbackSelection | null>,
+  selection$: Computed<CapturedFeedbackSelection | null>,
   close$: Command<void, []>,
   feedback: ComposerFeedbackSignals,
 ) {
@@ -549,7 +545,6 @@ function createStartFeedback(
  * Builds the composer a forward is written in. The thread graph supplies it at
  * construction because that composer is itself built from the thread graph.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 export type ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -591,7 +586,6 @@ function showForkSent(): void {
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepareRequest$.result<Promise>.composer.create.imageSize$
 function createForwardState(
   closeSelection$: Command<void, []>,
   createComposer: ChatForwardComposerFactory,
@@ -606,7 +600,6 @@ function createForwardState(
       })
     | null
   >(null);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
   const preparation$ = computed((get) => {
     const request = get(request$);
     return request
@@ -625,7 +618,6 @@ function createForwardState(
   const forwardTarget$ = computed((get) => {
     return get(request$)?.target ?? null;
   });
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.composer.create.imageSize$
   const forwardComposer$ = computed((get) => {
     return get(preparationResult$);
   });
@@ -640,7 +632,6 @@ function createForwardState(
     showForkSent();
   });
   const prepareRequest$ = command(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return<Promise>.composer.create.imageSize$
     async (
       { get, set },
       request: ForwardComposerRequest,
@@ -674,7 +665,7 @@ function createForwardState(
 }
 
 function createStartForward(
-  selection$: State<CapturedFeedbackSelection | null>,
+  selection$: Computed<CapturedFeedbackSelection | null>,
   forward: ReturnType<typeof createForwardState>,
 ) {
   return command(
@@ -726,13 +717,13 @@ function createStartForward(
 
 function createToolbarRef({
   resetToolbarSignal$,
-  pendingCopyCount$,
+  copyPending$,
   close$,
   copy$,
   start$,
 }: {
   resetToolbarSignal$: ReturnType<typeof resetSignal>;
-  pendingCopyCount$: State<number>;
+  copyPending$: Computed<boolean>;
   close$: Command<void, []>;
   copy$: Command<Promise<void>, [AbortSignal]>;
   start$: Command<void, []>;
@@ -745,7 +736,7 @@ function createToolbarRef({
         () => {
           // Legacy clipboard writes also dispatch copy. Their command owns
           // success, failure, and closing after the result is available.
-          if (get(pendingCopyCount$) !== 0) {
+          if (get(copyPending$)) {
             return;
           }
           // Leave the native selection and clipboard default action intact.
@@ -802,7 +793,7 @@ function createToolbarRef({
 }
 
 interface SelectionListenerSignals {
-  readonly selection$: State<CapturedFeedbackSelection | null>;
+  readonly selection$: Computed<CapturedFeedbackSelection | null>;
   readonly close$: Command<void, []>;
   readonly capture$: Command<void, [AbortSignal]>;
   readonly reconcileAfterScroll$: Command<void, []>;
@@ -952,7 +943,6 @@ function createListenersRef({
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.forwardComposer$.result<Promise>.composer.create.imageSize$
 export function createChatThreadFeedbackSignals(
   threadId: string,
   feedback: ComposerFeedbackSignals,
@@ -962,12 +952,12 @@ export function createChatThreadFeedbackSignals(
   const selection = createSelectionState(threadId);
   const forward = createForwardState(selection.close$, createForwardComposer);
   const start$ = createStartFeedback(
-    selection.internalSelection$,
+    selection.capturedSelection$,
     selection.close$,
     feedback,
   );
   const startForward$ = createStartForward(
-    selection.internalSelection$,
+    selection.capturedSelection$,
     forward,
   );
   return {
@@ -987,13 +977,13 @@ function selectionControls(
 ) {
   const setToolbarRef$ = createToolbarRef({
     resetToolbarSignal$: selection.resetToolbarSignal$,
-    pendingCopyCount$: selection.pendingCopyCount$,
+    copyPending$: selection.copyPending$,
     close$: selection.close$,
     copy$: selection.copy$,
     start$,
   });
   const setListenersRef$ = createListenersRef({
-    selection$: selection.internalSelection$,
+    selection$: selection.capturedSelection$,
     close$: selection.close$,
     capture$: selection.capture$,
     reconcileAfterScroll$: selection.reconcileAfterScroll$,
@@ -1004,7 +994,7 @@ function selectionControls(
       signal.addEventListener(
         "abort",
         () => {
-          if (get(selection.internalSelection$)?.source?.type === "artifact") {
+          if (get(selection.capturedSelection$)?.source?.type === "artifact") {
             set(selection.close$);
           }
         },
@@ -1032,7 +1022,7 @@ const noForward$ = command(() => {
 export function createArtifactFeedback(threadId: string) {
   const selection = createSelectionState(threadId, true);
   const start$ = command(({ get, set }) => {
-    const passage = get(selection.internalSelection$);
+    const passage = get(selection.capturedSelection$);
     const left = get(currentLeftThread$);
     if (!passage || !left) {
       return;
