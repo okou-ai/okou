@@ -324,6 +324,91 @@ async function chromeId(variant) {
     .replace(/./g, (digit) => "abcdefghijklmnop"[parseInt(digit, 16)]);
 }
 
+async function verifyTabOrganization(action) {
+  const tabs = [7, 7, 7, 2].map((windowId, index) => ({
+    id: 100 + index,
+    url: "https://example.org/" + index,
+    windowId,
+    index,
+    pinned: false,
+    groupId: -1,
+  }));
+  const groups = new Map();
+  const find = (id) => tabs.find((tab) => tab.id === id);
+  chrome.tabs.get = async (id) => ({ ...find(id) });
+  chrome.tabs.query = async ({ groupId }) =>
+    tabs.filter((tab) => groupId === undefined || tab.groupId === groupId);
+  chrome.tabs.update = async (id, options) => Object.assign(find(id), options);
+  chrome.tabGroups.get = async (id) => ({ ...groups.get(id) });
+  chrome.tabs.group = async ({ tabIds, groupId, createProperties }) => {
+    if (groupId !== undefined && createProperties)
+      throw Error("Cannot specify a window for an existing group");
+    const id = groupId ?? groups.size + 1;
+    const windowId =
+      groups.get(id)?.windowId ?? createProperties?.windowId ?? 2;
+    groups.set(id, { id, windowId });
+    for (const tabId of tabIds)
+      Object.assign(find(tabId), { groupId: id, windowId, pinned: false });
+    return id;
+  };
+
+  const { items } = (await action("tabs.search", { query: "example" })).result;
+  const [first, second, third, other] = items.map((tab) => tab.id);
+  const preview = (args) =>
+    action("changes.preview", { op: "tabs.group", args });
+  const apply = (plan) => action("changes.apply", { preview: plan.preview });
+  const pair = { tabs: [first, second] };
+  const plan = (await preview(pair)).result;
+  assert.match(plan.detail, /New group.*window 7/);
+  assert.match((await preview({ tabs: [first, other] })).error, /window/);
+
+  await action("tabs.update", { tabs: [first], pinned: true });
+  assert.equal((await action("tabs.get", { tab: first })).result.pinned, true);
+  assert.match((await apply(plan)).error, /pinned/);
+  assert.match((await action("tabs.group", pair)).error, /pinned/);
+  assert.equal(tabs[0].pinned, true);
+  assert.equal(tabs[1].groupId, -1);
+
+  await action("tabs.update", { tabs: [first], pinned: false });
+  const stale = (await preview(pair)).result;
+  tabs[0].windowId = tabs[1].windowId = 2;
+  assert.match((await apply(stale)).error, /expired/);
+  assert.equal(tabs[0].groupId, -1);
+  tabs[0].windowId = tabs[1].windowId = 7;
+
+  const created = (await apply((await preview(pair)).result)).result;
+  assert.deepEqual(created.members, pair.tabs);
+  assert.equal(tabs[0].windowId, 7);
+  const group = created.group.id;
+  assert.match((await preview({ tabs: [other], group })).error, /window/);
+  const add = { tabs: [third], group };
+  // The user pins the tab while Chrome is resolving the target group.
+  const getGroup = chrome.tabGroups.get;
+  chrome.tabGroups.get = async (id) => {
+    tabs[2].pinned = true;
+    return getGroup(id);
+  };
+  assert.match((await action("tabs.group", add)).error, /pinned/);
+  assert.equal(tabs[2].pinned, true);
+  chrome.tabGroups.get = getGroup;
+  await action("tabs.update", { tabs: [third], pinned: false });
+  const joined = await action("tabs.group", add);
+  assert.deepEqual(joined.result.members, [first, second, third]);
+  assert.equal(tabs[2].windowId, 7);
+
+  // The user can move an entire group before Chrome returns the result.
+  const groupTabs = chrome.tabs.group;
+  chrome.tabs.group = async (options) => {
+    const id = await groupTabs(options);
+    groups.get(id).windowId = tabs[3].windowId = 7;
+    return id;
+  };
+  assert.match(
+    (await action("tabs.group", { tabs: [other] })).error,
+    /Inspect/,
+  );
+}
+
 async function verifyTabGroups(send, t) {
   const tabs = new Map();
   const groups = new Map();
@@ -1231,6 +1316,9 @@ for (const [variant, host] of [
     await t.test(
       "new background groups use task names and preserve existing titles",
       (t) => verifyTabGroups(send, t),
+    );
+    await t.test("organize unpinned tabs within their own window", () =>
+      verifyTabOrganization(action),
     );
     if (fromStore) {
       await t.test("leave Web Store updates to Chrome", async () => {
