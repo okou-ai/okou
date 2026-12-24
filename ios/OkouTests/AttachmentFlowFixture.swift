@@ -55,7 +55,7 @@ final class AttachmentFlowFixture: Sendable {
       if request.httpMethod == "GET",
         let response = try await Self.supportResponse(
           request, id: id, computerDirectory: computerDirectory,
-          mentionCandidates: mentionCandidates)
+          mentionCandidates: mentionCandidates, projectSkills: projectSkills)
       {
         return response
       }
@@ -66,11 +66,6 @@ final class AttachmentFlowFixture: Sendable {
         return try await voiceInput(request)
       case "/api/chat-threads/snapshot", "/api/chat-threads/events", "/api/indicators":
         return try await Self.navigationResponse(request, path: path, threadList: threadList)
-      case let path where path.hasPrefix("/api/projects/") && path.hasSuffix("/skills"):
-        guard request.httpMethod == "GET", request.url?.query == nil, let projectSkills else {
-          throw URLError(.unsupportedURL)
-        }
-        return try await projectSkills(request)
       case "/api/workflows/for-composer" where request.httpMethod == "GET":
         guard request.url?.query == nil, let workflows else { throw URLError(.unsupportedURL) }
         return try await workflows(request)
@@ -175,8 +170,12 @@ final class AttachmentFlowFixture: Sendable {
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
     _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?,
-    mentionCandidates: ChatHTTPFixture.Handler?
+    mentionCandidates: ChatHTTPFixture.Handler?, projectSkills: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
+    if let url = request.url, url.path.hasPrefix("/api/projects/"), url.path.hasSuffix("/skills") {
+      guard url.query == nil, let projectSkills else { throw URLError(.unsupportedURL) }
+      return try await projectSkills(request)
+    }
     if request.url?.path.hasSuffix("/artifact-mention-candidates") == true {
       return try await mentionCandidates?(request)
     }
