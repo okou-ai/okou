@@ -177,6 +177,7 @@ const listChatIndicators$ = computed(async (get) => {
     chatIndicators({
       userId: auth.userId,
       orgId: auth.orgId,
+      projectId: query.projectId,
       includeActiveUnread: query.includeActiveUnread === "true",
     }),
   );

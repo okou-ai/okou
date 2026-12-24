@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">Folder</string>
     <string name="inline_reference_skill">Keahlian</string>
     <string name="composer_suggestions_dismiss">Tutup saran</string>
+    <string name="composer_chrome_profiles">Profil Chrome</string>
+    <string name="composer_chrome_apply">Terapkan</string>
+    <string name="composer_chrome_unavailable">Periksa kontrol komputer dan hubungkan profil Chrome di Okou Desktop.</string>
+    <string name="composer_chrome_missing">%1$s · Tidak tersedia</string>
+    <string name="composer_chrome_changed">Draf berubah. Buka kembali Tambahkan ke chat.</string>
 </resources>

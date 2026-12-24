@@ -122,7 +122,8 @@ no transcript notice.
   quote notes. Scale the `18dp` symbol with the actual text size. Show the
   literal snapshot even for URL- or Markdown-like names. Distinguish `Chat`
   (`chat_bubble`), `Project` (`folder`), `Computer` (`computer`, including the
-  selected browser profile names), `Artifact` (`description`), `Template`
+  saved browser profile names separated by middle dots in selection order,
+  even when the computer is offline), `Artifact` (`description`), `Template`
   (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
   with the full path, and `Skill` (`extension`) with its slash name.
   Keep the workspace path relative to the selected Project in pending,
@@ -144,7 +145,7 @@ no transcript notice.
   linked type or name to open that exact item, even among repeated names.
   Chats and artifacts open in the conversation's native navigation. Projects
   and computers open their signed-in pages. Opening a computer never starts
-  a remote session or selects a browser profile. Back returns to the reading
+  a remote session, loads Chrome profiles or changes a choice. Back returns to the reading
   position with the draft intact. Keep the snapshot readable when the item
   is unavailable. Leave templates, paths, skills and typed lookalikes as text.
   Keep originating turns in the source row. Show unsupported or malformed parts as `bodySmall`

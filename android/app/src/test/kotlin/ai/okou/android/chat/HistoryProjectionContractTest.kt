@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.remotedevices.ChromeProfile
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -48,8 +49,8 @@ class HistoryProjectionContractTest {
                 HistoryInlineReference.Computer(
                     id,
                     listOf(
-                        HistoryInlineReference.Profile(other, "Office"),
-                        HistoryInlineReference.Profile(id, "个人"),
+                        ChromeProfile(other, "Office"),
+                        ChromeProfile(id, "个人"),
                     ),
                 ),
                 HistoryInlineReference.Artifact(id),

@@ -56,6 +56,15 @@ create_gate_check() {
   echo "✅ Created $gate check run on $PR_HEAD with conclusion $conclusion"
 }
 
+# The automated PR carries release metadata. Desktop selects and verifies
+# the actual native work on the synthetic merge commit, including version bumps.
+publish_deferred_checks() {
+  local gate
+  for gate in ci-gate-crates ci-gate-android ci-gate-desktop; do
+    create_gate_check "$gate" success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
+  done
+}
+
 RELEASE_WORKTREE_ROOT=$(mktemp -d)
 RELEASE_WORKTREE="${RELEASE_WORKTREE_ROOT}/head"
 RELEASE_WORKTREE_ADDED=false
@@ -88,8 +97,7 @@ if ! RELEASE_VALIDATION_OUTPUT=$(
     python3 "$CHECK_ACTION_PINS" "$RELEASE_WORKTREE" 2>&1
 ); then
   create_gate_check ci-gate-turbo success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
-  create_gate_check ci-gate-crates success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
-  create_gate_check ci-gate-android success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
+  publish_deferred_checks
   create_gate_check \
     ci-gate-security \
     failure \
@@ -160,14 +168,12 @@ if [ "$db_release_in_pr" = "true" ] && [ "$api_release_in_pr" != "true" ]; then
     failure \
     "DB release requires API release" \
     "Release PRs that bump turbo/packages/db must also bump turbo/apps/api because production migrations are owned by the API release lifecycle."
-  create_gate_check ci-gate-crates success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
-  create_gate_check ci-gate-android success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
+  publish_deferred_checks
   create_gate_check ci-gate-security success "Release PR validation passed" "Release Please workspace coverage and action pins passed for exact head $PR_HEAD."
   echo "::error::turbo/packages/db release PR changes must ship with turbo/apps/api."
   exit 1
 fi
 
-for gate in ci-gate-turbo ci-gate-crates ci-gate-android; do
-  create_gate_check "$gate" success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
-done
+create_gate_check ci-gate-turbo success "Release PR — CI skipped" "Release-please PRs only contain version bumps and changelogs."
+publish_deferred_checks
 create_gate_check ci-gate-security success "Release PR validation passed" "Release Please workspace coverage and action pins passed for exact head $PR_HEAD."

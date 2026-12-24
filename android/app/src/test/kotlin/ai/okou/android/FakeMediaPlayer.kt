@@ -94,6 +94,9 @@ internal class FakeMediaPlayer(
 
     val preparedUris = CopyOnWriteArrayList<String>()
 
+    var positionReadCount: Int = 0
+        private set
+
     override fun getState(): State {
         val commands =
             Player.Commands.Builder()
@@ -147,7 +150,7 @@ internal class FakeMediaPlayer(
             .setPlaybackParameters(playbackParametersValue)
             .setVolume(volumeValue)
             .setUnmuteVolume(unmuteVolumeValue)
-            .setContentPositionMs(PositionSupplier.getConstant(positionMsValue))
+            .setContentPositionMs(PositionSupplier { readPositionMs() })
             .setPlayerError(errorValue)
             .setVideoSize(
                 if (video && playbackStateValue == Player.STATE_READY) VideoSize(1280, 720)
@@ -234,6 +237,15 @@ internal class FakeMediaPlayer(
             onRelease()
         }
         return Futures.immediateVoidFuture()
+    }
+
+    fun advancePosition(positionMs: Long) {
+        this.positionMsValue = positionMs.coerceAtLeast(0L)
+    }
+
+    private fun readPositionMs(): Long {
+        positionReadCount += 1
+        return positionMsValue
     }
 
     fun emitReady(durationMs: Long = this.durationMsValue) {

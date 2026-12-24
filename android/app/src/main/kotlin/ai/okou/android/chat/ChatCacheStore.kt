@@ -58,20 +58,6 @@ private const val HISTORY_SCOPE_BATCH_SIZE = 998
 private const val MAX_READING_ANCHORS = 200
 private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 
-data class CachedChats(
-    val checkpoint: ChatCheckpoint,
-    val confirmedAt: Long,
-    internal val databaseEpoch: Long = 0,
-)
-
-data class CachedProjects(
-    val checkpoint: ProjectCheckpoint,
-    val confirmedAt: Long,
-    internal val hasArchiveMetadata: Boolean,
-    internal val rows: List<ConfirmedProject>? = null,
-    internal val databaseEpoch: Long = 0,
-)
-
 // Keep the existing related chat fields at the top level for older cache records.
 @Serializable
 private data class CachedChatRelations(
@@ -79,59 +65,6 @@ private data class CachedChatRelations(
     val communicating: ConfirmedRelatedChatRead? = null,
     val workflows: ConfirmedWorkflowResources? = null,
 )
-
-internal data class PreparedChatList(
-    val identity: WorkspaceIdentity,
-    val saved: CachedChats,
-    val rows: ReplayedChats,
-)
-
-internal class HistoryCacheRevision(val threadId: String, val databaseEpoch: Long)
-
-internal class HistoryReadRequest(
-    val order: Long,
-    val detailOnly: Boolean,
-    internal val detailThreadId: String? = null,
-) {
-    // Guarded by ChatCacheStore.Lease.leaseGuard.
-    internal var detailAccessConfirmed = false
-}
-
-// Even a chat with no stored rows belongs to a request. Local read failures and database
-// recovery can invalidate an incremental cursor, but cannot reconfirm access.
-internal class HistoryWarmBaseline(
-    val threadId: String,
-    val cursor: HistoryCursor?,
-    val request: HistoryReadRequest,
-    val canPublish: Boolean = true,
-) {
-    // An absent history and a confirmed empty history both fetch from the beginning.
-    val requestCursor = cursor ?: HistoryCursor()
-
-    // Two warmers can read the same WAL snapshot. If one has since committed, the
-    // other can continue only where its validated rows include that exact cursor.
-    fun continuationIndex(current: HistoryCursor?, rows: List<HistoryEvent>): Int? {
-        if (current == null) return if (cursor == null) 0 else null
-        if (current == requestCursor) return 0
-        val start = firstHistoryRowAfter(rows, current.seqId)
-        val overlap = rows.getOrNull(start - 1) ?: return null
-        return start.takeIf { overlap.seqId == current.seqId && overlap.id == current.eventId }
-    }
-}
-
-/** The message can start past the reading edge when a status row is partially visible below it. */
-@Serializable internal data class ConversationAnchor(val eventId: String, val offsetDp: Float)
-
-internal data class CachedHistory(
-    val checkpoint: HistoryCheckpoint,
-    val confirmedAt: Long,
-    val cacheRevision: HistoryCacheRevision? = null,
-)
-
-// The observation can expire while a save is outstanding. It cannot certify the unsaved rows.
-internal class PendingHistory(val history: CachedHistory, val observed: HistoryCacheRevision)
-
-@Serializable data class CachedUnread(val confirmedAt: Long, val unreadAt: Map<String, String>)
 
 @Serializable
 private data class UnreadCacheRecord(val authorization: String, val snapshot: CachedUnread)
@@ -343,6 +276,7 @@ internal constructor(
     private class HistoryReadState(
         val cacheIds: MutableSet<String>,
         val deletionOverlapIds: MutableSet<String>? = null,
+        var detailAccessConfirmed: Boolean = false,
     )
 
     internal inner class Lease(
@@ -784,7 +718,7 @@ internal constructor(
             }
 
         override fun isDetailAccessSuperseded(request: HistoryReadRequest): Boolean =
-            synchronized(leaseGuard) { request.detailAccessConfirmed }
+            synchronized(leaseGuard) { historyReads[request]?.detailAccessConfirmed == true }
 
         // A successful detail check supersedes older detail checks only. It cannot
         // establish that the history endpoint still grants access.
@@ -813,7 +747,7 @@ internal constructor(
                     if (
                         confirmsAccess && request.detailOnly && request.detailThreadId == threadId
                     ) {
-                        request.detailAccessConfirmed = true
+                        state.detailAccessConfirmed = true
                     }
                 }
             }
@@ -1429,17 +1363,6 @@ private fun isCorruptDatabaseError(error: Exception): Boolean {
         }
     }
     return false
-}
-
-private fun firstHistoryRowAfter(rows: List<HistoryEvent>, seqId: Long): Int {
-    if (rows.isEmpty() || rows.last().seqId <= seqId) return rows.size
-    var lo = 0
-    var hi = rows.size
-    while (lo < hi) {
-        val mid = (lo + hi) ushr 1
-        if (rows[mid].seqId <= seqId) lo = mid + 1 else hi = mid
-    }
-    return lo
 }
 
 private fun chatDatabaseFactory(

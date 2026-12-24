@@ -1,4 +1,11 @@
-import { ActionError, bytesToBase64, list, text, webOrigin } from "./common.js";
+import {
+  ActionError,
+  bytesToBase64,
+  list,
+  renderInputFrame,
+  text,
+  webOrigin,
+} from "./common.js";
 import {
   choose,
   controlValue,
@@ -8,6 +15,7 @@ import {
   probe,
 } from "./agent-browser.js";
 import { documentAction } from "./pages.js";
+import { pressEnter } from "./enter.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
 // particular, never evaluate script supplied by the agent or the native host.
@@ -101,16 +109,11 @@ function hitTest(x, y) {
     !hit || !(this === hit || this.contains(hit) || hit.control === this);
   const disabled =
     !this.isConnected || this.matches(":disabled,[aria-disabled=true]");
-  const active = this.ownerDocument.activeElement;
-  // Focusing the agent's own target would turn the next fill into an
-  // apparent conflict, and can also move a user's insertion point.
-  const preserveFocus =
-    this.matches("input,textarea,select") ||
-    active?.matches("input,textarea,select,iframe") ||
-    active?.isContentEditable;
   return {
-    preserveFocus,
-    needsFrame: this.ownerDocument.hidden && !preserveFocus,
+    // Rendering the frame can itself run autofocus. Decide whether to leave
+    // the active field in the same document turn as the final target check.
+    needsFrame:
+      this.ownerDocument.hidden && !this.matches("input,textarea,select"),
     blocker: blocked ? "another element" : null,
     reason: disabled ? "disabled" : null,
   };
@@ -155,11 +158,19 @@ function pageNode(node) {
   };
 }
 
-export function controller(tabId, current, show, openBackground, capture) {
+export function controller(
+  tabId,
+  current,
+  show,
+  openBackground,
+  capture,
+  enterWorld,
+) {
   let documentVersion = 0;
   const nodes = new Map();
   const objects = new Map();
   const worlds = new Map();
+  const enterContexts = new Map();
   let frameId;
   let candidate;
   let pressed;
@@ -178,18 +189,19 @@ export function controller(tabId, current, show, openBackground, capture) {
   // extension context reported by Chrome for the snapshot's frame.
   function observe(method, params) {
     if (method === "Runtime.executionContextCreated") {
-      const { id, origin, auxData } = params.context;
-      if (
-        auxData?.type === "isolated" &&
-        auxData.frameId &&
-        origin === `chrome-extension://${chrome.runtime.id}`
-      )
+      const { id, origin, name, auxData } = params.context;
+      if (auxData?.type !== "isolated" || !auxData.frameId) return;
+      if (name && name === enterWorld?.())
+        enterContexts.set(auxData.frameId, id);
+      else if (origin === `chrome-extension://${chrome.runtime.id}`)
         worlds.set(auxData.frameId, id);
     }
-    if (method === "Runtime.executionContextsCleared") worlds.clear();
-    if (method === "Runtime.executionContextDestroyed") {
-      for (const [frame, id] of worlds)
-        if (id === params.executionContextId) worlds.delete(frame);
+    for (const contexts of [worlds, enterContexts]) {
+      if (method === "Runtime.executionContextsCleared") contexts.clear();
+      if (method === "Runtime.executionContextDestroyed") {
+        for (const [frame, id] of contexts)
+          if (id === params.executionContextId) contexts.delete(frame);
+      }
     }
   }
 
@@ -246,7 +258,7 @@ export function controller(tabId, current, show, openBackground, capture) {
     clearSnapshot();
     resetTargets();
   }
-  async function execute(method, p = {}) {
+  async function execute(method, p = {}, backgroundOnly = () => false) {
     const version = documentVersion;
     function check() {
       if (!current() || version !== documentVersion)
@@ -641,11 +653,19 @@ export function controller(tabId, current, show, openBackground, capture) {
           pending.id !== keyboardTarget
         )
           break;
-        const { objectId } = await resolve(keyboardTarget);
+        const { objectId } = await resolve(pending.id);
+        const context = enterContexts.get(frameId);
+        const eligible = () =>
+          !!enterWorld?.() &&
+          context !== undefined &&
+          enterContexts.get(frameId) === context &&
+          keyboardTarget === pending.id;
         const outcome = await call(objectId, documentAction, [
           "driver.key",
-          { key, isolated: isolated(objectId) },
+          { key, isolated: isolated(objectId), formEnter: eligible() },
         ]);
+        if (outcome.result.value?.nativeEnter)
+          return pressEnter(tabId, send, pending.id, context, eligible);
         if (outcome.result.value?.skipped === "form-enter")
           throw new ActionError("FORM_ENTER_UNSUPPORTED");
         if (outcome.result.value?.dispatched) return {};
@@ -669,19 +689,14 @@ export function controller(tabId, current, show, openBackground, capture) {
           return {};
         }
         if (p.type !== "mouseReleased" || pressed !== candidate) break;
+        const wasBackgroundOnly = backgroundOnly();
+        const takenOver = () => wasBackgroundOnly && !backgroundOnly();
         const target = candidate;
         candidate = pressed = undefined;
-        // A hidden Chrome window can acknowledge both mouse events without
-        // delivering either. Ask the compositor for one frame before the final
-        // hit test. Discard the pixel locally and never retry the actual press.
-        if (target.needsFrame)
-          await send("Page.captureScreenshot", {
-            format: "png",
-            clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 },
-          });
+        if (target.needsFrame) await renderInputFrame(send);
         const hit = (await call(target.objectId, hitTest, target.coords)).result
           .value;
-        if (hit.blocker || hit.reason) break;
+        if (hit.blocker || hit.reason) throw new ActionError("CLICK_BLOCKED");
         show?.({ kind: "click", x: p.x, y: p.y });
         const clickId = crypto.randomUUID();
         const outcome = (
@@ -690,7 +705,7 @@ export function controller(tabId, current, show, openBackground, capture) {
             {
               x: p.x,
               y: p.y,
-              preserveFocus: hit.preserveFocus,
+              backgroundOnly: wasBackgroundOnly,
               isolated: isolated(target.objectId),
               clickId,
             },
@@ -700,9 +715,14 @@ export function controller(tabId, current, show, openBackground, capture) {
           await openBackground(outcome.backgroundUrl, check);
           return {};
         }
+        if (outcome?.skipped || (outcome?.native && takenOver()))
+          throw new ActionError("CLICK_BLOCKED");
         if (!outcome?.dispatched && !outcome?.native) break;
-        keyboardTarget = objects.get(target.objectId).backendNodeId;
-        if (outcome.dispatched) return {};
+        const nodeId = objects.get(target.objectId).backendNodeId;
+        if (outcome.dispatched) {
+          keyboardTarget = nodeId;
+          return {};
+        }
         const coords = { x: p.x, y: p.y, button: "left", clickCount: 1 };
         // The source document can be gone by the time mouseReleased resolves.
         // Only the trusted click on this target can acknowledge the press.
@@ -711,9 +731,13 @@ export function controller(tabId, current, show, openBackground, capture) {
         let timer;
         try {
           await send(method, { ...coords, type: "mousePressed", buttons: 1 });
+          if (takenOver()) throw new Error("Tab activated during press");
           await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
           timer = setTimeout(() => resolve(false), 1000);
-          if ((await promise) && current()) return {};
+          if ((await promise) && current()) {
+            if (version === documentVersion) keyboardTarget = nodeId;
+            return {};
+          }
         } catch {
           // Dispatch itself may fail after the page handled the press.
           throw new ActionError("CLICK_UNCONFIRMED");

@@ -7,11 +7,11 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 private val RoomForArrival = tween<IntOffset>(OkouMotion.chromeMillis, easing = OkouMotion.standard)
 private val ImmediatePlacement = snap<IntOffset>()
@@ -464,7 +466,8 @@ internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Mo
 
 // iOS `NewChatGreeting` and Web's greeting words: opacity, an 8dp blur and a 14dp rise over 720 ms
 // (cubic-bezier 0.22, 1, 0.36, 1), each word 70 ms after the one before.
-private val GreetingEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val GREETING_BLUR_STEP_DP = 0.5f
+private val GreetingBlurSteps = ceil(OkouMotion.greetingBlur.value / GREETING_BLUR_STEP_DP).toInt()
 
 /**
  * The new-chat greeting, stacked and centred: Okou's avatar over [text], whose words arrive one by
@@ -474,9 +477,31 @@ private val GreetingEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 @Composable
 internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
-    var revealed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { revealed = true }
     val words = remember(text) { text.split(' ').filter { it.isNotEmpty() } }
+    val totalMillis = OkouMotion.greetingWordMillis + words.size * OkouMotion.greetingWordStepMillis
+    val elapsed = remember { Animatable(if (reduced) totalMillis.toFloat() else 0f) }
+    var finished by remember { mutableStateOf(reduced) }
+    LaunchedEffect(reduced, totalMillis) {
+        if (reduced) {
+            finished = true
+            elapsed.snapTo(totalMillis.toFloat())
+        } else if (!finished) {
+            val remaining = (totalMillis - elapsed.value).roundToInt().coerceAtLeast(0)
+            if (remaining > 0) {
+                elapsed.animateTo(totalMillis.toFloat(), tween(remaining, easing = LinearEasing))
+            }
+            finished = true
+        }
+    }
+    val density = LocalDensity.current
+    val blurEffects =
+        remember(density) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                arrayOfNulls<BlurEffect>(GreetingBlurSteps)
+            } else {
+                emptyArray()
+            }
+        }
     val playback = if (reduced) null else rememberReplyAvatarPlayback()
     Column(
         if (playback == null) modifier else modifier.layoutBounds(playback.viewport),
@@ -485,7 +510,7 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
     ) {
         OkouAvatar(
             OkouAvatarSize.greeting,
-            Modifier.greetingEntrance(revealed, 0, reduced),
+            Modifier.greetingEntrance(elapsed, 0, finished, blurEffects),
             playback = playback,
         )
         FlowRow(
@@ -498,9 +523,10 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
                 Text(
                     word,
                     Modifier.greetingEntrance(
-                        revealed,
+                        elapsed,
                         (index + 1) * OkouMotion.greetingWordStepMillis,
-                        reduced,
+                        finished,
+                        blurEffects,
                     ),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -511,24 +537,33 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-@Composable
 private fun Modifier.greetingEntrance(
-    revealed: Boolean,
+    elapsed: Animatable<Float, *>,
     delayMillis: Int,
-    reduced: Boolean,
+    finished: Boolean,
+    blurEffects: Array<BlurEffect?>,
 ): Modifier {
-    val progress =
-        animateFloatAsState(
-            if (revealed || reduced) 1f else 0f,
-            if (reduced) snap()
-            else tween(OkouMotion.greetingWordMillis, delayMillis, GreetingEasing),
-            label = "greeting-word",
-        )
+    if (finished) return this
     return graphicsLayer {
-        val entered = progress.value
+        val raw = ((elapsed.value - delayMillis) / OkouMotion.greetingWordMillis).coerceIn(0f, 1f)
+        val entered = OkouMotion.greetingWordEasing.transform(raw)
         alpha = entered
         translationY = (1f - entered) * OkouMotion.greetingRise.toPx()
-        val blur = (1f - entered) * OkouMotion.greetingBlur.toPx()
-        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+        val blurDp = (1f - entered) * OkouMotion.greetingBlur.value
+        renderEffect =
+            if (blurEffects.isNotEmpty() && entered > 0f && blurDp >= GREETING_BLUR_STEP_DP) {
+                val bucket =
+                    ((blurDp / GREETING_BLUR_STEP_DP).roundToInt() - 1).coerceIn(
+                        0,
+                        blurEffects.lastIndex,
+                    )
+                blurEffects[bucket]
+                    ?: run {
+                        val radiusPx = ((bucket + 1) * GREETING_BLUR_STEP_DP).dp.toPx()
+                        BlurEffect(radiusPx, radiusPx, TileMode.Decal).also {
+                            blurEffects[bucket] = it
+                        }
+                    }
+            } else null
     }
 }

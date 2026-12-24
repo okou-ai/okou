@@ -1,5 +1,9 @@
 package ai.okou.android
 
+import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.chat.ChromeProfileDiscovery
+import ai.okou.android.remotedevices.ChromeProfile
+import ai.okou.android.settings.EnabledFeatureSwitches
 import kotlinx.serialization.json.JsonPrimitive
 
 internal const val MentionDeviceId = "ab825eac-e009-4291-bcc9-79653f4d0a79"
@@ -7,6 +11,37 @@ internal const val MentionArtifactId = "eee10041-b45f-47fe-8ca1-ac72f3f67c90"
 internal const val MentionCandidatesPath =
     "/api/chat-threads/$CHAT_IN_PROJECT/artifact-mention-candidates"
 internal const val MentionDevicesPath = "/api/remote-devices/directory"
+
+internal class ChromeMentionFixture(fixture: ComposerApiFixture) :
+    WorkspaceSession by fixture.service {
+    val work = ChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
+    val second = ChromeProfile("44556600-0000-4000-8000-000000000002", "Work")
+    var allowed = true
+    var enabled = true
+    var discover: suspend () -> List<ChromeProfile> = { listOf(work, second) }
+    val hosts = mutableListOf<String>()
+
+    init {
+        fixture.chats.interceptCommandPath(MentionDevicesPath, "GET") {
+            jsonResponse(
+                """{"devices":[{"id":"$MentionDeviceId","displayName":"Mac","accessAllowed":$allowed,
+                    "accessExpiresAt":null,"supportsTunnelV3":true,"serviceSessions":true,
+                    "services":[{"service":"desktop","action":"${if (allowed) "allow" else "ask"}","expiresAt":null}],
+                    "connections":[{"id":"$MentionDeviceId","kind":"desktop","displayName":"Mac",
+                    "supportsRemoteDesktop":true,"lastSeenAt":null}]}]}""",
+            )
+        }
+    }
+
+    override suspend fun featureSwitches() =
+        EnabledFeatureSwitches(if (enabled) listOf("okouChromeExtension") else emptyList())
+
+    override val chromeProfileDiscovery = ChromeProfileDiscovery { host, checkOwner ->
+        checkOwner()
+        hosts += host
+        discover()
+    }
+}
 
 internal fun mentionDevices(title: String, id: String = MentionDeviceId) =
     jsonResponse(

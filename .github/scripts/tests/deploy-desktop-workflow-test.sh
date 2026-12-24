@@ -10,7 +10,12 @@ require "json"
 require "fileutils"
 require "digest"
 root = ARGV[0]
-desktop = YAML.safe_load(File.read("#{root}/.github/workflows/desktop.yml"), aliases: true).fetch("jobs")
+workflow = YAML.safe_load(File.read("#{root}/.github/workflows/desktop.yml"), aliases: true)
+events = workflow.fetch(true) # Ruby YAML 1.1 parses the "on" key as true.
+%w[pull_request merge_group].each do |event|
+  raise "Desktop must report on all #{event} revisions" if (events.fetch(event) || {}).keys.any? { |key| key.start_with?("paths") }
+end
+desktop = workflow.fetch("jobs")
 release = YAML.safe_load(File.read("#{root}/.github/workflows/release-please.yml"), aliases: true).fetch("jobs")
 deploy = desktop.fetch("deploy-desktop")
 package_steps = desktop.fetch("package-macos").fetch("steps")
@@ -28,67 +33,45 @@ Dir.mktmpdir("desktop-preview-url") do |dir|
 end
 preview_build = package_steps.find { |step| step["name"] == "Build isolated preview app" }
 raise "Desktop build must consume its resolved public preview" unless preview_build.fetch("env").fetch("OKOU_DESKTOP_PLATFORM_URL") == '${{ steps.preview.outputs.url }}'
-# Evaluate the actual job conditions across event contexts, including release PRs.
-evaluate = lambda do |condition, event_name, head_ref, changed, detection_result, cancelled, desktop_needed = ""|
+# Evaluate the actual job and preview conditions, including Actions' default success().
+evaluate = lambda do |condition, event, mode, succeeded = true|
   expression = condition.strip.delete_prefix('${{').delete_suffix('}}')
-    .gsub("startsWith(github.head_ref, 'release-please--branches--')", "head_ref.start_with?('release-please--branches--')")
-    .gsub("github.event_name", "event_name")
-    .gsub("needs.detect-desktop-version.outputs.changed", "changed")
-    .gsub("needs.detect-desktop-version.outputs.desktop-needed", "desktop_needed")
-    .gsub("needs.detect-desktop-version.result", "detection_result")
-    .gsub("cancelled()", "cancelled")
-  # Actions adds success() unless the condition explicitly handles job status.
-  default_success = condition.match?(/\b(?:always|cancelled|success|failure)\(/) || (!cancelled && detection_result == "success")
+    .gsub("github.event_name", "event")
+    .gsub("needs.detect.outputs.mode", "mode")
+    .gsub("always()", "true")
+  default_success = succeeded || condition.match?(/\b(?:always|cancelled|success|failure)\(/)
   default_success && eval(expression, binding)
 end
-detect_condition = desktop.fetch("detect-desktop-version").fetch("if")
-{"pull_request" => false, "push" => false, "workflow_dispatch" => false, "merge_group" => true}.each do |event_name, expected|
-  raise "unexpected Desktop version detection for #{event_name}" unless evaluate.call(detect_condition, event_name, "", "", "success", false) == expected
+gate = desktop.fetch("ci-gate-desktop")
+gate_steps = gate.fetch("steps")
+validation = gate_steps.find { |step| step.fetch("env", {}).key?("MODE") }
+%w[detect test-native package-macos deploy-desktop].each do |job|
+  raise "missing gate input #{job}" unless gate.fetch("needs").include?(job)
 end
-[
-  ["pull_request", "release-please--branches--main", "", "skipped", false, false, false, false],
-  ["pull_request", "fix/desktop", "", "skipped", false, true, true, false],
-  ["pull_request", "release-please-imitation", "", "skipped", false, true, true, false],
-  ["merge_group", "", "true", "success", false, false, false, true],
-  ["merge_group", "", "false", "success", false, true, true, false],
-  ["merge_group", "", "false", "success", false, false, false, false, "false"],
-  ["merge_group", "", "false", "success", false, true, true, false, "true"],
-  ["merge_group", "", "false", "failure", false, false, true, false, "false"],
-  ["merge_group", "release-please--branches--main", "true", "success", false, false, false, true],
-  ["push", "", "", "skipped", false, true, true, false],
-  ["workflow_dispatch", "", "", "skipped", false, true, true, false],
-  ["merge_group", "", "", "failure", false, false, true, false],
-  ["merge_group", "", "false", "failure", false, false, true, false],
-  ["merge_group", "", "true", "failure", false, false, true, false],
-  ["merge_group", "", "false", "cancelled", false, false, true, false],
-  ["merge_group", "", "false", "skipped", false, false, true, false],
-  ["pull_request", "fix/desktop", "", "skipped", true, false, false, false],
-  ["push", "", "", "skipped", true, false, false, false],
-  ["workflow_dispatch", "", "", "skipped", true, false, false, false],
-  ["merge_group", "", "true", "success", true, false, false, false]
-].each do |event_name, head_ref, changed, detection_result, cancelled, native_expected, publication_expected, deploy_expected, desktop_needed|
-  {
-    "test-native" => native_expected,
-    "package-macos" => native_expected,
-    "build-macos" => publication_expected,
-    "deploy-desktop" => deploy_expected
-  }.each do |job, expected|
-    condition = desktop.fetch(job).fetch("if")
-    selected = evaluate.call(condition, event_name, head_ref, changed, detection_result, cancelled, desktop_needed.to_s)
-    raise "unexpected Desktop #{job} selection for #{event_name}/#{head_ref}/#{detection_result}/#{desktop_needed}/#{cancelled}" unless selected == expected
+raise "gate must report failures and unexpected skips" unless evaluate.call(gate.fetch("if"), "merge_group", "", false)
+%w[pull_request merge_group push workflow_dispatch].product(%w[check skip release] + [""]).each do |event, mode|
+  {"test-native" => mode == "check", "package-macos" => mode == "check",
+   "deploy-desktop" => event == "merge_group" && mode == "release"}.each do |job, expected|
+    producer = desktop.fetch(job)
+    raise "missing selection for #{job}" unless producer.fetch("needs") == "detect"
+    selected = evaluate.call(producer.fetch("if"), event, mode)
+    raise "unexpected #{job} for #{event}/#{mode}" unless selected == expected
+    raise "#{job} started after failed detection" if evaluate.call(producer.fetch("if"), event, mode, false)
   end
 end
-gate_steps = desktop.fetch("build-macos").fetch("steps")
-validation = gate_steps.find { |step| step["name"] == "Verify parallel native checks" }
 download = gate_steps.find { |step| step.fetch("uses", "").start_with?("actions/download-artifact@") }
 raise "native packages must follow passing native checks" unless gate_steps.index(validation) < gate_steps.index(download)
 preview = gate_steps.find { |step| step["name"] == "Upload preview artifact" }
 staging = desktop.fetch("package-macos").fetch("steps").find { |step| step["name"] == "Stage preview package" }
 raise "preview publication must follow its handoff" unless gate_steps.index(download) < gate_steps.index(preview)
-%w[pull_request push workflow_dispatch merge_group].each do |event_name|
+%w[pull_request push workflow_dispatch merge_group].product(%w[check skip release]).each do |event, mode|
   [staging, download, preview].each do |step|
-    selected = evaluate.call(step.fetch("if", "true"), event_name, "", "", "success", false)
-    raise "unexpected artifact transfer for #{event_name}: #{step.fetch('name')}" unless selected == (event_name == "pull_request")
+    # The staging step lives inside the selected package job.
+    next if step == staging && mode != "check"
+    expected = event == "pull_request" && mode == "check"
+    selected = evaluate.call(step.fetch("if", "true"), event, mode)
+    raise "unexpected artifact transfer for #{event}/#{mode}: #{step.fetch('name')}" unless selected == expected
+    raise "artifact transfer after failure" if evaluate.call(step.fetch("if", "true"), event, mode, false)
   end
 end
 raise "preview staging must expire after one day" unless staging.fetch("with").fetch("retention-days") == 1
@@ -97,22 +80,30 @@ preview_paths = ["desktop/out/Okou Dev-*.zip", "desktop/out/Okou Dev-darwin-arm6
 [staging, preview].each do |step|
   raise "preview handoff must contain the installable ZIP and symbols" unless step.fetch("with").fetch("path").lines.map(&:strip) == preview_paths
 end
-[
-  ["success", "success", true],
-  ["failure", "success", false],
-  ["success", "failure", false],
-  ["cancelled", "success", false],
-  ["success", "cancelled", false],
-  ["skipped", "success", false],
-  ["success", "skipped", false]
-].each do |native_result, package_result, expected|
-  output, status = Open3.capture2e(
-    {"NATIVE_TEST_RESULT" => native_result, "PACKAGE_RESULT" => package_result},
-    "bash", "-c", validation.fetch("run"), chdir: root)
-  raise "unexpected native publication for #{native_result}/#{package_result}: #{output}" unless status.success? == expected
+verify = lambda do |mode, results, expected|
+  values = results.transform_keys { |job| "needs.#{job}.result" }
+  values["needs.detect.outputs.mode"] = mode
+  env = validation.fetch("env").transform_values do |value|
+    values.fetch(value.delete_prefix('${{').delete_suffix('}}').strip)
+  end
+  output, status = Open3.capture2e(env, "bash", "-c", validation.fetch("run"), chdir: root)
+  raise "unexpected gate result for #{mode}/#{results}: #{output}" unless status.success? == expected
 end
-detect = desktop.fetch("detect-desktop-version")
-detect_run = detect.fetch("steps").find { |step| step["id"] == "version" }.fetch("run")
+{"check" => %w[test-native package-macos], "release" => %w[deploy-desktop], "skip" => []}.each do |mode, selected|
+  results = {"detect" => "success"}
+  %w[test-native package-macos deploy-desktop].each do |job|
+    results[job] = selected.include?(job) ? "success" : "skipped"
+  end
+  verify.call(mode, results, true)
+  verify.call("", results, false)
+  results.each do |job, expected|
+    (%w[success failure cancelled skipped] - [expected]).each do |result|
+      verify.call(mode, results.merge(job => result), false)
+    end
+  end
+end
+detect = desktop.fetch("detect")
+detect_run = detect.fetch("steps").find { |step| step["id"] == "select" }.fetch("run")
 sparse_paths = detect.fetch("steps").find { |step| step.fetch("uses", "").start_with?("actions/checkout@") }
   .fetch("with").fetch("sparse-checkout").lines.map(&:strip).reject(&:empty?)
 Dir.mktmpdir("desktop-version-inputs") do |dir|
@@ -132,7 +123,9 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   FileUtils.cp("#{root}/.github/scripts/release/resolve-desktop-version-change.sh",
     "#{origin}/.github/scripts/release/resolve-desktop-version-change.sh")
   FileUtils.mkdir_p("#{origin}/.github/scripts/checks")
-  FileUtils.cp("#{root}/.github/scripts/checks/classify-native-changes.sh", "#{origin}/.github/scripts/checks/")
+  %w[classify-native-changes.sh changed-base-ref.sh].each do |file|
+    FileUtils.cp("#{root}/.github/scripts/checks/#{file}", "#{origin}/.github/scripts/checks/")
+  end
   git.call("add", ".")
   git.call("commit", "--quiet", "-m", "before version file")
   missing_version = git.call("rev-parse", "HEAD")
@@ -154,6 +147,8 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
   git.call("branch", "unchanged")
 
   {
+    "api" => "turbo/apps/api/src/route.ts",
+    "android" => "android/app/Main.kt",
     "ios-app" => "ios/Okou/App.swift",
     "ios-docs" => "docs/ios/ios-testing.md",
     "shared-cache" => "ios/scripts/build-cache.py",
@@ -176,7 +171,9 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
 
   [
     ["changed", base, "true", "1.3.0", "true", false],
-    ["unchanged", base, "false", "1.2.3", "false", true],
+    ["unchanged", base, "false", "1.2.3", "false", true, "false"],
+    ["api", base, "false", "1.2.3", "false", false, "false"],
+    ["android", base, "false", "1.2.3", "false", false, "false"],
     ["ios-app", base, "false", "1.2.3", "false", false, "false"],
     ["ios-docs", base, "false", "1.2.3", "false", false, "false"],
     ["shared-cache", base, "false", "1.2.3", "false", false],
@@ -204,18 +201,50 @@ Dir.mktmpdir("desktop-version-inputs") do |dir|
     output_file = "#{dir}/output-#{index}"
     File.write(output_file, "")
     output, status = Open3.capture2e(
-      {"MERGE_GROUP_BASE_SHA" => supplied_base, "GITHUB_SHA" => head, "GITHUB_OUTPUT" => output_file},
+      {"GITHUB_EVENT_NAME" => "merge_group", "BASE_SHA" => supplied_base, "GITHUB_SHA" => head, "GITHUB_OUTPUT" => output_file},
       "bash", "-c", detect_run, chdir: checkout)
     if changed
       raise "shallow version detection failed: #{output}" unless status.success?
-      expected = "changed=#{changed}\nversion=#{version}\ndmg_inputs_changed=#{dmg_inputs_changed}\n"
-      expected << "desktop-needed=#{desktop_needed || 'true'}\n"
+      mode = desktop_needed == "false" ? "skip" : "check"
+      expected = ""
+      if changed == "true"
+        mode = "release"
+        expected << "version=#{version}\n"
+      end
+      expected << "dmg_inputs_changed=#{dmg_inputs_changed}\nmode=#{mode}\n"
       raise "wrong Desktop comparison outputs for #{branch}: #{File.read(output_file)}" unless File.read(output_file) == expected
       raise "version detection fetched intervening history" unless git.call("-C", checkout, "rev-list", "--count", base, head) == "2"
     else
       raise "invalid version input succeeded: #{supplied_base}" if status.success?
       raise "failed version detection published outputs" unless File.read(output_file).empty?
     end
+  end
+
+  git.call("switch", "--quiet", "-c", "pr-merge", "desktop-change")
+  git.call("merge", "--no-ff", "api", "-m", "synthetic merge")
+  [
+    ["pull_request", "pr-merge", "feature", "skip"],
+    ["pull_request", "desktop-change", "feature", "check"],
+    ["pull_request", "desktop-change", "release-please-imitation", "check"],
+    ["pull_request", "desktop-change", "release-please--branches--main", "skip"],
+    ["push", "mixed", "", "check"],
+    ["push", "api", "", "skip"],
+    ["workflow_dispatch", "api", "", "check"]
+  ].each_with_index do |(event, branch, head_ref, mode), index|
+    checkout = "#{dir}/event-#{index}"
+    git.call("clone", "--quiet", "--no-checkout", "--depth=2", "--filter=blob:none",
+      "--branch", branch, "file://#{origin}", checkout)
+    git.call("-C", checkout, "sparse-checkout", "set", "--no-cone", *sparse_paths)
+    git.call("-C", checkout, "checkout", "--quiet", branch)
+    output_file = "#{dir}/selection-#{index}"
+    env = {
+      "GITHUB_EVENT_NAME" => event, "GITHUB_HEAD_REF" => head_ref, "GITHUB_REF" => "refs/pull/1/merge",
+      "EVENT_NAME" => nil, "CHECKOUT_REF" => nil, "GITHUB_REPOSITORY" => "test/repo", "PR_HEAD_REPO" => "test/repo",
+      "GITHUB_SHA" => git.call("-C", checkout, "rev-parse", "HEAD"), "BASE_SHA" => base,
+      "PULL_REQUEST_BASE_SHA" => base, "GITHUB_OUTPUT" => output_file
+    }
+    output, status = Open3.capture2e(env, "bash", "-c", detect_run, chdir: checkout)
+    raise "wrong selection for #{event}/#{branch}: #{output}" unless status.success? && File.read(output_file) == "mode=#{mode}\n"
   end
 end
 symbol_step = desktop.fetch("test-native").fetch("steps").find { |step| step["name"] == "Test native debug symbol pipeline" }
@@ -228,7 +257,6 @@ symbol_step = desktop.fetch("test-native").fetch("steps").find { |step| step["na
   raise "wrong symbol suite for DMG inputs #{dmg_inputs_changed.inspect}: #{output}" unless status.success? && output.lines.map(&:chomp) == expected
 end
 raise "canonical artifacts must remain merge-group only" unless deploy.fetch("if").include?("github.event_name == 'merge_group'")
-raise "canonical artifacts must follow version detection" unless deploy.fetch("needs") == "detect-desktop-version"
 raise "artifact construction must not require production approval" if deploy.key?("environment")
 steps = deploy.fetch("steps")
 # Run the release step with native tools stubbed at the process boundary.

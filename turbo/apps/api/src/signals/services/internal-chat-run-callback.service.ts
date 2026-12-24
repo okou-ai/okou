@@ -563,6 +563,7 @@ export interface QueuedPromptLaunchContext {
   readonly auxiliary:
     | {
         readonly kind: "inline";
+        readonly title: boolean;
         readonly prompt: string;
         readonly incompleteRequests: readonly string[];
       }
@@ -570,8 +571,7 @@ export interface QueuedPromptLaunchContext {
     | { readonly kind: "skip" };
   readonly userMessage: ChatEventUserMessage;
   readonly channel?: QueuedAdmissionFailureChannel;
-  /** The claimed thread snapshot already had a title or rename. */
-  readonly titled: boolean;
+  readonly provisionalTitle?: string;
 }
 
 export const recordQueuedPromptRunLaunch$ = command(
@@ -587,9 +587,11 @@ export const recordQueuedPromptRunLaunch$ = command(
       publishChatLaunch(runId);
     } else if (args.auxiliary.kind === "inline") {
       const launched = { ...args, ...args.auxiliary, runId };
-      requestIO().join(
-        set(generateAndPersistChatThreadTitle$, launched, signal),
-      );
+      if (args.auxiliary.title) {
+        requestIO().join(
+          set(generateAndPersistChatThreadTitle$, launched, signal),
+        );
+      }
       requestIO().join(set(estimateLaunchedRun$, launched, signal));
     }
     if (channel?.kind === "Discord") {
@@ -986,6 +988,28 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     const { work } = args;
     if (work.outcome === "duplicate") {
       return;
+    }
+
+    const result = work.deferredSideEffects;
+    if (
+      result.status === "completed" &&
+      result.run.titleOnCompletion &&
+      args.chatThread.title &&
+      result.lastResultText
+    ) {
+      requestIO().join(
+        set(
+          generateAndPersistChatThreadTitle$,
+          {
+            threadId: args.chatThread.chatThreadId,
+            userId: args.chatThread.userId,
+            orgId: args.chatThread.orgId,
+            provisionalTitle: args.chatThread.title,
+            reply: result.lastResultText,
+          },
+          signal,
+        ),
+      );
     }
 
     await withAsyncCleanup(

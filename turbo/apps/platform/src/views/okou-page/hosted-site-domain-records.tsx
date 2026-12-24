@@ -1,4 +1,5 @@
-import { useGet, useSet } from "ccstate-react";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { useSet } from "ccstate-react";
 import { Check } from "lucide-react";
 import { CopyButton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
@@ -23,7 +24,7 @@ function DomainRecord({
 }) {
   const { t } = useTranslation();
   const copy = useSet(session.domains.copy$);
-  const signal = useGet(session.signal$);
+  const signal = useViewSignal();
   const check = domainRecordCheck(domain, record);
   const passed = check?.status === "passed";
   const certificate = domain.verification?.validationRecords.some((item) => {
@@ -33,9 +34,6 @@ function DomainRecord({
       item.value === record.value
     );
   });
-  if (!signal) {
-    return null;
-  }
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">

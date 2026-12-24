@@ -13,7 +13,6 @@ import { artifactAccessContract } from "@okouai/api-contracts/client/artifact-ac
 import { hostContract } from "@okouai/api-contracts/client/host";
 import { hostedSiteUrlSlugSchema } from "@okouai/api-contracts/validators/host";
 import type { hostedSiteUrlSchema } from "@okouai/api-contracts/contracts/host";
-import type { ArtifactVisibilityValue } from "@okouai/api-contracts/contracts/artifact-access";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../i18n/index.ts";
 import { accept } from "../lib/accept.ts";
@@ -31,31 +30,14 @@ import { createHostedSiteBannerSignals } from "./hosted-site-banner.ts";
 import { passArtifactPaywall$ } from "./okou-page/artifact-paywall.ts";
 import {
   audienceOf,
+  createAudienceChange,
   createSharePeopleSignals,
   type ArtifactAudienceChoice,
 } from "./share-people.ts";
 
 type SiteUrl = zInfer<typeof hostedSiteUrlSchema>;
 type Validation = "unchanged" | "invalid" | "available" | "taken";
-type Visibility = ArtifactVisibilityValue;
 
-/**
- * Records the choice before the throttled save runs, so a click queued behind
- * an in-flight save is what the control shows.
- */
-function recordPendingChoice<T>(
-  pending$: State<Visibility | null>,
-  change$: Command<Promise<T>, [ArtifactAudienceChoice, AbortSignal]>,
-) {
-  return command(
-    ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
-      set(pending$, audienceOf(choice));
-      return set(change$, choice, signal);
-    },
-  );
-}
-
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingVisibility$
 function createSiteVisibilitySignals(
   site$: Computed<Promise<SiteUrl | null>>,
   knownArtifactId?: string,
@@ -132,11 +114,6 @@ function createSiteVisibilitySignals(
       return true;
     },
   );
-  // The last submitted choice, recorded by the session before throttling.
-  // Views read it only while the save is in flight, so the control keeps the
-  // new choice instead of clearing, and a failed save falls back to the
-  // server value.
-  const pending$ = state<Visibility | null>(null);
   const change$ = command(
     async ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
       const updated = await set(persist$, choice, signal);
@@ -152,7 +129,6 @@ function createSiteVisibilitySignals(
   );
   return {
     visibility$: details$,
-    pendingVisibility$: pending$,
     changeVisibility$: change$,
   };
 }
@@ -183,7 +159,6 @@ function createSiteUrlCheck(validation$: State<Validation>) {
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.draft$
 function createSiteUrlEditorSignals(
   details$: Computed<Promise<SiteUrl | null>>,
   saved$: State<SiteUrl | null>,
@@ -196,8 +171,8 @@ function createSiteUrlEditorSignals(
   const saveConflict$ = state(false);
   const returnFocus$ = state(false);
   const resetCheck$ = resetSignal();
-  const cancel$ = command(({ get, set }) => {
-    set(returnFocus$, get(draft$) !== null);
+  const cancel$ = command(({ get, set }, restoreFocus = true) => {
+    set(returnFocus$, restoreFocus && get(draft$) !== null);
     set(resetCheck$);
     set(draft$, null);
     set(saveConflict$, false);
@@ -274,11 +249,19 @@ function createSiteUrlEditorSignals(
     );
   });
   return {
-    draft$,
+    draft$: computed((get) => {
+      return get(draft$);
+    }),
     editing$,
-    validation$,
-    saveConflict$,
-    returnFocus$,
+    validation$: computed((get) => {
+      return get(validation$);
+    }),
+    saveConflict$: computed((get) => {
+      return get(saveConflict$);
+    }),
+    returnFocus$: computed((get) => {
+      return get(returnFocus$);
+    }),
     edit$,
     change$,
     cancel$,
@@ -286,9 +269,10 @@ function createSiteUrlEditorSignals(
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.saved$
-function createSiteUrlSignals(sourceUrl: string) {
-  const saved$ = state<SiteUrl | null>(null);
+function createSiteUrlSignals(
+  sourceUrl: string,
+  saved$: State<SiteUrl | null>,
+) {
   const currentUrl$ = computed((get) => {
     return currentHostedSiteUrl(
       get(saved$)?.url ?? sourceUrl,
@@ -322,10 +306,9 @@ function createSiteUrlSignals(sourceUrl: string) {
       ? (details.effectiveUrl ?? details.url)
       : currentHostedSiteUrl(sourceUrl, get(hostedSiteUrlChanges$));
   });
-  return { saved$, details$, copyUrl$ };
+  return { details$, copyUrl$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.visibility.pendingVisibility$
 function createSiteSharingSettings(
   details$: Computed<Promise<SiteUrl | null>>,
   knownArtifactId?: string,
@@ -414,14 +397,12 @@ function createHostedSiteSaveCommand(args: {
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingVisibility$
 function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
-  const signal$ = state<AbortSignal | null>(null);
-  const {
+  const saved$ = state<SiteUrl | null>(null);
+  const { details$, copyUrl$: platformCopyUrl$ } = createSiteUrlSignals(
+    sourceUrl,
     saved$,
-    details$,
-    copyUrl$: platformCopyUrl$,
-  } = createSiteUrlSignals(sourceUrl);
+  );
   const open$ = state(false);
   const editor = createSiteUrlEditorSignals(details$, saved$);
   const domains = createHostedSiteDomainSignals(details$);
@@ -431,9 +412,9 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
       await set(domains.begin$, signal);
     }
   });
-  const cancel$ = command(({ set }) => {
+  const cancel$ = command(({ get, set }) => {
     set(domains.back$);
-    set(editor.cancel$);
+    set(editor.cancel$, get(open$));
   });
   const { visibility, people, banner, hasSettings$ } =
     createSiteSharingSettings(details$, artifactId);
@@ -448,7 +429,6 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
       set(people.clear$);
       set(resetOpenSignal$);
       set(cancel$);
-      set(editor.returnFocus$, false);
       set(linkCopy.clear$);
     }
   });
@@ -470,17 +450,8 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
       await set(linkCopy.copy$, address, signal);
     },
   );
-  const throttledVisibility$ = throttleCommand(
-    command(({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
-      set(linkCopy.clear$);
-      return set(visibility.changeVisibility$, choice, signal);
-    }),
-    0,
-  );
-  const changeVisibility$ = recordPendingChoice(
-    visibility.pendingVisibility$,
-    throttledVisibility$,
-  );
+  const { pending$: pendingVisibility$, change$: changeVisibility$ } =
+    createAudienceChange(visibility.changeVisibility$, linkCopy.clear$);
   const save$ = createHostedSiteSaveCommand({
     details$,
     saved$,
@@ -491,15 +462,17 @@ function createHostedSiteShareSession(sourceUrl: string, artifactId?: string) {
   });
   return {
     sourceUrl,
-    signal$,
     details$,
     copyUrl$,
     hasSettings$,
-    ...visibility,
+    visibility$: visibility.visibility$,
+    pendingVisibility$,
     people,
     ...banner,
     changeVisibility$,
-    open$,
+    open$: computed((get) => {
+      return get(open$);
+    }),
     ...editor,
     domains,
     edit$,
@@ -518,18 +491,23 @@ export type HostedSiteShareSession = ReturnType<
   typeof createHostedSiteShareSession
 >;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.pendingVisibility$
 function createHostedSiteShareScope() {
   const source$ = state<{
     readonly url: string;
     readonly artifactId?: string;
+    readonly signal: AbortSignal;
   } | null>(null);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.pendingVisibility$
-  const session$ = computed((get) => {
+  const view$ = computed((get) => {
     const source = get(source$);
-    return source
-      ? createHostedSiteShareSession(source.url, source.artifactId)
-      : null;
+    return (
+      source && {
+        ...source,
+        session: createHostedSiteShareSession(source.url, source.artifactId),
+      }
+    );
+  });
+  const session$ = computed((get) => {
+    return get(view$)?.session ?? null;
   });
   const resetSession$ = resetSignal();
   const select$ = command(
@@ -546,12 +524,11 @@ function createHostedSiteShareScope() {
       }
       const source = {
         url: selection.url,
+        signal,
         ...(selection.artifactId ? { artifactId: selection.artifactId } : {}),
       };
       set(source$, source);
-      const session = get(session$)!;
-      set(session.signal$, signal);
-      set(session.domains.initialize$, signal);
+      set(get(session$)!.domains.initialize$, signal);
       signal.addEventListener(
         "abort",
         () => {
@@ -564,6 +541,7 @@ function createHostedSiteShareScope() {
     },
   );
   return {
+    view$,
     session$,
     select$,
   };
@@ -574,7 +552,6 @@ const scopes = Object.freeze({
   sidebar: createHostedSiteShareScope(),
   "hover-card": createHostedSiteShareScope(),
 });
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.session$.result.pendingVisibility$
 export function getHostedSiteShareScope(surface: keyof typeof scopes) {
   return scopes[surface];
 }

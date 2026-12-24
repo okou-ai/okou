@@ -16,7 +16,8 @@ use runner_host::home_observation::{
     HomeObservation, HomeObservationLocalDetails, HomeObservationOutcome,
 };
 use runner_lifecycle::home_image_cache::HomeImageSourceIdentity;
-use runner_network::proxy::{MitmRunUsage, RunUsageObservation};
+use runner_network::network_log_manager::NonTcpTraffic;
+use runner_network::proxy::{CoverageReason, MitmRunUsage, NetworkTraffic, RunUsageObservation};
 pub use runner_remote::telemetry::HostSink;
 use runner_storage::ArchiveConnectionAttempt;
 use runner_types::ids::RunId;
@@ -198,13 +199,18 @@ pub struct JobTelemetry {
     home_startup_source: Option<HomeStartupSource>,
     home_non_reuse_reason: Option<&'static str>,
     runner_pre_spawn_attribution: Option<RunnerPreSpawnAttribution>,
-    first_llm_request: Option<Box<FirstLlmRequest>>,
+    network: Option<Arc<RunNetwork>>,
+    first_llm_request: Option<FirstLlmRequest>,
     pending: PendingOperations,
     in_flight_flushes: Vec<JoinHandle<()>>,
 }
 
-struct FirstLlmRequest {
+struct RunNetwork {
     usage: MitmRunUsage,
+    non_tcp: Arc<NonTcpTraffic>,
+}
+
+struct FirstLlmRequest {
     spawn_ms: u64,
     api_start_ms: Option<u64>,
 }
@@ -287,6 +293,8 @@ struct SandboxOp {
     runner_resource_budget_lease_count_bucket: Option<RunnerResourceBudgetLeaseCountBucket>,
     #[serde(flatten)]
     dns_readiness: Option<dns_readiness::DnsReadinessTelemetryFields>,
+    #[serde(flatten)]
+    traffic: Option<Box<NetworkTraffic>>,
     #[serde(flatten)]
     storage_batch: Option<StorageBatchTelemetryFields>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -468,6 +476,7 @@ impl JobTelemetry {
             home_startup_source: None,
             home_non_reuse_reason: None,
             runner_pre_spawn_attribution: None,
+            network: None,
             first_llm_request: None,
             pending: PendingOperations::default(),
             in_flight_flushes: Vec::new(),
@@ -512,6 +521,7 @@ impl JobTelemetry {
             home_startup_source: None,
             home_non_reuse_reason: None,
             runner_pre_spawn_attribution: None,
+            network: None,
             first_llm_request: None,
             pending: PendingOperations::default(),
             in_flight_flushes: Vec::new(),
@@ -614,6 +624,7 @@ impl JobTelemetry {
             home_startup_source: self.home_startup_source.clone(),
             home_non_reuse_reason: self.home_non_reuse_reason,
             runner_pre_spawn_attribution: self.runner_pre_spawn_attribution.clone(),
+            network: self.network.clone(),
             first_llm_request: None,
             pending: PendingOperations::default(),
             in_flight_flushes: Vec::new(),
@@ -636,6 +647,10 @@ impl JobTelemetry {
     }
 
     fn merge_phase(&mut self, phase: &mut Self) {
+        // Blank reuse can register the proxy concurrently with replacing Home.
+        if self.network.is_none() {
+            self.network = phase.network.take();
+        }
         self.pending.append(std::mem::take(&mut phase.pending));
         self.in_flight_flushes.append(&mut phase.in_flight_flushes);
     }
@@ -899,29 +914,63 @@ impl JobTelemetry {
         }
     }
 
-    pub(crate) fn track_first_llm_request(
-        &mut self,
-        usage: MitmRunUsage,
-        spawn_ms: u64,
-        api_start_ms: Option<u64>,
-    ) {
-        self.first_llm_request = Some(Box::new(FirstLlmRequest {
-            usage,
-            spawn_ms,
-            api_start_ms,
-        }));
+    /// Pin one addon generation and one packet counter across startup attempts.
+    pub(crate) fn track_network(&mut self, usage: MitmRunUsage) -> Arc<NonTcpTraffic> {
+        let network = self.network.get_or_insert_with(|| {
+            Arc::new(RunNetwork {
+                usage,
+                non_tcp: Arc::default(),
+            })
+        });
+        Arc::clone(&network.non_tcp)
     }
 
-    // Read once at final flush, off the execution path. A partial or interrupted
-    // response still has a valid dispatch timestamp. Never substitute flush time.
-    async fn record_first_llm_request(&mut self) {
+    pub(crate) fn track_first_llm_request(&mut self, spawn_ms: u64, api_start_ms: Option<u64>) {
+        self.first_llm_request = Some(FirstLlmRequest {
+            spawn_ms,
+            api_start_ms,
+        });
+    }
+
+    // One cumulative read after cleanup, even when the Agent never became ready.
+    // Inference coverage and the delivery of individual requests are independent.
+    async fn record_network(&mut self) {
+        let Some(network) = self.network.take() else {
+            return;
+        };
+        let sample = match network.usage.snapshot().await {
+            Ok(RunUsageObservation::Available(sample))
+                if !sample.reasons.contains(&CoverageReason::HistoryLost) =>
+            {
+                Some(sample)
+            }
+            _ => None,
+        };
+        if let Some(request_ms) = sample.as_ref().and_then(|s| s.first_llm_request_at_ms) {
+            self.record_first_llm_request(request_ms);
+        }
+        let partial = sample.is_none() || network.non_tcp.is_partial();
+        let traffic = sample.and_then(|s| s.traffic);
+        let non_tcp_tx = network.non_tcp.tx_bytes();
+        if traffic.is_none() && non_tcp_tx == 0 {
+            return;
+        }
+        let mut traffic = traffic.unwrap_or_default();
+        traffic.add_non_tcp_tx(non_tcp_tx);
+        let mut op = sandbox_op(
+            "sandbox_network_summary",
+            Duration::from_millis(traffic.max_conn_duration_ms),
+            !partial,
+            None,
+            partial.then_some("partial"),
+        );
+        op.traffic = Some(traffic);
+        self.push_operation(op);
+    }
+
+    // A partial or interrupted response still has a valid dispatch timestamp.
+    fn record_first_llm_request(&mut self, request_ms: u64) {
         let Some(first) = self.first_llm_request.take() else {
-            return;
-        };
-        let Ok(RunUsageObservation::Available(sample)) = first.usage.snapshot().await else {
-            return;
-        };
-        let Some(request_ms) = sample.first_llm_request_at_ms else {
             return;
         };
         let Some(gap_ms) = request_ms.checked_sub(first.spawn_ms) else {
@@ -948,7 +997,7 @@ impl JobTelemetry {
     /// Final flush — awaits buffered and already-started HTTP requests.
     /// Consumes self so callers can't accidentally record after flushing.
     pub async fn flush(mut self) {
-        self.record_first_llm_request().await;
+        self.record_network().await;
         if self.pending.is_empty() && self.in_flight_flushes.is_empty() {
             return;
         }
@@ -1307,6 +1356,7 @@ fn sandbox_op_at(
         runner_resource_budget_memory_utilization_bucket: None,
         runner_resource_budget_lease_count_bucket: None,
         dns_readiness: None,
+        traffic: None,
         storage_batch: None,
         storage_stage_write: None,
         archive_size_mismatch: None,

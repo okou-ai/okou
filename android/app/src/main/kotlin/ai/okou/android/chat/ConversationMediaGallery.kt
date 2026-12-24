@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.launch
 
 private val previewSize = Regex("""([1-9]\d{0,6})x([1-9]\d{0,6})""")
@@ -204,16 +205,25 @@ private fun GalleryPager(
             ratio < 1.01f && items.first().frameRatio != null -> Modifier.widthIn(max = 400.dp)
             else -> Modifier.widthIn(max = 480.dp)
         }
+    var visible by remember { mutableStateOf(false) }
     Column(width) {
         HorizontalPager(
             state = pager,
-            modifier = Modifier.aspectRatio(ratio),
+            modifier =
+                Modifier.aspectRatio(ratio).onVisibilityChanged(minFractionVisible = 0.01f) {
+                    visible = it
+                },
+            beyondViewportPageCount = if (items.size > 1) 1 else 0,
             userScrollEnabled = interactive && items.size > 1,
             key = { items[it].focusKey },
         ) { index ->
             val entry = items[index]
-            if (current == index) {
-                val small = galleryThumbnailState(entry, artifacts, fetch = false)
+            val selected = current == index
+            val nearby = abs(current - index) == 1 || index == pager.targetPage
+            val small = galleryThumbnailState(entry, artifacts, fetch = visible && !selected)
+            val prepare =
+                nearby && small?.grant?.isVideo != true && !isKnownInlineVideoSource(entry.source)
+            if (selected || prepare) {
                 ConversationInlineImage(
                     entry.label,
                     entry.source,
@@ -222,9 +232,13 @@ private fun GalleryPager(
                     artifacts,
                     links,
                     null,
-                    gallery = true,
-                    imageRatio = entry.imageRatio?.toFloat(),
-                    placeholder = small?.bitmap,
+                    page =
+                        InlineGalleryPage(
+                            visible,
+                            selected,
+                            entry.imageRatio?.toFloat(),
+                            small?.bitmap,
+                        ),
                 )
             } else {
                 Box(
@@ -233,7 +247,7 @@ private fun GalleryPager(
                         .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
-                    GalleryThumbnail(galleryThumbnailState(entry, artifacts))
+                    GalleryThumbnail(small)
                 }
             }
         }
@@ -336,7 +350,7 @@ private fun GalleryStrip(
 private fun galleryThumbnailState(
     entry: MarkdownMediaItem,
     artifacts: ChatArtifactActions,
-    fetch: Boolean = true,
+    fetch: Boolean,
 ): InlineImageState? {
     val request =
         remember(artifacts.threadId, entry.source) {

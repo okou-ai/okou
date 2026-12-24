@@ -17,10 +17,12 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.enableOkouEdgeToEdge
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.state.rememberCatalogFlag
 import ai.okou.android.state.rememberCatalogPages
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -78,7 +80,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 
 /**
  * The Android design system catalog, organised as the iOS one (ios/Okou/DesignSystem/Catalog):
@@ -266,13 +267,8 @@ private const val CatalogIndexKey = "index"
 fun OkouDesignSystemCatalog(initialDark: Boolean) {
     var dark by rememberCatalogFlag(initialDark)
     var pages by rememberCatalogPages<CatalogPage>()
-    val window = LocalActivity.current?.window
-    LaunchedEffect(window, dark) {
-        if (window == null) return@LaunchedEffect
-        val bars = WindowCompat.getInsetsController(window, window.decorView)
-        bars.isAppearanceLightStatusBars = !dark
-        bars.isAppearanceLightNavigationBars = !dark
-    }
+    val activity = LocalActivity.current as? ComponentActivity
+    LaunchedEffect(activity, dark) { activity?.enableOkouEdgeToEdge(dark) }
     OkouTheme(dark = dark) {
         // Material 3 · the app's push and pop with predictive back (`OkouNavDisplay`), as Settings
         // pushes the catalog's pages on iOS.

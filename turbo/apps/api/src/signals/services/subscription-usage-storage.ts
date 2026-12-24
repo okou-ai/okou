@@ -2,7 +2,16 @@ import {
   modelProviderAccounts,
   modelProviderSubscriptionUsage as usage,
 } from "@okouai/db/schema/model-provider-account";
-import { and, eq, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import {
+  and,
+  eq,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQLWrapper,
+} from "drizzle-orm";
 
 export type AccountRow = typeof modelProviderAccounts.$inferSelect;
 type Usage = typeof usage.$inferSelect;
@@ -25,44 +34,89 @@ export function usageColumns() {
 export type ResetFields = Pick<Usage, keyof ReturnType<typeof resetColumns>>;
 export type UsageRow = Pick<Usage, keyof ReturnType<typeof usageColumns>>;
 
-export function usageKey(
-  account: Pick<AccountRow, "id" | "type" | "externalAccountId">,
+// A reconnect can keep the same binding ID and workspace but change members.
+export function unchangedCodexMember(
+  account: Pick<AccountRow, "type" | "externalAccountId" | "accountEmail">,
 ) {
-  const externalAccountId = account.externalAccountId?.trim() || null;
-  return {
-    type: account.type,
-    externalAccountId,
-    bindingId: externalAccountId ? null : account.id,
-  };
+  if (account.type !== "codex-oauth-token") {
+    return undefined;
+  }
+  return and(
+    sql`${modelProviderAccounts.externalAccountId} is not distinct from ${account.externalAccountId}`,
+    sql`${modelProviderAccounts.accountEmail} is not distinct from ${account.accountEmail}`,
+  );
+}
+
+export function codexUsageKey(
+  account: Pick<
+    AccountRow,
+    "id" | "type" | "externalAccountId" | "accountEmail"
+  >,
+) {
+  const externalAccountId = account.externalAccountId?.trim();
+  const email = account.accountEmail?.trim();
+  return externalAccountId && email
+    ? {
+        type: account.type,
+        externalAccountId,
+        accountEmail: sql`lower(${email})`,
+        bindingId: null,
+      }
+    : {
+        type: account.type,
+        externalAccountId: null,
+        accountEmail: null,
+        bindingId: account.id,
+      };
 }
 
 interface BindingColumns {
   readonly id: SQLWrapper;
   readonly type: SQLWrapper;
   readonly externalAccountId: SQLWrapper;
+  readonly accountEmail: SQLWrapper;
   readonly needsReconnect: SQLWrapper;
   readonly subscriptionUsageCache: SQLWrapper;
 }
 
 type IdentityColumns = Pick<
   BindingColumns,
-  "id" | "type" | "externalAccountId"
+  "id" | "type" | "externalAccountId" | "accountEmail"
 >;
 
-function externalIdentity(account: IdentityColumns) {
-  return sql`nullif(btrim(${account.externalAccountId}), '')`;
+// Match String.trim() and the Org Admin reader. Plain btrim only removes spaces.
+const trimChars =
+  " \t\r\n\f\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006" +
+  "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
+function usageIdentity(account: IdentityColumns) {
+  const workspace = sql`nullif(btrim(${account.externalAccountId}, ${trimChars}), '')`;
+  const email = sql`nullif(lower(btrim(${account.accountEmail}, ${trimChars})), '')`;
+  // A Codex workspace without a member cannot identify a shared balance.
+  return {
+    externalAccountId: sql`case
+      when ${ne(account.type, "codex-oauth-token")} then nullif(btrim(${account.externalAccountId}), '')
+      when ${isNotNull(email)} then ${workspace} end`,
+    accountEmail: sql`case when ${eq(account.type, "codex-oauth-token")} and ${isNotNull(workspace)} then ${email} end`,
+  };
 }
 
 // Only match a private row when the binding has no upstream identity.
 export function usageForBinding(
   account: IdentityColumns = modelProviderAccounts,
 ) {
-  const identity = externalIdentity(account);
+  const { externalAccountId, accountEmail } = usageIdentity(account);
   return and(
     eq(usage.type, account.type),
     or(
-      and(eq(usage.externalAccountId, identity), isNull(usage.accountEmail)),
-      and(isNull(identity), eq(usage.bindingId, account.id)),
+      and(
+        eq(usage.externalAccountId, externalAccountId),
+        or(
+          eq(usage.accountEmail, accountEmail),
+          and(isNull(usage.accountEmail), isNull(accountEmail)),
+        ),
+      ),
+      and(isNull(externalAccountId), eq(usage.bindingId, account.id)),
     ),
   );
 }
@@ -73,15 +127,16 @@ export function initialUsage(
   account: IdentityColumns,
   values: Pick<typeof usage.$inferInsert, keyof UsageRow>,
 ) {
-  const identity = externalIdentity(account);
+  const { externalAccountId, accountEmail } = usageIdentity(account);
   return {
     id: sql`gen_random_uuid()`.as(usage.id.name),
     type: sql`${account.type}`.as(usage.type.name),
-    externalAccountId: identity.as(usage.externalAccountId.name),
-    accountEmail: sql`NULL`.as(usage.accountEmail.name),
-    bindingId: sql`CASE WHEN ${identity} IS NULL THEN ${account.id} END`.as(
-      usage.bindingId.name,
-    ),
+    externalAccountId: externalAccountId.as(usage.externalAccountId.name),
+    accountEmail: accountEmail.as(usage.accountEmail.name),
+    bindingId:
+      sql`CASE WHEN ${isNull(externalAccountId)} THEN ${account.id} END`.as(
+        usage.bindingId.name,
+      ),
     subscriptionUsageCache:
       sql`${sql.param(values.subscriptionUsageCache, usage.subscriptionUsageCache)}::jsonb`.as(
         usage.subscriptionUsageCache.name,

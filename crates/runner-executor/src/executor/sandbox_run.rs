@@ -2254,10 +2254,11 @@ pub(super) async fn register_proxy(
         .await
         .map_err(|e| RunnerError::Internal(format!("register sandbox in proxy registry: {e}")))?;
     let started = Instant::now();
-    let network_log_session = config
-        .network_log_manager
-        .register_source_ip(source_ip, network_log_path)
-        .await;
+    let non_tcp = telemetry.track_network(config.registry.run_usage(context.run_id));
+    let network_log_session =
+        config
+            .network_log_manager
+            .register_run_source(source_ip, network_log_path, non_tcp);
     telemetry.record(
         "runner_proxy_register_network_log",
         started.elapsed(),

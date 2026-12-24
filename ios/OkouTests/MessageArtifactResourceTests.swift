@@ -71,6 +71,43 @@ final class MessageArtifactResourceTests: XCTestCase {
     XCTAssertTrue(legacy.contains("card"))
   }
 
+  func testGalleryPreparesTheNextImageAndSharesItsTransferAcrossSelection() async throws {
+    let started = expectation(description: "Next preview requested before paging")
+    let gate = HTTPResponseGate()
+    let fixture = try await ArtifactReadFixture.make(
+      owner: self,
+      beforeResolve: { request in
+        guard request.url?.lastPathComponent == "image00002.png" else { return }
+        started.fulfill()
+        await gate.wait()
+      })
+    defer { gate.open() }
+    let reads = fixture.viewer.reads
+    let first = MessageArtifactBody.Media(resource: fixture.artifact(), label: "First")
+    let next = MessageArtifactBody.Media(
+      resource: fixture.artifact("image00002.png"), label: "Next")
+    let film = MessageArtifactBody.Media(
+      resource: ChatArtifact(source: .file("film"), filename: "clip.mp4"), label: "Movie")
+    let items = [first, next, film]
+    let frames = reads.galleryFrames(in: items, selected: first, target: nil)
+    reads.prefetch(frames.values)
+    await fulfillment(of: [started], timeout: 3)
+    let visible = try XCTUnwrap(frames[first.id])
+    let firstCard = try await reads.store.get(visible.value).value
+    XCTAssertNotNil(firstCard.thumbnail)
+    let switched = reads.galleryFrames(in: items, selected: next, target: next.id)
+    reads.prefetch(switched.values)
+    gate.open()
+    let second = try XCTUnwrap(switched[next.id])
+    let nextCard = try await reads.store.get(second.value).value
+    XCTAssertEqual(nextCard.artifact.id, next.id)
+    XCTAssertNotNil(nextCard.thumbnail)
+    let back = try XCTUnwrap(switched[first.id])
+    let previous = try await reads.store.get(back.value).value
+    XCTAssertEqual(previous.thumbnail, firstCard.thumbnail)
+    XCTAssertEqual(fixture.state.value.withLock { $0.transfers }, 2)
+  }
+
   func testGalleryKeepsAnExtensionlessImageWhenMemoryPressureInterruptsLookup() async throws {
     let entered = expectation(description: "Reading the next image's metadata")
     let firstLookup = Mutex(true)
