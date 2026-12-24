@@ -26,6 +26,7 @@ use crate::activity_log::{
     now_iso8601, read_bounded_preview,
 };
 use crate::config::ensure_private_dir;
+use crate::directories::DirectoryBrowser;
 use crate::node::exec::{ExecRequest, KILL_GRACE, STDIN_BUFFER_BYTES, signal_name, write_stdin};
 use crate::node::exec_codec::{
     self, Decoder, ErrorPayload, ExitPayload, StartedPayload, TruncatedPayload,
@@ -269,6 +270,7 @@ pub(crate) fn prepare(
     script: String,
     labels: ActivityLabels,
     shell: Arc<ShellEnv>,
+    directories: &DirectoryBrowser,
 ) -> Result<PreparedJob, String> {
     let job_id = uuid::Uuid::new_v4().to_string();
     let root = jobs_root();
@@ -316,7 +318,7 @@ pub(crate) fn prepare(
         .then(|| output_watch::Changes::new(&tails))
         .transpose()
         .map_err(|err| format!("Could not watch the command output files: {err}"))?;
-    let cwd = request.cwd();
+    let cwd = request.cwd(directories);
     let mut command = std::process::Command::new(&shell.program);
     command.arg("-c").arg(&script).current_dir(&cwd);
     if let Some(vars) = &shell.vars {

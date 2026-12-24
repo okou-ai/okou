@@ -26,6 +26,27 @@ impl DirectoryBrowser {
         }
     }
 
+    pub fn resolve_path(&self, raw: &str) -> Option<PathBuf> {
+        if raw.is_empty() || raw.contains('\0') {
+            return None;
+        }
+        let resolved = if raw == "~" {
+            self.home.clone()
+        } else if let Some(suffix) = raw.strip_prefix("~/") {
+            let suffix = suffix.trim_start_matches('/');
+            if suffix.is_empty() {
+                self.home.clone()
+            } else {
+                self.home.join(suffix)
+            }
+        } else if raw.starts_with('/') {
+            PathBuf::from(raw)
+        } else {
+            return None;
+        };
+        resolved.is_absolute().then_some(resolved)
+    }
+
     pub fn list(&self, raw_path: Option<&str>) -> Result<Value, DirectoryError> {
         let default_root = normalize_lexical(&self.home);
         let home_str = default_root.to_string_lossy().to_string();
@@ -37,21 +58,13 @@ impl DirectoryBrowser {
             });
         }
 
-        let expanded = if trimmed.is_empty() || trimmed == "~" {
+        let expanded = if trimmed.is_empty() {
             default_root.clone()
-        } else if let Some(suffix) = trimmed.strip_prefix("~/") {
-            if suffix.is_empty() {
-                default_root.clone()
-            } else {
-                default_root.join(suffix)
-            }
-        } else if trimmed.starts_with('/') {
-            PathBuf::from(trimmed)
         } else {
-            return Err(DirectoryError {
+            self.resolve_path(trimmed).ok_or_else(|| DirectoryError {
                 code: "invalid_arguments".to_string(),
                 message: "Directory path must be absolute or start with ~".to_string(),
-            });
+            })?
         };
 
         let resolved = normalize_lexical(&expanded);
@@ -196,5 +209,29 @@ mod tests {
         let browser = DirectoryBrowser::new(dir.path().to_path_buf());
         let err = browser.list(Some("relative/path")).unwrap_err();
         assert_eq!(err.code, "invalid_arguments");
+    }
+
+    #[test]
+    fn resolves_home_and_absolute_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let browser = DirectoryBrowser::new(dir.path().to_path_buf());
+        assert_eq!(browser.resolve_path("~"), Some(dir.path().to_path_buf()));
+        assert_eq!(browser.resolve_path("~/"), Some(dir.path().to_path_buf()));
+        assert_eq!(
+            browser.resolve_path("~/Code/project"),
+            Some(dir.path().join("Code/project"))
+        );
+        assert_eq!(
+            browser.resolve_path("~//Code/project"),
+            Some(dir.path().join("Code/project"))
+        );
+        assert_eq!(
+            browser.resolve_path("/var/tmp/project"),
+            Some(PathBuf::from("/var/tmp/project"))
+        );
+        assert_eq!(browser.resolve_path(""), None);
+        assert_eq!(browser.resolve_path("relative/path"), None);
+        assert_eq!(browser.resolve_path("~other/project"), None);
+        assert_eq!(browser.resolve_path("~/bad\0path"), None);
     }
 }

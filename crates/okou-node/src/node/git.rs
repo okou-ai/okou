@@ -8,23 +8,21 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
+use super::context::NodeContext;
 use super::http::{self, Request, Response};
 
 const MAX_BYTES: u64 = 512 * 1024;
 const MAX_FILES: usize = 1000;
 type Result<T> = std::result::Result<T, &'static str>;
 
-pub(super) async fn read(req: &Request) -> Response {
+pub(super) async fn read(ctx: &NodeContext, req: &Request) -> Response {
     let query = |name| http::query_param(req.uri(), name).unwrap_or_default();
     let path = query("path");
     let file = query("file");
     let kind = query("kind");
-    let root = Path::new(&path);
     let work = async {
-        if !root.is_absolute() || path.contains('\0') {
-            return Err("invalid_path");
-        }
-        let root = tokio::fs::canonicalize(root)
+        let root = ctx.directories.resolve_path(&path).ok_or("invalid_path")?;
+        let root = tokio::fs::canonicalize(&root)
             .await
             .map_err(|_| "invalid_path")?;
         if req.uri().path().ends_with("/file") {
