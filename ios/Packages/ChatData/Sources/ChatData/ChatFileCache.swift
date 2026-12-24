@@ -26,8 +26,7 @@ final class ChatFileCache: Sendable {
   func file(for source: ChatArtifact.Source, uploadedOnly: Bool = false) -> ChatAttachmentFile? {
     state.withLock { state in
       guard !state.closed else { return nil }
-      if let video = state.largeVideo, case .file(let id) = source, video.originalAttachmentID == id
-      {
+      if let video = state.largeVideo, let id = video.originalAttachmentID, source == .file(id) {
         if FileManager.default.fileExists(atPath: video.url.path) { return video }
         state.largeVideo = nil
       }
