@@ -6898,9 +6898,6 @@
       "workflow": "워크플로",
       "workflows": "워크플로"
     },
-    "createDialog": {
-      "createWorkflow": "워크플로 생성"
-    },
     "detail": {
       "access": {
         "editorHelp": "멤버가 내용과 파일을 수정할 수 있음",
@@ -7029,7 +7026,6 @@
     "workspace": {
       "copyDescription": "이 워크스페이스에 나만의 비공개 워크플로를 만듭니다. 본인의 자동화만 복사됩니다.",
       "copyExists": "같은 이름의 비공개 워크플로가 이미 있습니다. 열어서 작업을 계속하세요.",
-      "createDescription": "이 워크스페이스에서 개인 Okou와 워크플로를 만드세요.",
       "descriptionHelp": "이 워크플로를 언제 사용할지 Okou에게 알려주세요.",
       "makePrivateCopy": "비공개 사본 만들기",
       "openPrivateCopy": "비공개 사본 열기",

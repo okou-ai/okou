@@ -6990,9 +6990,6 @@
       "workflow": "Flujo de trabajo",
       "workflows": "Flujos de trabajo"
     },
-    "createDialog": {
-      "createWorkflow": "Crear flujo de trabajo"
-    },
     "detail": {
       "access": {
         "editorHelp": "Los miembros pueden editar contenido y archivos",
@@ -7121,7 +7118,6 @@
     "workspace": {
       "copyDescription": "Crea tu propio flujo privado en este espacio de trabajo. Solo se copian tus automatizaciones.",
       "copyExists": "Ya tienes un flujo privado con este nombre. Ábrelo para seguir trabajando.",
-      "createDescription": "Crea un flujo con tu Okou personal en este espacio de trabajo.",
       "descriptionHelp": "Indica a Okou cuándo usar este flujo.",
       "makePrivateCopy": "Crear copia privada",
       "openPrivateCopy": "Abrir copia privada",
