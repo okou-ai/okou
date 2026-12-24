@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -226,6 +227,12 @@ internal interface ComposeRuleFixture {
 
     fun clickBack() {
         desc("Back").performClick()
+    }
+
+    // Dispatch all taps before a modal window or a recomposition can intercept the next one.
+    fun clickBeforeNextFrame(vararg actions: SemanticsNodeInteraction) {
+        val clicks = actions.map { it.clickAction() }
+        compose.runOnIdle { clicks.forEach { click -> assertTrue(click()) } }
     }
 
     fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
@@ -498,6 +505,10 @@ internal fun SemanticsNodeInteraction.assertTypography(
         if (lineHeight != null) assertEquals(lineHeight, style.lineHeight)
         if (fontWeight != null) assertEquals(fontWeight, style.fontWeight)
     }
+
+/** Capture an enabled action for delivery after another UI event, before the next frame. */
+internal fun SemanticsNodeInteraction.clickAction() =
+    checkNotNull(assertIsEnabled().fetchSemanticsNode().config[SemanticsActions.OnClick].action)
 
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()

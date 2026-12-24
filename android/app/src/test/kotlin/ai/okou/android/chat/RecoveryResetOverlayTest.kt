@@ -44,6 +44,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.waitUntilAtLeastOneExists
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -103,7 +104,8 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                     if (showPanel.value) {
                         AssistantRecoveryPanel(
                             harness.recovery,
-                            harness.composer,
+                            harness.composer.uiState.collectAsStateWithLifecycle(),
+                            harness.composerLink,
                             harness.target,
                             harness.failure,
                             onOpenModelAccounts = onOpenModelAccounts,

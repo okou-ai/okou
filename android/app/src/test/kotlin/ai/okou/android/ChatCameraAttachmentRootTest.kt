@@ -704,10 +704,12 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             ) {
                 scenario.onActivity { activity ->
                     launch()
+                    assertTrue(picker.active)
                     val started = activity.nextStarted(expectedAction)
                     assertNull(shadowOf(activity).nextStartedActivityForResult)
                     assertEquals(expectedCaptures, captureDirCount())
                     activity.dispatchResult(started.requestCode, Activity.RESULT_CANCELED)
+                    assertFalse(picker.active)
                 }
             }
             // Same-frame pick followed by takePhoto and a second pick must launch once.

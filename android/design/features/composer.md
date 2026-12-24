@@ -101,6 +101,8 @@ take a recording.
   (`28dp`, new levels from the trailing edge) with the elapsed time, amber
   `Send recording`, and `Transcribe recording`, which inserts an editable
   transcript. While the text or the send is being prepared the tray says so.
+  Ignore late taps on the ordinary `Send` button as soon as recording or
+  conversion starts. Choosing `To text` must never send the original audio.
 - **Hold to record:** Expands a full-window circular recording surface from the
   mic button's screen position (dismissing the keyboard without shifting the
   mic or slide targets; RTL-mirrored). Place two large circular slide targets
@@ -553,9 +555,30 @@ clipboard/drag grants survive slow uploads or cold start).
   `Send` while uploading or when only failed attachments exist; sending with
   other valid content plus failed attachments opens confirmation
   `Skip attachments that didn’t upload?` (listing filenames and numbered voice
-  messages; `Return to editing` vs. `Continue sending`).
+  messages; `Return to editing` vs. `Continue sending`). Returning to editing
+  keeps the draft and failed attachments. Only the current confirmation can
+  authorize sending without them.
 
 ## Send and queue
+
+Only the active editor can start a send. This includes retrying a rejected
+message and choosing `Retry` or `Continue` on a failed reply. Chat management,
+project dialogs, conversation card reviews, authorization panels, Credit usage and Bad response
+block Send and manual retry as soon as they open and until dismissal. Inline
+or background authorization leaves the editor available. Opening Add to chat,
+the project picker, Model or Visualization immediately blocks Send and manual
+retry. This includes opening Model from a failed reply and editing a
+visualization from its summary. A tap or confirmation from a covered, departing
+or replaced editor cannot send the draft now on screen. Changing the selected project
+keeps the draft but cancels pending taps, attachment
+confirmations and automatic sending of a voice clip. The clip stays in the
+draft. This also applies when a deleted project’s draft returns to the
+workspace. Opening a draft attachment preview immediately blocks sending
+and retrying, including when a reply fork shows the preview in a dialog.
+Launching the camera, photo picker or file picker also blocks these actions
+until it returns, including when launched directly from a message card.
+Returning to a draft keeps its unsent content. Leaving after submission lets
+that send finish for its original destination.
 
 On `Send`, freeze target, body, and attachments into a pending end-aligned user
 bubble with a `14dp` `OnSurfaceVariant` circular spinner (`Sending…`, static arc at
@@ -568,9 +591,10 @@ rejected, access-lost, or process exit.
 
 - **Existing chat rejection:** Replace the spinner with a `14dp` `Error`
   `circle-alert` icon (`Not sent`), exposing a `48 × 48dp` `Retry this same message`
-  target while safely replayable in memory. Resume syncing follow-up edits,
-  including deletion of the last reference during a retry. If the app exits
-  before confirmation, reopen the saved draft.
+  target while safely replayable in memory. Only the active conversation can
+  start a manual retry. Resume syncing follow-up edits, including deletion of
+  the last reference during a retry. If the app exits before confirmation,
+  reopen the saved draft.
 - **Draft ownership:** Sending frees the editor immediately. Clear the saved
   draft only after acceptance and only if it belonged to that send. A quick
   reply sent before the first draft loads leaves that unseen draft intact.
@@ -617,10 +641,11 @@ height across edits, `clock` icon, up to two-line summary, trailing `x`
 skip button (`Skip this automation`) in one grouped card with inset dividers,
 `No queued items` when empty). While Queue is open, show the conversation
 Snackbar in the panel. Opening or closing Queue preserves the current message
-and its remaining time. Skipping a trigger removes it
-optimistically (`Couldn’t skip the automation.` on failure); `Stop` takes the
-send position in the [composer](#input-layout) (`Couldn’t stop the task.` on
-failure).
+and its remaining time. While the panel covers the conversation, ignore late
+Send and Retry taps and keep the draft for the user's return. Skipping a
+trigger removes it optimistically (`Couldn’t skip the automation.` on failure).
+`Stop` takes the send position in the [composer](#input-layout)
+(`Couldn’t stop the task.` on failure).
 
 ## Verification
 
@@ -645,6 +670,13 @@ failure).
   Scroll with an accessibility action during a reload and check that late
   results preserve the new position.
 
+- Switch between a conversation and a For You direction with unsent text.
+  Verify each draft on return, including after covering the editor, and
+  confirm that only a fresh Send from the active editor submits it.
+- Open Add to chat just before tapping `Continue` on a failed reply or retrying
+  a rejected message. Verify that neither sends until you dismiss the panel
+  and tap again. Reverse the order and verify that the continuation finishes
+  while the unsent draft stays in the editor.
 - Check chart-only, multiple charts, edit, clear, switching and reopen.
   Verify no shared draft write for choices alone and no choices in body
   saves, including during a late read or write. Check accepted and rejected

@@ -4,7 +4,10 @@ import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.ProjectNameLimit
+import ai.okou.android.chat.failingInputStream
+import ai.okou.android.chat.registerAttachment
 import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -176,10 +179,11 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             ),
         )
         val targetBounds = hint.displayedBounds()
-        val cardBounds = card.bounds()
-        assertEquals(cardBounds.left, targetBounds.left)
-        assertEquals(6f, (cardBounds.top - targetBounds.bottom).value, 1f)
-        assertTrue(targetBounds.right <= cardBounds.right)
+        // The chip sits above the entire composer, including any inline attachment row.
+        val composerBounds = tag("chat_composer").displayedBounds()
+        assertEquals(composerBounds.left, targetBounds.left)
+        assertEquals(6f, (composerBounds.top - targetBounds.bottom).value, 1f)
+        assertTrue(targetBounds.right <= composerBounds.right)
     }
 
     @Test
@@ -317,10 +321,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val selection = TextRange(1, 5)
         input.performTextInputSelection(selection)
         val editorId = input.fetchSemanticsNode().id
-        hint
-            .assertTouchHeightIsEqualTo(48.dp, 0.5.dp)
-            .performSemanticsAction(SemanticsActions.OnClick)
+        clickBeforeNextFrame(hint.assertTouchHeightIsEqualTo(48.dp, 0.5.dp), send)
         waitExists(hasText("Research"))
+        assertTrue(app.fixture.inputs.isEmpty())
         val outside = text("Outside projects").getUnclippedBoundsInRoot()
         val create = newProject.getUnclippedBoundsInRoot()
         val research = text("Research").getUnclippedBoundsInRoot()
@@ -360,6 +363,66 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { chats.invalidateProjectMetadata() }
         waitExists(hasText("Interviews"))
         tag("chat_$threadId").assertIsDisplayed()
+    }
+
+    private fun selectProjectForHomeDraft(draft: String) {
+        startComposer()
+        hint.performClick()
+        awaitLabel("Research").performClick()
+        assertDestination("Research")
+        input.performTextInput(draft)
+    }
+
+    private fun assertSentOutside(draft: String) {
+        awaitConversation { app.fixture.inputs.size == 1 }
+        val accepted = app.fixture.inputs.values.single()
+        assertEquals(draft, accepted.str("prompt"))
+        assertEquals("outside", (accepted["destination"] as JsonObject).str("kind"))
+    }
+
+    @Test
+    fun aSendTapFromTheDeletedProjectCannotSendOutsideBeforeRecomposition() {
+        val draft = "Project notes"
+        selectProjectForHomeDraft(draft)
+        val tap = send.clickAction()
+        val composer = checkNotNull(editor)
+        compose.runOnIdle {
+            assertTrue(composer.recoverDeletedProjectDraft(ComposerTarget()) { it == CHAT_PROJECT })
+            assertTrue(tap())
+            assertFalse(composer.uiState.value.firstInputPending)
+        }
+        assertDestination(null)
+        input.assertTextContains(draft)
+        send.assertIsEnabled().performClick()
+        assertSentOutside(draft)
+    }
+
+    @Test
+    fun recoveringTheProjectDraftRequiresFreshConfirmationToSkipAttachments() {
+        val draft = "Keep this with the file"
+        selectProjectForHomeDraft(draft)
+        val target = ComposerTarget()
+        val composer = checkNotNull(editor)
+        val file =
+            checkNotNull(app.journalStore).registerAttachment("notes.txt", failingInputStream())
+        compose.runOnIdle { composer.addAttachments(DraftInput(target.key), listOf(file)) }
+        val failed =
+            hasContentDescription("notes.txt") and stateDesc(str(R.string.chat_attachment_failed))
+        waitExists(failed)
+        val confirmation = str(R.string.composer_skip_attachments_title)
+        send.performClick()
+        awaitLabel(confirmation).assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(composer.recoverDeletedProjectDraft(target) { it == CHAT_PROJECT })
+        }
+        waitGone(hasText(confirmation))
+        assertDestination(null)
+        input.assertTextContains(draft)
+        node(failed).assertIsDisplayed()
+        assertTrue(app.fixture.inputs.isEmpty())
+        send.assertIsEnabled().performClick()
+        awaitLabel(str(R.string.composer_skip_attachments_send)).performClick()
+        assertSentOutside(draft)
     }
 
     @Test

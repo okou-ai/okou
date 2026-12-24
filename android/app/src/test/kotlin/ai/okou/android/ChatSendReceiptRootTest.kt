@@ -75,6 +75,69 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         get() = compose.activity.application as ComposerRootApplication
 
     @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun openingSettingsBlocksTheOldSendBeforeTheSameChatRecomposes() {
+        app.contextGate.countDown()
+        openChat("Personal chat", waitJournal = true)
+        waitTag("conversation")
+        val draft = "Keep this while in settings"
+        input().performTextInput(draft)
+        openSettingsBefore(sendButton())
+        input().assertTextContains(draft)
+        assertTrue(app.fixture.inputs.isEmpty())
+        app.sendGate.countDown()
+        sendButton().assertIsEnabled().performClick()
+        awaitConversation { receipt(ComposerTarget(CHAT_PERSONAL)) != null }
+        assertEquals(1, app.fixture.inputs.size)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1200dp-h800dp")
+    fun coveringTheConversationBlocksRetryUntilTheUserReturns() {
+        val fixture = app.fixture
+        fixture.rejectSend = true
+        fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
+        app.contextGate.countDown()
+        app.sendGate.countDown()
+        val target = ComposerTarget(CHAT_PERSONAL)
+        openChat("Personal chat", waitJournal = true)
+        waitTag("conversation")
+        sendPrompt("Retry only when visible", checkEnabled = true)
+        awaitConversation { receipt(target) == TextDisposition.Rejected }
+        val retry =
+            node(
+                hasText(str(R.string.conversation_delivery_retry)) and hasClickAction(),
+                useUnmergedTree = true,
+            )
+        fixture.rejectSend = false
+        openSettingsBefore(retry)
+        assertEquals(TextDisposition.Rejected, receipt(target))
+        assertEquals(1, fixture.sendRequests().size)
+        clickBeforeNextFrame(tag("chat-options-button"), retry)
+        awaitTagNode("chat-options-files").assertIsDisplayed()
+        pressDialogBack()
+        waitGone(hasTestTag("connector-sheet"))
+        assertEquals(TextDisposition.Rejected, receipt(target))
+        assertEquals(1, fixture.sendRequests().size)
+        retry.performClick()
+        awaitConversation { fixture.inputs.isNotEmpty() }
+        assertEquals(2, fixture.sendRequests().size)
+    }
+
+    private fun openSettingsBefore(action: SemanticsNodeInteraction) {
+        val openSettings = desc("Settings").clickAction()
+        val click = action.clickAction()
+
+        compose.runOnIdle {
+            assertTrue(openSettings())
+            assertTrue(click())
+        }
+        waitExists(hasText("Settings") and hasClickAction().not())
+        clickBack()
+        waitTag("conversation")
+    }
+
+    @Test
     fun rejectedFirstSendRestoresBothEditsAndShowsFeedbackAgainOnRetry() {
         val prompt = "Keep my rejected first input"
         val newer = "Edited while sending"

@@ -31,9 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -57,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -78,12 +75,9 @@ internal fun ChatConnectorOptionsButton(
     target: ComposerTarget,
     options: MutableState<ComposerOptionsPresentation>,
     editorBlockId: String?,
-    editorFocused: Boolean,
     editorFocus: FocusRequester,
     visualization: VisualizationSelection?,
     visualizationEnabled: Boolean,
-    openVisualizationDirectly: Boolean,
-    onDirectVisualizationOpened: () -> Unit,
     templateEnabled: Boolean,
     selectTemplate: (ComposerMentionTarget.Template) -> Boolean,
     defaultModel: DefaultModelSettings? = null,
@@ -104,15 +98,11 @@ internal fun ChatConnectorOptionsButton(
     onChatOptionsDismissed: () -> Unit = {},
     onOpen: () -> Unit,
     onRestoreEditor: () -> Unit,
-    openModelDirectly: Boolean = false,
-    onDirectModelOpened: () -> Unit = {},
 ) {
     var presentation by options
     val modelFocus = remember { FocusRequester() }
     val modelBackFocus = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
     var restoreTrigger by remember { mutableStateOf(false) }
     var restoreEntry by remember { mutableStateOf<ComposerOptionsPage?>(null) }
     val interactive = LocalDestinationInteractive.current
@@ -177,36 +167,9 @@ internal fun ChatConnectorOptionsButton(
     val canPickAttachments = pickAttachment != null && hasDraft
     val templates = composer.templates?.takeIf { target.suggestionId == null }
     val canBrowseTemplates = templates != null && templateEnabled
-    fun openOptions(initial: ComposerOptionsPage) {
-        onOpen()
-        presentation =
-            ComposerOptionsPresentation(
-                initial,
-                editorFocused,
-                imeVisible,
-                direct = initial != ComposerOptionsPage.Options,
-                blockId = editorBlockId,
-            )
-        // The modal has its own window. Keep keyboard focus on the direct opener underneath.
-        if (initial == ComposerOptionsPage.Options || editorFocused) focus.clearFocus()
-        keyboard?.hide()
-    }
-    LaunchedWhenInteractive(openModelDirectly) {
-        if (openModelDirectly) {
-            if (editAvailable && modelPicker != null) openOptions(ComposerOptionsPage.Model)
-            onDirectModelOpened()
-        }
-    }
-    LaunchedWhenInteractive(openVisualizationDirectly) {
-        if (openVisualizationDirectly) {
-            if (editAvailable && visualizationEnabled)
-                openOptions(ComposerOptionsPage.Visualization)
-            onDirectVisualizationOpened()
-        }
-    }
     val summary = visualization?.summary()
     IconButton(
-        onClick = { openOptions(ComposerOptionsPage.Options) },
+        onClick = onOpen,
         enabled =
             editAvailable &&
                 (canPickAttachments ||
