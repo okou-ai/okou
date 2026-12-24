@@ -349,9 +349,7 @@ internal fun ForYouScreen(
     LiveDestinationBackHandler(enabled = direction != null && !state.busy) {
         direction?.let { model.closeDirection(it.cardId) }
     }
-    Box(
-        Modifier.fillMaxSize().forYouBodyGround(scene).guardAcknowledgementTap(state),
-    ) {
+    Box(Modifier.fillMaxSize().guardAcknowledgementTap(state)) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             val editorHeight =
                 (maxHeight * .65f).coerceIn(minOf(ForYouDirectionMinHeight, maxHeight), maxHeight)
@@ -1038,36 +1036,37 @@ private fun ForYouCardBody(
                         scroll = slide,
                         contextHeight = room.context,
                         composing = composing,
-                        heading = {
-                            val showsSource by
-                                remember(composing) { derivedStateOf { composing() < 1f } }
-                            if (sourceId != null && showsSource) {
-                                val sourceTitle = state.sourceTitles[sourceId]
-                                ForYouSourceChip(
-                                    title = sourceTitle ?: stringResource(R.string.for_you_source),
-                                    description =
-                                        if (sourceTitle == null) {
-                                            stringResource(R.string.for_you_source)
-                                        } else {
-                                            stringResource(
-                                                R.string.for_you_source_named,
-                                                sourceTitle,
-                                            )
+                        source =
+                            if (sourceId != null) {
+                                {
+                                    val sourceTitle = state.sourceTitles[sourceId]
+                                    ForYouSourceChip(
+                                        title =
+                                            sourceTitle ?: stringResource(R.string.for_you_source),
+                                        description =
+                                            if (sourceTitle == null) {
+                                                stringResource(R.string.for_you_source)
+                                            } else {
+                                                stringResource(
+                                                    R.string.for_you_source_named,
+                                                    sourceTitle,
+                                                )
+                                            },
+                                        enabled = !state.busy,
+                                        onClick = {
+                                            if (!direction) {
+                                                focusReturn.value =
+                                                    ForYouFocusReturn.Source.takeIf { keyboard }
+                                                onAction(ForYouAction.Source(sourceId))
+                                            }
                                         },
-                                    enabled = !state.busy,
-                                    onClick = {
-                                        if (!direction) {
-                                            focusReturn.value =
-                                                ForYouFocusReturn.Source.takeIf { keyboard }
-                                            onAction(ForYouAction.Source(sourceId))
-                                        }
-                                    },
-                                    modifier =
-                                        Modifier.leavesWith(composing)
-                                            .padding(bottom = OkouSpace.xs + OkouSpace.sm)
-                                            .focusRequester(sourceFocus),
-                                )
-                            }
+                                        modifier =
+                                            Modifier.padding(bottom = OkouSpace.xs + OkouSpace.sm)
+                                                .focusRequester(sourceFocus),
+                                    )
+                                }
+                            } else null,
+                        heading = {
                             Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
                                 ForYouTitle(title, titleFocus, active, title3)
                                 if (card.content.rationale.isNotEmpty()) {
