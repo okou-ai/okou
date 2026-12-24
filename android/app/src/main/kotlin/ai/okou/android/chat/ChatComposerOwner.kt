@@ -167,7 +167,7 @@ internal class ChatComposerOwner(
             store,
             identity,
             uiState,
-            replace = { replace(it) },
+            publish = ::publishDrafts,
             syncStatus = ::syncStatus,
             restoreCompatibleDraft = ::restoreCompatibleDraft,
             discardAttachment = attachmentUploads::discard,
@@ -299,10 +299,17 @@ internal class ChatComposerOwner(
         if (!current(op)) throw CancellationException("Composer connection retired")
     }
 
+    private fun publishDrafts(journal: ComposerJournal?, flags: ThreadDraftFlags) {
+        // A read or a late save receipt can change just the marker, with nothing to persist.
+        if (journal == null) mutable.value = mutable.value.copy(draftFlags = flags)
+        else replace(journal, draftFlags = flags)
+    }
+
     private fun replace(
         journal: ComposerJournal,
         receiptMessages: Map<String, ComposerMessagePreview> = mutable.value.receiptMessages,
         debounce: Boolean = false,
+        draftFlags: ThreadDraftFlags = draftSynchronizer.listDraftFlags(journal),
     ) {
         val ticket = ++revision
         val value =
@@ -310,9 +317,11 @@ internal class ChatComposerOwner(
                 journal.copy(format = 2)
             else journal
         val pending = store.persist(identity, value.withoutProcessPending(), debounce)
+        val state = mutable.value
         mutable.value =
-            mutable.value.copy(
+            state.copy(
                 journal = value,
+                draftFlags = draftFlags,
                 persistence = ComposerPersistence.Pending,
                 receiptMessages = receiptMessages,
                 readingAttachmentKeys = readingKeys(),
@@ -424,6 +433,7 @@ internal class ChatComposerOwner(
             mutable.value =
                 mutable.value.copy(
                     journal = journal,
+                    draftFlags = draftSynchronizer.listDraftFlags(journal),
                     readingAttachmentKeys = readingKeys(),
                     openingActions = emptyList(),
                     persistence =

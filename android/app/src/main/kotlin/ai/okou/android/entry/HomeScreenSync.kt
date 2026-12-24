@@ -8,8 +8,8 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.confirmedDraftIds
 import ai.okou.android.chat.draftThreadIdsFromFlags
+import ai.okou.android.chat.listDraftFlags
 import ai.okou.android.chat.projectUnreadChatIds
-import ai.okou.android.chat.threadDraftFlags
 import ai.okou.android.widget.MAX_WIDGET_CHATS
 import ai.okou.android.widget.StatusChatsWidgetPublisher
 import kotlinx.coroutines.CoroutineDispatcher
@@ -187,19 +187,17 @@ class HomeScreenSync(
             }
         } else {
             val localThreadDraftFlagsFlow =
-                composer.uiState
-                    .map { composerState ->
-                        threadDraftFlags(composerState.journal?.drafts.orEmpty())
-                    }
-                    .distinctUntilChanged()
+                composer.uiState.map { it.listDraftFlags() }.distinctUntilChanged()
             val confirmedDraftIdsFlow =
                 chats.uiState
-                    .map { it.threads }
+                    .map { it.threads to it.draftListReadOrder }
                     .distinctUntilChanged()
-                    .map { it.confirmedDraftIds() }
+                    .map { (threads, order) -> threads.confirmedDraftIds() to order }
             val draftIdsFlow =
-                combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) { confirmed, flags ->
-                        draftThreadIdsFromFlags(confirmed, flags)
+                combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) {
+                        (confirmed, order),
+                        flags ->
+                        draftThreadIdsFromFlags(confirmed, flags, order)
                     }
                     .distinctUntilChanged()
                     .flowOn(projectionDispatcher)
