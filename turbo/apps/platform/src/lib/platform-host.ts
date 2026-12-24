@@ -1,3 +1,7 @@
+import {
+  serviceStatusCacheKey,
+  serviceStatusPage,
+} from "@okouai/api-contracts/validators/service-status";
 import { isOkouProductionHostname } from "@okouai/core/platform-service-origin";
 
 type PlatformEnvironment = "development" | "preview" | "production";
@@ -29,9 +33,7 @@ const OFFICE_DOCUMENT_VIEWER_BASE_URL =
   "https://view.officeapps.live.com/op/embed.aspx";
 const PRODUCTION_HOSTED_SITE_DOMAINS = ["sites.vm0.io", "okou.app"] as const;
 const PREVIEW_HOSTED_SITE_DOMAINS = ["sites.vm7.io"] as const;
-const PRODUCTION_SERVICE_STATUS_ISSUES_URL =
-  "https://api.instatus.com/issues?locale=en&secretToBypassPrivacy=02c0ef5a&host=status.okou.ai";
-const PRODUCTION_SERVICE_STATUS_PAGE_BASE_URL = "https://status.okou.ai";
+const publicStaticAssetsBaseUrl = "https://static.okou.io";
 
 function browserHostname(): string | null {
   if (typeof location === "undefined" || !location.hostname) {
@@ -46,8 +48,8 @@ export function resolvePlatformServiceStatusConfig(
   const normalizedHostname = hostname.toLowerCase();
   return normalizedHostname === "app.okou.ai"
     ? {
-        issuesUrl: PRODUCTION_SERVICE_STATUS_ISSUES_URL,
-        pageBaseUrl: PRODUCTION_SERVICE_STATUS_PAGE_BASE_URL,
+        issuesUrl: `${publicStaticAssetsBaseUrl}/${serviceStatusCacheKey}`,
+        pageBaseUrl: serviceStatusPage,
       }
     : null;
 }
@@ -95,7 +97,6 @@ export function resolvePlatformClientTelemetryConfig(): PlatformClientTelemetryC
 export function resolvePlatformRuntimeConfig(): PlatformRuntimeConfig {
   const clientTelemetryConfig = resolvePlatformClientTelemetryConfig();
   const { environment } = clientTelemetryConfig;
-  const publicStaticAssetsBaseUrl = "https://static.okou.io";
 
   if (environment === "production") {
     return {

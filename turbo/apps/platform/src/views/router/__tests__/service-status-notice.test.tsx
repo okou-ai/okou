@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
-import { mockMonotonicNow } from "../../../lib/time.ts";
+import { mockMonotonicNow, now } from "../../../lib/time.ts";
 import {
   click,
   queryAllByRoleFast,
@@ -12,11 +12,12 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 
 function reportDelay(id: string, title: string) {
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({
-      activeIncidents: [{ id, name: title, status: "INVESTIGATING" }],
-    });
-  });
+  context.mocks.http.get(
+    "https://static.okou.io/service-status/v1.json",
+    () => {
+      return incidentSnapshot(id, title);
+    },
+  );
 }
 
 test("service-status-notice-001 the investigating incident links to its update and can be dismissed", async () => {
@@ -79,21 +80,142 @@ test("service-status-notice-003 mobile home displays its navigation and the curr
   });
 });
 
-test("The open page replaces a resolved incident on its next status refresh", async () => {
-  mockMonotonicNow(0, context.signal);
-  let incident = { id: "slow-uploads", name: "Slow uploads" };
-  context.mocks.http.get("https://api.instatus.com/issues", () => {
-    return HttpResponse.json({
-      activeIncidents: [{ ...incident, status: "INVESTIGATING" }],
-    });
+function incidentSnapshot(id: string, name: string) {
+  return HttpResponse.json({
+    checkedAt: now(),
+    summary: {
+      page: { url: "https://status.okou.ai", status: "HASISSUES" },
+      activeIncidents: [{ id, name, status: "INVESTIGATING" }],
+    },
   });
-  await setupPage({ context, path: "/", host: "app.okou.ai" });
-  await screen.findByRole("status", { name: "Investigating: Slow uploads" });
+}
 
-  incident = { id: "delayed-messages", name: "Delayed messages" };
-  mockMonotonicNow(180_000, context.signal);
-  await screen.findByRole("status", {
-    name: "Investigating: Delayed messages",
+test("A signed-in page picks up an incident, a missed maintenance update and resolution", async () => {
+  context.mocks.browser.matchMedia(true);
+  reportDelay("uploads", "Slow uploads");
+  await setupPage({ context, path: "/", host: "app.okou.ai" });
+  await screen.findByText("Slow uploads");
+  await waitFor(() => {
+    expect(
+      context.mocks.ably.hasSubscriptionOnChannel(
+        "service-status",
+        "serviceStatusChanged",
+      ),
+    ).toBeTruthy();
   });
+
+  context.mocks.ably.triggerConnectionState("disconnected");
+  reportDelay("network", "Slow network");
+  context.mocks.ably.triggerReconnect();
+  await screen.findByText("Slow network");
+  expect(screen.queryByText("Slow uploads")).not.toBeInTheDocument();
+
+  reportDelay("messages", "Delayed messages");
+  context.mocks.ably.triggerOnChannel("service-status", "serviceStatusChanged");
+  await screen.findByText("Delayed messages");
+  expect(screen.queryByText("Slow network")).not.toBeInTheDocument();
+
+  context.mocks.http.get(
+    "https://static.okou.io/service-status/v1.json",
+    () => {
+      return HttpResponse.json({
+        checkedAt: now(),
+        summary: {
+          page: { url: "https://status.okou.ai", status: "UNDERMAINTENANCE" },
+          activeMaintenances: [
+            {
+              id: "migration",
+              name: "Storage migration",
+              status: "INPROGRESS",
+            },
+          ],
+        },
+      });
+    },
+  );
+  context.mocks.ably.triggerChannelGap("service-status");
+  await screen.findByText("Storage migration");
+  expect(screen.queryByText("Delayed messages")).not.toBeInTheDocument();
+
+  context.mocks.http.get(
+    "https://static.okou.io/service-status/v1.json",
+    () => {
+      return HttpResponse.json({
+        checkedAt: now(),
+        summary: { page: { url: "https://status.okou.ai", status: "UP" } },
+      });
+    },
+  );
+  context.mocks.ably.triggerOnChannel("service-status", "serviceStatusChanged");
+  await waitFor(() => {
+    expect(screen.queryByText("Storage migration")).not.toBeInTheDocument();
+  });
+});
+
+test.each([
+  { state: "missing", status: 404 },
+  { state: "unavailable", status: 503 },
+  { state: "stale", status: 200 },
+])(
+  "A signed-out page reads public notices when the snapshot is $state and refreshes on return",
+  async ({ status }) => {
+    context.mocks.browser.matchMedia(true);
+    const visibility = context.mocks.browser.visibilityState("visible");
+    context.mocks.http.get(
+      "https://static.okou.io/service-status/v1.json",
+      () => {
+        if (status !== 200) {
+          return new HttpResponse(null, { status });
+        }
+        return HttpResponse.json({
+          checkedAt: now() - 15 * 60_000,
+          summary: { page: { url: "https://status.okou.ai", status: "UP" } },
+        });
+      },
+    );
+    context.mocks.http.get("https://status.okou.ai/summary.json", () => {
+      return HttpResponse.json({
+        page: { url: "https://status.okou.ai", status: "HASISSUES" },
+        activeIncidents: [
+          { id: "api", name: "API degradation", status: "MONITORING" },
+        ],
+      });
+    });
+    await setupPage({
+      context,
+      auth: null,
+      host: "app.okou.ai",
+      path: "/connectors/google-drive/redirecting",
+    });
+    await screen.findByText("API degradation");
+    expect(
+      context.mocks.ably.hasSubscriptionOnChannel(
+        "service-status",
+        "serviceStatusChanged",
+      ),
+    ).toBeFalsy();
+    visibility.changeTo("hidden");
+    reportDelay("files", "File delay");
+    visibility.changeTo("visible");
+    await screen.findByText("File delay");
+    expect(screen.queryByText("API degradation")).not.toBeInTheDocument();
+  },
+);
+
+test("A slow subscription cannot hide an active notice and catches up after attaching", async () => {
+  context.mocks.browser.matchMedia(true);
+  mockMonotonicNow(0, context.signal);
+  const gate = context.mocks.ably.deferSubscribeOnChannel(
+    "service-status",
+    "serviceStatusChanged",
+  );
+  reportDelay("uploads", "Slow uploads");
+  await setupPage({ context, host: "app.okou.ai", path: "/" });
+  await gate.started;
+  mockMonotonicNow(1500, context.signal);
+  await screen.findByText("Slow uploads");
+  reportDelay("queue", "Queue delays");
+  gate.attach();
+  await screen.findByText("Queue delays");
   expect(screen.queryByText("Slow uploads")).not.toBeInTheDocument();
 });

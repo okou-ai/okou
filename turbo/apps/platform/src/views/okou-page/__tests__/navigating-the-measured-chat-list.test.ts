@@ -1,3 +1,4 @@
+import { now } from "../../../lib/time.ts";
 import { HttpResponse } from "msw";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import {
@@ -392,15 +393,24 @@ test("sidebar-virtualization-031 A delayed service incident shrinks the mobile c
   const notice = "Limited chat service",
     release = context.mocks.deferred<void>(),
     reading = context.mocks.deferred<void>();
-  context.mocks.http.get("https://api.instatus.com/issues", async () => {
-    reading.resolve();
-    await release.promise;
-    return HttpResponse.json({
-      activeIncidents: [
-        { id: "test-interruption", name: notice, status: "INVESTIGATING" },
-      ],
-    });
-  });
+  context.mocks.http.get(
+    "https://static.okou.io/service-status/v1.json",
+    async () => {
+      if (!reading.settled()) {
+        reading.resolve();
+      }
+      await release.promise;
+      return HttpResponse.json({
+        checkedAt: now(),
+        summary: {
+          page: { url: "https://status.okou.ai", status: "HASISSUES" },
+          activeIncidents: [
+            { id: "test-interruption", name: notice, status: "INVESTIGATING" },
+          ],
+        },
+      });
+    },
+  );
   try {
     await openHistory({ mobile: true, height: 720, notice });
     await reading.promise;

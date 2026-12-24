@@ -253,6 +253,7 @@ import { webhooksGmailRoutes } from "./routes/webhooks-gmail";
 import { webhooksGoogleCalendarRoutes } from "./routes/webhooks-google-calendar";
 import { webhooksGoogleFormsRoutes } from "./routes/webhooks-google-forms";
 import { webhooksGoogleWorkspaceEventsRoutes } from "./routes/webhooks-google-workspace-events";
+import { serviceStatusRoutes } from "./routes/service-status";
 import { webhooksNotionRoutes } from "./routes/webhooks-notion";
 import { webhooksStripeRoutes } from "./routes/webhooks-stripe";
 import { webhooksStripeConnectRoutes } from "./routes/webhooks-stripe-connect";
@@ -287,6 +288,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...webhooksGoogleFormsRoutes,
   ...webhooksGoogleCalendarRoutes,
   ...webhooksGoogleWorkspaceEventsRoutes,
+  ...serviceStatusRoutes,
   ...webhooksNotionRoutes,
   ...webhooksWorkflowAutomationsRoutes,
   ...webhooksStripeRoutes,
