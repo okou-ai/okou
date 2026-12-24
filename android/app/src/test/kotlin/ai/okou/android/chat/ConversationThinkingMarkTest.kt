@@ -145,6 +145,31 @@ class ConversationThinkingMarkTest {
         compose.waitForIdle()
     }
 
+    @Test
+    fun remountedMarkRendersIdenticalPixelsThroughSharedCache() {
+        val frame = mutableLongStateOf(1_400_000_000L)
+        var shown by mutableStateOf(true)
+        compose.setContent {
+            if (shown) {
+                Box(Modifier.background(Color.Black).testTag("mark")) {
+                    ConversationThinkingMark(frame = frame)
+                }
+            }
+        }
+
+        val initial = capturePixels("mark")
+        assertMaskedCutoutAndCorners(initial)
+
+        compose.runOnIdle { shown = false }
+        compose.waitForIdle()
+        compose.runOnIdle { shown = true }
+        compose.waitForIdle()
+
+        val remounted = capturePixels("mark")
+        assertMaskedCutoutAndCorners(remounted)
+        assertTrue(initial.buffer.contentEquals(remounted.buffer))
+    }
+
     private fun renderAt(frame: MutableLongState, nanos: Long): PixelMap {
         compose.runOnIdle { frame.longValue = nanos }
         compose.waitForIdle()
