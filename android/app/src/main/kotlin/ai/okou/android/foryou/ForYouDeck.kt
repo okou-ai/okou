@@ -397,11 +397,12 @@ private fun ForYouScrollRegion(
     // iOS `OkouMotion.transition`: ease-in-out over 250 ms.
     LaunchedEffect(state, reduced) {
         launch {
-            snapshotFlow { state.canScrollBackward }.collectLatest { more ->
-                val target = if (more) 0f else 1f
-                if (reduced) topEdge.snapTo(target)
-                else topEdge.animateTo(target, OkouMotion.transition())
-            }
+            snapshotFlow { state.canScrollBackward }
+                .collectLatest { more ->
+                    val target = if (more) 0f else 1f
+                    if (reduced) topEdge.snapTo(target)
+                    else topEdge.animateTo(target, OkouMotion.transition())
+                }
         }
         launch {
             snapshotFlow { state.maxValue != Int.MAX_VALUE && state.canScrollForward }

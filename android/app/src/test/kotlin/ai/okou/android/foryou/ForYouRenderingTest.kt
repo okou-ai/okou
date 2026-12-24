@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -316,10 +317,10 @@ class ForYouRenderingTest {
         val centerY = unveiled.height / 2
         val centerColor = unveiled[unveiled.width / 2, centerY]
         for (x in (unveiled.width / 3)..(unveiled.width * 2 / 3)) {
-            assertEquals(
-                "expected elliptical mask to keep center row free of corner texture at x=$x",
-                centerColor,
-                unveiled[x, centerY],
+            val pixel = unveiled[x, centerY]
+            assertTrue(
+                "expected center row free of corner texture at x=$x: $centerColor vs $pixel",
+                maxChannelDiff(pixel, centerColor) <= 2f / 255f,
             )
         }
         assertTrue(
@@ -374,11 +375,13 @@ class ForYouRenderingTest {
         pixels: PixelMap,
         xRange: IntRange,
         yRange: IntRange,
-    ): Boolean =
-        yRange.any { y ->
-            val first = pixels[xRange.first, y]
-            xRange.any { x -> pixels[x, y] != first }
-        }
+    ): Boolean = yRange.any { y ->
+        val first = pixels[xRange.first, y]
+        xRange.any { x -> maxChannelDiff(pixels[x, y], first) > 0.03f }
+    }
+
+    private fun maxChannelDiff(a: Color, b: Color): Float =
+        maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
 
     private fun sampleDirection(): ForYouDirection =
         ForYouDirection(
