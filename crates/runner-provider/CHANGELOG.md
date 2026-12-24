@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.31.6](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.5...runner-provider-v0.31.6) (2026-12-23)
+
+## [0.31.5](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.4...runner-provider-v0.31.5) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+## [0.31.4](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.3...runner-provider-v0.31.4) (2026-12-23)
+
+## [0.31.3](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.2...runner-provider-v0.31.3) (2026-12-23)
+
 ## [0.31.2](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.1...runner-provider-v0.31.2) (2026-12-22)
 
 ## [0.31.1](https://github.com/okou-ai/okou/compare/runner-provider-v0.31.0...runner-provider-v0.31.1) (2026-12-22)

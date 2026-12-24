@@ -14,6 +14,7 @@ import {
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
 import { shareConnection$ } from "../services/remote-sharing";
+import { remoteDirectoryTransforms } from "@okouai/api-contracts/client-transforms/remote-directory";
 import {
   changeRemoteService$,
   type ServiceChange,
@@ -33,7 +34,7 @@ import { command } from "ccstate";
 import {
   remoteDevicesContract,
   REMOTE_UPDATE_CAPABILITY,
-  type RemoteDeviceDirectoryItem,
+  type RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
@@ -104,7 +105,7 @@ const updateAuth = {
   agentAccess: "computer-use:update",
 } as const;
 
-function directoryItem({ services, ...device }: RemoteDeviceDirectoryItem) {
+function directoryItem({ services, ...device }: RemoteDirectoryDevice) {
   const resource = services?.find(({ service }) => {
     return service === "resources";
   });
@@ -208,25 +209,6 @@ const listForRun$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
-function legacyDirectoryItem({
-  connections,
-  ...device
-}: RemoteDeviceDirectoryItem) {
-  return { ...device, channels: connections };
-}
-
-const legacyList$ = command(async ({ set }, signal: AbortSignal) => {
-  const { body } = await set(list$, signal);
-  signal.throwIfAborted();
-  return {
-    status: 200 as const,
-    body: { devices: body.devices.map(legacyDirectoryItem) },
-  };
-});
-
-const retired$ = command(() => {
-  return missing;
-});
 const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   const owner = get(organizationAuthContext$);
   const { deviceId } = get(pathParamsOf(remoteDevicesContract.rename));
@@ -638,6 +620,7 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.list,
     handler: authRoute(ownerAuth, list$),
+    responseTransforms: remoteDirectoryTransforms,
   },
   {
     route: remoteDevicesContract.releases,
@@ -652,24 +635,8 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
     handler: authRoute(runAuth, listForRun$),
   },
   {
-    route: remoteDevicesContract.legacyList,
-    handler: authRoute(ownerAuth, legacyList$),
-  },
-  {
-    route: remoteDevicesContract.create,
-    handler: authRoute(ownerAuth, retired$),
-  },
-  {
     route: remoteDevicesContract.rename,
     handler: authRoute(manageAuth, renameDevice$),
-  },
-  {
-    route: remoteDevicesContract.moveConnection,
-    handler: authRoute(ownerAuth, retired$),
-  },
-  {
-    route: remoteDevicesContract.legacyMove,
-    handler: authRoute(ownerAuth, retired$),
   },
   {
     route: remoteDevicesContract.setSharing,
@@ -694,10 +661,6 @@ export const remoteDevicesRoutes: readonly RouteEntry[] = [
   {
     route: remoteDevicesContract.delete,
     handler: authRoute(manageAuth, deleteDevice$),
-  },
-  {
-    route: remoteDevicesContract.approve,
-    handler: authRoute(ownerAuth, retired$),
   },
   {
     route: remoteDevicesContract.approveConnection,

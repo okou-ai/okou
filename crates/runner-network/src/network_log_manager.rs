@@ -9,7 +9,9 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Notify, Semaphore};
 use tracing::warn;
 
-use crate::network_log_drain::{NetworkLogDrainContext, NetworkLogDrainCoordinator};
+use crate::network_log_drain::{
+    NetworkLogDrainContext, NetworkLogDrainCoordinator, NetworkLogDrainOutcome,
+};
 use runner_types::ids::RunId;
 
 mod file_append;
@@ -75,14 +77,40 @@ pub struct NetworkLogSession {
     writer_failed: Arc<AtomicBool>,
 }
 
+pub(crate) enum DnsReadinessEvent {
+    Query,
+    Result,
+}
+
+/// Resolver observations for one startup attempt. Results do not prove delivery to the Guest.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DnsReadinessCounts {
+    pub query_count: u32,
+    pub result_count: u32,
+}
+
 /// Failure-scoped state observed while closing one network-log session.
 pub struct NetworkLogCloseObservation {
     drain: crate::network_log_drain::NetworkLogDrainReport,
+    pub dns_readiness: Option<DnsReadinessCounts>,
     writer_backpressure_observed: bool,
     writer_failed: bool,
 }
 
 impl NetworkLogCloseObservation {
+    pub fn dns_readiness_status(&self) -> &'static str {
+        match (self.dns_readiness, self.drain.outcome("dns")) {
+            (None, _) => "unavailable",
+            (Some(_), Some(NetworkLogDrainOutcome::Acknowledged)) => "complete",
+            (Some(counts), None | Some(NetworkLogDrainOutcome::ProducerUnavailable))
+                if counts == DnsReadinessCounts::default() =>
+            {
+                "unavailable"
+            }
+            _ => "partial",
+        }
+    }
+
     pub fn drain_status(&self, producer: &str) -> &'static str {
         self.drain.status(producer)
     }
@@ -97,6 +125,14 @@ impl NetworkLogCloseObservation {
 }
 
 impl NetworkLogSession {
+    /// Start the probe window after registration, immediately before sandbox startup.
+    pub fn begin_dns_readiness(&self) {
+        self.manager
+            .inner
+            .state
+            .begin_dns_readiness(&self.source_ip, self.generation);
+    }
+
     /// Close local Rust-side network logs for this run before upload reads the file.
     ///
     /// The barrier only covers rows observable to the runner reader tasks. It
@@ -127,8 +163,10 @@ impl NetworkLogSession {
         } else {
             Default::default()
         };
-        let writer_backpressure_observed =
+        let source =
             self.manager
+                .inner
+                .state
                 .finalize_session(&self.source_ip, &self.path, self.generation);
         #[cfg(any(test, feature = "test-support"))]
         self.manager.before_close_upload_flush_for_test().await;
@@ -155,7 +193,8 @@ impl NetworkLogSession {
         }
         NetworkLogCloseObservation {
             drain,
-            writer_backpressure_observed,
+            dns_readiness: source.as_ref().and_then(|s| s.readiness),
+            writer_backpressure_observed: source.is_some_and(|s| s.writer_backpressure_observed),
             writer_failed,
         }
     }
@@ -168,6 +207,8 @@ impl Drop for NetworkLogSession {
         }
 
         self.manager
+            .inner
+            .state
             .finalize_session(&self.source_ip, &self.path, self.generation);
     }
 }
@@ -341,10 +382,8 @@ impl NetworkLogManager {
             .is_current_session(source_ip, path, generation)
     }
 
-    fn finalize_session(&self, source_ip: &str, path: &Path, generation: u64) -> bool {
-        self.inner
-            .state
-            .finalize_session(source_ip, path, generation)
+    pub(crate) fn observe_dns_readiness(&self, source_ip: &str, event: DnsReadinessEvent) {
+        self.inner.state.observe_dns_readiness(source_ip, event);
     }
 
     /// Wait until all currently accepted Rust-side writes for `path` finish.

@@ -1,32 +1,34 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitDragOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,22 +36,33 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -57,24 +70,39 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.withSign
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 
-private val swipeResistanceStart = 40.dp
-private val swipeRevealLimit = 112.dp
+/** An iOS swipe action: an icon-only capsule, 16 dp around its glyph, 8 dp from its neighbour. */
+private val swipeCapsuleWidth = OkouIconSize.standard + OkouSpace.lg * 2
+private val swipeActionGap = OkouSpace.sm
 private const val SwipeHorizontalRatio = 1.5f
-private val swipeReturn = tween<Float>(OkouMotion.Short4, easing = OkouMotion.Standard)
-private val swipeFeedback = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Standard)
-private val swipeExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+/** As an iOS full swipe: released past half the row, the side's first action commits. */
+private const val FullSwipeShare = 0.5f
+/** Large text makes the capsules taller and wider; a full swipe stays within the row's reach. */
+private const val FullSwipeLimit = 0.8f
+/** A release this fast opens or closes the row in the fling's direction, wherever it stands. */
+private val swipeFlingSpeed = 400.dp
+/**
+ * Rows settle in the inbox's 250 ms, decelerating from the finger or from a reversed slot rather
+ * than easing in, so a row that changes course mid-flight never stalls.
+ */
+private val swipeSettle = tween<Float>(OkouMotion.transitionMillis, easing = OkouMotion.standard)
+private val swipeFeedback = OkouMotion.press<Float>()
+
+/** A capsule is never narrower than the row is tall, so a taller row keeps a round end. */
+private fun Density.swipeCapsule(height: Int): Float =
+    maxOf(swipeCapsuleWidth.toPx(), height.toFloat())
 
 internal class ChatSwipeTransition(
     val thread: ConfirmedChat,
@@ -112,57 +140,111 @@ internal class ChatSwipeTransition(
         return true
     }
 
-    suspend fun settle(exit: Boolean, keepAction: Boolean, onStep: (Boolean) -> Unit) =
-        coroutineScope {
-            launch {
-                val exitOffset = if (fromStart) size.width.toFloat() else -size.width.toFloat()
-                animate(
-                    offset,
-                    if (exit) exitOffset else 0f,
-                    animationSpec = if (exit) swipeExit else swipeReturn,
-                ) { value, _ ->
-                    offset = value
+    /** Moves the row, its slot and its fade on one 250 ms progress, as every inbox row moves. */
+    suspend fun settle(exit: Boolean, keepAction: Boolean, onStep: (Boolean) -> Unit) {
+        val offsetFrom = offset
+        val offsetTo =
+            when {
+                !exit -> 0f
+                fromStart -> size.width.toFloat()
+                else -> -size.width.toFloat()
+            }
+        val slotFrom = slotFraction
+        val slotTo = if (exit) 0f else 1f
+        // If a sibling returns, give it back the space reserved for the Project action.
+        val handoffFrom = handoffFraction
+        val handoffTo = if (exit && !keepAction) 0f else 1f
+        val moveHandoff = replacesProjectChat && handoffFrom != handoffTo
+        val opacityFrom = opacity
+        val opacityTo = if (exit) 0f else 1f
+        animate(0f, 1f, animationSpec = swipeSettle) { progress, _ ->
+            offset = lerp(offsetFrom, offsetTo, progress)
+            opacity = lerp(opacityFrom, opacityTo, progress)
+            val slot = lerp(slotFrom, slotTo, progress)
+            if (slot != slotFraction) {
+                val growing = slot > slotFraction
+                slotFraction = slot
+                onStep(growing)
+            }
+            if (moveHandoff) {
+                val handoff = lerp(handoffFrom, handoffTo, progress)
+                if (handoff != handoffFraction) {
+                    val growing = handoff > handoffFraction
+                    handoffFraction = handoff
+                    onStep(growing)
                 }
             }
-            launch {
-                animate(slotFraction, if (exit) 0f else 1f, animationSpec = swipeReturn) { value, _
-                    ->
-                    val previous = slotFraction
-                    slotFraction = value
-                    if (value != previous) onStep(value > previous)
-                }
-            }
-            // If a sibling returns, give it back the space reserved for the Project action.
-            val target = if (exit && !keepAction) 0f else 1f
-            if (replacesProjectChat && handoffFraction != target)
-                launch {
-                    animate(handoffFraction, target, animationSpec = swipeReturn) { value, _ ->
-                        val previous = handoffFraction
-                        handoffFraction = value
-                        if (value != previous) onStep(value > previous)
+        }
+    }
+}
+
+/**
+ * The open row of a list, as iOS keeps one: a row that opens or starts a swipe closes the one open
+ * before it, and scrolling the list or touching it elsewhere closes it.
+ */
+@Stable
+internal class SwipeRowGroup {
+    var open: Any? by mutableStateOf(null)
+    /** Where the open row stands, in the root. */
+    var openRow: LayoutCoordinates? = null
+}
+
+internal val LocalSwipeRowGroup = compositionLocalOf<SwipeRowGroup?> { null }
+
+@Composable
+internal fun ProvideSwipeRowGroup(listState: LazyListState, content: @Composable () -> Unit) {
+    val group = remember(listState) { SwipeRowGroup() }
+    LaunchedEffect(group) {
+        snapshotFlow { listState.isScrollInProgress }.collect { if (it) group.open = null }
+    }
+    CompositionLocalProvider(LocalSwipeRowGroup provides group) {
+        Box(Modifier.closeSwipeRowOnTouchElsewhere(group), propagateMinConstraints = true) {
+            content()
+        }
+    }
+}
+
+/**
+ * As on iOS, a touch beside the open row closes it, and a tap that does so opens nothing. A drag
+ * goes on to scroll the list or swipe the row under it.
+ */
+@Composable
+internal fun Modifier.closeSwipeRowOnTouchElsewhere(group: SwipeRowGroup): Modifier {
+    val list = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    return onGloballyPositioned { list[0] = it }
+        .pointerInput(group) {
+            awaitEachGesture {
+                val down =
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (group.open == null) return@awaitEachGesture
+                val touched = list[0]?.takeIf { it.isAttached }?.localToRoot(down.position)
+                val row = group.openRow?.takeIf { it.isAttached }?.boundsInRoot()
+                if (touched == null || row?.contains(touched) == true) return@awaitEachGesture
+                group.open = null
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val moved =
+                        event.changes.any {
+                            (it.position - down.position).getDistance() >
+                                viewConfiguration.touchSlop
+                        }
+                    if (moved) return@awaitEachGesture
+                    if (event.changes.all { it.changedToUpIgnoreConsumed() }) {
+                        event.changes.forEach { it.consume() }
+                        return@awaitEachGesture
                     }
-                }
-            launch {
-                animate(
-                    opacity,
-                    if (exit) 0f else 1f,
-                    animationSpec = if (exit) swipeExit else swipeReturn,
-                ) { value, _ ->
-                    opacity = value
                 }
             }
         }
 }
 
+/** Where a row stands; [ready] means a release here commits the side's first action. */
 internal data class SwipeReveal(val offset: Float = 0f, val ready: Boolean = false) {
     val layoutOffset = offset.roundToInt()
 
     val fromStart: Boolean
         get() = offset > 0f
 }
-
-private fun Offset.reachesSwipeThreshold(threshold: Float): Boolean =
-    abs(x) >= maxOf(threshold, SwipeHorizontalRatio * abs(y))
 
 // Consume the horizontal drag at touch slop so a ListItem cannot treat its release as a tap.
 private suspend fun AwaitPointerEventScope.awaitRowSwipe(down: PointerInputChange) =
@@ -180,13 +262,10 @@ internal fun Modifier.cancelClickOnRowSwipe(): Modifier =
         }
     }
 
-private fun resistedSwipeOffset(drag: Float, start: Float, limit: Float): Float {
-    val extra = abs(drag) - start
-    if (extra <= 0f) return drag
-    val remainingReveal = limit - start
-    return (limit - remainingReveal * exp(-extra / remainingReveal)).withSign(drag)
-}
-
+/**
+ * A chat's swipe actions, as the iOS sidebar lists them: read state from the start edge, Archive
+ * and then Delete from the end edge. A full swipe commits read state or Archive.
+ */
 @Composable
 internal fun ChatRowSwipe(
     readAction: ChatRowAction?,
@@ -195,6 +274,7 @@ internal fun ChatRowSwipe(
     modifier: Modifier = Modifier,
     activeSwipe: ChatSwipeTransition? = null,
     commitSwipe: ((ChatRowAction, Float, IntSize) -> Unit)? = null,
+    deleteAction: ChatRowAction? = null,
     content: @Composable (Modifier) -> Unit,
 ) =
     ListRowSwipe(
@@ -204,12 +284,23 @@ internal fun ChatRowSwipe(
         modifier = modifier,
         label = { it.label(short = true) },
         icon = ChatRowAction::icon,
+        // As on iOS: read state in the running sky, archive in the brand's dark gray and Delete in
+        // the system red.
+        startTint = LocalOkouColors.current.swipeReadState,
+        endTint = LocalOkouColors.current.swipeNeutral,
+        secondaryEndAction = deleteAction,
         committedAction = activeSwipe?.action,
         committedReveal = activeSwipe?.let { SwipeReveal(it.offset, ready = true) },
         onCommit = commitSwipe,
         content = content,
     )
 
+/**
+ * A row that swipes open to its actions and rests there, as an iOS list row does. A tap on an
+ * action performs it; a tap on the row, a scroll or another row's swipe closes it. Dragged past
+ * half the row, the side's first action takes the whole reveal and commits on release. [onCommit]
+ * takes over a committed row's motion; without it the row returns here.
+ */
 @Composable
 internal fun <T : Any> ListRowSwipe(
     startAction: T?,
@@ -218,6 +309,10 @@ internal fun <T : Any> ListRowSwipe(
     label: (T) -> Int,
     icon: (T) -> Int,
     modifier: Modifier = Modifier,
+    startTint: Color = LocalOkouColors.current.swipeNeutral,
+    endTint: Color = LocalOkouColors.current.swipeNeutral,
+    secondaryEndAction: T? = null,
+    secondaryEndTint: Color = LocalOkouColors.current.swipeDestructive,
     committedAction: T? = null,
     committedReveal: SwipeReveal? = null,
     onCommit: ((T, Float, IntSize) -> Unit)? = null,
@@ -227,9 +322,15 @@ internal fun <T : Any> ListRowSwipe(
     val commit by rememberUpdatedState(onCommit)
     val hapticFeedback by rememberUpdatedState(LocalHapticFeedback.current)
     var reveal by remember { mutableStateOf(SwipeReveal()) }
+    // An action committed here, still drawn while the row returns.
     var settledAction by remember { mutableStateOf<T?>(null) }
-    var returning by remember { mutableStateOf(false) }
+    var settleTarget by remember { mutableStateOf<Float?>(null) }
+    var dragging by remember { mutableStateOf(false) }
     var windowX by remember { mutableFloatStateOf(0f) }
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    var rowSize by remember { mutableStateOf(IntSize.Zero) }
+    val group = LocalSwipeRowGroup.current
+    val token = remember { Any() }
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val view = LocalView.current
@@ -238,44 +339,111 @@ internal fun <T : Any> ListRowSwipe(
     val rightEdge = gestures.getRight(density, direction)
     val reducedMotion = rememberReducedMotion()
     val reducedMotionState by rememberUpdatedState(reducedMotion)
-    LaunchedEffect(returning, reducedMotion) {
-        if (returning) {
-            if (reducedMotion) {
-                settledAction = null
-                reveal = SwipeReveal()
-            } else {
-                val keepReady = settledAction != null
-                try {
-                    animate(reveal.offset, 0f, animationSpec = swipeReturn) { value, _ ->
-                        reveal = SwipeReveal(offset = value, ready = keepReady)
-                    }
-                } finally {
-                    settledAction = null
-                    reveal = SwipeReveal()
-                }
+
+    fun claimOpen() {
+        group?.openRow = placed[0]
+        group?.open = token
+    }
+
+    fun close() {
+        if (reveal.offset != 0f && settledAction == null) settleTarget = 0f
+        if (group?.open === token) group.open = null
+    }
+
+    fun commitAction(committed: T) {
+        val offset = reveal.offset
+        val onRelease = commit
+        if (group?.open === token) group.open = null
+        if (onRelease == null) {
+            if (reducedMotionState) reveal = SwipeReveal()
+            else {
+                settledAction = committed
+                reveal = reveal.copy(ready = true)
+                settleTarget = 0f
             }
-            returning = false
+            action(committed)
+        } else {
+            reveal = SwipeReveal()
+            onRelease(committed, offset, rowSize)
         }
     }
+
+    LaunchedEffect(settleTarget, reducedMotion) {
+        val target = settleTarget ?: return@LaunchedEffect
+        val keepReady = settledAction != null
+        if (!reducedMotion) {
+            animate(reveal.offset, target, animationSpec = swipeSettle) { value, _ ->
+                reveal = SwipeReveal(offset = value, ready = keepReady)
+            }
+        }
+        reveal = SwipeReveal(target)
+        if (target == 0f) settledAction = null
+        settleTarget = null
+    }
+    if (group != null) {
+        LaunchedEffect(group) {
+            snapshotFlow { group.open }.collect { open -> if (open !== token && !dragging) close() }
+        }
+    }
+    // A row whose actions went away (a pending change, an open menu) cannot stay open.
+    val openSideGone =
+        reveal.offset != 0f &&
+            settledAction == null &&
+            !dragging &&
+            settleTarget == null &&
+            (if (reveal.fromStart) startAction == null else endAction == null)
+    LaunchedEffect(openSideGone) { if (openSideGone) close() }
+
     val input =
         if (startAction == null && endAction == null) Modifier.cancelClickOnRowSwipe()
         else
-            Modifier.pointerInput(startAction, endAction, direction, leftEdge, rightEdge) {
+            Modifier.pointerInput(
+                startAction,
+                endAction,
+                secondaryEndAction,
+                direction,
+                leftEdge,
+                rightEdge,
+            ) {
                 val directionSign = if (direction == LayoutDirection.Ltr) 1f else -1f
-                val threshold = 72.dp.toPx()
-                val resistanceStart = swipeResistanceStart.toPx()
-                val limit = swipeRevealLimit.toPx()
-                fun actionOnSide(fromStart: Boolean): T? = if (fromStart) startAction else endAction
+                val flingSpeed = swipeFlingSpeed.toPx()
+                fun actionsOnSide(fromStart: Boolean): List<T> =
+                    when {
+                        fromStart -> listOfNotNull(startAction)
+                        endAction == null -> emptyList()
+                        else -> listOfNotNull(endAction, secondaryEndAction)
+                    }
 
-                fun updateReveal(delta: Offset) {
-                    val logicalX = delta.x * directionSign
+                fun openOffset(fromStart: Boolean): Float {
+                    val count = actionsOnSide(fromStart).size
+                    val width = count * (swipeCapsule(size.height) + swipeActionGap.toPx())
+                    return if (fromStart) width else -width
+                }
+
+                fun fullSwipe(fromStart: Boolean): Float =
+                    maxOf(
+                        size.width * FullSwipeShare,
+                        minOf(
+                            abs(openOffset(fromStart)) + swipeCapsule(size.height),
+                            size.width * FullSwipeLimit,
+                        ),
+                    )
+
+                fun updateReveal(base: Float, drag: Offset) {
+                    val raw = base + drag.x * directionSign
+                    val fromStart = raw > 0f
                     val next =
-                        if (actionOnSide(logicalX > 0f) == null) SwipeReveal()
-                        else
+                        if (raw == 0f || actionsOnSide(fromStart).isEmpty()) SwipeReveal()
+                        else {
+                            val width = size.width.toFloat()
+                            val offset = raw.coerceIn(-width, width)
                             SwipeReveal(
-                                resistedSwipeOffset(logicalX, resistanceStart, limit),
-                                delta.reachesSwipeThreshold(threshold),
+                                offset,
+                                ready =
+                                    abs(offset) >= fullSwipe(fromStart) &&
+                                        abs(drag.x) >= SwipeHorizontalRatio * abs(drag.y),
                             )
+                        }
                     if (next.ready && (!reveal.ready || reveal.fromStart != next.fromStart)) {
                         hapticFeedback.performHapticFeedback(
                             HapticFeedbackType.GestureThresholdActivate,
@@ -283,6 +451,27 @@ internal fun <T : Any> ListRowSwipe(
                     }
                     reveal = next
                 }
+
+                fun release(velocity: Float) {
+                    val fromStart = reveal.fromStart
+                    val first = actionsOnSide(fromStart).firstOrNull()
+                    when {
+                        first == null || reveal.offset == 0f -> close()
+                        reveal.ready -> commitAction(first)
+                        else -> {
+                            val open = openOffset(fromStart)
+                            val outward = if (fromStart) velocity else -velocity
+                            val opens =
+                                if (abs(velocity) >= flingSpeed) outward > 0f
+                                else abs(reveal.offset) >= abs(open) / 2f
+                            if (opens) {
+                                claimOpen()
+                                settleTarget = open
+                            } else close()
+                        }
+                    }
+                }
+
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val x = windowX + down.position.x
@@ -292,75 +481,88 @@ internal fun <T : Any> ListRowSwipe(
                             x >= view.width - rightEdge
                     )
                         return@awaitEachGesture
-                    val settling = returning
+                    val settling = settleTarget != null
                     val start = awaitRowSwipe(down) ?: return@awaitEachGesture
                     if (settling) return@awaitEachGesture
+                    val base = reveal.offset
+                    claimOpen()
+                    dragging = true
+                    val velocity = VelocityTracker()
+                    velocity.addPointerInputChange(down)
+                    velocity.addPointerInputChange(start)
+                    var released = false
                     try {
-                        var lastDrag = start.position - down.position
-                        updateReveal(lastDrag)
+                        updateReveal(base, start.position - down.position)
                         while (true) {
                             val change = awaitDragOrCancellation(down.id) ?: break
                             if (change.id != down.id) break
-                            val delta = change.position - down.position
+                            velocity.addPointerInputChange(change)
                             if (change.changedToUpIgnoreConsumed()) {
-                                val releasedAction = actionOnSide(delta.x * directionSign > 0f)
-                                val sameSide = delta.x * lastDrag.x > 0f
-                                if (
-                                    releasedAction != null &&
-                                        sameSide &&
-                                        delta.reachesSwipeThreshold(threshold)
-                                ) {
-                                    val offset = reveal.offset
-                                    val onRelease = commit
-                                    if (onRelease == null) {
-                                        if (reducedMotionState) reveal = SwipeReveal()
-                                        else settledAction = releasedAction
-                                        action(releasedAction)
-                                    } else {
-                                        reveal = SwipeReveal()
-                                        onRelease(releasedAction, offset, size)
-                                    }
-                                }
+                                released = true
+                                dragging = false
+                                release(velocity.calculateVelocity().x * directionSign)
                                 break
                             }
-                            lastDrag = delta
-                            updateReveal(lastDrag)
+                            updateReveal(base, change.position - down.position)
                             change.consume()
                         }
                     } finally {
-                        if (reducedMotionState) {
-                            settledAction = null
-                            reveal = SwipeReveal()
-                            returning = false
-                        } else {
-                            if (settledAction == null) reveal = reveal.copy(ready = false)
-                            returning = reveal.offset != 0f
+                        dragging = false
+                        if (!released) {
+                            reveal = reveal.copy(ready = false)
+                            close()
                         }
                     }
                 }
             }
     val currentReveal = committedReveal ?: reveal
     val displaced = currentReveal.layoutOffset != 0
+    val resting =
+        committedReveal == null &&
+            settledAction == null &&
+            !dragging &&
+            settleTarget == null &&
+            reveal.offset != 0f
     Box(
         modifier
             .graphicsLayer {
                 shape = CircleShape
                 clip = displaced
             }
-            .onGloballyPositioned { windowX = it.positionInWindow().x }
+            .onGloballyPositioned {
+                windowX = it.positionInWindow().x
+                placed[0] = it
+                if (group?.open === token) group.openRow = it
+            }
+            .onSizeChanged { rowSize = it }
             .then(input),
     ) {
-        val revealed =
-            committedAction
-                ?: settledAction
-                ?: if (currentReveal.fromStart) startAction else endAction
-        if (displaced && revealed != null) {
-            key(currentReveal.fromStart) {
-                SwipeActionReveal(
-                    label(revealed),
-                    icon(revealed),
-                    currentReveal,
-                    Modifier.matchParentSize(),
+        val fromStart = currentReveal.fromStart
+        val revealed: List<T> =
+            (committedAction ?: settledAction)?.let { listOf(it) }
+                ?: when {
+                    fromStart -> listOfNotNull(startAction)
+                    endAction == null -> emptyList()
+                    else -> listOfNotNull(endAction, secondaryEndAction)
+                }
+        if (displaced && revealed.isNotEmpty()) {
+            key(fromStart) {
+                SwipeActions(
+                    revealed,
+                    label,
+                    icon,
+                    tints = if (fromStart) listOf(startTint) else listOf(endTint, secondaryEndTint),
+                    reveal = currentReveal,
+                    capsuleWidth = with(density) { swipeCapsule(rowSize.height).toDp() },
+                    resting = resting,
+                    onAction = { tapped ->
+                        if (tapped == revealed.first()) commitAction(tapped)
+                        else {
+                            action(tapped)
+                            close()
+                        }
+                    },
+                    modifier = Modifier.matchParentSize(),
                 )
             }
         }
@@ -368,19 +570,31 @@ internal fun <T : Any> ListRowSwipe(
             Modifier.offset { IntOffset(currentReveal.layoutOffset, 0) }
                 .then(if (displaced) Modifier.clip(CircleShape) else Modifier),
         )
+        if (resting) {
+            // As on iOS, a tap on an open row closes it rather than opening it.
+            Box(
+                Modifier.matchParentSize()
+                    .offset { IntOffset(reveal.layoutOffset, 0) }
+                    .pointerInput(Unit) { detectTapGestures(onTap = { close() }) },
+            )
+        }
     }
 }
 
 @Composable
-private fun SwipeActionReveal(
-    @StringRes labelId: Int,
-    @DrawableRes iconId: Int,
+private fun <T : Any> SwipeActions(
+    actions: List<T>,
+    label: (T) -> Int,
+    icon: (T) -> Int,
+    tints: List<Color>,
     reveal: SwipeReveal,
+    capsuleWidth: Dp,
+    resting: Boolean,
+    onAction: (T) -> Unit,
     modifier: Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
-    // The first delivered drag sample can already clear the action threshold.
+    // The first delivered drag sample can already clear the full-swipe threshold.
     val feedback = remember { Animatable(if (reducedMotion && reveal.ready) 1f else 0f) }
     LaunchedEffect(reveal.ready, reducedMotion) {
         val target = if (reveal.ready) 1f else 0f
@@ -389,56 +603,85 @@ private fun SwipeActionReveal(
             else feedback.animateTo(target, swipeFeedback)
         }
     }
-    val progress = if (reducedMotion) (if (reveal.ready) 1f else 0f) else feedback.value
-    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, progress)
-    val label = stringResource(labelId)
-    val icon: @Composable () -> Unit = {
-        Icon(
-            painterResource(iconId),
-            contentDescription = null,
-            tint = foreground,
-            modifier =
-                Modifier.size(ChatListLeadingIconSize).graphicsLayer {
-                    val scale = 1f + .12f * progress
-                    scaleX = scale
-                    scaleY = scale
-                },
-        )
-    }
-    Row(
-        modifier
-            .drawWithContent {
-                // Use the same physical edge as the row's rounded, layout-relative offset.
-                val width = abs(reveal.layoutOffset).toFloat().coerceAtMost(size.width)
-                val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
-                val left = if (fromLeft) 0f else size.width - width
-                // Paint through the moving cap without tinting the opposite antialiased edge.
-                val fillWidth = (width + size.minDimension / 2f).coerceAtMost(size.width)
-                drawRect(
-                    color = lerp(colors.secondaryContainer, colors.primary, progress),
-                    topLeft = Offset(if (fromLeft) 0f else size.width - fillWidth, 0f),
-                    size = Size(fillWidth, size.height),
-                )
-                clipRect(left = left, right = left + width) { this@drawWithContent.drawContent() }
-            }
-            .padding(ListItemDefaults.ContentPadding)
-            // Measure the entire label so even a very long one cannot displace the end icon.
-            .wrapContentWidth(
-                align = if (reveal.fromStart) Alignment.Start else Alignment.End,
-                unbounded = true,
-            )
-            .clearAndSetSemantics {},
-        horizontalArrangement = Arrangement.spacedBy(ChatListLeadingIconGap),
-        verticalAlignment = Alignment.CenterVertically,
+    val glyph = LocalOkouColors.current.tokens.onFilled
+    val painters = actions.map { painterResource(icon(it)) }
+    Box(
+        modifier.drawBehind {
+            val armed = if (reducedMotion) (if (reveal.ready) 1f else 0f) else feedback.value
+            drawSwipeActions(painters, tints, glyph, reveal, armed)
+        },
     ) {
-        if (reveal.fromStart) icon()
-        Text(
-            label,
-            color = foreground,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            softWrap = false,
+        if (resting) {
+            // The open row's capsules, in their drawn places; the first stays at the outer edge.
+            Row(
+                Modifier.align(
+                        if (reveal.fromStart) Alignment.CenterStart else Alignment.CenterEnd,
+                    )
+                    .fillMaxHeight(),
+                horizontalArrangement = Arrangement.spacedBy(swipeActionGap),
+            ) {
+                for (action in if (reveal.fromStart) actions else actions.asReversed()) {
+                    val name = stringResource(label(action))
+                    Box(
+                        Modifier.fillMaxHeight()
+                            .width(capsuleWidth)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { onAction(action) }
+                            .semantics { contentDescription = name },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Draws a side's capsules in the revealed strip, the first at the outer edge. Short of the open
+ * width they grow from dots with their gaps; past it they stretch; armed, the first covers the
+ * strip and keeps its glyph beside the row, as an iOS full swipe does. Icons only, as iOS and
+ * Messages draw them; each action keeps its label as its name.
+ */
+private fun DrawScope.drawSwipeActions(
+    painters: List<Painter>,
+    tints: List<Color>,
+    glyph: Color,
+    reveal: SwipeReveal,
+    armed: Float,
+) {
+    // Use the same physical edge as the row's rounded, layout-relative offset.
+    val revealed = abs(reveal.layoutOffset).toFloat().coerceAtMost(size.width)
+    if (revealed <= 0f) return
+    val count = painters.size
+    val height = size.height
+    val capsule = swipeCapsule(height.roundToInt())
+    val open = count * (capsule + swipeActionGap.toPx())
+    val gap = swipeActionGap.toPx() * (revealed / open).coerceAtMost(1f)
+    val slot = revealed / count
+    val fromLeft = reveal.fromStart == (layoutDirection == LayoutDirection.Ltr)
+    val iconSize = OkouIconSize.standard.toPx()
+    for (index in count - 1 downTo 0) {
+        val outer = index * slot
+        val length = (if (index == 0) lerp(slot, revealed, armed) else slot) - gap
+        if (length <= 0f) continue
+        val thickness = minOf(length, height)
+        val left = if (fromLeft) outer else size.width - outer - length
+        drawRoundRect(
+            tints.getOrElse(index) { tints.last() },
+            topLeft = Offset(left, (height - thickness) / 2f),
+            size = Size(length, thickness),
+            cornerRadius = CornerRadius(thickness / 2f),
         )
-        if (!reveal.fromStart) icon()
+        val alpha = ((thickness - iconSize) / iconSize).coerceIn(0f, 1f)
+        if (alpha > 0f) {
+            val centered = outer + length / 2f
+            val besideRow = maxOf(centered, outer + length - capsule / 2f)
+            val center = if (index == 0) lerp(centered, besideRow, armed) else centered
+            val x = if (fromLeft) center else size.width - center
+            translate(x - iconSize / 2f, (height - iconSize) / 2f) {
+                with(painters[index]) {
+                    draw(Size(iconSize, iconSize), alpha, ColorFilter.tint(glyph))
+                }
+            }
+        }
     }
 }

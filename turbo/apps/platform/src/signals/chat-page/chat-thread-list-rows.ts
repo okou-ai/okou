@@ -38,6 +38,11 @@ interface ProjectStatusChatThreadListRow extends ChatThreadListRowBase {
  * scrolling and keyboard navigation agree on positions.
  */
 export type ChatThreadListRow =
+  | (ChatThreadListRowBase & {
+      readonly kind: "project-git";
+      readonly projectId: string;
+      readonly project: Project;
+    })
   | ProjectChatThreadListRow
   | ThreadChatThreadListRow
   | ProjectStatusChatThreadListRow;
@@ -99,11 +104,13 @@ export function groupProjectThreadIds(
 function projectGroupRows({
   project,
   expanded,
+  showProjectGit,
   threadIds,
   hasHiddenArchivedThreads,
 }: {
   project: Project;
   expanded: boolean;
+  showProjectGit: boolean;
   threadIds: readonly string[];
   hasHiddenArchivedThreads: boolean;
 }): ChatThreadListRow[] {
@@ -119,6 +126,15 @@ function projectGroupRows({
     },
   ];
   if (expanded) {
+    if (showProjectGit && project.connectionId && project.path) {
+      rows.push({
+        kind: "project-git",
+        key: `project-git:${projectId}`,
+        projectId,
+        project,
+        projectEnd: false,
+      });
+    }
     if (threadIds.length === 0) {
       rows.push({
         kind: "project-empty",
@@ -158,6 +174,7 @@ export function buildChatThreadListRows({
   projectIdsWithHiddenArchivedThreads,
   threadIds,
   hideEmptyProjects,
+  showProjectGit,
 }: {
   projects: readonly Project[];
   expandedProjectIds: ReadonlySet<string>;
@@ -169,6 +186,7 @@ export function buildChatThreadListRows({
   threadIds: readonly string[];
   /** A filtered list omits Projects without a matching chat. */
   hideEmptyProjects: boolean;
+  showProjectGit: boolean;
 }): readonly ChatThreadListRow[] {
   const projectThreadIds = groupProjectThreadIds(projectThreads);
   const rows: ChatThreadListRow[] = [];
@@ -179,6 +197,7 @@ export function buildChatThreadListRows({
     }
     rows.push(
       ...projectGroupRows({
+        showProjectGit,
         project,
         expanded: expandedProjectIds.has(project.id),
         threadIds: ids,

@@ -2,8 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalWorkspaceFeedbackLayer
+import ai.okou.android.OkouPreviewWindowPage
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
+import ai.okou.android.WorkspaceFeedbackLayer
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFilePreviewKind
@@ -19,9 +22,12 @@ import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -177,16 +183,31 @@ internal fun LocalFileViewer(
 @Composable
 internal fun ModalLocalFileViewerDialog(
     onBack: () -> Unit,
-    content: @Composable () -> Unit,
+    content: @Composable (dismiss: () -> Unit) -> Unit,
 ) {
-    SettingsModal(onDismiss = onBack, fullScreen = true) {
-        val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
-        if (dialogBackOwner != null) {
-            CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides dialogBackOwner) {
-                content()
+    var leave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    SettingsModal(
+        onDismiss = { leave?.invoke() ?: onBack() },
+        fullScreen = true,
+        pageOwnsGround = true,
+    ) {
+        OkouPreviewWindowPage(onDismissed = onBack) { dismiss ->
+            SideEffect { leave = dismiss }
+            val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
+            // The underlying Mail or fork sheet stays mounted behind this window.
+            CompositionLocalProvider(
+                LocalWorkspaceFeedbackLayer provides WorkspaceFeedbackLayer.Overlay,
+            ) {
+                if (dialogBackOwner != null) {
+                    CompositionLocalProvider(
+                        LocalOnBackPressedDispatcherOwner provides dialogBackOwner,
+                    ) {
+                        content(dismiss)
+                    }
+                } else {
+                    content(dismiss)
+                }
             }
-        } else {
-            content()
         }
     }
 }

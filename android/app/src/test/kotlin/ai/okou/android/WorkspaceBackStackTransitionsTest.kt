@@ -1,9 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatDraftPreviewTarget
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ComposerTarget
@@ -15,7 +13,6 @@ import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.SearchRead
 import ai.okou.android.chat.SearchRefresh
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.chatChanges
 import ai.okou.android.chat.searchCatalog
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.connectors.ConnectorTarget
@@ -60,49 +57,27 @@ internal class WorkspaceBackStackTransitionsTest {
                 artifacts = ArtifactsDestination(sourceId = "chat-source"),
             )
         assertEquals(WorkspaceTarget.Chat("chat-source"), navigationTarget(withSource))
-        assertEquals(
-            WorkspaceTarget.NewChat("proj-1"),
-            navigationTarget(WorkspaceNavigation(WorkspaceTarget.NewChat("proj-1"))),
-        )
-
+        val newChat = WorkspaceTarget.NewChat("proj-1")
+        assertEquals(newChat, navigationTarget(WorkspaceNavigation(newChat)))
         fun check(
             expected: WorkspaceTarget,
             requested: WorkspaceTarget,
-            hasListOwner: Boolean,
-            hasComposer: Boolean,
-            hasForYou: Boolean,
+            hasListOwner: Boolean = true,
+            hasComposer: Boolean = true,
+            hasForYou: Boolean = true,
         ) =
             assertEquals(
                 expected,
                 resolveWorkspaceTarget(requested, hasListOwner, hasComposer, hasForYou),
             )
-        check(
-            WorkspaceTarget.List,
-            WorkspaceTarget.Chat("chat-1"),
-            hasListOwner = false,
-            hasComposer = true,
-            hasForYou = true,
-        )
-        check(
-            WorkspaceTarget.List,
-            WorkspaceTarget.NewChat(null),
-            hasListOwner = true,
-            hasComposer = false,
-            hasForYou = true,
-        )
-        check(
-            WorkspaceTarget.List,
-            WorkspaceTarget.ForYou,
-            hasListOwner = true,
-            hasComposer = true,
-            hasForYou = false,
-        )
+        check(WorkspaceTarget.List, WorkspaceTarget.Chat("chat-1"), hasListOwner = false)
+        check(WorkspaceTarget.List, WorkspaceTarget.NewChat(null), hasComposer = false)
+        check(WorkspaceTarget.List, WorkspaceTarget.ForYou, hasForYou = false)
         check(
             WorkspaceTarget.ForYou,
             WorkspaceTarget.ForYou,
             hasListOwner = false,
             hasComposer = false,
-            hasForYou = true,
         )
     }
 
@@ -111,20 +86,14 @@ internal class WorkspaceBackStackTransitionsTest {
         fun draft(
             expected: ComposerTarget?,
             dest: WorkspaceTarget,
-            wide: Boolean,
-            hasComposer: Boolean,
+            wide: Boolean = true,
+            hasComposer: Boolean = true,
         ) = assertEquals(expected, resolveDraftTarget(dest, wide, hasComposer))
-        draft(
-            ComposerTarget(projectId = "proj-1"),
-            WorkspaceTarget.NewChat("proj-1"),
-            wide = false,
-            hasComposer = true,
-        )
-        draft(ComposerTarget(), WorkspaceTarget.List, wide = true, hasComposer = true)
-        draft(null, WorkspaceTarget.List, wide = true, hasComposer = false)
-        draft(null, WorkspaceTarget.List, wide = false, hasComposer = true)
-        draft(null, WorkspaceTarget.Chat("c1"), wide = true, hasComposer = true)
-
+        draft(ComposerTarget(projectId = "proj-1"), WorkspaceTarget.NewChat("proj-1"), wide = false)
+        draft(ComposerTarget(), WorkspaceTarget.List)
+        draft(null, WorkspaceTarget.List, hasComposer = false)
+        draft(null, WorkspaceTarget.List, wide = false)
+        draft(null, WorkspaceTarget.Chat("c1"))
         assertEquals("thread:c1", resolveActiveComposerKey(WorkspaceTarget.Chat("c1"), null))
         assertEquals(
             ComposerTarget(projectId = "p1").key,
@@ -133,7 +102,6 @@ internal class WorkspaceBackStackTransitionsTest {
                 ComposerTarget(projectId = "p1"),
             ),
         )
-
         fun prov(expected: WorkspaceTarget, pending: String?, hasPending: Boolean, key: String?) =
             assertEquals(
                 expected,
@@ -150,61 +118,19 @@ internal class WorkspaceBackStackTransitionsTest {
         val collapsed = codeVisit(false)
         val expanded = codeVisit(true)
         val chat = WorkspaceTarget.Chat("c1")
-        assertTrue(
-            resolveShowList(
-                collapsed,
-                phoneHubDetailVisible = false,
-                wide = true,
-                workspaceSearchOpen = false,
-                target = chat,
-            ),
-        )
-        assertFalse(
-            resolveShowList(
-                expanded,
-                phoneHubDetailVisible = false,
-                wide = true,
-                workspaceSearchOpen = false,
-                target = chat,
-            ),
-        )
-        assertFalse(
-            resolveShowList(
-                collapsed,
-                phoneHubDetailVisible = false,
-                wide = false,
-                workspaceSearchOpen = true,
-                target = WorkspaceTarget.List,
-            ),
-        )
-        assertFalse(
-            resolveShowList(
-                null,
-                phoneHubDetailVisible = true,
-                wide = false,
-                workspaceSearchOpen = true,
-                target = WorkspaceTarget.List,
-            ),
-        )
-        assertTrue(
-            resolveShowList(
-                null,
-                phoneHubDetailVisible = false,
-                wide = false,
-                workspaceSearchOpen = true,
-                target = chat,
-            ),
-        )
-        assertFalse(
-            resolveShowList(
-                null,
-                phoneHubDetailVisible = false,
-                wide = false,
-                workspaceSearchOpen = false,
-                target = chat,
-            ),
-        )
-
+        fun showList(
+            code: ConversationCodeVisit? = null,
+            phoneHub: Boolean = false,
+            wide: Boolean = false,
+            search: Boolean = false,
+            target: WorkspaceTarget = chat,
+        ) = resolveShowList(code, phoneHub, wide, search, target)
+        assertTrue(showList(collapsed, wide = true))
+        assertFalse(showList(expanded, wide = true))
+        assertFalse(showList(collapsed, search = true, target = WorkspaceTarget.List))
+        assertFalse(showList(phoneHub = true, search = true, target = WorkspaceTarget.List))
+        assertTrue(showList(search = true))
+        assertFalse(showList())
         assertTrue(showBack(recovery = true, target = WorkspaceTarget.NewChat(null)))
         assertFalse(showBack(recovery = true, forYou = "other"))
         assertTrue(showBack(forYou = "c1"))
@@ -213,62 +139,36 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun resolveSelectedHubDetailActiveKindAndConnectorBrowseFilter() {
-        assertEquals(
-            HubDetailKind.Workflow,
-            resolveSelectedHubDetail("wf-1", ConnectorTarget.Builtin("github"), "art-1"),
-        )
-        assertEquals(
-            HubDetailKind.Connector,
-            resolveSelectedHubDetail(null, ConnectorTarget.Builtin("github"), "art-1"),
-        )
-        assertEquals(HubDetailKind.Artifact, resolveSelectedHubDetail(null, null, "art-1"))
-        assertEquals(
-            HubDetailKind.Connector,
-            resolveSelectedHubDetail(null, null, null, hubCreatingCustomConnector = true),
-        )
-        assertNull(resolveSelectedHubDetail(null, null, null))
+        val github = ConnectorTarget.Builtin("github")
+        fun selected(
+            workflow: String? = null,
+            connector: ConnectorTarget? = null,
+            artifact: String? = null,
+            creating: Boolean = false,
+            computer: String? = null,
+        ) = resolveSelectedHubDetail(workflow, connector, artifact, creating, computer)
+        assertEquals(HubDetailKind.Workflow, selected("wf-1", github, "art-1"))
+        assertEquals(HubDetailKind.Connector, selected(connector = github, artifact = "art-1"))
+        assertEquals(HubDetailKind.Artifact, selected(artifact = "art-1"))
+        assertEquals(HubDetailKind.Connector, selected(creating = true))
+        assertEquals(HubDetailKind.Computer, selected(computer = "dev-1"))
+        assertNull(selected())
+        fun activeHub(type: WorkspaceSearchType, wide: Boolean = true) =
+            resolveActiveHubDetailKind(null, workspaceSearchOpen = true, wide, type)
+        assertEquals(HubDetailKind.Workflow, activeHub(WorkspaceSearchType.Workflows))
+        assertEquals(HubDetailKind.Connector, activeHub(WorkspaceSearchType.Connectors))
+        assertNull(activeHub(WorkspaceSearchType.Artifacts, wide = false))
+        assertEquals(HubDetailKind.Computer, activeHub(WorkspaceSearchType.Computers))
+        assertNull(activeHub(WorkspaceSearchType.Computers, wide = false))
 
-        assertEquals(
-            HubDetailKind.Workflow,
-            resolveActiveHubDetailKind(
-                selectedHubDetail = null,
-                workspaceSearchOpen = true,
-                wide = true,
-                searchType = WorkspaceSearchType.Workflows,
-            ),
-        )
-        assertEquals(
-            HubDetailKind.Connector,
-            resolveActiveHubDetailKind(
-                selectedHubDetail = null,
-                workspaceSearchOpen = true,
-                wide = true,
-                searchType = WorkspaceSearchType.Connectors,
-            ),
-        )
-        assertNull(
-            resolveActiveHubDetailKind(
-                selectedHubDetail = null,
-                workspaceSearchOpen = true,
-                wide = false,
-                searchType = WorkspaceSearchType.Artifacts,
-            ),
-        )
-
-        assertNull(connectorFilter(open = false, type = WorkspaceSearchType.Connectors))
+        fun directoryFilter(scope: ConnectorDirectoryScope, open: Boolean = true) =
+            connectorFilter(open, WorkspaceSearchType.Connectors, scope = scope)
+        assertNull(directoryFilter(ConnectorDirectoryScope.All, open = false))
         assertEquals(
             ConnectorBrowseFilter.of("", "dev"),
-            connectorFilter(
-                type = WorkspaceSearchType.Connectors,
-                scope = ConnectorDirectoryScope.Connected,
-            ),
+            directoryFilter(ConnectorDirectoryScope.Connected),
         )
-        assertNull(
-            connectorFilter(
-                type = WorkspaceSearchType.Connectors,
-                scope = ConnectorDirectoryScope.Custom,
-            ),
-        )
+        assertNull(directoryFilter(ConnectorDirectoryScope.Custom))
         assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
         assertNull(connectorFilter(keyword = ""))
     }
@@ -290,15 +190,7 @@ internal class WorkspaceBackStackTransitionsTest {
         )
         assertEquals(
             WorkspaceScreen.DirectConnector("github", 5),
-            outerScreen(
-                visit = visit,
-                directWf = false,
-                wf = wf,
-                settings = null,
-                wfDepth = 3,
-                wsDepth = 4,
-                search = true,
-            ),
+            outerScreen(visit = visit, wf = wf, wfDepth = 3, wsDepth = 4, search = true),
         )
         assertEquals(
             WorkspaceScreen.DirectWorkflow(wf, 3),
@@ -327,7 +219,6 @@ internal class WorkspaceBackStackTransitionsTest {
         val balance = WorkspaceScreen.Settings(SettingsDestination.CreditBalance, 0)
         val members = WorkspaceScreen.Settings(SettingsDestination.MemberCreditBalances, 0)
         val wfChat = WorkspaceScreen.Workspace(2)
-
         assertEquals(
             listOf(root, WorkspaceScreen.DirectWorkflow(wf, 1), conn),
             outerBackStack(conn, wf),
@@ -354,42 +245,23 @@ internal class WorkspaceBackStackTransitionsTest {
         val origin = WorkspaceNavigation(WorkspaceTarget.Chat("chat-origin"))
         assertEquals(
             emptyList<WorkspaceDetailPage>(),
-            contextualBack(
-                linked = true,
-                recovery = origin,
-                target = WorkspaceTarget.NewChat(null),
-                forYou = true,
-                artifact = "chat-a",
-            ),
+            contextualBack(linked = true, recovery = origin, forYou = true),
         )
         assertEquals(
             listOf(mainPage(WorkspaceTarget.Chat("chat-origin"))),
-            contextualBack(
-                linked = false,
-                recovery = origin,
-                target = WorkspaceTarget.NewChat(null),
-                forYou = true,
-                artifact = "chat-a",
-            ),
+            contextualBack(recovery = origin, forYou = true),
         )
         assertEquals(
-            listOf(
-                mainPage(WorkspaceTarget.ForYou),
-                mainPage(WorkspaceTarget.Chat("chat-origin")),
-            ),
+            listOf(mainPage(WorkspaceTarget.ForYou), mainPage(WorkspaceTarget.Chat("chat-origin"))),
             contextualBack(
-                linked = false,
                 recovery = origin.copy(forYouReturnThread = "chat-origin"),
-                target = WorkspaceTarget.NewChat(null),
                 forYou = true,
-                artifact = "chat-a",
             ),
         )
         assertEquals(
             listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact)),
-            contextualBack(target = WorkspaceTarget.Chat("chat-a"), artifact = "chat-a"),
+            contextualBack(target = WorkspaceTarget.Chat("chat-a")),
         )
-
         val ancestor = WorkspaceDetailRoute(mainPage(WorkspaceTarget.ForYou), 0, 0)
         val mainRoute = WorkspaceDetailRoute(mainPage(WorkspaceTarget.Chat("chat-a")), 0, 0)
         val resPage = WorkspaceDetailPage.Resources("chat-a")
@@ -412,7 +284,6 @@ internal class WorkspaceBackStackTransitionsTest {
         assertNull(linkReturnPage(plain, visible = { false }))
         assertNull(linkReturnPage(plain, unavailable = setOf("chat-a")))
         assertEquals(mainPage(WorkspaceTarget.Chat("chat-a")), linkReturnPage(plain))
-
         val visit =
             ArtifactPreviewVisit("chat-a", listOf(ArtifactPreviewEntry("artifact://1", "a")), 0)
         val resEntry =
@@ -433,23 +304,11 @@ internal class WorkspaceBackStackTransitionsTest {
         val external = linkReturn(artifact = RetainedExternalImagePreview)
         assertNull(linkReturnPage(external))
         val resolvedExt =
-            linkReturnPage(
-                external,
-                externalId = { "https://img.example/1.png" },
-                kind = { _, _ -> ArtifactKind.Image },
-            )
+            linkReturnPage(external, externalId = { "https://img.example/1.png" })
                 as WorkspaceDetailPage.InlineArtifact
         assertEquals("https://img.example/1.png", resolvedExt.link)
-        assertTrue(resolvedExt.opensImage)
-
         val mermaid = linkReturn(artifact = MermaidChatImageSource)
-        assertNull(
-            linkReturnPage(
-                mermaid,
-                activeLink = { MermaidChatImageSource },
-                kind = { _, _ -> ArtifactKind.Image },
-            ),
-        )
+        assertNull(linkReturnPage(mermaid, activeLink = { MermaidChatImageSource }))
         val visit =
             ArtifactPreviewVisit(
                 "chat-a",
@@ -470,29 +329,29 @@ internal class WorkspaceBackStackTransitionsTest {
                 artifacts = ArtifactsDestination(sourceId = "chat-a"),
             )
         val expected = UnderlayMainBackState(showsBack = true, usePreviewBackLabel = true)
+        fun underlay(
+            target: WorkspaceTarget,
+            current: WorkspaceTarget,
+            origin: WorkspaceNavigation? = null,
+            hops: List<ConversationLinkReturn> = emptyList(),
+        ) =
+            resolveUnderlayMainBackState(
+                target,
+                current,
+                wide = true,
+                origin,
+                hops,
+                chatFromWorkflows = false,
+            )
         assertEquals(
             expected,
-            resolveUnderlayMainBackState(
-                WorkspaceTarget.Chat("chat-a"),
-                WorkspaceTarget.NewChat(null),
-                wide = true,
-                recovery,
-                emptyList(),
-                chatFromWorkflows = false,
-            ),
+            underlay(WorkspaceTarget.Chat("chat-a"), WorkspaceTarget.NewChat(null), recovery),
         )
         val hops =
             listOf(linkReturn("chat-a", "k1", fromPreview = true), linkReturn("chat-b", "k2"))
         assertEquals(
             expected,
-            resolveUnderlayMainBackState(
-                WorkspaceTarget.Chat("chat-b"),
-                WorkspaceTarget.Chat("chat-c"),
-                wide = true,
-                null,
-                hops,
-                chatFromWorkflows = false,
-            ),
+            underlay(WorkspaceTarget.Chat("chat-b"), WorkspaceTarget.Chat("chat-c"), hops = hops),
         )
     }
 
@@ -528,14 +387,12 @@ internal class WorkspaceBackStackTransitionsTest {
                 if (inline) "artifact://1" else null,
                 if (inline) "chat-1" else null,
                 null,
-                false,
                 if (inline) draft else null,
                 missing,
                 resId,
                 find,
                 main,
             )
-
         assertEquals(
             WorkspaceDetailPage.Hub(HubDetailKind.Workflow),
             resolve(HubDetailKind.Workflow, code),
@@ -550,33 +407,32 @@ internal class WorkspaceBackStackTransitionsTest {
         assertTrue(phoneReturnsToStart(WorkspaceTarget.Chat("c1")))
         assertFalse(phoneReturnsToStart(WorkspaceTarget.NewChat(null), recovery = true))
 
-        assertTrue(
+        val editing = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false)
+        assertTrue(searchPredictiveBack(wide = true, find = true, guards = editing))
+        assertFalse(searchPredictiveBack(wide = false, find = true))
+        // Search's own exit follows the gesture only from its first page.
+        assertFalse(
             searchPredictiveBack(
                 wide = true,
                 find = true,
                 guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false),
+                all = false,
             ),
         )
-        assertFalse(searchPredictiveBack(wide = false, find = true))
         assertFalse(
-            searchPredictiveBack(
-                wide = true,
-                find = false,
-                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = true),
-            ),
+            searchPredictiveBack(wide = true, find = false, guards = editing.copy(dirty = true)),
         )
-
         assertTrue(fallbackBack())
         assertFalse(fallbackBack(outer = true, code = true))
         assertFalse(fallbackBack(search = true, connectorEditorOwnsBack = true))
-
         fun checkStep(
             expected: WorkspaceFallbackBackStep,
             code: Boolean,
             search: Boolean,
             hub: HubDetailKind?,
             owns: Boolean,
-        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns))
+            all: Boolean = true,
+        ) = assertEquals(expected, resolveFallbackBackStep(code, search, hub, owns, all))
         checkStep(
             WorkspaceFallbackBackStep.CloseCodeReader,
             code = true,
@@ -604,6 +460,22 @@ internal class WorkspaceBackStackTransitionsTest {
             search = true,
             hub = null,
             owns = true,
+        )
+        checkStep(
+            WorkspaceFallbackBackStep.ShowAllSearch,
+            code = false,
+            search = true,
+            hub = null,
+            owns = true,
+            all = false,
+        )
+        checkStep(
+            WorkspaceFallbackBackStep.CloseHubConnectorDetail,
+            code = false,
+            search = true,
+            hub = HubDetailKind.Connector,
+            owns = true,
+            all = false,
         )
         checkStep(
             WorkspaceFallbackBackStep.Back,
@@ -653,6 +525,7 @@ internal class WorkspaceBackStackTransitionsTest {
                 searchActive = true,
                 selectedHubDetail = HubDetailKind.Computer,
                 searchOwnsFallbackBack = true,
+                searchShowsAll = false,
             ),
         )
     }
@@ -660,7 +533,6 @@ internal class WorkspaceBackStackTransitionsTest {
     @Test
     fun computeWorkspaceHubVisibilityTracksComputersCatalogSearchAndSelection() {
         val computersDir = ComputersDirectoryState(deviceId = "dev-1")
-
         val catalog = hubVisibility(computersDirectory = computersDir, wide = false)
         assertTrue(catalog.searchComputersAvailable)
         assertEquals("dev-1", catalog.hubSelectedComputerId)
@@ -670,21 +542,14 @@ internal class WorkspaceBackStackTransitionsTest {
         assertFalse(catalog.computersDirectoryVisible)
         assertFalse(catalog.computersAllSearchOpen)
         assertTrue(catalog.computersHubOpen)
-
         val phoneList = hubVisibility(wide = false)
         assertTrue(phoneList.computersCatalogOpen)
         assertTrue(phoneList.computersDirectoryVisible)
-
         val wideDetail = hubVisibility(computersDirectory = computersDir, wide = true)
         assertTrue(wideDetail.computersCatalogOpen)
         assertTrue(wideDetail.computersDirectoryVisible)
-
         val allSearch =
-            hubVisibility(
-                searchType = WorkspaceSearchType.All,
-                keyword = "studio",
-                wide = true,
-            )
+            hubVisibility(searchType = WorkspaceSearchType.All, keyword = "studio", wide = true)
         assertFalse(allSearch.computersCatalogOpen)
         assertFalse(allSearch.computersDirectoryVisible)
         assertTrue(allSearch.computersAllSearchOpen)
@@ -693,22 +558,16 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun computerSearchCatalogOrdersOwnedBeforeSharedAndMapsPresence() {
-        val owned =
+        fun device(id: String, name: String, host: String, hostName: String, shared: Boolean) =
             RemoteDeviceItem(
-                id = "dev-mine",
-                displayName = "Studio Mac",
+                id = id,
+                displayName = name,
                 accessAllowed = true,
-                connections = listOf(RemoteDeviceConnectionInfo("host-1", "Studio Host", null)),
-                sharedWithMe = false,
+                connections = listOf(RemoteDeviceConnectionInfo(host, hostName, null)),
+                sharedWithMe = shared,
             )
-        val shared =
-            RemoteDeviceItem(
-                id = "dev-shared",
-                displayName = "Studio Shared",
-                accessAllowed = true,
-                connections = listOf(RemoteDeviceConnectionInfo("host-2", "Shared Host", null)),
-                sharedWithMe = true,
-            )
+        val owned = device("dev-mine", "Studio Mac", "host-1", "Studio Host", shared = false)
+        val shared = device("dev-shared", "Studio Shared", "host-2", "Shared Host", shared = true)
         val state =
             RemoteDeviceDirectoryUiState(
                 devices = listOf(shared, owned),
@@ -718,7 +577,6 @@ internal class WorkspaceBackStackTransitionsTest {
                         "host-2" to RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online),
                     ),
             )
-
         val ready = state.searchCatalog("studio") as SearchRead.Ready
         assertEquals(listOf("dev-mine", "dev-shared"), ready.rows.map { it.id })
         assertEquals(RemoteDeviceHostLiveState.Online, ready.rows[0].presence?.state)
@@ -742,18 +600,6 @@ internal class WorkspaceBackStackTransitionsTest {
             RemoteDeviceDirectoryUiState(directoryFailure = RemoteDeviceReadFailure.Unavailable)
                 .searchCatalog("mac"),
         )
-    }
-
-    @Test
-    fun realtimeTopicsForComputersAndRunQueueMapToChatChanges() {
-        assertEquals(ChatChanges(remoteDevices = true), chatChanges("computerUseHostsChanged"))
-        assertEquals(
-            ChatChanges(remoteDevices = true, organization = true),
-            chatChanges("computerAccessLimitChanged"),
-        )
-        val queue = chatChanges("runQueueChanged")
-        assertEquals(ChatChanges(runQueue = true), queue)
-        assertTrue((ChatChanges() + queue!!).runQueue)
     }
 
     private fun hubVisibility(
@@ -808,7 +654,7 @@ internal class WorkspaceBackStackTransitionsTest {
         visit: WorkflowConnectorVisit? = null,
         directWf: Boolean = false,
         wf: WorkflowsRoute = WorkflowsRoute(),
-        settings: SettingsDestination?,
+        settings: SettingsDestination? = null,
         wfDepth: Int = 1,
         wsDepth: Int = 0,
         search: Boolean = false,
@@ -837,10 +683,9 @@ internal class WorkspaceBackStackTransitionsTest {
     private fun contextualBack(
         linked: Boolean = false,
         recovery: WorkspaceNavigation? = null,
-        target: WorkspaceTarget,
+        target: WorkspaceTarget = WorkspaceTarget.NewChat(null),
         forYou: Boolean = false,
-        artifact: String?,
-    ) = resolveContextualBackPages(linked, recovery, target, forYou, artifact, mainPage)
+    ) = resolveContextualBackPages(linked, recovery, target, forYou, "chat-a", mainPage)
 
     private fun linkReturn(
         threadId: String = "chat-a",
@@ -862,7 +707,6 @@ internal class WorkspaceBackStackTransitionsTest {
         hasArtifacts: Boolean = true,
         externalId: () -> String? = { null },
         activeLink: () -> String? = { null },
-        kind: (String, String) -> ArtifactKind? = { _, _ -> null },
     ) =
         resolveLinkReturnPage(
             entry,
@@ -872,7 +716,6 @@ internal class WorkspaceBackStackTransitionsTest {
             true,
             externalId,
             activeLink,
-            kind,
             mainPage,
         )
 
@@ -898,9 +741,11 @@ internal class WorkspaceBackStackTransitionsTest {
         wide: Boolean,
         find: Boolean,
         guards: WorkspaceWorkflowGuards? = null,
+        all: Boolean = true,
     ) =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = true,
+            searchShowsAll = all,
             selectedHubDetail = null,
             showList = true,
             hasActiveShare = false,

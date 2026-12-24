@@ -39,7 +39,7 @@
     <string name="artifact_empty">No artifacts yet</string>
     <string name="artifact_empty_type">No artifacts of this type</string>
     <string name="artifact_no_matches">No matching artifacts</string>
-    <string name="artifact_clear_keyword">Clear keyword</string>
+    <string name="artifact_clear_keyword">Clear search</string>
     <string name="artifact_show_all">Show all</string>
     <string name="artifact_catalog_load_failed">Couldn’t load artifacts</string>
     <string name="artifact_catalog_refresh_failed">Couldn’t refresh. Showing the last loaded artifacts.</string>
@@ -80,7 +80,6 @@
     <string name="artifact_workspace_link_hint">Members of %1$s and invited people can open this link.</string>
     <string name="artifact_workspace_unnamed_hint">Members of the original workspace and invited people can open this link.</string>
     <string name="artifact_workspace_role_hint">Choose a role to replace any previous workspace role.</string>
-    <string name="artifact_workspace_legacy_hint">The previous workspace role may allow editing.</string>
     <string name="artifact_private_from_public_viewer_hint">Only you and invited people can open this link. Invited editors can edit again.</string>
     <string name="artifact_public_first_hint">The link starts as view-only, even for invited editors. Save before choosing Editor.</string>
     <string name="artifact_workspace_role">Workspace role</string>
@@ -202,4 +201,10 @@
     <string name="artifact_table_sorted_ascending">Sorted ascending</string>
     <string name="artifact_table_sorted_descending">Sorted descending</string>
     <string name="artifact_table_not_sorted">Not sorted</string>
+    <string name="artifact_details">Details</string>
+    <string name="artifact_details_kind">Kind</string>
+    <string name="artifact_details_created">Created</string>
+    <string name="artifact_details_access">Access</string>
+    <string name="artifact_details_source">Source conversation</string>
+    <string name="artifact_website_no_cover">No preview is available for this website</string>
 </resources>

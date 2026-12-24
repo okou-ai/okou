@@ -108,6 +108,72 @@ export function documentAction(op, a) {
     return { backgroundUrl: link.href };
   }
 
+  // A driver node can resolve outside the extension's isolated world.
+  // Only trust our own edit tracker in the extension context.
+  const activity =
+    op.startsWith("driver.") && !a.isolated
+      ? undefined
+      : globalThis.okouActivity;
+  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
+  function editing(node) {
+    const field = node.closest("label")?.control ?? node;
+    return (
+      field.matches("input,textarea,select,[contenteditable=true]") &&
+      (activity?.editing(
+        field,
+        op === "element.fill" ||
+          op === "driver.key" ||
+          (op === "driver.click" &&
+            field.matches("input[type=checkbox],input[type=radio]")),
+      ) ??
+        field.matches(":focus,:user-valid,:user-invalid"))
+    );
+  }
+  function skipEdit() {
+    visual("skip");
+    return { dispatched: false, skipped: "user-edit" };
+  }
+  if (op === "driver.key") {
+    if (
+      !this.isConnected ||
+      this.matches(
+        ":disabled,[aria-disabled=true],input[type=file],input[type=password],input[autocomplete~=one-time-code],input[autocomplete~=current-password],input[autocomplete~=new-password]",
+      ) ||
+      editing(this)
+    )
+      return skipEdit();
+    if ((a.key === "Enter" || a.key === " ") && navigation(this)) return null;
+    const dispatch = (type) =>
+      this.dispatchEvent(
+        new KeyboardEvent(type, {
+          key: a.key,
+          code: a.key === " " ? "Space" : a.key,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        }),
+      );
+    const accepted = dispatch("keydown");
+    if (
+      accepted &&
+      this.isConnected &&
+      a.key === "Enter" &&
+      this.localName === "input" &&
+      this.form &&
+      !editing(this)
+    ) {
+      const button = Array.from(this.form.elements).find((el) =>
+        ["submit", "image"].includes(el.type),
+      );
+      if (button) button.click();
+      else if (
+        this.form.querySelectorAll("input:not([type=hidden])").length === 1
+      )
+        this.form.requestSubmit();
+    }
+    if (this.isConnected) dispatch("keyup");
+    return { dispatched: true };
+  }
   if (op === "driver.click") {
     const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
     if (
@@ -117,36 +183,37 @@ export function documentAction(op, a) {
       this.matches(":disabled,[aria-disabled=true]")
     )
       return null;
+    if (editing(this) || (hit !== this && editing(hit))) return skipEdit();
     const route = navigation(hit);
     if (route) return route;
-    if (!a.background) return { native: true };
-    // Hidden renderers can acknowledge Input without delivering it. Pick one
-    // strategy and never replay a potentially delivered click.
+    // A tab-scoped native press provides trusted pointer events even in a
+    // background renderer. Check delivery without ever replaying a click.
+    if (!a.preserveFocus) {
+      if (!activity) return null;
+      activity.clicks.set(this, { id: a.clickId, x: a.x, y: a.y });
+      return { native: true };
+    }
+    // Do not blur a user's active draft or report success for a button
+    // that might only react to native pointer events.
+    if (!this.matches("input,textarea,select")) return skipEdit();
     let delivered = false;
     const receive = () => {
       delivered = true;
     };
     this.addEventListener("click", receive, { capture: true, once: true });
     try {
+      const checkbox = this.matches("input[type=checkbox]");
+      const before = this.checked;
       this.click();
+      // Refuse a cancelled checkbox click at the dispatch boundary. The
+      // upstream client otherwise attempts a second DOM click after probing.
+      if (checkbox && (!this.isConnected || this.checked === before))
+        return null;
+      if (delivered && checkbox) activity?.written.add(this);
       return { dispatched: delivered };
     } finally {
       this.removeEventListener("click", receive, true);
     }
-  }
-  const activity = globalThis.okouActivity;
-  const visual = (kind, x, y, rect) => activity?.show({ kind, x, y, rect });
-  function editing(node) {
-    const field = node.closest("label")?.control ?? node;
-    return (
-      field.matches("input,textarea,select,[contenteditable=true]") &&
-      (activity?.editing(field, op === "element.fill") ??
-        field.matches(":focus,:user-valid,:user-invalid"))
-    );
-  }
-  function skipEdit() {
-    visual("skip");
-    return { dispatched: false, skipped: "user-edit" };
   }
   const result = (el) => {
     const rect = el.getBoundingClientRect();

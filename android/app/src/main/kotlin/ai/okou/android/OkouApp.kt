@@ -8,7 +8,9 @@ import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationMermaidRenderer
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
@@ -55,10 +57,12 @@ import java.util.TimeZone
 internal data class OkouAppModels(
     val chats: ChatListModel? = null,
     val cachedStartupChats: ChatListModel? = null,
+    val history: ConversationHistoryModel? = null,
     val composer: ChatComposerModel? = null,
     val controls: RunControlsModel? = null,
     val projectExpansion: ProjectExpansionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
+    val sharing: ConversationSharingModel? = null,
     val artifacts: ArtifactCatalogModel? = null,
     val chatArtifacts: ArtifactCatalogModel? = null,
     val workspaceSearch: WorkspaceSearchModel? = null,
@@ -81,12 +85,13 @@ internal data class OkouAppConfig(
     val debugRunLinksEnabled: Boolean = false,
     val htmlPreviewEnabled: Boolean = false,
     val chatFormsEnabled: Boolean = false,
+    val mediaGalleryEnabled: Boolean = false,
     val actionOrgId: String? = null,
     val actionUserId: String? = null,
     val workspaceName: String? = null,
     val computerLimit: Int? = null,
     val isWorkspaceAdmin: Boolean = false,
-    val updateToolbarAction: UpdateToolbarContent? = null,
+    val updateAvailable: Boolean = false,
     val incomingShare: IncomingShare? = null,
     val pendingNotification: WorkspaceNotificationTap? = null,
     val pendingAppEntry: WorkspaceAppEntry? = null,
@@ -193,6 +198,7 @@ internal fun OkouApp(
             debugRunLinksEnabled = config.debugRunLinksEnabled,
             htmlPreviewEnabled = config.htmlPreviewEnabled,
             chatFormsEnabled = config.chatFormsEnabled,
+            mediaGalleryEnabled = config.mediaGalleryEnabled,
             actionOrgId = config.actionOrgId,
             actionUserId = config.actionUserId,
             workspaceName = config.workspaceName,
@@ -205,7 +211,7 @@ internal fun OkouApp(
         rememberWorkspaceState(
             models = workspaceModels,
             attachmentPicker = attachmentPicker,
-            updateToolbarAction = config.updateToolbarAction,
+            updateAvailable = config.updateAvailable,
             initialTarget =
                 if (
                     config.incomingShare != null ||
@@ -276,7 +282,6 @@ private fun WorkspaceContentHost(
     )
 
     val session = rememberWorkspaceConversationSession(state)
-    state.platform.activeShare = session.activeShare
     host.conversationDebugVisibility(session.visibleConversationId != null)
 
     WorkspaceHubVisibilityEffects(state)
@@ -293,6 +298,19 @@ private fun WorkspaceContentHost(
     val detailBarMetrics = rememberWorkspaceDetailBarMetrics(state, session)
     val queue = rememberWorkspaceQueueState(state, session)
     val backNavigation = rememberWorkspaceBackNavigation(state, session)
+    LocalWorkspaceFeedbackRequest.current?.Present(
+        conversation = session.conversationSnackbar,
+        workspace = state.models.snackbar,
+    ) { snackbar ->
+        // Both shared hosts can outlive their originating page.
+        when (snackbar) {
+            session.conversationSnackbar ->
+                session.firstSendFeedbackTarget ?: session.visibleConversationId
+            state.models.snackbar ->
+                if (state.showChatList) WorkspaceTarget.List else backNavigation.screen.key
+            else -> snackbar
+        }
+    }
     WorkspaceBackHandlers(state, session, backNavigation)
 
     val fullCodeReader =

@@ -185,26 +185,6 @@
       "zoomIn": "Perbesar",
       "zoomOut": "Perkecil"
     },
-    "annotation": {
-      "attach": "Lampirkan tanda",
-      "draftOnly": "Tanda tersimpan di draf — Anda bisa mengubahnya sampai dikirim",
-      "inkLabel": "Warna {{color}}",
-      "notePlaceholder": "Apa yang harus diubah?",
-      "open": "Anotasi",
-      "preparingCopy": "Menyiapkan salinan bertanda {{filename}}",
-      "redo": "Ulangi",
-      "removeMark": "Hapus tanda",
-      "retryCopy": "Coba lagi salinan bertanda {{filename}}",
-      "subtitle_other": "{{count}} tanda",
-      "textPlaceholder": "Ketik di sini",
-      "tools": {
-        "arrow": "Panah",
-        "box": "Kotak",
-        "pen": "Gambar",
-        "text": "Teks"
-      },
-      "undo": "Urungkan"
-    },
     "attachments": {
       "cancelUpload": "Batalkan unggahan {{filename}}",
       "download": "Unduh {{filename}}",
@@ -1197,12 +1177,10 @@
       "starting": "Memulai…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} sedang bekerja",
       "handBack": "Serahkan kembali",
       "handBackMessage": "Saya sudah selesai di browser. Silakan lanjutkan.",
       "memberInControl": "Anda yang mengendalikan",
-      "takeOver": "Ambil alih",
-      "takeOverMessage": "Saya mengambil alih browser. Jangan gunakan sampai saya menyerahkannya kembali."
+      "takeOver": "Ambil alih"
     },
     "reclaimHint_one": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
     "reclaimHint_other": "Dipertahankan selama panel terbuka; dilepas setelah {{formattedCount}} menit tidak aktif.",
@@ -1976,6 +1954,54 @@
       "title": "Baca lampiran Gmail?",
       "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
+    "gmailTrigger": {
+      "authorize": "Hubungkan dan buat",
+      "create": "Buat pemicu",
+      "created": "Pemicu Gmail dibuat",
+      "followup": "Pemicu Gmail sudah dibuat. Pastikan sudah aktif, lalu lanjutkan.",
+      "wrongMailbox": "Pilih akun Gmail yang tertera dan coba lagi."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "Putar cermin untuk menyalakan semua lentera.",
+        "sample": "Buat teka-teki cermin untuk anak-anak. Tampilkan hewan berbeda setiap kali lentera menyala.",
+        "title": "Cermin aurora"
+      },
+      "booth": {
+        "description": "Ubah empat foto menjadi setrip foto retro.",
+        "sample": "Buat bilik foto pernikahan agar tamu bisa menulis pesan untuk pengantin dan mengunduh setrip foto bertanggal.",
+        "title": "Bilik foto Natal"
+      },
+      "cardPrompt": "Bantu saya menyesuaikan desain Natal ini. Tanyakan dulu apa yang ingin saya ubah. {{url}}",
+      "cards": "Buat kartu",
+      "fill": "Isi contoh",
+      "fireworks": {
+        "description": "Hiasi langit dengan kembang api, foto, dan harapan.",
+        "sample": "Buat hitung mundur tahun baru di pelabuhan. Saat tengah malam, tampilkan foto dan harapan tim kami di antara kembang api.",
+        "title": "Kembang api harapan"
+      },
+      "hint": "Apa yang ingin Anda ubah?",
+      "open": "Buka situs",
+      "reference": "Buat situs berdasarkan {{title}} ({{url}}).",
+      "request": "Permintaan Anda",
+      "title": "Studio Natal",
+      "together": {
+        "description": "Tulis di salju dan nyalakan pohon bersama teman.",
+        "sample": "Buat taman salju untukku dan adikku. Saat kami berdua menahan tombol, nyalakan lampu rumah masa kecil kami.",
+        "title": "Salju bersama"
+      },
+      "train": {
+        "description": "Cetak harapan Anda di tiket menuju 2027.",
+        "sample": "Buat kereta ulang tahun dengan foto satu tahun di setiap stasiun dan surat di akhir perjalanan.",
+        "title": "Kereta terakhir 2026"
+      },
+      "tree": {
+        "description": "Gantung foto di pohon dan tulis pesan.",
+        "sample": "Pasang dua belas foto keluarga di pohon, satu untuk tiap bulan. Saat foto diketuk, tampilkan cerita singkat bulan itu.",
+        "title": "Pohon berbintang"
+      },
+      "tryIt": "Coba"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Sudah check in",
@@ -2085,6 +2111,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Izinkan dan lanjutkan",
+      "attachmentsFailed": "Lampiran gagal dimuat. Coba lagi atau buka email di Gmail.",
       "batch": {
         "bouncedCount_other": "{{count}} dikembalikan",
         "collapseAll": "Ciutkan semua",
@@ -2135,6 +2163,9 @@
       "bounceShowLess": "Tampilkan lebih sedikit",
       "cc": "cc",
       "closeDetails": "Tutup detail email",
+      "connectedAccountNotice": "Setelah Anda memberi izin, {{email}} akan tetap terhubung ke Okou.",
+      "connectForAttachment": "Saya belum bisa membuka “{{filename}}”. Boleh saya memuatnya dari Gmail?",
+      "connectForAttachments": "Saya belum bisa melihat lampiran email ini. Boleh saya cek di Gmail?",
       "deleted": "Draf ini telah dihapus.",
       "deletedEmail": "Email dihapus: {{subject}}",
       "details": "Detail email",
@@ -2147,6 +2178,7 @@
       "gmailTrashDescription": "Google akan meminta konfirmasi sebelum memindahkan setiap draf Gmail ke Sampah. Draf lain yang dipilih akan dihapus.",
       "gmailTrashed": "Dipindahkan ke Sampah",
       "gmailTrashUnknown": "Periksa di Gmail apakah draf sudah dipindahkan ke Sampah. Jangan coba lagi.",
+      "loadAttachments": "Muat lampiran",
       "loadFailed": "Draf gagal dimuat",
       "loadingDetails": "Memuat detail email",
       "manager": {
@@ -2185,6 +2217,7 @@
         "title": "Email"
       },
       "needReconnect": "Perlu sambungkan ulang",
+      "noAttachments": "Tidak ada lampiran",
       "noMessage": "(Tidak ada pesan)",
       "noRecipient": "Tidak ada penerima",
       "noSubject": "(Tidak ada subjek)",
@@ -2342,13 +2375,13 @@
       "done": {
         "allDone": "Selesai — {{time}}",
         "default": "Selesai",
-        "delivered": "Dikirim pada {{time}}",
-        "doneAndDusted": "Selesai tuntas — {{time}}",
-        "finished": "Selesai pada {{time}}, siap melayani",
+        "delivered": "Sudah dikirim — {{time}}",
+        "doneAndDusted": "Semuanya beres — {{time}}",
+        "finished": "Selesai, siap membantu lagi — {{time}}",
         "missionComplete": "Misi selesai, {{time}}",
-        "signedOff": "Ditutup pada {{time}}",
+        "signedOff": "Pekerjaan selesai — {{time}}",
         "wrap": "Tuntas — {{time}}",
-        "wrappedUp": "Diselesaikan pada {{time}}"
+        "wrappedUp": "Sudah selesai — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} jam {{minutes}} menit",
@@ -2374,18 +2407,20 @@
       "keepGoing": "Lanjutkan",
       "keepGoingAt": "Lanjutkan · {{timestamp}}",
       "modelChangedTo": "Model diganti menjadi {{model}}",
+      "modelWorkedFor": "{{model}} bekerja selama {{duration}}",
+      "modelWorkingFor": "{{model}} sedang bekerja · {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefak",
       "relatedArtifactCount_other": "{{formattedCount}} artefak",
       "relatedArtifacts": "Artefak terkait",
-      "selectedModelAppliesAfterCurrentRun": "Model {{model}} yang Anda pilih akan berlaku setelah eksekusi ini",
+      "selectedModelAppliesAfterCurrentRun": "Proses berikutnya memakai {{model}}",
       "speedChangedTo": "Kecepatan diubah ke {{speed}}",
       "thinking": {
         "default": "Sedang berpikir..."
       },
       "ultrafastModelName": "{{model}} · Supercepat",
       "viewLogs": "Lihat log eksekusi",
-      "workedFor": "Dikerjakan selama {{duration}}",
-      "workingFor": "Bekerja selama {{duration}}"
+      "workedFor": "Waktu pengerjaan · {{duration}}",
+      "workingFor": "Sedang bekerja · {{duration}}"
     },
     "sharing": {
       "accessNote": "Hanya Anda yang dapat mengubah akses.",
@@ -3134,7 +3169,7 @@
       "uninstalling": "Mencopot pemasangan..."
     },
     "authorizationWindow": {
-      "description": "Identitas Anda sudah diverifikasi. {{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "description": "{{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
       "open": "Buka {{connector}}",
       "titleConnect": "Lanjutkan menghubungkan {{connector}}",
       "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"
@@ -3800,11 +3835,7 @@
         "uninstallTitle": "Uninstall bot {{provider}}?"
       },
       "lark": {
-        "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Izinkan pop-up untuk menghubungkan akun Lark Anda."
-        }
+        "guideReference": "Tangkapan layar menggunakan konsol Feishu sebagai referensi. Ikuti langkah ini di Lark Developer Console."
       },
       "telegram": {
         "loadError": "Tidak dapat memuat setelan Telegram.",
@@ -4474,7 +4505,7 @@
         "industry": "Pilih bidang Anda",
         "ready": "Tugas pertama Anda",
         "skills": "Impor skill Anda",
-        "sources": "Hubungkan pekerjaan Anda"
+        "sources": "Hubungkan alat kerja"
       },
       "experience": {
         "copy": "Langsung mulai dengan Okou, atau hubungkan paket Codex atau Claude Code yang sudah Anda miliki.",
@@ -4562,7 +4593,7 @@
         "promptTitle": "Apa yang ingin diselesaikan?",
         "readyTitle": "Mulai tugas pertama",
         "skillsCopy": "Punya skill di {{provider}}? Impor dari komputer Anda, atau lakukan nanti.",
-        "skillsTitle": "Impor keterampilan",
+        "skillsTitle": "Impor skill Anda",
         "sourcesCopy": "Hubungkan satu alat, atau lewati dan hubungkan nanti.",
         "startTask": "Mulai tugas"
       },
@@ -4725,6 +4756,17 @@
         "title": "Pilih format (opsional)",
         "tooLong": "Persingkat tugas untuk memilih format lain."
       },
+      "passkey": {
+        "added": "Kunci sandi ditambahkan",
+        "addedCopy": "Anda dapat menggunakan kunci sandi ini saat diminta memverifikasi identitas lagi.",
+        "copy": "Admin Anda mewajibkan verifikasi identitas sebelum tindakan sensitif seperti memberikan akses. Dengan kunci sandi, Anda dapat menggunakan Face ID, sidik jari, atau PIN perangkat.",
+        "error": "Kunci sandi tidak dapat disiapkan. Coba lagi atau pilih “Nanti saja”.",
+        "later": "Nanti saja",
+        "mobileCopy": "Admin Anda mewajibkan verifikasi untuk tindakan sensitif. Dengan kunci sandi, Anda bisa menggunakan Face ID, sidik jari, atau PIN.",
+        "privacy": "Data biometrik Anda tetap tersimpan di perangkat.",
+        "setup": "Siapkan kunci sandi",
+        "title": "Verifikasi dengan kunci sandi"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} karakter (termasuk instruksi output)",
         "connectorsDescription": "Hubungkan aplikasi Anda agar Okou lebih memahami pekerjaan Anda.",
@@ -4748,7 +4790,7 @@
             "stayLocalNote": "Chat dan sesi cloud tidak bisa melihat file di komputer Anda."
           },
           "codex": {
-            "keepOpen": "Biarkan terbuka sampai skill Anda muncul di bawah",
+            "keepOpen": "Biarkan Codex tetap terbuka hingga skill Anda muncul di bawah ini",
             "openApp": "Buka aplikasi Codex dan mulai {{control}}",
             "openAppNote": "Gunakan aplikasi di komputer Anda agar bisa membaca folder skill Anda."
           },
@@ -4770,20 +4812,20 @@
           }
         },
         "hideFullPrompt": "Sembunyikan prompt lengkap",
-        "importedCopy": "Diimpor sebagai workflow Okou.",
-        "importedCount_other": "{{count}} diimpor · menunggu lainnya",
+        "importedCopy": "Disimpan sebagai alur kerja di Okou.",
+        "importedCount_other": "{{count}} diimpor · menunggu skill lain",
         "importedLabel": "Skill yang diimpor",
         "importedTitle": "Skill Anda sudah ada di Okou",
         "loadingResults": "Memuat skill yang diimpor…",
         "preparing": "Membuka sesi impor Anda…",
-        "promptCopy": "Ia membaca skill di komputer Anda dan menuliskannya ke Okou.",
+        "promptCopy": "Prompt ini membaca skill yang tersimpan di komputer Anda dan mengimpornya ke Okou.",
         "promptLabel": "Prompt impor skill",
-        "promptTitle": "Jalankan ini di {{provider}}",
+        "promptTitle": "Jalankan prompt ini di {{provider}}",
         "resultsError": "Skill yang diimpor tidak dapat dimuat.",
         "showFullPrompt": "Tampilkan prompt lengkap",
         "startError": "Sesi impor tidak dapat dibuka.",
-        "title": "Bawa skill Anda ke Okou",
-        "waiting": "Skill yang diimpor muncul di sini begitu tiba."
+        "title": "Impor skill Anda ke Okou",
+        "waiting": "Skill yang diimpor muncul di sini."
       },
       "slack": {
         "add": "Tambahkan ke Slack",
@@ -5150,6 +5192,34 @@
         "title": "Mari mulai tugas pertama Anda"
       }
     }
+  },
+  "projectGit": {
+    "clean": "Tidak ada perubahan",
+    "cleanHint": "Perubahan di folder ini akan muncul di sini.",
+    "closePreview": "Tutup pratinjau",
+    "count": "File · {{n}}",
+    "diff": "Diff",
+    "empty": "Tidak ada perubahan teks",
+    "emptyFile": "File kosong",
+    "failed": "Gagal membaca perubahan",
+    "failedHint": "Tutup dan buka kembali panel ini untuk mencoba lagi.",
+    "file": "File",
+    "folderHint": "Tidak ada folder terhubung yang tersedia untuk proyek ini.",
+    "largeHint": "Tinjau perubahan di komputer Anda.",
+    "noCommits": "Belum ada commit",
+    "noPreview": "Pratinjau tidak tersedia",
+    "notRepository": "Bukan repositori Git",
+    "offline": "Komputer tidak tersedia",
+    "offlineHint": "Hubungkan kembali komputer Anda atau periksa akses folder.",
+    "repositoryHint": "Pilih folder di repositori Git.",
+    "resize": "Sesuaikan tinggi daftar file",
+    "review": "Tinjau perubahan di {{name}}",
+    "staged": "Sudah di-stage",
+    "title": "Perubahan di {{name}}",
+    "tooLarge": "Terlalu banyak perubahan",
+    "unstaged": "Belum di-stage",
+    "unsupported": "Perbarui Okou Node",
+    "untracked": "Tidak terlacak"
   },
   "projects": {
     "back": "Kembali",
@@ -5684,15 +5754,21 @@
         "codexGroup": "Paket ChatGPT Anda",
         "codexPlans": "Plus, Pro, atau Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Akun",
+          "plan": "Paket",
+          "remaining": "Sisa kuota",
+          "resets": "Reset"
+        },
         "connect": "Hubungkan",
         "connectAccount": "Hubungkan akun",
         "creditsBalance": "{{value}} kredit {{provider}}",
         "creditsLabel": "Kredit {{provider}}",
         "creditsUnlimited": "Tanpa batas",
-        "disconnectAccount": "Putuskan akun",
-        "disconnectDescription": "Ini menghapus akun dari Okou. Langganan Anda dengan penyedia tidak akan dibatalkan.",
+        "disconnectAccount": "Putuskan koneksi akun",
+        "disconnectDescription": "Akun ini akan dihapus dari Okou. Langganan Anda dengan penyedia layanan tidak akan dibatalkan.",
         "disconnecting": "Memutuskan…",
-        "disconnectTitle": "Putuskan {{account}}?",
+        "disconnectTitle": "Putuskan koneksi ke {{account}}?",
         "loadError": "Akun Anda tidak dapat dimuat.",
         "loadingAccounts": "Memuat akun…",
         "managePlans": "Kelola paket",
@@ -5704,8 +5780,8 @@
           "fiveHour": "5 jam",
           "fiveHourShort": "5h",
           "left": "Sisa {{percent}}",
-          "modelWeekly": "{{model}} mingguan",
-          "stale": "Perhatian",
+          "modelWeekly": "Kuota mingguan {{model}}",
+          "stale": "Perlu dihubungkan ulang",
           "week": "Minggu",
           "weekShort": "M"
         },
@@ -5745,11 +5821,11 @@
         "ultrafastUsage": "Menggunakan lebih banyak kuota Codex Anda."
       },
       "reset": {
-        "confirmDescription": "Gunakan satu reset Codex untuk mereset jendela penggunaan saat ini. Anda memiliki {{remaining}}.",
+        "confirmDescription": "Untuk mereset penggunaan pada setiap periode berjalan, Anda akan memakai satu reset Codex. {{remaining}}.",
         "progress": "Mereset...",
-        "remaining_one": "{{value}} reset tersisa",
-        "remaining_other": "{{value}} reset tersisa",
-        "remainingUnavailable": "Sisa reset tidak tersedia",
+        "remaining_one": "Tersisa {{value}} reset",
+        "remaining_other": "Tersisa {{value}} reset",
+        "remainingUnavailable": "Jumlah reset yang tersisa tidak diketahui",
         "remainingUnknown": "Reset —",
         "remainingWithExpiry_other": "{{value}} reset tersisa · kedaluwarsa {{expiry}}",
         "title": "Reset penggunaan Codex?"
@@ -5762,15 +5838,15 @@
         "resetUnneeded": "Penggunaan Codex tidak perlu direset saat ini"
       },
       "usage": {
-        "inDays": "dalam {{days}}d",
-        "inDaysHours": "dalam {{days}}d {{hours}}j",
-        "inHours": "dalam {{hours}}j",
-        "inHoursMinutes": "dalam {{hours}}j {{minutes}}m",
-        "inLessThanMinute": "dalam <1m",
-        "inMinutes": "dalam {{minutes}}m",
-        "resetsAt": "direset {{date}}",
-        "resetsRaw": "direset {{value}}",
-        "resetsRelative": "Reset {{relative}}",
+        "inDays": "dalam {{days}} hari",
+        "inDaysHours": "dalam {{days}} hari {{hours}} jam",
+        "inHours": "dalam {{hours}} jam",
+        "inHoursMinutes": "dalam {{hours}} jam {{minutes}} menit",
+        "inLessThanMinute": "dalam kurang dari 1 menit",
+        "inMinutes": "dalam {{minutes}} menit",
+        "resetsAt": "Direset pada {{date}}",
+        "resetsRaw": "Waktu reset {{value}}",
+        "resetsRelative": "Direset {{relative}}",
         "resetTimePassed": "waktu reset telah lewat",
         "resetTimePassedTitle": "Waktu reset telah lewat"
       }
@@ -5779,8 +5855,14 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
+        "flux": "Foto produk dan detail tekstur",
+        "gptImage": "Tata letak rumit dan instruksi terperinci",
         "label": "Model",
-        "saveError": "Model gambar Anda tidak tersimpan."
+        "nanoBanana": "Beberapa gambar acuan dan edit sebagian",
+        "qwen": "Teks Mandarin, poster, dan grafis",
+        "recraft": "Ikon dan ilustrasi SVG yang bisa diedit",
+        "saveError": "Model gambar Anda tidak tersimpan.",
+        "seedream": "Potret realistis dan cahaya alami"
       },
       "loadError": "Pengaturan alat tidak dapat dimuat.",
       "loading": "Memuat pengaturan alat…",
@@ -5834,12 +5916,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Dinonaktifkan",
-          "enabled_one": "Diaktifkan untuk {{count}} eksekusi berikutnya",
-          "enabled_other": "Diaktifkan untuk {{count}} eksekusi berikutnya",
-          "title": "Tangkap body jaringan"
-        },
         "indexedDb": {
           "countExplanation": "Penghitungan menggunakan transaksi hanya-baca dan tidak membaca isi rekaman.",
           "description": "Periksa jumlah rekaman dalam cache chat lokal IndexedDB.",
@@ -6131,7 +6207,7 @@
         "computerDescription": "Berlaku untuk semua komputer, termasuk komputer bersama. Batas yang lebih singkat juga membatasi sisa waktu akses yang sudah diberikan.",
         "computerLimit": "Durasi maksimum akses komputer",
         "computerUpgradeDescription": "Batasi durasi akses untuk semua komputer, termasuk komputer bersama.",
-        "description": "Setelah 10 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
+        "description": "Setelah 60 menit, anggota harus memverifikasi ulang identitas sebelum memberikan akses atau membuka terminal atau desktop jarak jauh.",
         "limitFailed": "Gagal menyimpan batas akses komputer.",
         "noLimit": "Tanpa batas",
         "sectionTitle": "Keamanan",
@@ -6148,6 +6224,9 @@
         "invitationSent": "Undangan dikirim ke {{email}}",
         "invitationUnavailable": "Undangan ini sudah tidak tersedia.",
         "left": "Anda telah meninggalkan ruang kerja",
+        "logoDecodeFailed": "Gambar tidak dapat dibaca. Periksa apakah file rusak.",
+        "logoRejected": "Gagal mengunggah gambar. Coba lagi dengan gambar lain.",
+        "logoUnsupportedType": "Format gambar tidak didukung. Gunakan PNG, JPEG, GIF, atau WebP.",
         "memberRemoved": "{{email}} dihapus",
         "membershipRequestAccepted": "Permintaan keanggotaan diterima",
         "membershipRequestRejected": "Permintaan keanggotaan ditolak",
@@ -6585,8 +6664,11 @@
         "addMessageTitle": "Tambahkan otomatisasi Gmail",
         "allInboundMessages": "semua pesan masuk",
         "anyMessageRule": "Saat ada pesan Gmail masuk",
+        "authorize": "Izinkan dan lanjutkan",
         "conditionField": "Kolom kondisi {{number}}",
         "conditionOperator": "Operator kondisi {{number}}",
+        "confirmMailbox": "Aktifkan untuk kotak masuk ini",
+        "connect": "Saya perlu akses ke Gmail untuk memantau pesan yang sesuai. Akun ini akan tetap terhubung ke Okou.",
         "editLabel": "Ubah label",
         "editMatch": "Edit kecocokan",
         "enterValue": "Masukkan nilai",
@@ -6604,6 +6686,7 @@
         "labelNotFound": "Label tidak ditemukan di akun Gmail yang terhubung. Periksa nama label dan akun yang terhubung.",
         "labelPlaceholder": "Dukungan",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Kotak masuk mana yang perlu saya pantau?",
         "messageMatchesRule": "Saat pesan Gmail cocok dengan {{summary}}",
         "newMessageDescription": "Jalankan workflow ini untuk email yang cocok.",
         "newMessageTitle": "Pesan baru Gmail",
@@ -6613,6 +6696,7 @@
           "doesNotContain": "Tidak mengandung",
           "is": "Adalah"
         },
+        "reconnect": "Hubungkan kembali akun Gmail ini agar saya dapat memantau pesan yang sesuai.",
         "removeCondition": "Hapus kondisi {{number}}",
         "saveLabel": "Simpan label",
         "saveMatch": "Simpan kecocokan",
@@ -6623,6 +6707,7 @@
           "doesNotContainAny": "{{field}} tidak mengandung salah satu dari {{value}}",
           "threadId": "ID thread adalah {{value}}"
         },
+        "unavailable": "Saya belum bisa mengakses kotak masuk ini. Periksa koneksi Gmail dan coba lagi.",
         "updateLabelAria": "Perbarui otomatisasi label Gmail",
         "updateMessageAria": "Perbarui otomatisasi pesan baru Gmail"
       },
@@ -6912,7 +6997,7 @@
     },
     "skillImport": {
       "action": "Impor skill",
-      "description": "Jalankan prompt ini di tempat skill Anda berada. Setiap skill menjadi alur kerja pribadi.",
+      "description": "Jalankan prompt ini di aplikasi tempat Anda menyimpan skill. Setiap skill akan menjadi alur kerja pribadi.",
       "emptyAction": "Impor dari Claude Code atau Codex",
       "providerLabel": "Impor dari",
       "source": {

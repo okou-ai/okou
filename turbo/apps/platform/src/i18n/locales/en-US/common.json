@@ -185,27 +185,6 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out"
     },
-    "annotation": {
-      "attach": "Attach marks",
-      "draftOnly": "Marks stay in the draft — you can change them until you send",
-      "inkLabel": "Ink {{color}}",
-      "notePlaceholder": "What should change?",
-      "open": "Annotate",
-      "preparingCopy": "Preparing the marked-up copy of {{filename}}",
-      "redo": "Redo",
-      "removeMark": "Remove mark",
-      "retryCopy": "Retry the marked-up copy of {{filename}}",
-      "subtitle_one": "{{count}} mark",
-      "subtitle_other": "{{count}} marks",
-      "textPlaceholder": "Type here",
-      "tools": {
-        "arrow": "Arrow",
-        "box": "Box",
-        "pen": "Draw",
-        "text": "Text"
-      },
-      "undo": "Undo"
-    },
     "attachments": {
       "cancelUpload": "Cancel upload {{filename}}",
       "download": "Download {{filename}}",
@@ -1201,12 +1180,10 @@
       "starting": "Starting…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} is working",
       "handBack": "Hand back",
       "handBackMessage": "I'm done in the browser. Please continue.",
       "memberInControl": "You're in control",
-      "takeOver": "Take over",
-      "takeOverMessage": "I've taken over the browser. Don't use it until I hand it back."
+      "takeOver": "Take over"
     },
     "reclaimHint_one": "Kept while open; reclaimed after {{formattedCount}} idle minute.",
     "reclaimHint_other": "Kept while open; reclaimed after {{formattedCount}} idle minutes.",
@@ -1982,6 +1959,54 @@
       "title": "Read Gmail attachments?",
       "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
+    "gmailTrigger": {
+      "authorize": "Connect and create",
+      "create": "Create trigger",
+      "created": "Gmail trigger created",
+      "followup": "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      "wrongMailbox": "Choose the Gmail account shown here and try again."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "Turn the mirrors to light every lantern.",
+        "sample": "Make a mirror puzzle for kids. Reveal a different animal as each lantern lights up.",
+        "title": "Aurora mirrors"
+      },
+      "booth": {
+        "description": "Turn four shots into a vintage photo strip.",
+        "sample": "Make a wedding photo booth. Let guests leave a note for the newlyweds and save a photo strip with the wedding date.",
+        "title": "Christmas photo booth"
+      },
+      "cardPrompt": "Help me customize this Christmas design: {{url}}\nAsk what I would like to change before creating it.",
+      "cards": "Make a card",
+      "fill": "Use example",
+      "fireworks": {
+        "description": "Launch fireworks with photos and wishes.",
+        "sample": "Make a New Year countdown over the harbor. At midnight, reveal our team photos and wishes in the fireworks.",
+        "title": "Wish fireworks"
+      },
+      "hint": "What would you like to change?",
+      "open": "Open website",
+      "reference": "Create a website based on {{title}} ({{url}}).",
+      "request": "Your request",
+      "title": "Christmas Studio",
+      "together": {
+        "description": "Write in the snow and light the tree with a friend.",
+        "sample": "Make a snowy playground for my sister and me. When we both hold down the button, light up our childhood home.",
+        "title": "Snow together"
+      },
+      "train": {
+        "description": "Print your wish on a ticket to 2027.",
+        "sample": "Make this a birthday train for my best friend. Show a year of photos at each stop and a birthday letter at the end.",
+        "title": "The last train of 2026"
+      },
+      "tree": {
+        "description": "Hang photos on the tree and add a note.",
+        "sample": "Make a family tree with twelve photos, one for each month. Show a short memory when someone taps a photo.",
+        "title": "Starlit tree"
+      },
+      "tryIt": "Try it"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Checked in",
@@ -2091,6 +2116,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Allow and continue",
+      "attachmentsFailed": "Couldn’t load the attachments. Try again or open the message in Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} bounced",
         "bouncedCount_other": "{{count}} bounced",
@@ -2152,6 +2179,9 @@
       "bounceShowLess": "Show less",
       "cc": "cc",
       "closeDetails": "Close email details",
+      "connectedAccountNotice": "{{email}} will stay connected to Okou after you allow access.",
+      "connectForAttachment": "I can’t open “{{filename}}” yet. Can I access Gmail to load it for you?",
+      "connectForAttachments": "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
       "deleted": "This draft was deleted.",
       "deletedEmail": "Deleted email: {{subject}}",
       "details": "Email details",
@@ -2164,6 +2194,7 @@
       "gmailTrashDescription": "Google will ask before moving each Gmail draft to Trash. Other selected drafts will be deleted.",
       "gmailTrashed": "Moved to Trash",
       "gmailTrashUnknown": "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+      "loadAttachments": "Load attachments",
       "loadFailed": "Couldn’t load draft",
       "loadingDetails": "Loading email details",
       "manager": {
@@ -2202,6 +2233,7 @@
         "title": "Emails"
       },
       "needReconnect": "Need reconnect",
+      "noAttachments": "No attachments",
       "noMessage": "(No message)",
       "noRecipient": "No recipient",
       "noSubject": "(No subject)",
@@ -2391,6 +2423,8 @@
       "keepGoing": "Keep going",
       "keepGoingAt": "Keep going · {{timestamp}}",
       "modelChangedTo": "Model changed to {{model}}",
+      "modelWorkedFor": "{{model}} worked for {{duration}}",
+      "modelWorkingFor": "{{model}} working for {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artifact",
       "relatedArtifactCount_other": "{{formattedCount}} artifacts",
       "relatedArtifacts": "Related artifacts",
@@ -3157,7 +3191,7 @@
       "uninstalling": "Uninstalling..."
     },
     "authorizationWindow": {
-      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "description": "{{connector}} opens in a new window. Sign in and approve access to finish.",
       "open": "Open {{connector}}",
       "titleConnect": "Continue connecting {{connector}}",
       "titleReconnect": "Continue reconnecting {{connector}}"
@@ -3823,11 +3857,7 @@
         "uninstallTitle": "Uninstall {{provider}} bot?"
       },
       "lark": {
-        "guideReference": "The screenshots use the Feishu console as a reference. Follow these steps in the Lark Developer Console.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Allow pop-ups to connect your Lark account."
-        }
+        "guideReference": "The screenshots use the Feishu console as a reference. Follow these steps in the Lark Developer Console."
       },
       "telegram": {
         "loadError": "Couldn't load Telegram settings.",
@@ -4750,6 +4780,17 @@
         "title": "Choose a format (optional)",
         "tooLong": "Shorten your task to choose another format."
       },
+      "passkey": {
+        "added": "Passkey added",
+        "addedCopy": "You can use it next time you’re asked to verify your identity.",
+        "copy": "Your admin requires you to verify your identity before sensitive actions like granting access. With a passkey, you can use Face ID, your fingerprint, or your device PIN.",
+        "error": "We couldn’t set up your passkey. Try again or choose Maybe later.",
+        "later": "Maybe later",
+        "mobileCopy": "Your admin requires verification for sensitive actions. A passkey lets you use Face ID, your fingerprint, or your PIN.",
+        "privacy": "Your biometric data stays on your device.",
+        "setup": "Set up a passkey",
+        "title": "Verify with a passkey"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} characters (including output instructions)",
         "connectorsDescription": "Connect your apps to help Okou understand your work.",
@@ -5176,6 +5217,34 @@
         "title": "Let’s start your first task"
       }
     }
+  },
+  "projectGit": {
+    "clean": "No changes",
+    "cleanHint": "Edits in this folder will appear here.",
+    "closePreview": "Close preview",
+    "count": "Files · {{n}}",
+    "diff": "Diff",
+    "empty": "No text changes",
+    "emptyFile": "Empty file",
+    "failed": "Could not read changes",
+    "failedHint": "Close and reopen this panel to try again.",
+    "file": "File",
+    "folderHint": "No connected folder is available for this project.",
+    "largeHint": "Review the changes on your computer.",
+    "noCommits": "No commits yet",
+    "noPreview": "File unavailable, binary or too large",
+    "notRepository": "Not a Git repository",
+    "offline": "Computer unavailable",
+    "offlineHint": "Reconnect your computer or check folder access.",
+    "repositoryHint": "Choose a folder in a Git repository.",
+    "resize": "Resize changed files list",
+    "review": "Review changes in {{name}}",
+    "staged": "Staged",
+    "title": "{{name}} changes",
+    "tooLarge": "Too many changes to preview",
+    "unstaged": "Unstaged",
+    "unsupported": "Update Okou Node to view changes",
+    "untracked": "Untracked"
   },
   "projects": {
     "back": "Back",
@@ -5713,6 +5782,12 @@
         "codexGroup": "Your ChatGPT plan",
         "codexPlans": "Plus, Pro or Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Account",
+          "plan": "Plan",
+          "remaining": "Remaining",
+          "resets": "Resets"
+        },
         "connect": "Connect",
         "connectAccount": "Connect account",
         "creditsBalance": "{{value}} {{provider}} credits",
@@ -5809,8 +5884,14 @@
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
       "disabledForCreation": "{{tool}} is off for you",
       "imageModel": {
+        "flux": "Product photos and detailed textures",
+        "gptImage": "Complex layouts and detailed prompts",
         "label": "Model",
-        "saveError": "Your image model was not saved."
+        "nanoBanana": "Reference photos and targeted edits",
+        "qwen": "Chinese text, posters and graphics",
+        "recraft": "Editable SVG icons and illustrations",
+        "saveError": "Your image model was not saved.",
+        "seedream": "Lifelike portraits and natural lighting"
       },
       "loadError": "Your tool settings could not be loaded.",
       "loading": "Loading your tool settings…",
@@ -5864,12 +5945,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Disabled",
-          "enabled_one": "Enabled for the next {{count}} run",
-          "enabled_other": "Enabled for the next {{count}} runs",
-          "title": "Capture network bodies"
-        },
         "indexedDb": {
           "countExplanation": "Counts use read-only transactions and do not read record bodies.",
           "description": "Inspect record counts in the local IndexedDB chat cache.",
@@ -6161,7 +6236,7 @@
         "computerDescription": "Applies to all computers, including shared ones. Shorter limits also shorten existing access.",
         "computerLimit": "Maximum computer access duration",
         "computerUpgradeDescription": "Set how long members can grant access to any computer, including shared computers.",
-        "description": "Members must verify their identity again after 10 minutes before granting access or opening a terminal or remote desktop.",
+        "description": "Members must verify their identity again after 60 minutes before granting access or opening a terminal or remote desktop.",
         "limitFailed": "Couldn’t save the computer access limit.",
         "noLimit": "No limit",
         "sectionTitle": "Security",
@@ -6178,6 +6253,9 @@
         "invitationSent": "Invitation sent to {{email}}",
         "invitationUnavailable": "This invitation is no longer available.",
         "left": "You have left the workspace",
+        "logoDecodeFailed": "Could not read the image. Check if the file is damaged.",
+        "logoRejected": "Image upload failed. Choose another image and try again.",
+        "logoUnsupportedType": "Unsupported image format. Use PNG, JPEG, GIF, or WebP.",
         "memberRemoved": "Removed {{email}}",
         "membershipRequestAccepted": "Membership request accepted",
         "membershipRequestRejected": "Membership request rejected",
@@ -6616,8 +6694,11 @@
         "addMessageTitle": "Add Gmail automation",
         "allInboundMessages": "all inbound messages",
         "anyMessageRule": "When any Gmail message arrives",
+        "authorize": "Allow and continue",
         "conditionField": "Condition {{number}} field",
         "conditionOperator": "Condition {{number}} operator",
+        "confirmMailbox": "Enable for this inbox",
+        "connect": "I need access to Gmail to watch for matching messages. This account will stay connected to Okou.",
         "editLabel": "Edit label",
         "editMatch": "Edit match",
         "enterValue": "Enter a value",
@@ -6635,6 +6716,7 @@
         "labelNotFound": "Label not found in the connected Gmail account. Check the label name and connected account.",
         "labelPlaceholder": "Support",
         "labelSummary": "Label {{label}}",
+        "mailbox": "Which inbox should I watch?",
         "messageMatchesRule": "When Gmail message matches {{summary}}",
         "newMessageDescription": "Run this workflow from matching email.",
         "newMessageTitle": "Gmail new message",
@@ -6644,6 +6726,7 @@
           "doesNotContain": "Does not contain",
           "is": "Is"
         },
+        "reconnect": "Please reconnect this Gmail account so I can watch for matching messages.",
         "removeCondition": "Remove condition {{number}}",
         "saveLabel": "Save label",
         "saveMatch": "Save match",
@@ -6654,6 +6737,7 @@
           "doesNotContainAny": "{{field}} does not contain any of {{value}}",
           "threadId": "Thread ID is {{value}}"
         },
+        "unavailable": "I can’t access this inbox right now. Check your Gmail connection and try again.",
         "updateLabelAria": "Update Gmail label automation",
         "updateMessageAria": "Update Gmail new message automation"
       },

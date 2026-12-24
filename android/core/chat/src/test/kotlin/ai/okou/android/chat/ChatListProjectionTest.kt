@@ -566,9 +566,8 @@ class ChatListProjectionTest {
         )
     }
 
-    private fun assertThreadOrder(actual: List<ConfirmedChat>, vararg expected: Int) {
+    private fun assertThreadOrder(actual: List<ConfirmedChat>, vararg expected: Int) =
         assertEquals(expected.map(::id), actual.map { it.id })
-    }
 
     private fun ChatCheckpoint.withEvents(vararg events: ChatEventsEventsItemVariant1) =
         copy(events = events.toList(), cursor = events.last().cursor())

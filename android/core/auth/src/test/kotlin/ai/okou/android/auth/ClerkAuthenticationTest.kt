@@ -1,11 +1,6 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.model.error.Error
@@ -15,30 +10,15 @@ import com.clerk.api.organizations.UserOrganizationInvitation
 import com.clerk.api.session.Session
 import com.clerk.api.user.User
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.job
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNamingStrategy
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ClerkAuthenticationTest {
@@ -442,52 +422,5 @@ class ClerkAuthenticationTest {
     fun initialTimezoneAcceptsKnownIanaIdAndRejectsUnknown() {
         assertEquals("UTC", initialTimezone("UTC"))
         assertNull(initialTimezone("Invalid/Timezone_Does_Not_Exist"))
-    }
-
-    @Test
-    @OptIn(ExperimentalCoroutinesApi::class)
-    fun concurrentReadsCoalesceAndApplyEffectiveUpdatesSnapshot() = runTest {
-        val store = ViewModelStore()
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val reads = AtomicInteger()
-            val gate = CompletableDeferred<Unit>()
-            val switches =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            WorkspaceFeatureSwitches(
-                                readEnabled = {
-                                    reads.incrementAndGet()
-                                    gate.await()
-                                    setOf("_debug")
-                                },
-                            )
-                        }
-                    },
-                )[WorkspaceFeatureSwitches::class.java]
-            val owner = switches.viewModelScope.coroutineContext.job
-            try {
-                val first = async { switches.read() }
-                val second = async { switches.read() }
-                runCurrent()
-                assertEquals(1, reads.get())
-                switches.applyEffective(mapOf("markdownHtmlPreview" to true))
-                gate.complete(Unit)
-                assertEquals(setOf("_debug", "markdownHtmlPreview"), first.await())
-                assertEquals(setOf("_debug", "markdownHtmlPreview"), second.await())
-                assertEquals(true, switches.snapshot.value["markdownHtmlPreview"])
-                switches.markDisabled("_debug")
-                assertEquals(false, switches.snapshot.value["_debug"])
-            } finally {
-                gate.complete(Unit)
-                store.clear()
-                runCurrent()
-                check(owner.isCompleted)
-            }
-        } finally {
-            Dispatchers.resetMain()
-        }
     }
 }

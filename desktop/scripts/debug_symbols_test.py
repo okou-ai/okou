@@ -495,6 +495,62 @@ fi
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("checksum mismatch", result.stderr)
 
+    def inject_attach_failures(
+        self, count, reason="Resource temporarily unavailable", status=1
+    ):
+        # After the injected failures, a retry reaches the real image and verifier.
+        hdiutil = self.bin / "hdiutil"
+        hdiutil.with_suffix(".remaining").write_text(str(count))
+        hdiutil.write_text(
+            f"""#!{sys.executable}
+import os
+import sys
+from pathlib import Path
+
+remaining = Path(__file__).with_suffix(".remaining")
+inventory = Path(__file__).with_suffix(".plist")
+if sys.argv[1] == "attach" and (count := int(remaining.read_text())):
+    remaining.write_text(str(count - 1))
+    print("hdiutil: attach failed - {reason}", file=sys.stderr)
+    sys.exit({status})
+if sys.argv[1] == "info" and inventory.exists():
+    sys.stdout.buffer.write(inventory.read_bytes())
+    sys.exit(0)
+os.execv({shutil.which("hdiutil")!r}, sys.argv)
+"""
+        )
+        hdiutil.chmod(0o755)
+
+    def test_transient_attach_failures_recover(self):
+        self.inject_attach_failures(2)
+        result = self.command("--dmg", self.dmg)
+        self.assertIn("Resource temporarily unavailable", result.stderr)
+        self.assert_dmg_detached(self.dmg)
+
+    def test_persistent_or_unrelated_attach_failures_stop_upload(self):
+        for count, reason, status in (
+            (3, "Resource temporarily unavailable", 1),
+            (1, "Resource temporarily unavailable", 2),
+            (1, "no mountable file systems", 1),
+        ):
+            with self.subTest(count=count, reason=reason, status=status):
+                self.inject_attach_failures(count, reason, status)
+                result = self.command("--dmg", self.dmg, "--upload", success=False)
+                self.assertIn(f"hdiutil: attach failed - {reason}", result.stderr)
+                self.assertFalse(self.log.exists())
+
+    def test_attach_stops_when_device_state_is_attached_or_unknown(self):
+        alias = self.case / "alias.dmg"
+        alias.symlink_to(self.dmg)
+        attached = plistlib.dumps({"images": [{"image-path": str(alias)}]})
+        for inventory in (attached, b"invalid plist"):
+            with self.subTest(inventory=inventory):
+                self.inject_attach_failures(1)
+                (self.bin / "hdiutil.plist").write_bytes(inventory)
+                result = self.command("--dmg", self.dmg, "--upload", success=False)
+                self.assertIn("Resource temporarily unavailable", result.stderr)
+                self.assertFalse(self.log.exists())
+
     def assert_dmg_detached(self, dmg):
         output = run("hdiutil", "info", "-plist").stdout
         images = plistlib.loads(output.encode())["images"]

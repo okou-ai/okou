@@ -146,7 +146,7 @@ final class ForYouStore {
       let attempt = try beginSelection(card, optionID: option.id)
       if let id = option.threadId {
         guard let workspace,
-          await workspace.openChatLink(.thread(id: id, runID: nil)),
+          await workspace.openChatLink(.init(threadID: id)),
           let composer = workspace.conversation(for: id)?.composer
         else { throw ChatError.composerUnavailable }
         if !attempt.prepared {
@@ -233,7 +233,7 @@ final class ForYouStore {
 
   func open(_ id: String) async -> Bool {
     guard let workspace else { return false }
-    let opened = await workspace.openChatLink(.thread(id: id, runID: nil))
+    let opened = await workspace.openChatLink(.init(threadID: id))
     if !opened, !Task.isCancelled {
       error = workspace.chatLinkError ?? String(localized: "Couldn’t open this chat.")
       workspace.dismissChatLinkError()

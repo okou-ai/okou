@@ -126,20 +126,3 @@ export function bundleApnsTransport(apiRoot) {
     write: false,
   });
 }
-
-// The workflow holds no API secrets and imports the RPC contract as a type.
-export function bundleTaskWorkflow(apiRoot) {
-  return build({
-    absWorkingDir: apiRoot,
-    stdin: {
-      resolveDir: apiRoot,
-      contents:
-        'export { ApiTaskWorkflow, taskOrigin as default } from "./src/task-workflow";',
-    },
-    bundle: true,
-    external: ["cloudflare:workers"],
-    format: "esm",
-    outfile: "dist-worker/task-workflow.js",
-    write: false,
-  });
-}

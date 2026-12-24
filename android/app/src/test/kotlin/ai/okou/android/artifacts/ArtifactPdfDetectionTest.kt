@@ -3,37 +3,29 @@ package ai.okou.android.artifacts
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.LatchGate
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.isAttachmentPdf
 import ai.okou.android.chat.resolvedContentType
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
+import ai.okou.android.runChatApiTest
+import ai.okou.android.runStep
 import ai.okou.android.testImageContext
 import android.net.Uri
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,11 +33,10 @@ import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class ArtifactPdfDetectionTest {
     private fun withPdfCatalog(
-        unavailableThreads: MutableStateFlow<Set<String>>? = null,
-        query: ArtifactQuery? = null,
+        files: ArtifactFileRoutes.() -> Unit = {},
         routes: ChatListApiFixture.(String?) -> MockResponse? = { null },
         block:
             suspend TestScope.(
@@ -55,15 +46,50 @@ class ArtifactPdfDetectionTest {
             ) -> Unit,
     ) =
         withArtifactCatalogFixture(
-            unavailableThreads = unavailableThreads ?: emptyFlow(),
-            query = query,
             configure = { api, _ ->
+                val fileRoutes = ArtifactFileRoutes(api).apply(files)
                 val previous = api.commandResponse
                 api.commandResponse = { request ->
-                    api.routes(request.requestUrl?.encodedPath) ?: previous(request)
+                    val path = request.requestUrl?.encodedPath
+                    fileRoutes.resolve(path) ?: api.routes(path) ?: previous(request)
                 }
             },
             block = block,
+        )
+
+    private fun ArtifactFileRoutes.pdf(
+        id: String,
+        filename: String,
+        text: String = "",
+        ref: String? = null,
+        path: String = "/artifact-bytes/$filename",
+        downloadAllowed: Boolean = true,
+        deny: () -> Boolean = { false },
+        body: (() -> MockResponse)? = null,
+    ) =
+        file(
+            id,
+            filename,
+            text.toByteArray(),
+            ref,
+            size = maxOf(64L, text.length.toLong()),
+            contentType = "application/pdf",
+            path = path,
+            downloadAllowed = downloadAllowed,
+            deny = deny,
+            body = body,
+        )
+
+    private fun countingBody(counter: AtomicInteger, body: String): () -> MockResponse = {
+        counter.incrementAndGet()
+        MockResponse().setBody(body)
+    }
+
+    private fun visitOf(vararg items: ArtifactItem) =
+        ArtifactPreviewVisit(
+            CHAT_PERSONAL,
+            items.map { ArtifactPreviewEntry(it.id, it.title, item = it) },
+            0,
         )
 
     private fun ChatListApiFixture.catalogPdf(
@@ -140,11 +166,12 @@ class ArtifactPdfDetectionTest {
     private fun fileUrlJson(url: Any): String =
         """{"url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","publicUrl":null,"previewImageUrl":null}"""
 
-    private suspend fun ArtifactCatalogModel.awaitPdf(id: String): ArtifactPreviewState =
-        checkNotNull(observePreview(id).first { it?.content is ArtifactContent.Pdf })
+    private suspend inline fun <reified T : ArtifactContent> ArtifactCatalogModel.await(
+        id: String,
+    ): ArtifactPreviewState = checkNotNull(observePreview(id).first { it?.content is T })
 
     private suspend fun ArtifactCatalogModel.awaitPdfSource(id: String): ArtifactPdfFile =
-        (awaitPdf(id).content as ArtifactContent.Pdf).source
+        (await<ArtifactContent.Pdf>(id).content as ArtifactContent.Pdf).source
 
     private suspend fun ArtifactCatalogModel.awaitProblem(
         id: String,
@@ -234,55 +261,33 @@ class ArtifactPdfDetectionTest {
         val neighborId = "10000000-1000-4000-8000-000000000092"
         val pdfDownloads = AtomicInteger()
         val neighborDownloads = AtomicInteger()
-        withPdfCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$pdfId" ->
-                        catalogPdf(
-                            pdfId,
-                            "Spec PDF",
-                            "spec.pdf",
-                            url = "/artifacts/pdfspec001.pdf",
-                            size = 128,
-                        )
-                    "/api/artifacts/catalog/$neighborId" ->
-                        catalogPdf(
-                            neighborId,
-                            "Neighbor PDF",
-                            "neighbor.pdf",
-                            contentType = "application/octet-stream",
-                            size = 128,
-                            createdAt = "2026-12-10T09:00:00.000Z",
-                        )
-                    "/api/artifact-references/pdfspec001.pdf" ->
-                        pdfRef(pdfId, "spec.pdf", downloadAllowed = false)
-                    "/artifact-bytes/spec.pdf" -> {
-                        pdfDownloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-1.7 spec")
-                    }
-                    "/artifact-bytes/neighbor.pdf" -> {
-                        neighborDownloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-1.7 neighbor")
-                    }
-                    else -> null
-                }
+        withArtifactFileCatalog(
+            setup = {
+                pdf(
+                    pdfId,
+                    "spec.pdf",
+                    ref = "pdfspec001.pdf",
+                    downloadAllowed = false,
+                    body = countingBody(pdfDownloads, "%PDF-1.7 spec"),
+                )
+                file(
+                    neighborId,
+                    "neighbor.pdf",
+                    ByteArray(0),
+                    size = 128,
+                    contentType = "application/octet-stream",
+                    date = "2026-12-10T09:00:00.000Z",
+                    body = countingBody(neighborDownloads, "%PDF-1.7 neighbor"),
+                )
             },
-        ) { _, _, model ->
+        ) { model ->
             val item1 = ArtifactItem(pdfId, "Spec PDF", ArtifactKind.File, null)
             val item2 = ArtifactItem(neighborId, "Neighbor PDF", ArtifactKind.File, null)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    listOf(
-                        ArtifactPreviewEntry(pdfId, item1.title, item = item1),
-                        ArtifactPreviewEntry(neighborId, item2.title, item = item2),
-                    ),
-                    start = 0,
-                )
+            val visit = visitOf(item1, item2)
             model.showArtifactVisit(visit)
             model.select(pdfId, item1)
 
-            val preview = model.awaitPdf(pdfId)
+            val preview = model.await<ArtifactContent.Pdf>(pdfId)
             assertEquals(ArtifactKind.Pdf, preview.item?.kind)
             assertTrue(preview.isPdf)
             assertTrue(preview.isFullScreenMedia)
@@ -295,16 +300,15 @@ class ArtifactPdfDetectionTest {
             assertEquals(1, pdfDownloads.get())
 
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
-            val neighbor = model.observePreview(neighborId)
-            val prepared = neighbor.first { it?.content is ArtifactContent.PreparedPdf }
-            assertNull(prepared?.access?.save)
+            val prepared = model.await<ArtifactContent.PreparedPdf>(neighborId)
+            assertNull(prepared.access?.save)
             assertEquals(0, neighborDownloads.get())
 
             // Selecting the prepared neighbor promotes it to a full download.
             visit.selectedIndex = 1
             model.select(neighborId, item2)
-            val promoted = neighbor.first { it?.content is ArtifactContent.Pdf }
-            assertFalse((promoted?.content as ArtifactContent.Pdf).prepared)
+            val promoted = model.await<ArtifactContent.Pdf>(neighborId)
+            assertFalse((promoted.content as ArtifactContent.Pdf).prepared)
             assertEquals(1, neighborDownloads.get())
         }
     }
@@ -314,19 +318,11 @@ class ArtifactPdfDetectionTest {
         val pdfId = "10000000-1000-4000-8000-000000000093"
         var denied = false
         val unavailableThreads = MutableStateFlow<Set<String>>(emptySet())
-        withPdfCatalog(
+        withArtifactFileCatalog(
             unavailableThreads = unavailableThreads,
             query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$pdfId" ->
-                        if (denied) MockResponse().setResponseCode(403)
-                        else catalogPdf(pdfId, "Private PDF", "private.pdf")
-                    "/artifact-bytes/private.pdf" -> MockResponse().setBody("%PDF-private")
-                    else -> null
-                }
-            },
-        ) { _, _, model ->
+            setup = { pdf(pdfId, "private.pdf", "%PDF-private", deny = { denied }) },
+        ) { model ->
             val pdfItem = ArtifactItem(pdfId, "Private PDF", ArtifactKind.Pdf, null)
             model.select(pdfId, pdfItem)
             val cachedFile = model.awaitPdfSource(pdfId).file
@@ -341,8 +337,7 @@ class ArtifactPdfDetectionTest {
             assertTrue(cachedFile.isFile)
 
             // Re-open, then revoke access with 403 and confirm UI/access retirement.
-            unavailableThreads.value = emptySet()
-            runCurrent()
+            runStep { unavailableThreads.value = emptySet() }
             model.select(null)
             model.select(pdfId, pdfItem)
             val reopenedFile = model.awaitPdfSource(pdfId).file
@@ -401,14 +396,8 @@ class ArtifactPdfDetectionTest {
                             )
                         }
                     }
-                    "/artifact-bytes/spec-v1.pdf" -> {
-                        v1Downloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-v1")
-                    }
-                    "/artifact-bytes/spec-v2.pdf" -> {
-                        v2Downloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-v2")
-                    }
+                    "/artifact-bytes/spec-v1.pdf" -> countingBody(v1Downloads, "%PDF-v1")()
+                    "/artifact-bytes/spec-v2.pdf" -> countingBody(v2Downloads, "%PDF-v2")()
                     else -> null
                 }
             },
@@ -420,8 +409,7 @@ class ArtifactPdfDetectionTest {
             assertEquals(1, v1Downloads.get())
 
             // Simulate a mounted PdfViewerPage holding its pin across Save/Share/background.
-            val viewerPin = checkNotNull(v1Source.pin())
-            try {
+            checkNotNull(v1Source.pin()).use { _ ->
                 model.pause()
                 val pausedContent =
                     model.observePreview(pdfId).value?.content as? ArtifactContent.Pdf
@@ -434,8 +422,6 @@ class ArtifactPdfDetectionTest {
                     model.observePreview(pdfId).value?.content as ArtifactContent.Pdf
                 assertSame(v1Source, resumedContent.source)
                 assertEquals(1, v1Downloads.get())
-            } finally {
-                viewerPin.close()
             }
             // Resumed readPreview re-attached to the exact same active Read.
             checkNotNull(v1Source.pin()).close()
@@ -460,25 +446,23 @@ class ArtifactPdfDetectionTest {
     }
 
     @Test
-    fun thumbnailSkipsCoilDecodeForDirectPdfUrls() = runTest {
-        ChatListApiFixture().use { api ->
-            val pdfFetches = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.requestUrl?.encodedPath == "/artifact-bytes/direct.pdf") {
-                    pdfFetches.incrementAndGet()
-                    MockResponse().setBody("%PDF-1.7 direct")
-                } else {
-                    previous(request)
-                }
+    fun thumbnailSkipsCoilDecodeForDirectPdfUrls() = runChatApiTest { api ->
+        val pdfFetches = AtomicInteger()
+        val previous = api.commandResponse
+        api.commandResponse = { request ->
+            if (request.requestUrl?.encodedPath == "/artifact-bytes/direct.pdf") {
+                pdfFetches.incrementAndGet()
+                MockResponse().setBody("%PDF-1.7 direct")
+            } else {
+                previous(request)
             }
-            val directPdfUrl =
-                api.server.url("/artifact-bytes/direct.pdf?X-Amz-Signature=sig1").toString()
-            val read = api.service.artifacts.thumbnail(directPdfUrl, edge = 120)
-            assertNotNull(read)
-            assertNull(read?.image)
-            assertEquals(0, pdfFetches.get())
         }
+        val directPdfUrl =
+            api.server.url("/artifact-bytes/direct.pdf?X-Amz-Signature=sig1").toString()
+        val read = api.service.artifacts.thumbnail(directPdfUrl, edge = 120)
+        assertNotNull(read)
+        assertNull(read?.image)
+        assertEquals(0, pdfFetches.get())
     }
 
     @Test
@@ -517,17 +501,15 @@ class ArtifactPdfDetectionTest {
                             if (demoteToText) "text/plain" else "application/pdf",
                         )
                     }
-                    "/artifact-bytes/report.pdf" -> {
-                        pdfDownloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-1.7 promoted")
-                    }
+                    "/artifact-bytes/report.pdf" ->
+                        countingBody(pdfDownloads, "%PDF-1.7 promoted")()
                     "/artifact-bytes/report.txt" -> MockResponse().setBody("Now plain text")
                     else -> null
                 }
             },
         ) { _, _, model ->
             model.select(pdfId, ArtifactItem(pdfId, "Promoted Report", ArtifactKind.File, null))
-            val preview = model.awaitPdf(pdfId)
+            val preview = model.await<ArtifactContent.Pdf>(pdfId)
             assertEquals(ArtifactKind.Pdf, preview.item?.kind)
             assertEquals(ArtifactKind.Pdf, preview.info?.item?.kind)
             assertEquals("file-promoted-1", preview.info?.mediaFileId)
@@ -538,8 +520,7 @@ class ArtifactPdfDetectionTest {
             // Pause + resume with a rotated signed URL must keep Pdf kind continuously and
             // must not evict or re-download the cached PDF.
             val observedKinds = mutableListOf<ArtifactKind?>()
-            val viewerPin = checkNotNull(source.pin())
-            try {
+            checkNotNull(source.pin()).use { _ ->
                 model.pause()
                 model.resume()
                 val collector =
@@ -556,17 +537,15 @@ class ArtifactPdfDetectionTest {
                     observedKinds.all { it == ArtifactKind.Pdf },
                 )
                 assertEquals(1, pdfDownloads.get())
-            } finally {
-                viewerPin.close()
             }
 
             // If the server changes the file's MIME away from PDF, revert cleanly to File.
             demoteToText = true
             model.pause()
             model.resume()
-            val demoted = model.observePreview(pdfId).first { it?.content is ArtifactContent.Text }
-            assertEquals(ArtifactKind.File, demoted?.item?.kind)
-            assertEquals(ArtifactKind.File, demoted?.info?.item?.kind)
+            val demoted = model.await<ArtifactContent.Text>(pdfId)
+            assertEquals(ArtifactKind.File, demoted.item?.kind)
+            assertEquals(ArtifactKind.File, demoted.info?.item?.kind)
         }
     }
 
@@ -575,59 +554,42 @@ class ArtifactPdfDetectionTest {
         val demotedId = "10000000-1000-4000-8000-000000000096"
         val octetPdfId = "10000000-1000-4000-8000-000000000097"
         withPdfCatalog(
+            files = {
+                file(
+                    demotedId,
+                    "notes.pdf",
+                    "Actually plain text".toByteArray(),
+                    "misnamepdf",
+                    contentType = "application/octet-stream",
+                    refContentType = "text/plain",
+                    path = "/artifact-bytes/notes.txt",
+                )
+                file(
+                    octetPdfId,
+                    "Quarterly.pdf",
+                    "%PDF-1.7 octet".toByteArray(),
+                    "octetpdf01",
+                    contentType = "application/octet-stream",
+                    path = "/artifact-bytes/quarterly.pdf",
+                )
+            },
             routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$demotedId" ->
-                        catalogPdf(
-                            demotedId,
-                            "Misnamed Notes",
-                            "notes.pdf",
-                            url = "/artifacts/misnamepdf",
-                            contentType = "application/octet-stream",
-                        )
-                    "/api/artifact-references/misnamepdf" ->
-                        pdfRef(
-                            demotedId,
-                            "notes.pdf",
-                            url = server.url("/artifact-bytes/notes.txt"),
-                            contentType = "text/plain",
-                        )
-                    "/artifact-bytes/notes.txt" -> MockResponse().setBody("Actually plain text")
-                    "/api/artifacts/catalog/$octetPdfId" ->
-                        catalogPdf(
-                            octetPdfId,
-                            "Octet PDF",
-                            "Quarterly.pdf",
-                            url = "/artifacts/octetpdf01",
-                            contentType = "application/octet-stream",
-                            size = 128,
-                        )
-                    "/api/artifact-references/octetpdf01" ->
-                        pdfRef(
-                            octetPdfId,
-                            "Quarterly.pdf",
-                            url = server.url("/artifact-bytes/quarterly.pdf"),
-                            contentType = "application/octet-stream",
-                        )
-                    "/artifact-bytes/quarterly.pdf" -> MockResponse().setBody("%PDF-1.7 octet")
-                    "/api/web/file-url" ->
-                        jsonResponse(fileUrlJson(server.url("/artifact-bytes/quarterly.pdf")))
-                    else -> null
-                }
+                if (path == "/api/web/file-url")
+                    jsonResponse(fileUrlJson(server.url("/artifact-bytes/quarterly.pdf")))
+                else null
             },
         ) { api, _, model ->
             model.select(
                 demotedId,
                 ArtifactItem(demotedId, "Misnamed Notes", ArtifactKind.Pdf, null),
             )
-            val demoted =
-                model.observePreview(demotedId).first { it?.content is ArtifactContent.Text }
-            assertEquals(ArtifactKind.File, demoted?.item?.kind)
-            assertEquals(ArtifactKind.File, demoted?.info?.item?.kind)
-            assertEquals(false, demoted?.isPdf)
+            val demoted = model.await<ArtifactContent.Text>(demotedId)
+            assertEquals(ArtifactKind.File, demoted.item?.kind)
+            assertEquals(ArtifactKind.File, demoted.info?.item?.kind)
+            assertEquals(false, demoted.isPdf)
 
             model.select(octetPdfId, ArtifactItem(octetPdfId, "Octet PDF", ArtifactKind.Pdf, null))
-            val octetLoaded = model.awaitPdf(octetPdfId)
+            val octetLoaded = model.await<ArtifactContent.Pdf>(octetPdfId)
             assertEquals("application/pdf", octetLoaded.access?.save?.contentType)
 
             val chatPdfId =
@@ -648,44 +610,30 @@ class ArtifactPdfDetectionTest {
         val middleId = "10000000-1000-4000-8000-000000000102"
         val farId = "10000000-1000-4000-8000-000000000103"
         val pdfDownloads = AtomicInteger()
-        withPdfCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$pdfId" ->
-                        catalogPdf(
-                            pdfId,
-                            "Cached Spec",
-                            "spec.pdf",
-                            url = server.url("/artifact-bytes/cached-spec.pdf"),
-                        )
-                    "/api/artifacts/catalog/$middleId" ->
-                        catalogPdf(
-                            middleId,
-                            "Middle Note",
-                            "mid.txt",
-                            contentType = "text/plain",
-                            size = 16,
-                            createdAt = "2026-12-10T09:00:00.000Z",
-                        )
-                    "/api/artifacts/catalog/$farId" ->
-                        catalogPdf(
-                            farId,
-                            "Far Note",
-                            "far.txt",
-                            contentType = "text/plain",
-                            size = 16,
-                            createdAt = "2026-12-10T08:00:00.000Z",
-                        )
-                    "/artifact-bytes/cached-spec.pdf" -> {
-                        pdfDownloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-1.7 cached-once")
-                    }
-                    "/artifact-bytes/mid.txt" -> MockResponse().setBody("middle")
-                    "/artifact-bytes/far.txt" -> MockResponse().setBody("far")
-                    else -> null
-                }
+        withArtifactFileCatalog(
+            setup = {
+                pdf(
+                    pdfId,
+                    "spec.pdf",
+                    path = "/artifact-bytes/cached-spec.pdf",
+                    body = countingBody(pdfDownloads, "%PDF-1.7 cached-once"),
+                )
+                file(
+                    middleId,
+                    "mid.txt",
+                    "middle".toByteArray(),
+                    contentType = "text/plain",
+                    date = "2026-12-10T09:00:00.000Z",
+                )
+                file(
+                    farId,
+                    "far.txt",
+                    "far".toByteArray(),
+                    contentType = "text/plain",
+                    date = "2026-12-10T08:00:00.000Z",
+                )
             },
-        ) { _, _, model ->
+        ) { model ->
             val itemPdf = ArtifactItem(pdfId, "Cached Spec", ArtifactKind.Pdf, null)
             val itemMid = ArtifactItem(middleId, "Middle Note", ArtifactKind.File, null)
             val itemFar = ArtifactItem(farId, "Far Note", ArtifactKind.File, null)
@@ -699,16 +647,7 @@ class ArtifactPdfDetectionTest {
             model.select(null)
             assertTrue("Expected cached PDF preserved across close", firstFile.isFile)
 
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    listOf(
-                        ArtifactPreviewEntry(pdfId, itemPdf.title, item = itemPdf),
-                        ArtifactPreviewEntry(middleId, itemMid.title, item = itemMid),
-                        ArtifactPreviewEntry(farId, itemFar.title, item = itemFar),
-                    ),
-                    start = 0,
-                )
+            val visit = visitOf(itemPdf, itemMid, itemFar)
             model.showArtifactVisit(visit)
             model.select(pdfId, itemPdf)
             val reopened = model.awaitPdfSource(pdfId)
@@ -718,14 +657,13 @@ class ArtifactPdfDetectionTest {
             // Leaving the window releases the live PDF handle but preserves the disk copy.
             visit.selectedIndex = 2
             model.select(farId, itemFar)
-            model.observePreview(farId).first { it?.content is ArtifactContent.Text }
-            model.previewStore.prepareNeighbors(visit, index = 2, ready = true)
-            runCurrent()
+            model.await<ArtifactContent.Text>(farId)
+            runStep { model.previewStore.prepareNeighbors(visit, index = 2, ready = true) }
             assertNull(reopened.pin())
 
             visit.selectedIndex = 1
             model.select(middleId, itemMid)
-            model.observePreview(middleId).first { it?.content is ArtifactContent.Text }
+            model.await<ArtifactContent.Text>(middleId)
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
             val neighborLoaded =
                 model.observePreview(pdfId).first { state ->
@@ -824,36 +762,35 @@ class ArtifactPdfDetectionTest {
             model.select(null)
             mode = "image"
             model.select(artifactId)
-            val asImage =
-                model.observePreview(artifactId).first {
-                    it?.content is ArtifactContent.OriginalImage
-                }
-            assertEquals(ArtifactKind.Image, asImage?.item?.kind)
+            assertEquals(
+                ArtifactKind.Image,
+                model.await<ArtifactContent.OriginalImage>(artifactId).item?.kind,
+            )
 
             // 3. Cache PDF again, close, then demote to plain text -> reopening renders text.
             model.select(null)
             mode = "pdf-v2"
             model.select(artifactId)
-            model.awaitPdf(artifactId)
+            model.await<ArtifactContent.Pdf>(artifactId)
             model.select(null)
             mode = "text"
             model.select(artifactId)
-            val asText =
-                model.observePreview(artifactId).first { it?.content is ArtifactContent.Text }
-            assertEquals(ArtifactKind.File, asText?.item?.kind)
+            assertEquals(
+                ArtifactKind.File,
+                model.await<ArtifactContent.Text>(artifactId).item?.kind,
+            )
 
             // 4. Convert PDF to hosted site while closed -> reopening renders website cover.
             model.select(siteConvertedId)
-            model.awaitPdf(siteConvertedId)
+            model.await<ArtifactContent.Pdf>(siteConvertedId)
 
             model.select(null)
             siteMode = true
             model.select(siteConvertedId)
-            val asSite =
-                model.observePreview(siteConvertedId).first {
-                    it?.content is ArtifactContent.WebsiteCover
-                }
-            assertEquals(ArtifactKind.Website, asSite?.item?.kind)
+            assertEquals(
+                ArtifactKind.Website,
+                model.await<ArtifactContent.WebsiteCover>(siteConvertedId).item?.kind,
+            )
         }
     }
 
@@ -862,29 +799,23 @@ class ArtifactPdfDetectionTest {
         val pdfId = "10000000-1000-4000-8000-000000000106"
         val downloads = AtomicInteger()
         var failDownload = false
-        withPdfCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$pdfId" ->
-                        catalogPdf(pdfId, "Trimmed PDF", "trimmed.pdf")
-                    "/artifact-bytes/trimmed.pdf" ->
-                        if (failDownload) {
-                            MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
-                        } else {
-                            MockResponse()
-                                .setBody("%PDF-1.7 trimmed-${downloads.incrementAndGet()}")
-                        }
-                    else -> null
+        withArtifactFileCatalog(
+            setup = {
+                pdf(pdfId, "trimmed.pdf") {
+                    if (failDownload) {
+                        MockResponse().setResponseCode(503).addHeader("Retry-After", "0")
+                    } else {
+                        MockResponse().setBody("%PDF-1.7 trimmed-${downloads.incrementAndGet()}")
+                    }
                 }
             },
-        ) { _, _, model ->
+        ) { model ->
             model.select(pdfId, ArtifactItem(pdfId, "Trimmed PDF", ArtifactKind.Pdf, null))
             val firstSource = model.awaitPdfSource(pdfId)
             assertEquals(1, downloads.get())
 
             // Simulate background pause + OS reclaiming cacheDir while readers == 0.
-            model.pause()
-            runCurrent()
+            runStep { model.pause() }
             assertTrue(firstSource.file.delete())
             assertNull(firstSource.pin())
 
@@ -897,8 +828,7 @@ class ArtifactPdfDetectionTest {
 
             // If OS trims cacheDir again and re-download fails transiently, drop the dead
             // handle so the UI shows a retryable temporary failure instead of a dead file.
-            model.pause()
-            runCurrent()
+            runStep { model.pause() }
             assertTrue(secondSource.file.delete())
             failDownload = true
             model.resume()
@@ -955,17 +885,15 @@ class ArtifactPdfDetectionTest {
 
             // Neighbor stays PreparedPdf without downloading remote bytes or touching pdf_cache.
             model.previewStore.prepareNeighbors(visit, index = 0, ready = true)
-            val neighborPrepared =
-                model.observePreview(pdfId).first { it?.content is ArtifactContent.PreparedPdf }
-            assertNull(neighborPrepared?.access?.save)
+            val neighborPrepared = model.await<ArtifactContent.PreparedPdf>(pdfId)
+            assertNull(neighborPrepared.access?.save)
             assertEquals(0, remoteDownloads.get())
             assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
 
             // Selecting promotes to LocalPdf with Save/Share access and still 0 remote downloads.
             model.select(pdfId, pdfItem)
-            val promoted =
-                model.observePreview(pdfId).first { it?.content == ArtifactContent.LocalPdf }
-            assertNotNull(promoted?.access?.save)
+            val promoted = model.await<ArtifactContent.LocalPdf>(pdfId)
+            assertNotNull(promoted.access?.save)
             assertEquals(0, remoteDownloads.get())
             assertTrue(pdfCacheDir.listFiles().orEmpty().isEmpty())
 
@@ -982,8 +910,7 @@ class ArtifactPdfDetectionTest {
     @Test
     fun releasingLastPdfPinAfterPauseOrDeactivateClearsDeadHandleBeforeResume() {
         val pdfId = "10000000-1000-4000-8000-000000000108"
-        val refreshStarted = CountDownLatch(1)
-        val releaseRefresh = CountDownLatch(1)
+        val refreshGate = LatchGate()
         val downloads = AtomicInteger()
         val gateRefresh = AtomicBoolean(false)
         withPdfCatalog(
@@ -991,36 +918,36 @@ class ArtifactPdfDetectionTest {
                 when (path) {
                     "/api/artifacts/catalog/$pdfId" -> {
                         if (gateRefresh.get()) {
-                            refreshStarted.countDown()
-                            check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                            refreshGate.hold(10)
                         }
                         catalogPdf(pdfId, "Lifecycle PDF", "lifecycle.pdf")
                     }
-                    "/artifact-bytes/lifecycle.pdf" -> {
-                        downloads.incrementAndGet()
-                        MockResponse().setBody("%PDF-1.7 lifecycle")
-                    }
+                    "/artifact-bytes/lifecycle.pdf" ->
+                        countingBody(downloads, "%PDF-1.7 lifecycle")()
                     else -> null
                 }
             },
         ) { _, _, model ->
-            releaseLatches(releaseRefresh) {
+            releaseLatches(refreshGate.release) {
                 model.select(pdfId, ArtifactItem(pdfId, "Lifecycle PDF", ArtifactKind.Pdf, null))
                 val firstSource = model.awaitPdfSource(pdfId)
                 assertEquals(1, downloads.get())
 
+                fun assertHandleCleared(source: ArtifactPdfFile) {
+                    assertNull(source.pin())
+                    assertNull(model.observePreview(pdfId).value?.content)
+                    assertNull(model.observePreview(pdfId).value?.readStartedAt)
+                }
+
                 // Order 1 (config change): ON_STOP pause() runs before ON_DESTROY unmounts viewer.
                 val rotationPin = checkNotNull(firstSource.pin())
-                model.pause()
-                runCurrent()
+                runStep { model.pause() }
                 assertSame(
                     firstSource,
                     (model.observePreview(pdfId).value?.content as? ArtifactContent.Pdf)?.source,
                 )
                 rotationPin.close()
-                assertNull(firstSource.pin())
-                assertNull(model.observePreview(pdfId).value?.content)
-                assertNull(model.observePreview(pdfId).value?.readStartedAt)
+                assertHandleCleared(firstSource)
 
                 // ON_START resume() reopens from disk cache without re-downloading.
                 model.resume()
@@ -1030,11 +957,8 @@ class ArtifactPdfDetectionTest {
 
                 // Order 2 (tab switch / source detour): viewer unmounts before setActive(false).
                 checkNotNull(secondSource.pin()).close()
-                model.setActive(false)
-                runCurrent()
-                assertNull(secondSource.pin())
-                assertNull(model.observePreview(pdfId).value?.content)
-                assertNull(model.observePreview(pdfId).value?.readStartedAt)
+                runStep { model.setActive(false) }
+                assertHandleCleared(secondSource)
 
                 model.setActive(true, showCatalog = false)
                 val thirdSource = model.awaitPdfSource(pdfId)
@@ -1043,19 +967,15 @@ class ArtifactPdfDetectionTest {
 
                 // Order 3: releasing an unpinned handle during an active refresh keeps
                 // readStartedAt so loading skeleton timing is preserved.
-                val refreshPin = checkNotNull(thirdSource.pin())
-                try {
+                checkNotNull(thirdSource.pin()).use { _ ->
                     gateRefresh.set(true)
-                    model.previewStore.refreshActivePreviews()
-                    runCurrent()
-                    assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
-                } finally {
-                    refreshPin.close()
+                    runStep { model.previewStore.refreshActivePreviews() }
+                    assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
                 }
                 runCurrent()
                 val inFlight = model.observePreview(pdfId).first { it?.content == null }
                 assertNotNull(inFlight?.readStartedAt)
-                releaseRefresh.countDown()
+                refreshGate.release.countDown()
                 assertNotSame(thirdSource, model.awaitPdfSource(pdfId))
             }
         }
@@ -1088,7 +1008,7 @@ class ArtifactPdfDetectionTest {
             },
         ) { model, _, pdfId, pdfItem ->
             model.select(pdfId, pdfItem)
-            model.observePreview(pdfId).first { it?.content == ArtifactContent.LocalPdf }
+            model.await<ArtifactContent.LocalPdf>(pdfId)
 
             failRemoteDownload = true
             model.previewStore.fallbackFromLocalPdf(pdfId)
@@ -1103,8 +1023,6 @@ class ArtifactPdfDetectionTest {
     fun resolvesPreviewableDocumentExtensionsToConcreteMimeTypes() {
         val expected =
             mapOf(
-                "txt" to "text/plain",
-                "log" to "text/plain",
                 "md" to "text/markdown",
                 "markdown" to "text/markdown",
                 "csv" to "text/csv",
@@ -1115,15 +1033,9 @@ class ArtifactPdfDetectionTest {
                 "yml" to "text/yaml",
                 "css" to "text/css",
                 "js" to "text/javascript",
-                "ts" to "text/plain",
-                "kt" to "text/plain",
-                "py" to "text/plain",
-                "toml" to "text/plain",
-                "ini" to "text/plain",
-                "sh" to "text/plain",
-                "sql" to "text/plain",
-                "diff" to "text/plain",
-            )
+            ) +
+                listOf("txt", "log", "ts", "kt", "py", "toml", "ini", "sh", "sql", "diff")
+                    .associateWith { "text/plain" }
         for ((extension, mime) in expected) {
             val upper = extension.uppercase(Locale.ROOT)
             assertEquals(mime, artifactFileType("application/octet-stream", extension))
@@ -1150,7 +1062,6 @@ class ArtifactPdfDetectionTest {
             "application/octet-stream",
             artifactFileType("application/octet-stream", "html"),
         )
-        assertFalse(isPreviewableDocument("application/octet-stream", "index.html"))
         assertFalse(isPreviewableDocument("application/octet-stream", "archive.zip"))
 
         assertEquals(

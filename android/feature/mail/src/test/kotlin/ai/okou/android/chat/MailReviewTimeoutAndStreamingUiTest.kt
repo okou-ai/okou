@@ -22,12 +22,9 @@ import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
     private val retryTag = hasTestTag("mail-review-timeout-retry")
 
@@ -254,7 +251,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             openDraft()
             waitNode(hasText(REVIEW_BODY) and inPanel)
             panelText("Send").assertIsDisplayed().assertIsEnabled()
-            panelText("Delete").assertIsDisplayed().assertIsEnabled()
+            panelText("Discard").assertIsDisplayed().assertIsEnabled()
 
             // Refresh hitting Gmail timeout keeps cached body visible, shows Try again, and hides
             // Send/Delete.
@@ -267,14 +264,14 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             panelText(REVIEW_BODY).assertIsDisplayed()
             panelText("Gmail took too long to respond.").assertIsDisplayed()
             panelText("Send").assertDoesNotExist()
-            panelText("Delete").assertDoesNotExist()
+            panelText("Discard").assertDoesNotExist()
 
             // Retrying with 200 clears Try again and restores the pinned Send/Delete footer.
             onIdle { fixture.readFailure = null }
             node(panelRetry).performClick()
             waitNode(hasText("Send") and inPanel)
             node(panelRetry).assertDoesNotExist()
-            panelText("Delete").assertIsDisplayed().assertIsEnabled()
+            panelText("Discard").assertIsDisplayed().assertIsEnabled()
         }
 
     private fun gmailTimeout(): ApiFailure.Http =

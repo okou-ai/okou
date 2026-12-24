@@ -12,7 +12,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { browserRoutes } from "../browser";
 import { runnerBrowserRoutes } from "../runner-browser";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -213,23 +212,19 @@ test(
     );
     const pendingHold = holdDownloadSigning(context);
     const clientEventId = randomUUID();
-    const sent = await chats.requestSendEvent(
+    const threadId = randomUUID();
+    const sending = chats.requestSendEvent(
       owned.actor,
       {
         prompt: "Stay pending before Runner dispatch",
         clientEventId,
+        clientThreadId: threadId,
         model: null,
       },
       [201],
     );
-    if (sent.status !== 201) {
-      throw new Error("Expected the chat send to be accepted");
-    }
     await pendingHold.waitForPending();
-    const { events } = await chats.listThreadEvents(
-      owned.actor,
-      sent.body.threadId,
-    );
+    const { events } = await chats.listThreadEvents(owned.actor, threadId);
     const runId = events.find((event) => {
       return event.revokesEventId === clientEventId;
     })?.runId;
@@ -237,16 +232,20 @@ test(
       throw new Error("Expected a committed pending Run id");
     }
     await expect(
-      runs.readThreadRunOutcome(owned.actor, sent.body.threadId, runId),
+      runs.readThreadRunOutcome(owned.actor, threadId, runId),
     ).resolves.toMatchObject({ status: "pending" });
 
     const deleted = await chats.requestDeleteThread(
       owned.actor,
-      sent.body.threadId,
+      threadId,
       [204],
     );
     pendingHold.release();
-    await flushApiTasksForTest();
+    const sent = await sending;
+    if (sent.status !== 201) {
+      throw new Error("Expected the chat send to be accepted");
+    }
+    expect(sent.body.threadId).toBe(threadId);
 
     expect(deleted.status).toBe(204);
     expect(invalidations()).toStrictEqual([]);

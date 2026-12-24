@@ -143,6 +143,7 @@ export function bindWorkspaceResize(
     handle,
     pointerId,
     mask,
+    axis = "x",
     onMove,
     finish,
     onAbort,
@@ -150,8 +151,9 @@ export function bindWorkspaceResize(
     handle: HTMLDivElement;
     pointerId: number;
     mask: HTMLDivElement;
-    onMove: (pointerX: number) => void;
-    finish: () => Promise<void>;
+    axis?: "x" | "y";
+    onMove: (position: number) => void;
+    finish: () => Promise<void> | void;
     onAbort: () => void;
   },
   dragSignal: AbortSignal,
@@ -162,7 +164,7 @@ export function bindWorkspaceResize(
       handle.releasePointerCapture(pointerId);
     }
   }
-  function finishResize(): Promise<void> | undefined {
+  function finishResize(): Promise<void> | void {
     if (dragSignal.aborted || finishing) {
       return;
     }
@@ -172,20 +174,20 @@ export function bindWorkspaceResize(
     return finish();
   }
 
-  function moveResize(pointerX: number): void {
-    if (dragSignal.aborted || finishing || !Number.isFinite(pointerX)) {
+  function moveResize(position: number): void {
+    if (dragSignal.aborted || finishing || !Number.isFinite(position)) {
       return;
     }
-    onMove(pointerX);
+    onMove(position);
   }
 
-  function endResize(event: PointerEvent): Promise<void> | undefined {
+  function endResize(event: PointerEvent): Promise<void> | void {
     if (event.pointerId !== pointerId || dragSignal.aborted || finishing) {
       return;
     }
     // Pointerup at the viewport origin is a valid sample.
     if (event.type === "pointerup") {
-      moveResize(event.clientX);
+      moveResize(axis === "y" ? event.clientY : event.clientX);
     }
     return finishResize();
   }
@@ -199,7 +201,7 @@ export function bindWorkspaceResize(
       if (event.buttons === 0) {
         return finishResize();
       }
-      moveResize(event.clientX);
+      moveResize(axis === "y" ? event.clientY : event.clientX);
       return;
     }),
     { signal: dragSignal },

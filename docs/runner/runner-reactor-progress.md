@@ -480,6 +480,16 @@ after source attribution has been removed. It does not claim every row was
 persisted when an append failed. Existing best-effort upload and execution-result
 semantics are unchanged; potentially partial batches are not replayed.
 
+DNS startup observations follow the source registration generation. Immediately
+before starting the sandbox, Runner opens a window for the readiness hostname.
+The DNS reader counts queries and resolver results before enqueueing detail
+writes. Closing the session takes the counts after the producer drain, while
+removing that generation. A complete observation covers the reader's visible
+input only. A read error still acknowledges the drain and leaves the counts
+partial. An unavailable or partial observation cannot establish that no
+queries occurred. Resolver results do not confirm Guest delivery. These counts
+inform diagnostics only and never decide retries.
+
 ## Pending-cleanup diagnostics
 
 Helper reaping, session accepted-write flush and teardown phases emit

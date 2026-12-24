@@ -1,9 +1,6 @@
 import { retiredHostRoutes } from "./routes/retired-hosts";
 import { auditEventsRoutes } from "./routes/audit-events";
 import { artifactAccessRoutes } from "./routes/artifact-access";
-import { larkOfficialReadRoutes } from "./routes/lark-official-read";
-import { larkOfficialEventsRoutes } from "./routes/lark-official-events";
-import { larkOfficialRoutes } from "./routes/lark-official";
 import { integrationsEmailRoutes } from "./routes/integrations-email";
 import { integrationsEmailUploadCompleteRoutes } from "./routes/integrations-email-upload-complete";
 import { integrationsEmailSessionRoutes } from "./routes/integrations-email-session";
@@ -246,7 +243,6 @@ import { webhooksAgentEventsRoutes } from "./routes/webhooks-agent-events";
 import { webhooksAgentGmailDraftUpdatedRoutes } from "./routes/webhooks-agent-gmail-draft-updated";
 import { webhooksAgentFirewallAuthRoutes } from "./routes/webhooks-agent-firewall-auth";
 import { webhooksAgentHealthUsageRoutes } from "./routes/webhooks-agent-health-usage";
-import { webhooksAgentSessionOutputRoutes } from "./routes/webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "./routes/webhooks-agent-storage";
 import { webhooksSubscriptionUsageRoutes } from "./routes/webhooks-subscription-usage";
 import { runnersStartupRoutes } from "./routes/runners-startup";
@@ -302,7 +298,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...dataRouterHistoryRoutes,
   ...webhooksAgentEventsRoutes,
   ...webhooksAgentGmailDraftUpdatedRoutes,
-  ...webhooksAgentSessionOutputRoutes,
   ...webhooksAgentFirewallAuthRoutes,
   ...webhooksAgentStorageRoutes,
   ...webhooksSubscriptionUsageRoutes,
@@ -472,10 +467,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...discordGatewayRoutes,
   ...slackInteractiveRoutes,
   ...feishuBrowserConnectRoutes,
-  ...larkOfficialReadRoutes,
-  ...larkOfficialRoutes,
   ...feishuConnectRoutes,
-  ...larkOfficialEventsRoutes,
   ...feishuEventsRoutes,
   ...feishuOauthRoutes,
   ...teamsBrowserConnectRoutes,

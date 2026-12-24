@@ -2,14 +2,16 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chat.HistoryPhase.Failed
 import ai.okou.android.chat.HistoryPhase.Loading
 import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
-import ai.okou.android.historyEventWire
+import ai.okou.android.completeOnExit
+import ai.okou.android.testHistoryEvent
 import android.database.SQLException
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -27,26 +29,15 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class HistoryAccessTest : HistoryCacheTestFixture() {
     @Test
     fun reopeningAfterAWarmCommitUsesTheNewTailEvenWhenOffline() =
@@ -94,7 +85,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                     }
                 }
                 barrier.run {
-                    try {
+                    completeOnExit(respond) {
                         barrier.await()
                         model.open(thread())
                         assertEquals(initial.cursor, requested.await())
@@ -122,8 +113,6 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                             assertEquals(later.seqId, ready.confirmation?.cursor?.seqId)
                         }
                         assertEquals(0, svc.markCount)
-                    } finally {
-                        respond.complete(Unit)
                     }
                 }
             }
@@ -136,7 +125,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             listOf(
                 Triple(IOException("offline"), Failed, false),
                 Triple(IOException("offline"), Missing, true),
-                Triple(ApiFailure.Http(403, null, null, null), Missing, false),
+                Triple(httpError(403), Missing, false),
             )
         for ((error, phase, previouslyDenied) in cases) {
             sessionTest { lease, svc, model ->
@@ -208,7 +197,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val requested = CompletableDeferred<HistoryCursor>()
             val resume = CompletableDeferred<Unit>()
             barrier.run {
-                try {
+                completeOnExit(resume) {
                     val eviction = async { model.denyWarmRead(baselines.getValue(CHAT_PERSONAL)) }
                     barrier.await()
                     val fresh = checkpoint()
@@ -236,8 +225,6 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                     resume.complete(Unit)
                     assertEquals(fresh.cursor, model.awaitPhase(Ready).confirmation?.cursor)
                     assertEquals(fresh, lease.cp())
-                } finally {
-                    resume.complete(Unit)
                 }
             }
         }
@@ -446,20 +433,17 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         val resume = CompletableDeferred<Unit>()
         suspend fun assertSqlDenial(lease: ChatCacheStore.Lease, model: ConversationHistoryModel) {
             val base = lease.baseline()
-            assertTrue(runCatching { model.denyWarmRead(base) }.exceptionOrNull() is SQLException)
+            expectFailure<SQLException> { model.denyWarmRead(base) }
         }
         suspend fun sessionAndCloseStore(
             store: ChatCacheStore,
             block: suspend (ChatCacheStore.Lease, ConversationHistoryModel) -> Unit,
-        ) =
-            try {
-                withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
-            } finally {
-                withContext(NonCancellable) { store.close() }
-            }
+        ) = store.useCache {
+            withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
+        }
         sessionAndCloseStore(cache(driver, dir)) { lease, model ->
             val anchor = lease.saveWithAnchor(history(1..2))
-            try {
+            completeOnExit(resume) {
                 assertEquals(anchor, model.anchor())
                 driver.beforeDelete = {
                     throw SQLException("Error code: 13, message: database is full")
@@ -483,8 +467,6 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 model.open(thread(CHAT_IN_PROJECT))
                 driver.beforeDelete = { throw SQLException("delete rolled back") }
                 assertSqlDenial(lease, model)
-            } finally {
-                resume.complete(Unit)
             }
         }
         sessionAndCloseStore(cache(dir)) { next, offline ->
@@ -514,8 +496,6 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
     @Test
     fun laterWarmBatchAndSnapshotAdvanceBeyondAnOverlappingCommit() {
@@ -657,7 +637,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             svc.rowsRead = { _, cursor ->
                 if (expired) {
                     expired = false
-                    throw ApiFailure.Http(410, null, null, null)
+                    throw httpError(410)
                 }
                 HistoryPage(if (cursor.seqId == 0L) rebuilt else emptyList(), initial.cursor, false)
             }
@@ -984,12 +964,9 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected suspend fun withLeaseAndCloseStore(
         store: ChatCacheStore,
         block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) =
-        try {
-            openLease(store).use { block(it) }
-        } finally {
-            withContext(NonCancellable) { store.close() }
-        }
+    ) = store.useCache {
+        openLease(store).use { block(it) }
+    }
 
     protected fun sessionTest(
         service: Service = Service(),
@@ -1141,7 +1118,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
 
     protected fun history(range: IntRange, thread: String = CHAT_PERSONAL): HistoryCheckpoint {
         val rows = range.map {
-            HistoryEvent.decode(historyEventWire("$thread-$it", it.toLong(), thread))
+            testHistoryEvent("$thread-$it", it.toLong(), thread)
         }
         return HistoryCheckpoint(thread, rows, rows.last().cursor())
     }

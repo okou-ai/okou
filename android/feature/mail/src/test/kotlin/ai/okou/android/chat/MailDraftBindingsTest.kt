@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.expectFailure
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.io.File
@@ -23,11 +24,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MailDraftBindingsTest {
@@ -41,7 +38,6 @@ class MailDraftBindingsTest {
                     "a@example.com",
                     "Subject",
                     "Body",
-                    status = "draft",
                     extra =
                         """$identity,"gmailReview":"ready","gmailAttachmentMetadata":[{"filename":"spec.pdf"}]""",
                 )
@@ -67,9 +63,7 @@ class MailDraftBindingsTest {
                 service.reviewGmail(id, "revision", null, GmailAction.Trash)
                     as GmailSendResult.Updated
             assertEquals(GmailReviewState.TRASHED, result.draft.gmailReview)
-            val trash = server.requireRequest()
-            assertEquals("POST", trash.method)
-            assertEquals("/api/mail/drafts/$id/trash-reviewed", trash.path)
+            val trash = server.requireRequest("POST", "/api/mail/drafts/$id/trash-reviewed")
             assertEquals("""{"messageId":"revision"}""", trash.body.readUtf8())
         }
 
@@ -85,9 +79,7 @@ class MailDraftBindingsTest {
                 service.reviewGmail(id, "revision", null, GmailAction.Send)
                     as GmailSendResult.Approval
             assertEquals("Always for owner", approval.persistent.single().label)
-            val request = server.requireRequest()
-            assertEquals("POST", request.method)
-            assertEquals("/api/mail/drafts/$id/send-reviewed", request.path)
+            val request = server.requireRequest("POST", "/api/mail/drafts/$id/send-reviewed")
             assertEquals("""{"messageId":"revision"}""", request.body.readUtf8())
             server.enqueue(MockResponse().setResponseCode(204))
             assertEquals(
@@ -238,9 +230,7 @@ class MailDraftBindingsTest {
                     .trimIndent()
             server.enqueue(MockResponse().setBody(body))
             val response = service.sendBatch(ids)
-            val request = server.requireRequest()
-            assertEquals("POST", request.method)
-            assertEquals("/api/mail/drafts/send", request.path)
+            val request = server.requireRequest("POST", "/api/mail/drafts/send")
             val sentIds =
                 Json.parseToJsonElement(request.body.readUtf8())
                     .jsonObject
@@ -303,9 +293,7 @@ class MailDraftBindingsTest {
                     .setBody(partialMalformedBody),
             )
             val items = service.reviewBatch(batchId).toList()
-            val request = server.requireRequest()
-            assertEquals("GET", request.method)
-            assertEquals("/api/mail/batches/$batchId/review", request.path)
+            val request = server.requireRequest("GET", "/api/mail/batches/$batchId/review")
             assertEquals("application/x-ndjson", request.getHeader("Accept"))
             assertEquals(
                 listOf(
@@ -344,7 +332,6 @@ class MailDraftBindingsTest {
             } catch (error: ApiFailure) {
                 failure = error
             }
-            assertEquals(1, drained.size)
             assertEquals(firstId, drained.single().mailDraftId)
             assertEquals("First ok", drained.single().draft?.subject)
             assertTrue(failure is ApiFailure.IncompatibleResponse)
@@ -453,9 +440,7 @@ class MailDraftBindingsTest {
         assertEquals("Launch", batch.title)
         assertEquals(listOf(second, first), batch.drafts.map { it.mailDraftId })
         assertEquals(listOf(MailDraftStatus.SENT, null), batch.drafts.map { it.status })
-        val request = server.requireRequest()
-        assertEquals("GET", request.method)
-        assertEquals("/api/mail/batches/$batchId", request.path)
+        server.requireRequest("GET", "/api/mail/batches/$batchId")
     }
 
     @Test
@@ -512,15 +497,4 @@ class MailDraftBindingsTest {
         extra: String,
     ): String =
         """{"from":"sender@example.com","to":["$to"],"cc":[],"bcc":[],"subject":"$subject","body":"$body","status":"$status","detailAvailable":$detailAvailable,"attachments":$attachments,$extra}"""
-
-    private suspend inline fun <reified T : Throwable> expectFailure(
-        block: suspend () -> Unit,
-    ): T {
-        try {
-            block()
-        } catch (error: Throwable) {
-            if (error is T) return error else throw error
-        }
-        throw AssertionError("Expected ${T::class.simpleName}")
-    }
 }

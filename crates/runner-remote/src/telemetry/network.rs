@@ -93,16 +93,32 @@ fn network_row(entry: Value, job: &Job) -> Option<Value> {
     let Value::String(time) = fields.remove("timestamp")? else {
         return None;
     };
-    fields.retain(|key, value| allowed(key, value, job.capture));
+    fields.retain(|key, value| allowed(key, value));
+    // Native HTTP errors may include wire data. Keep the failure signal for
+    // interrupted 2xx responses even when the message cannot be exported.
+    if fields.get("type").and_then(Value::as_str) == Some("http")
+        && let Some(Value::String(error)) = fields.get_mut("error")
+        && !matches!(
+            error.as_str(),
+            "Connection killed."
+                | "Client disconnected."
+                | "client disconnected"
+                | "connection reset by peer"
+                | "peer closed connection"
+                | "server closed connection"
+                | "timed out"
+        )
+    {
+        *error = "connection error".into();
+    }
     fields.insert("_time".into(), time.into());
     fields.insert("runId".into(), json!(job.run));
     fields.insert("userId".into(), json!(job.user));
     Some(Value::Object(fields))
 }
 
-// [NETWORK_LOG_FIELDS] Only these fields may leave the host. Producer redaction
-// still applies, and body capture requires explicit opt-in even for local JSONL.
-fn allowed(key: &str, value: &mut Value, capture: bool) -> bool {
+// [NETWORK_LOG_FIELDS] Only these fields may leave the host.
+fn allowed(key: &str, value: &mut Value) -> bool {
     match key {
         "type"
         | "action"
@@ -173,19 +189,6 @@ fn allowed(key: &str, value: &mut Value, capture: bool) -> bool {
         | "auth_refreshed_secrets" => value
             .as_array()
             .is_some_and(|items| items.iter().all(Value::is_string)),
-        "request_headers" | "response_headers" => {
-            capture
-                && value
-                    .as_object()
-                    .is_some_and(|map| map.values().all(Value::is_string))
-        }
-        "request_headers_truncated"
-        | "request_body_truncated"
-        | "response_headers_truncated"
-        | "response_body_truncated" => capture && value.is_boolean(),
-        "request_body" | "request_body_encoding" | "response_body" | "response_body_encoding" => {
-            capture && value.is_string()
-        }
         _ => false,
     }
 }

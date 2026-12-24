@@ -186,28 +186,6 @@
       "zoomIn": "Zoomer",
       "zoomOut": "Dézoomer"
     },
-    "annotation": {
-      "attach": "Joindre les annotations",
-      "draftOnly": "Les annotations restent dans le brouillon — modifiables jusqu'à l'envoi",
-      "inkLabel": "Couleur {{color}}",
-      "notePlaceholder": "Que faut-il changer ?",
-      "open": "Annoter",
-      "preparingCopy": "Préparation de la copie annotée de {{filename}}",
-      "redo": "Rétablir",
-      "removeMark": "Supprimer l'annotation",
-      "retryCopy": "Réessayer la copie annotée de {{filename}}",
-      "subtitle_one": "{{count}} annotation",
-      "subtitle_many": "{{count}} annotations",
-      "subtitle_other": "{{count}} annotations",
-      "textPlaceholder": "Saisissez ici",
-      "tools": {
-        "arrow": "Flèche",
-        "box": "Rectangle",
-        "pen": "Dessiner",
-        "text": "Texte"
-      },
-      "undo": "Annuler"
-    },
     "attachments": {
       "cancelUpload": "Annuler le téléchargement {{filename}}",
       "download": "Télécharger {{filename}}",
@@ -1210,12 +1188,10 @@
       "starting": "Démarrage…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} travaille",
       "handBack": "Rendre la main",
       "handBackMessage": "J’ai terminé dans le navigateur. Tu peux continuer.",
       "memberInControl": "Vous avez la main",
-      "takeOver": "Prendre la main",
-      "takeOverMessage": "J’ai pris la main sur le navigateur. Ne l’utilise pas avant que je te le rende."
+      "takeOver": "Prendre la main"
     },
     "reclaimHint_one": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minute d’inactivité.",
     "reclaimHint_many": "Conservé tant que le panneau est ouvert ; libéré après {{formattedCount}} minutes d’inactivité.",
@@ -1914,7 +1890,7 @@
         "continue": "Continuer",
         "filesystemFullDescription": "Cette exécution n’a pas pu enregistrer d’autres fichiers. Réessayez pour continuer.",
         "filesystemFullTitle": "L’espace de stockage de cette exécution est épuisé",
-        "fiveHourReset": "La limite de 5 h se réinitialise {{time}}",
+        "fiveHourReset": "Réinitialisation de la limite de 5 h le {{time}}",
         "googleAccountVerificationDescription": "Ouvrez Antigravity avec le même compte Google, effectuez la vérification, puis réessayez.",
         "googleAccountVerificationTitle": "Vérification du compte Google requise",
         "inputTooLargeDescription": "Raccourcissez votre message et renvoyez-le.",
@@ -1956,7 +1932,7 @@
         "usageDescription": "Vous pourrez continuer lorsque votre limite d'utilisation sera réinitialisée, ou changer de modèle maintenant.",
         "usageFallbackTitle": "Limite du fournisseur de modèles atteinte",
         "usageTitle": "Limite {{framework}} atteinte",
-        "weeklyReset": "La limite hebdomadaire se réinitialise {{time}}"
+        "weeklyReset": "Réinitialisation de la limite hebdomadaire le {{time}}"
       },
       "runCancelled": "Exécution en pause — reprenez."
     },
@@ -1999,6 +1975,54 @@
       "submitted": "Fichiers envoyés pour une seule exécution.",
       "title": "Lire les pièces jointes Gmail ?",
       "unavailable": "Téléchargement impossible. Vérifiez le compte Gmail, l’expéditeur, les noms et la taille des fichiers (25 Mo au total)."
+    },
+    "gmailTrigger": {
+      "authorize": "Connecter et créer",
+      "create": "Créer le déclencheur",
+      "created": "Déclencheur Gmail créé",
+      "followup": "Le déclencheur Gmail a été créé. Vérifie qu’il est actif et continue.",
+      "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "Orientez les miroirs pour allumer les lanternes.",
+        "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
+        "title": "Miroirs polaires"
+      },
+      "booth": {
+        "description": "Transformez quatre photos en une bande rétro.",
+        "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
+        "title": "Photomaton de Noël"
+      },
+      "cardPrompt": "Aidez-moi à personnaliser ce modèle de Noël. Demandez-moi d’abord ce que je veux changer. {{url}}",
+      "cards": "Créer une carte",
+      "fill": "Insérer un exemple",
+      "fireworks": {
+        "description": "Illuminez le ciel avec vos photos et vos vœux.",
+        "sample": "Crée un compte à rebours du Nouvel An sur le port. À minuit, fais apparaître nos photos et nos vœux d’équipe dans le feu d’artifice.",
+        "title": "Feu de vœux"
+      },
+      "hint": "Que souhaitez-vous modifier ?",
+      "open": "Ouvrir le site",
+      "reference": "Crée un site inspiré de {{title}} ({{url}}).",
+      "request": "Votre demande",
+      "title": "Atelier de Noël",
+      "together": {
+        "description": "Écrivez dans la neige et illuminez le sapin à deux.",
+        "sample": "Crée un paysage enneigé pour ma sœur et moi. Si nous appuyons en même temps, illumine la maison de notre enfance.",
+        "title": "Neige à deux"
+      },
+      "train": {
+        "description": "Imprimez votre vœu sur un billet pour 2027.",
+        "sample": "Crée un train d’anniversaire avec une année de photos par arrêt et une lettre à l’arrivée.",
+        "title": "Le dernier train de 2026"
+      },
+      "tree": {
+        "description": "Accrochez vos photos et ajoutez un petit mot.",
+        "sample": "Accroche douze photos de famille au sapin, une par mois. Au toucher, chaque photo dévoile un souvenir.",
+        "title": "Sapin étoilé"
+      },
+      "tryIt": "Essayer"
     },
     "homePage": {
       "getStarted": {
@@ -2109,6 +2133,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "Autoriser et continuer",
+      "attachmentsFailed": "Impossible de charger les pièces jointes. Réessayez ou ouvrez le message dans Gmail.",
       "batch": {
         "bouncedCount_one": "{{count}} non remis",
         "bouncedCount_many": "{{count}} non remis",
@@ -2181,6 +2207,9 @@
       "bounceShowLess": "Afficher moins",
       "cc": "cc",
       "closeDetails": "Fermer les détails de l'email",
+      "connectedAccountNotice": "Une fois l’accès autorisé, le compte {{email}} restera connecté à Okou.",
+      "connectForAttachment": "Je ne peux pas encore ouvrir « {{filename}} ». Tu m’autorises à charger ce fichier depuis Gmail ?",
+      "connectForAttachments": "Je ne vois pas encore les pièces jointes de cet e-mail. Tu m’autorises à vérifier dans Gmail ?",
       "deleted": "Ce brouillon a été supprimé.",
       "deletedEmail": "Email supprimé : {{subject}}",
       "details": "Détails de l'email",
@@ -2193,6 +2222,7 @@
       "gmailTrashDescription": "Google demandera confirmation avant de mettre chaque brouillon Gmail à la corbeille. Les autres brouillons sélectionnés seront supprimés.",
       "gmailTrashed": "Mis à la corbeille",
       "gmailTrashUnknown": "Vérifiez dans Gmail si le brouillon est dans la corbeille. Ne réessayez pas.",
+      "loadAttachments": "Charger les pièces jointes",
       "loadFailed": "Impossible de charger le brouillon",
       "loadingDetails": "Chargement des détails de l'email",
       "manager": {
@@ -2231,6 +2261,7 @@
         "title": "E-mails"
       },
       "needReconnect": "Besoin de reconnexion",
+      "noAttachments": "Aucune pièce jointe",
       "noMessage": "(Pas de message)",
       "noRecipient": "Aucun destinataire",
       "noSubject": "(Pas de sujet)",
@@ -2391,13 +2422,13 @@
       "done": {
         "allDone": "Tout est fait — {{time}}",
         "default": "Terminé",
-        "delivered": "Livré à {{time}}",
-        "doneAndDusted": "Terminé et bouclé — {{time}}",
-        "finished": "Terminé à {{time}}, à votre service",
+        "delivered": "Livré — {{time}}",
+        "doneAndDusted": "Tout est réglé — {{time}}",
+        "finished": "Terminé, à votre service — {{time}}",
         "missionComplete": "Mission accomplie, {{time}}",
-        "signedOff": "Signé à {{time}}",
-        "wrap": "C'était dans la boîte — {{time}}",
-        "wrappedUp": "Terminé à {{time}}"
+        "signedOff": "Travail terminé — {{time}}",
+        "wrap": "C’est dans la boîte — {{time}}",
+        "wrappedUp": "Terminé — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} h {{minutes}} min",
@@ -2425,19 +2456,21 @@
       "justNow": "à l'instant",
       "keepGoing": "Continuez",
       "keepGoingAt": "Continuez · {{timestamp}}",
-      "modelChangedTo": "Le modèle a été changé en {{model}}",
+      "modelChangedTo": "Modèle sélectionné : {{model}}",
+      "modelWorkedFor": "{{model}} · Durée {{duration}}",
+      "modelWorkingFor": "{{model}} travaille depuis {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} artefact",
       "relatedArtifactCount_many": "{{formattedCount}} artefacts",
       "relatedArtifactCount_other": "{{formattedCount}} artefacts",
       "relatedArtifacts": "Artefacts associés",
-      "selectedModelAppliesAfterCurrentRun": "Votre modèle sélectionné {{model}} entrera en vigueur après cette exécution",
+      "selectedModelAppliesAfterCurrentRun": "La prochaine exécution utilisera {{model}}",
       "speedChangedTo": "Vitesse réglée sur {{speed}}",
       "thinking": {
         "default": "Réflexion en cours..."
       },
       "ultrafastModelName": "{{model}} · Ultrarapide",
       "viewLogs": "Voir les journaux d'exécution",
-      "workedFor": "Fonctionné pendant {{duration}}",
+      "workedFor": "Durée · {{duration}}",
       "workingFor": "En cours depuis {{duration}}"
     },
     "sharing": {
@@ -3200,7 +3233,7 @@
       "uninstalling": "Désinstallation..."
     },
     "authorizationWindow": {
-      "description": "Votre identité est vérifiée. {{connector}} s'ouvre dans une nouvelle fenêtre. Connectez-vous et autorisez l'accès pour terminer.",
+      "description": "{{connector}} s'ouvre dans une nouvelle fenêtre. Connectez-vous et autorisez l'accès pour terminer.",
       "open": "Ouvrir {{connector}}",
       "titleConnect": "Continuer la connexion à {{connector}}",
       "titleReconnect": "Continuer la reconnexion à {{connector}}"
@@ -3870,11 +3903,7 @@
         "uninstallTitle": "Désinstaller le bot {{provider}} ?"
       },
       "lark": {
-        "guideReference": "Les captures montrent la console Feishu à titre de référence. Suivez ces étapes dans la console développeur Lark.",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "Autorisez les fenêtres contextuelles pour connecter votre compte Lark."
-        }
+        "guideReference": "Les captures montrent la console Feishu à titre de référence. Suivez ces étapes dans la console développeur Lark."
       },
       "telegram": {
         "loadError": "Impossible de charger les paramètres Telegram.",
@@ -4549,7 +4578,7 @@
         "industry": "Choisir votre domaine",
         "ready": "Votre première tâche",
         "skills": "Importer vos skills",
-        "sources": "Connecter votre travail"
+        "sources": "Connecter un outil de travail"
       },
       "experience": {
         "copy": "Commencez directement avec Okou ou connectez votre abonnement Codex ou Claude Code existant.",
@@ -4637,7 +4666,7 @@
         "promptTitle": "Que souhaitez-vous faire ?",
         "readyTitle": "Lancez votre première tâche",
         "skillsCopy": "Des skills dans {{provider}} ? Importez-les depuis votre ordinateur, ou faites-le plus tard.",
-        "skillsTitle": "Importez vos compétences",
+        "skillsTitle": "Importez vos skills",
         "sourcesCopy": "Connectez un outil, ou passez cette étape et faites-le plus tard.",
         "startTask": "Lancer la tâche"
       },
@@ -4800,6 +4829,17 @@
         "title": "Choisissez un format (facultatif)",
         "tooLong": "Raccourcissez la tâche pour choisir un autre format."
       },
+      "passkey": {
+        "added": "Clé d’accès ajoutée",
+        "addedCopy": "Vous pourrez utiliser cette clé lors de la prochaine vérification d’identité.",
+        "copy": "Votre administrateur exige une vérification d’identité avant toute action sensible, comme l’octroi d’un accès. Avec une clé d’accès, vous pouvez utiliser Face ID, votre empreinte digitale ou le code PIN de votre appareil.",
+        "error": "Impossible de configurer la clé d’accès. Réessayez ou choisissez « Plus tard ».",
+        "later": "Plus tard",
+        "mobileCopy": "Votre administrateur exige une vérification pour les actions sensibles. Une clé d’accès vous permet d’utiliser Face ID, votre empreinte ou votre code PIN.",
+        "privacy": "Vos données biométriques restent sur votre appareil.",
+        "setup": "Configurer une clé d’accès",
+        "title": "Vérifiez votre identité avec une clé d’accès"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} caractères (instructions de sortie incluses)",
         "connectorsDescription": "Connectez vos applications pour aider Okou à mieux comprendre votre travail.",
@@ -4823,7 +4863,7 @@
             "stayLocalNote": "Le chat et les sessions cloud ne voient pas les fichiers de votre ordinateur."
           },
           "codex": {
-            "keepOpen": "Laissez-la ouverte jusqu'à ce que vos skills apparaissent ci-dessous",
+            "keepOpen": "Gardez Codex ouvert jusqu’à ce que vos skills apparaissent ci-dessous",
             "openApp": "Ouvrez l'app Codex et lancez un {{control}}",
             "openAppNote": "Utilisez l'app sur votre ordinateur pour qu'elle puisse lire vos dossiers de skills."
           },
@@ -4845,22 +4885,22 @@
           }
         },
         "hideFullPrompt": "Masquer le prompt complet",
-        "importedCopy": "Importé comme workflow Okou.",
+        "importedCopy": "Importée en tant que workflow Okou.",
         "importedCount_one": "{{count}} importée · en attente d’autres",
         "importedCount_many": "{{count}} importées · en attente d’autres",
         "importedCount_other": "{{count}} importées · en attente d’autres",
         "importedLabel": "Skills importées",
         "importedTitle": "Vos skills sont dans Okou",
-        "loadingResults": "Chargement des compétences importées…",
+        "loadingResults": "Chargement des skills importées…",
         "preparing": "Ouverture de votre session d’import…",
-        "promptCopy": "Il lit les skills de votre machine et les écrit dans Okou.",
+        "promptCopy": "Ce prompt lit les skills enregistrées sur votre ordinateur et les importe dans Okou.",
         "promptLabel": "Prompt d’import de skills",
-        "promptTitle": "Lancez ceci dans {{provider}}",
-        "resultsError": "Impossible de charger les compétences importées.",
+        "promptTitle": "Exécutez ce prompt dans {{provider}}",
+        "resultsError": "Impossible de charger les skills importées.",
         "showFullPrompt": "Afficher le prompt complet",
         "startError": "La session d’import n’a pas pu être ouverte.",
         "title": "Importez vos skills dans Okou",
-        "waiting": "Les skills importées apparaissent ici au fur et à mesure."
+        "waiting": "Les skills importées s’affichent ici."
       },
       "slack": {
         "add": "Ajouter à Slack",
@@ -5228,6 +5268,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "Aucun changement",
+    "cleanHint": "Les modifications de ce dossier apparaîtront ici.",
+    "closePreview": "Fermer l’aperçu",
+    "count": "Fichiers · {{n}}",
+    "diff": "Diff",
+    "empty": "Aucune modification du texte",
+    "emptyFile": "Fichier vide",
+    "failed": "Lecture impossible",
+    "failedHint": "Fermez ce panneau et rouvrez-le pour réessayer.",
+    "file": "Fichier",
+    "folderHint": "Aucun dossier connecté n’est disponible pour ce projet.",
+    "largeHint": "Consultez les modifications sur votre ordinateur.",
+    "noCommits": "Aucun commit",
+    "noPreview": "Aperçu indisponible",
+    "notRepository": "Aucun dépôt Git",
+    "offline": "Ordinateur indisponible",
+    "offlineHint": "Reconnectez votre ordinateur ou vérifiez l’accès au dossier.",
+    "repositoryHint": "Choisissez un dossier dans un dépôt Git.",
+    "resize": "Ajuster la hauteur de la liste des fichiers",
+    "review": "Voir les modifications de {{name}}",
+    "staged": "Indexés",
+    "title": "Modifications de {{name}}",
+    "tooLarge": "Trop de modifications",
+    "unstaged": "Non indexés",
+    "unsupported": "Mettez à jour Okou Node",
+    "untracked": "Non suivis"
+  },
   "projects": {
     "back": "Retour",
     "clearLocalFolder": "Retirer le dossier",
@@ -5556,7 +5624,7 @@
         "limitReached": "Limite atteinte",
         "lowUsage": "Utilisation des abonnements : moins de 20 % restants",
         "modelWeeklyLimit": "Limite hebdomadaire {{model}}",
-        "resetTimeUnavailable": "Réinitialisation du temps indisponible",
+        "resetTimeUnavailable": "Heure de réinitialisation indisponible",
         "updated": "Mis à jour le {{date}}",
         "usage": "Utilisation de {{provider}}",
         "usageRemaining": "Il reste {{provider}} {{window}}",
@@ -5768,13 +5836,19 @@
         "codexGroup": "Votre forfait ChatGPT",
         "codexPlans": "Plus, Pro ou Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "Compte",
+          "plan": "Forfait",
+          "remaining": "Quota restant",
+          "resets": "Réinitialisations"
+        },
         "connect": "Connecter",
         "connectAccount": "Connecter un compte",
         "creditsBalance": "{{value}} crédits {{provider}}",
         "creditsLabel": "Crédits {{provider}}",
         "creditsUnlimited": "Illimité",
         "disconnectAccount": "Déconnecter le compte",
-        "disconnectDescription": "Cette action supprime le compte d’Okou. Elle n’annule pas votre abonnement auprès du fournisseur.",
+        "disconnectDescription": "Ce compte sera retiré d’Okou. Votre abonnement auprès du fournisseur ne sera pas résilié.",
         "disconnecting": "Déconnexion…",
         "disconnectTitle": "Déconnecter {{account}} ?",
         "loadError": "Impossible de charger vos comptes.",
@@ -5788,8 +5862,8 @@
           "fiveHour": "5h",
           "fiveHourShort": "5h",
           "left": "{{percent}} restant",
-          "modelWeekly": "{{model}} hebdo",
-          "stale": "Attention",
+          "modelWeekly": "Quota hebdomadaire de {{model}}",
+          "stale": "Reconnexion nécessaire",
           "week": "Semaine",
           "weekShort": "S"
         },
@@ -5829,12 +5903,12 @@
         "ultrafastUsage": "Utilise une plus grande part de votre quota Codex."
       },
       "reset": {
-        "confirmDescription": "Utilisez une réinitialisation de Codex pour remettre à zéro vos fenêtres d'utilisation actuelles. Il vous en reste {{remaining}}.",
+        "confirmDescription": "La consommation de chaque période en cours sera remise à zéro. Cette opération utilise une réinitialisation Codex. {{remaining}}.",
         "progress": "Réinitialisation en cours...",
         "remaining_one": "{{value}} réinitialisation restante",
         "remaining_many": "{{value}} réinitialisations restantes",
         "remaining_other": "{{value}} réinitialisations restantes",
-        "remainingUnavailable": "Réinitialisations restantes non disponibles",
+        "remainingUnavailable": "Nombre de réinitialisations restantes inconnu",
         "remainingUnknown": "Réinitialisations —",
         "remainingWithExpiry_one": "{{value}} réinitialisation restante · expire {{expiry}}",
         "remainingWithExpiry_many": "{{value}} réinitialisations restantes · expirent {{expiry}}",
@@ -5849,25 +5923,31 @@
         "resetUnneeded": "L'utilisation de Codex n'a pas besoin d'être réinitialisée pour le moment"
       },
       "usage": {
-        "inDays": "dans {{days}}j",
-        "inDaysHours": "dans {{days}}j {{hours}}h",
-        "inHours": "dans {{hours}}h",
-        "inHoursMinutes": "dans {{hours}}h {{minutes}}m",
-        "inLessThanMinute": "dans <1m",
-        "inMinutes": "dans {{minutes}}m",
-        "resetsAt": "résélections {{date}}",
-        "resetsRaw": "résélections {{value}}",
-        "resetsRelative": "Réinitialisations {{relative}}",
-        "resetTimePassed": "temps écoulé depuis la réinitialisation",
-        "resetTimePassedTitle": "Temps écoulé depuis la réinitialisation"
+        "inDays": "dans {{days}} j",
+        "inDaysHours": "dans {{days}} j {{hours}} h",
+        "inHours": "dans {{hours}} h",
+        "inHoursMinutes": "dans {{hours}} h {{minutes}} min",
+        "inLessThanMinute": "dans moins de 1 min",
+        "inMinutes": "dans {{minutes}} min",
+        "resetsAt": "Réinitialisation le {{date}}",
+        "resetsRaw": "Réinitialisation · {{value}}",
+        "resetsRelative": "Réinitialisation {{relative}}",
+        "resetTimePassed": "Heure de réinitialisation dépassée",
+        "resetTimePassedTitle": "Heure de réinitialisation dépassée"
       }
     },
     "paidTools": {
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
       "imageModel": {
+        "flux": "Photos de produits et textures détaillées",
+        "gptImage": "Compositions complexes et consignes précises",
         "label": "Modèle",
-        "saveError": "Votre modèle d’image n’a pas été enregistré."
+        "nanoBanana": "Images de référence et retouches ciblées",
+        "qwen": "Texte chinois, affiches et visuels",
+        "recraft": "Icônes et illustrations SVG modifiables",
+        "saveError": "Votre modèle d’image n’a pas été enregistré.",
+        "seedream": "Portraits réalistes et lumière naturelle"
       },
       "loadError": "Impossible de charger vos paramètres.",
       "loading": "Chargement de vos paramètres…",
@@ -5921,13 +6001,6 @@
         "sectionTitle": "Chat"
       },
       "debug": {
-        "capture": {
-          "disabled": "Désactivé",
-          "enabled_one": "Activé pour la prochaine exécution de {{count}}",
-          "enabled_many": "Activé pour les prochaines exécutions de {{count}}",
-          "enabled_other": "Activé pour les prochaines exécutions de {{count}}",
-          "title": "Capturer les corps réseau"
-        },
         "indexedDb": {
           "countExplanation": "Le comptage utilise des transactions en lecture seule et ne lit pas le contenu des enregistrements.",
           "description": "Consultez le nombre d’enregistrements dans le cache de chat local IndexedDB.",
@@ -6219,7 +6292,7 @@
         "computerDescription": "S’applique à tous les ordinateurs, y compris ceux partagés. Réduire la durée limite aussi les accès en cours.",
         "computerLimit": "Durée maximale d’accès aux ordinateurs",
         "computerUpgradeDescription": "Limitez la durée d’accès à tous les ordinateurs, y compris les ordinateurs partagés.",
-        "description": "Après 10 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
+        "description": "Après 60 minutes, les membres doivent confirmer leur identité avant d’accorder un accès ou d’ouvrir un terminal ou un bureau à distance.",
         "limitFailed": "Impossible d’enregistrer la durée maximale.",
         "noLimit": "Sans limite",
         "sectionTitle": "Sécurité",
@@ -6236,6 +6309,9 @@
         "invitationSent": "Invitation envoyée à {{email}}",
         "invitationUnavailable": "Cette invitation n’est plus disponible.",
         "left": "Vous avez quitté l'espace de travail",
+        "logoDecodeFailed": "Image illisible. Vérifiez si le fichier est endommagé.",
+        "logoRejected": "Échec de l’envoi de l’image. Réessayez avec une autre image.",
+        "logoUnsupportedType": "Format d’image non pris en charge. Utilisez PNG, JPEG, GIF ou WebP.",
         "memberRemoved": "{{email}} supprimé(e)",
         "membershipRequestAccepted": "Demande d'adhésion acceptée",
         "membershipRequestRejected": "Demande d'adhésion rejetée",
@@ -6680,8 +6756,11 @@
         "addMessageTitle": "Ajouter l'automatisation Gmail",
         "allInboundMessages": "tous les messages entrants",
         "anyMessageRule": "Lorsque n'importe quel message Gmail arrive",
+        "authorize": "Autoriser et continuer",
         "conditionField": "Champ de condition {{number}}",
         "conditionOperator": "Opérateur de condition {{number}}",
+        "confirmMailbox": "Activer pour cette boîte",
+        "connect": "J’ai besoin d’accéder à Gmail pour repérer les messages correspondants. Ce compte restera connecté à Okou.",
         "editLabel": "Modifier l'étiquette",
         "editMatch": "Modifier la correspondance",
         "enterValue": "Entrer une valeur",
@@ -6699,6 +6778,7 @@
         "labelNotFound": "Libellé introuvable dans le compte Gmail connecté. Vérifiez le nom du libellé et le compte connecté.",
         "labelPlaceholder": "Support",
         "labelSummary": "Étiquette {{label}}",
+        "mailbox": "Quelle boîte de réception dois-je surveiller ?",
         "messageMatchesRule": "Lorsque le message Gmail correspond à {{summary}}",
         "newMessageDescription": "Exécuter ce workflow à partir de l'e-mail correspondant.",
         "newMessageTitle": "Nouveau message Gmail",
@@ -6708,6 +6788,7 @@
           "doesNotContain": "Ne contient pas",
           "is": "Est"
         },
+        "reconnect": "Reconnectez ce compte Gmail pour que je puisse repérer les messages correspondants.",
         "removeCondition": "Supprimer la condition {{number}}",
         "saveLabel": "Enregistrer l'étiquette",
         "saveMatch": "Enregistrer la correspondance",
@@ -6718,6 +6799,7 @@
           "doesNotContainAny": "{{field}} ne contient aucun des {{value}}",
           "threadId": "L'ID du fil est {{value}}"
         },
+        "unavailable": "Je ne peux pas accéder à cette boîte pour le moment. Vérifiez la connexion à Gmail et réessayez.",
         "updateLabelAria": "Mettre à jour l'automatisation des étiquettes Gmail",
         "updateMessageAria": "Mettre à jour l'automatisation des nouveaux messages Gmail"
       },
@@ -7007,7 +7089,7 @@
     },
     "skillImport": {
       "action": "Importer des skills",
-      "description": "Exécutez ce prompt là où se trouvent vos skills. Chacune devient un workflow privé.",
+      "description": "Exécutez ce prompt dans l’application où vous avez enregistré vos skills. Chaque skill devient un workflow privé.",
       "emptyAction": "Importer depuis Claude Code ou Codex",
       "providerLabel": "Importer depuis",
       "source": {

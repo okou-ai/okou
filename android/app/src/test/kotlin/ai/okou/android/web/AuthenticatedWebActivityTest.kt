@@ -14,14 +14,18 @@ import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
+import ai.okou.android.chat.useCache
 import ai.okou.android.containsColor
 import ai.okou.android.drainScopeJobs
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.resolvePalette
+import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.testAuthenticationState
+import ai.okou.android.testModel
 import ai.okou.android.viewModelScopeJobs
+import ai.okou.android.withTestMain
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -36,10 +40,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -51,10 +52,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -303,7 +302,7 @@ class AuthenticatedWebActivityTest {
             compose.waitUntil(5_000) { opener != null }
             val resolved = checkNotNull(opener)
             assertEquals(0, app.supportChecks.get())
-            assertFalse(resolved.canOpen("https://pr-42-app.vm6.ai/browsers/thread-1".toHttpUrl()))
+            assertFalse(resolved.canOpen("https://pr-42-app.vm7.ai/browsers/thread-1".toHttpUrl()))
             assertEquals(0, app.supportChecks.get())
 
             assertTrue(resolved.canOpen(destination))
@@ -343,8 +342,7 @@ class AuthenticatedWebActivityTest {
     @Config(application = TestOkouApplication::class)
     fun sessionModelSignOutAndAccountChangeClearIsolatedWebProfile() {
         val dispatcher = StandardTestDispatcher()
-        Dispatchers.setMain(dispatcher)
-        try {
+        withTestMain(dispatcher) {
             runTest(dispatcher) {
                 val cleared = mutableListOf<Pair<String, Boolean>>()
                 val backend =
@@ -370,8 +368,8 @@ class AuthenticatedWebActivityTest {
                 val drafts =
                     PersonalInstructionsDraftStore(appContext, temporary.newFolder(), dispatcher)
                 try {
-                    val cache = ChatCacheStore(appContext, temporary.newFolder(), dispatcher)
-                    try {
+                    ChatCacheStore(appContext, temporary.newFolder(), dispatcher).useCache { cache
+                        ->
                         val journal =
                             ComposerJournalStore(appContext, temporary.newFolder(), dispatcher)
                         try {
@@ -393,42 +391,35 @@ class AuthenticatedWebActivityTest {
                                     backgroundScope,
                                 )
                             try {
-                                val model =
-                                    ViewModelProvider(
-                                        viewModelStore,
-                                        viewModelFactory {
-                                            initializer {
-                                                SessionModel(
-                                                    auth,
-                                                    WorkspaceSessionFactory { identity, tokens ->
-                                                        appContext.createWorkspaceSession(
-                                                            identity,
-                                                            tokens,
-                                                        )
-                                                    },
-                                                    "https://api.okou.ai",
-                                                    cache,
-                                                    drafts,
-                                                    journal,
-                                                    RunControlOwners(),
-                                                    prefsCache,
-                                                    expansion,
-                                                    defaultModel,
-                                                    dispatcher,
-                                                    updatesRequired = flowOf(false),
-                                                    authenticatedWebProfileStore = profileStore,
-                                                )
-                                            }
+                                val model = viewModelStore.testModel {
+                                    SessionModel(
+                                        auth,
+                                        WorkspaceSessionFactory { identity, tokens ->
+                                            appContext.createWorkspaceSession(
+                                                identity,
+                                                tokens,
+                                            )
                                         },
-                                    )[SessionModel::class.java]
+                                        "https://api.okou.ai",
+                                        cache,
+                                        drafts,
+                                        journal,
+                                        RunControlOwners(),
+                                        prefsCache,
+                                        expansion,
+                                        defaultModel,
+                                        dispatcher,
+                                        updatesRequired = flowOf(false),
+                                        authenticatedWebProfileStore = profileStore,
+                                    )
+                                }
 
                                 runCurrent()
                                 assertEquals(SessionStage.Ready, model.uiState.value.stage)
                                 assertTrue(cleared.isEmpty())
 
                                 // Explicit sign-out clears the isolated profile.
-                                model.signOut(model.uiState.value.generation)
-                                runCurrent()
+                                runStep { model.signOut(model.uiState.value.generation) }
                                 assertEquals(SessionStage.SignIn, model.uiState.value.stage)
                                 assertTrue(
                                     cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
@@ -448,8 +439,9 @@ class AuthenticatedWebActivityTest {
 
                                 // Clerk can end the session without an Okou sign-out.
                                 cleared.clear()
-                                auth.state.value = AuthenticationState(initialized = true)
-                                runCurrent()
+                                runStep {
+                                    auth.state.value = AuthenticationState(initialized = true)
+                                }
                                 assertEquals(SessionStage.SignIn, model.uiState.value.stage)
                                 assertTrue(
                                     cleared.any { it == (AUTHENTICATED_WEB_PROFILE_NAME to true) },
@@ -465,15 +457,11 @@ class AuthenticatedWebActivityTest {
                         } finally {
                             withContext(NonCancellable) { journal.close() }
                         }
-                    } finally {
-                        withContext(NonCancellable) { cache.close() }
                     }
                 } finally {
                     withContext(NonCancellable) { drafts.close() }
                 }
             }
-        } finally {
-            Dispatchers.resetMain()
         }
     }
 }

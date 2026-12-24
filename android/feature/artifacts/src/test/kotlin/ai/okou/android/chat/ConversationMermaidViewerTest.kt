@@ -2,23 +2,20 @@ package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.artifacts.ArtifactsTestApplication
+import ai.okou.android.artifacts.ArtifactPreviewFixture
 import android.app.Activity
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
@@ -27,23 +24,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ArtifactsTestApplication::class,
-)
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ConversationMermaidViewerTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
     private val request =
         MermaidRenderRequest(
             "flowchart LR\n  A[Draft] --> B[Review] --> C[Publish] --> D[Complete]",
@@ -58,7 +46,7 @@ class ConversationMermaidViewerTest {
     @Test
     fun cancelThenSaveWritesTheBoundedViewerPngAndConfirmsIt() {
         val visit = showDiagram()
-        compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Mermaid diagram")
+        tag("artifact_preview_title").assertTextEquals("Mermaid diagram")
         pick(Activity.RESULT_CANCELED, null)
         val destination = Uri.parse("content://save-fixture/diagram.png")
         val output = ByteArrayOutputStream()
@@ -86,7 +74,9 @@ class ConversationMermaidViewerTest {
         val activity = compose.activity
         val authority = "${activity.packageName}.artifact-shares"
         val visit = showDiagram()
-        action("Share image")
+        val share = hasContentDescription("Share image") and isEnabled()
+        compose.waitUntilExactlyOneExists(share, 5_000)
+        compose.onNode(share).performClick()
         var launched: Intent? = null
         compose.waitUntil(5_000) {
             launched = shadowOf(activity).nextStartedActivity
@@ -130,7 +120,7 @@ class ConversationMermaidViewerTest {
         pick(Activity.RESULT_OK, Intent().setData(destination)) { current = false }
         compose.runOnIdle { assertFalse(visit.picking) }
         assertEquals(0, output.size())
-        compose.onNodeWithText("File saved").assertDoesNotExist()
+        text("File saved").assertDoesNotExist()
     }
 
     @Test
@@ -189,7 +179,7 @@ class ConversationMermaidViewerTest {
     private fun action(label: String) {
         compose.onNodeWithContentDescription("Image actions").performClick()
         compose.waitUntilExactlyOneExists(hasText(label) and isEnabled(), 5_000)
-        compose.onNodeWithText(label).performClick()
+        text(label).performClick()
     }
 
     private fun pick(code: Int, result: Intent?, beforeResult: () -> Unit = {}) {

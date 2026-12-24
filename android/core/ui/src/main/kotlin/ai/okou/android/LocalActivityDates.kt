@@ -41,8 +41,8 @@ class LocalActivityDates(
     private val yesterdayLabel: String,
 ) {
     private val calendarZone = IcuTimeZone.getTimeZone(zone.id)
-    private val today: LocalCalendarDay
-    private val yesterday: LocalCalendarDay
+    val today: LocalCalendarDay
+    val yesterday: LocalCalendarDay
     private val currentYearDays: IntRange
 
     init {
@@ -59,11 +59,14 @@ class LocalActivityDates(
 
     fun dayOf(time: Long): LocalCalendarDay = GregorianCalendar(calendarZone).dayAt(time)
 
+    /** Use one lookup per pass over a list. Each lookup owns a mutable calendar. */
+    fun dayLookup(): (Long) -> LocalCalendarDay = GregorianCalendar(calendarZone)::dayAt
+
     // Both lists supply newest-first rows, including any undated rows at the end.
     fun <T> groupByDay(items: List<T>, timeOf: (T) -> Long?): Map<LocalCalendarDay?, List<T>> {
         if (items.isEmpty()) return emptyMap()
-        val calendar = GregorianCalendar(calendarZone)
-        return items.groupBy { item -> timeOf(item)?.let(calendar::dayAt) }
+        val dayOf = dayLookup()
+        return items.groupBy { item -> timeOf(item)?.let(dayOf) }
     }
 
     fun dayLabel(day: LocalCalendarDay): String =

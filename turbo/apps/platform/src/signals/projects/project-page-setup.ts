@@ -39,6 +39,7 @@ export const setupProjectPage$ = command(
     set(resetChatPageModelSelection$);
     set(updatePage$, createElement(HomeChatPage, { project: true }), "chat");
     set(setupProjectPageKeyboardShortcuts$, projectId, signal);
+    signal.throwIfAborted();
     await set(hideAppSkeleton$, signal);
     signal.throwIfAborted();
 

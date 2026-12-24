@@ -28,17 +28,17 @@ function requirePreviewBypass(): string {
 describe("createApp", () => {
   describe("not found", () => {
     it("app-factory-001 redirects /sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect to the configured app origin", async () => {
-      mockEnv("APP_URL", "https://pr-123-app.vm6.ai");
+      mockEnv("APP_URL", "https://pr-123-app.omby.ai");
       const request = setupRawAppRequest({ context, routes: [] });
 
       const response = await request(
-        "https://pr-123-api.vm6.ai/sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect",
+        "https://okou-api-preview-pr-123.vm0.workers.dev/sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect",
         { method: "GET" },
       );
 
       expect(response.status).toBe(302);
       expect(response.headers.get("location")).toBe(
-        "https://pr-123-app.vm6.ai/sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect",
+        "https://pr-123-app.omby.ai/sign-in?redirect_url=https%3A%2F%2Fwww.okou.ai%2Fconnect",
       );
     });
 

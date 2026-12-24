@@ -35,7 +35,6 @@ import {
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadRoutes } from "../chat-threads";
@@ -115,7 +114,6 @@ interface InboundEmailSpec {
     readonly id: string;
     readonly filename: string | null;
   }[];
-  readonly flush?: boolean;
 }
 
 interface S3PutCapture {
@@ -447,9 +445,6 @@ function createEmailHarness() {
       }),
       [200],
     );
-    if (spec.flush !== false) {
-      await flushApiTasksForTest();
-    }
     return { emailId, messageId };
   }
 
@@ -1103,13 +1098,11 @@ describe("Email multi-account connections", () => {
         from: firstExternal,
         subject: firstCode.code,
         text: "",
-        flush: false,
       }),
       harness.deliverInboundEmail({
         from: secondExternal,
         subject: "Link second address",
         text: `${secondCode.code}\nSent from my phone`,
-        flush: false,
       }),
     ]);
 
@@ -1142,13 +1135,11 @@ describe("Email multi-account connections", () => {
         from: firstExternal,
         subject: firstCode.code,
         text: "",
-        flush: false,
       }),
       harness.deliverInboundEmail({
         from: secondExternal,
         subject: "Link second address",
         text: `${secondCode.code}\nSent from my phone`,
-        flush: false,
       }),
     ]);
 
@@ -2041,7 +2032,6 @@ describe("Email integration runs", () => {
     async function deliverInboundWebhookEvent(
       body: Record<string, unknown>,
       options: {
-        readonly flush?: boolean;
         readonly pendingWorkspace?: boolean;
       } = {},
     ) {
@@ -2061,9 +2051,6 @@ describe("Email integration runs", () => {
         : await setupApp({ context, routes: emailInboundRoutes })(
             emailInboundContract,
           ).post({ headers: {}, extraHeaders: signed.headers, body });
-      if (options.flush !== false) {
-        await flushApiTasksForTest();
-      }
       return response;
     }
 
@@ -2102,7 +2089,7 @@ describe("Email integration runs", () => {
             subject: spec.subject ?? "Hello Okou",
           },
         },
-        { flush: spec.flush, pendingWorkspace: spec.allowErrorStatus },
+        { pendingWorkspace: spec.allowErrorStatus },
       );
       if (!spec.allowErrorStatus && response.status !== 200) {
         throw new Error(
@@ -2133,7 +2120,6 @@ describe("Email integration runs", () => {
               { authorization: `Bearer ${entry.execution.sandboxToken}` },
               [200],
             );
-            await flushApiTasksForTest();
           });
         }
         activeRuns.clear();
@@ -2222,7 +2208,6 @@ describe("Email integration runs", () => {
         headers,
         [200],
       );
-      await flushApiTasksForTest();
       activeRuns.delete(execution.runId);
     }
 
@@ -2590,7 +2575,6 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       expect(loggedOut.body).toStrictEqual({ emailAddress: admin.email });
       expect(harness.sentEmails.at(-1)?.text).toContain(
         "disconnected from Okou Email",
@@ -2717,7 +2701,6 @@ describe("Email integration runs", () => {
         }),
         [400],
       );
-      await flushApiTasksForTest();
       expect(harness.sentEmails).toHaveLength(0);
     },
   );
@@ -2762,7 +2745,6 @@ describe("Email integration runs", () => {
         }),
         [403],
       );
-      await flushApiTasksForTest();
       expect(harness.sentEmails).toHaveLength(0);
     },
   );
@@ -2919,7 +2901,6 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       expect(
         (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
       ).toStrictEqual([admin.email]);
@@ -2990,7 +2971,6 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
 
       expect(completed.body.emailAddress).toBe(externalAddress);
       const deliveredEmail = harness.sentEmails.find((item) => {
@@ -3121,7 +3101,6 @@ describe("Email integration runs", () => {
         );
       };
       const receipts = await Promise.all([complete(), complete()]);
-      await flushApiTasksForTest();
       const delivered = await complete();
       expect(delivered.body).toMatchObject({
         uploadId,
@@ -3416,7 +3395,6 @@ describe("Email integration runs", () => {
         emailAddress: admin.email,
         workspace: { id: targetId, name: "Target workspace" },
       });
-      await flushApiTasksForTest();
       expect(harness.sentEmails.at(-1)?.text).toContain(
         'connected to workspace "Target workspace"',
       );
@@ -3670,7 +3648,6 @@ describe("Email integration runs", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
       harness.activeRuns.delete(execution.runId);
       expect(result.body).toMatchObject({ success: true, status: "failed" });
       harness.signIn(admin.userId, admin.orgId);
@@ -3855,7 +3832,6 @@ describe("Email integration runs", () => {
       );
       for (const _attempt of [1, 2]) {
         await accept(client.connect({ headers: AUTH_HEADERS, body }), [200]);
-        await flushApiTasksForTest();
       }
       const execution = await harness.nextExecution(runnerGroup, admin.actor);
       expect(execution.prompt).toContain("Please handle this after signup");

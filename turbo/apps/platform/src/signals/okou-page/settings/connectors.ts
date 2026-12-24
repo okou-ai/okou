@@ -8,6 +8,7 @@ import {
   type AuthorizationWindowRequest,
 } from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
+import { openIsolatedWindow } from "@okouai/ui";
 import { toast } from "@okouai/ui/components/ui/sonner";
 
 import { accept } from "../../../lib/accept.ts";
@@ -953,8 +954,8 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
     const verificationUrl =
       current.approval.verificationUriComplete ??
       current.approval.verificationUri;
-    const verificationWindow = window.open(verificationUrl, "_blank");
-    if (!verificationWindow) {
+    const verification = openIsolatedWindow();
+    if (verification.kind !== "opened") {
       set(internalConnectorOAuthDeviceAuthState$, {
         ...current,
         errorMessage: i18n.t(($) => {
@@ -964,7 +965,7 @@ export const openBuiltinConnectorOAuthDeviceAuthVerificationPage$ = command(
       return false;
     }
 
-    verificationWindow.opener = null;
+    verification.window.location.href = verificationUrl;
     set(internalConnectorOAuthDeviceAuthState$, {
       ...current,
       errorMessage: null,
@@ -1146,11 +1147,14 @@ export const clearBuiltinConnectorExternalCode$ = command(({ set }) => {
   set(internalConnectorExternalCodeState$, idleCodeFlowState());
 });
 
-export const cancelBuiltinConnectorConnection$ = command(({ set }) => {
-  set(resetBuiltinConnectorConnectionSignal$);
-  set(clearBuiltinConnectorOAuthDeviceAuth$);
-  set(clearBuiltinConnectorExternalCode$);
-});
+export const cancelBuiltinConnectorConnection$ = command(
+  ({ set }, close?: () => void) => {
+    set(resetBuiltinConnectorConnectionSignal$);
+    set(clearBuiltinConnectorOAuthDeviceAuth$);
+    set(clearBuiltinConnectorExternalCode$);
+    close?.();
+  },
+);
 
 export const setBuiltinConnectorExternalCodeAuthorizationCode$ = command(
   (
@@ -1185,14 +1189,7 @@ export const openBuiltinConnectorExternalCodeAuthorizationPage$ = command(
       return false;
     }
 
-    const authWindow = window.open(
-      current.authorizationUrl,
-      "_blank",
-      "noopener,noreferrer",
-    );
-    if (authWindow) {
-      authWindow.opener = null;
-    }
+    window.open(current.authorizationUrl, "_blank", "noopener,noreferrer");
 
     set(internalConnectorExternalCodeState$, {
       ...current,
@@ -1585,16 +1582,17 @@ function openBuiltinAuthorizationWindow(
   redirect: Parameters<typeof connectorRedirectingPath>[0],
   standalone: boolean,
 ) {
-  const opened = window.open(
-    connectorRedirectingPath(redirect),
-    "_blank",
+  const opened = openIsolatedWindow(
     builtinAuthorizationWindowFeatures(standalone),
   );
-  if (!opened && !standalone) {
+  if (opened.kind === "blocked" && !standalone) {
     throw authorizationWindowUnavailable();
   }
-  if (opened) {
-    opened.opener = null;
+  if (opened.kind === "opened") {
+    opened.window.location.href = new URL(
+      connectorRedirectingPath(redirect),
+      window.location.origin,
+    ).href;
   }
   return opened;
 }
@@ -1617,10 +1615,13 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
     // Open synchronously in the user gesture. An identity prompt renders on
     // this page, so when one is expected the window waits for a click in the
     // dialog that follows it instead.
-    let awaitClick = get(reverificationExpected$);
-    let authWindow = awaitClick
+    const initial = get(reverificationExpected$)
       ? null
       : openBuiltinAuthorizationWindow(redirect, standalone);
+    // A refused opener write also needs a fresh click. Keep the attempt and
+    // offer the provider in a new window once its URL is ready.
+    let awaitClick = !initial || initial.kind === "isolation-denied";
+    let authWindow = initial?.kind === "opened" ? initial.window : null;
     const closeWindow = () => {
       authWindow?.close();
     };

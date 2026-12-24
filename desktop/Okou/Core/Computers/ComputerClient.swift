@@ -1,5 +1,11 @@
 import Foundation
 
+extension RemoteDeviceDirectory.DevicesElement.ConnectionsElement {
+  var isComputer: Bool {
+    (kind == .desktop || kind == .standalone) && hostKind != .android
+  }
+}
+
 /// Agent access policy is independent of the signed-in person's stream authorization.
 public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public let device: RemoteDeviceDirectory.DevicesElement
@@ -10,6 +16,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public var isMac: Bool { device.software?.product == .desktop }
   public var supportsDesktop: Bool { compatible && connection.supportsRemoteDesktop == true }
   public var supportsTerminal: Bool { compatible && connection.supportsTerminal == true }
+  public var supportsResources: Bool { compatible && device.supportsResources == true }
   private var compatible: Bool {
     device.supportsTunnelV3 == true && device.serviceSessions == true
   }
@@ -17,7 +24,7 @@ public struct RemoteComputer: Identifiable, Sendable, Equatable {
   public init?(_ device: RemoteDeviceDirectory.DevicesElement, excluding host: String?) {
     guard !device.connections.contains(where: { $0.id == host }),
       let connection = device.connections.first(where: {
-        $0.kind == .desktop && $0.hostKind != .android && UUID(uuidString: $0.id) != nil
+        $0.isComputer && UUID(uuidString: $0.id) != nil
       })
     else { return nil }
     self.device = device
@@ -44,7 +51,7 @@ public enum ComputerFailure: LocalizedError {
   public var errorDescription: String? {
     switch self {
     case .denied: "Access denied. Check your workspace and sharing permissions."
-    case .unsupported: "Update Okou on the remote computer to use Remote Desktop."
+    case .unsupported: "Update Okou on the remote computer to use this feature."
     case .disconnected: "The remote connection ended. Check your network and reconnect."
     case .invalidVideo:
       "Couldn’t display the remote screen. Check Screen Recording on that computer."
@@ -87,6 +94,13 @@ public struct ComputerClient: Sendable {
     }
   }
 
+  public func directoryToken() async throws -> String {
+    struct RealtimeToken: Decodable { let token: String }
+    let result = try await request(ApiRoutes.platformRealtimeJwt, as: RealtimeToken.self)
+    guard !result.token.isEmpty else { throw ComputerFailure.unavailable }
+    return result.token
+  }
+
   public func computers(excluding host: String?) async throws -> [RemoteComputer] {
     let directory = try await request(
       ApiRoutes.remoteDevicesDirectory, as: RemoteDeviceDirectory.self)
@@ -102,30 +116,52 @@ public struct ComputerClient: Sendable {
     return result
   }
 
-  func offer(for computer: RemoteComputer) async throws -> ComputerOffer {
-    guard computer.supportsDesktop else { throw ComputerFailure.unsupported }
-    let policy = try await request(ApiRoutes.orgReverification, as: OrganizationReverification.self)
-    if policy.required { try await reverify() }
+  enum Purpose: Sendable {
+    case desktop, terminal, dashboard
+  }
+
+  func offer(for computer: RemoteComputer, purpose: Purpose = .desktop) async throws
+    -> ComputerOffer
+  {
+    let service: String
+    let refresh: Bool
+    switch purpose {
+    case .desktop, .terminal:
+      let supported = purpose == .desktop ? computer.supportsDesktop : computer.supportsTerminal
+      guard supported else { throw ComputerFailure.unsupported }
+      let policy = try await request(
+        ApiRoutes.orgReverification, as: OrganizationReverification.self)
+      if policy.required { try await reverify() }
+      refresh = policy.required
+      // Both interactive modes obtain their own stream grant after the handshake.
+      service = "svc:meta"
+    case .dashboard:
+      guard computer.supportsResources else { throw ComputerFailure.unsupported }
+      service = "svc:resources"
+      refresh = false
+    }
     let id = computer.connection.id
     let route = ApiRoutes.nodeV3Connect
     let offer = try await request(
       ApiRoute(method: route.method, path: route.path + "?service=control"),
       body: .object([
         "connectionId": .string(id),
-        "services": .array([.string("svc:meta"), .string("svc:fs"), .string("svc:resources")]),
-      ]), refresh: policy.required, as: ComputerOffer.self)
+        "services": .array([.string(service)]),
+      ]), refresh: refresh, as: ComputerOffer.self)
     guard offer.service == .control, !offer.ticket.isEmpty, offer.target.nodeId == id,
       !offer.target.relayUrls.isEmpty || !offer.target.directAddrs.isEmpty
     else { throw ComputerFailure.denied }
     return offer
   }
 
-  func authorize(host: String, session: UUID) async throws -> ComputerStreamGrant {
+  func authorize(host: String, session: UUID, operation: ComputerChannel.Operation) async throws
+    -> ComputerStreamGrant
+  {
     try await request(
       ApiRoutes.nodeV3AuthorizeStream,
       body: .object([
         "connectionId": .string(host), "sessionId": .string(session.uuidString.lowercased()),
-        "operation": .string("desktop"),
+        "operation": .string(operation.rawValue),
       ]), as: ComputerStreamGrant.self)
   }
 }

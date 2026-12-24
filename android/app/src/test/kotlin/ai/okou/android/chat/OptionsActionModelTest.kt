@@ -4,8 +4,9 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.historyEventWire
+import ai.okou.android.api.httpError
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.testHistoryEvent
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,12 +58,10 @@ internal fun optionsFixtureLink(
 
 internal fun optionsFixtureRequest(
     payload: String = optionsFixturePayload(),
-    requestId: String = OptionsTestId,
-    thread: String = CHAT_PERSONAL,
 ): OptionsActionRequest =
     (classifyConversationActionUrl(
-            optionsFixtureLink(payload, requestId, thread),
-            ConversationActionContext(thread),
+            optionsFixtureLink(payload),
+            ConversationActionContext(CHAT_PERSONAL),
         )
             as ConversationActionBlock.Options)
         .request
@@ -105,6 +104,18 @@ class OptionsActionModelTest {
         r: OptionsActionRequest = request,
     ) = model.observe(r).first()
 
+    private fun ActionCardModelEnv<OptionsActionModel>.activateAndRun(
+        r: OptionsActionRequest = request,
+    ) = runStep { model.activate(r) }
+
+    private fun ActionCardModelEnv<OptionsActionModel>.confirmAndRun() = runStep {
+        model.confirm(request)
+    }
+
+    private fun ActionCardModelEnv<OptionsActionModel>.resyncAndRun() = runStep {
+        model.onChatChanges(ChatChanges(resync = true))
+    }
+
     @Test
     fun activateChecksInputStatusAndUnlocksControlsWhenPending() = runWithModel {
         val gate = CompletableDeferred<Unit>()
@@ -112,14 +123,12 @@ class OptionsActionModelTest {
             gate.await()
             InputObservation(thread, event, disposition = null)
         }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         val loading = card()
         assertEquals(OptionsReadStatus.Loading, loading.readStatus)
         assertTrue(loading.controlsDisabled)
 
-        gate.complete(Unit)
-        runCurrent()
+        runStep { gate.complete(Unit) }
         val pending = card()
         assertEquals(OptionsReadStatus.Pending, pending.readStatus)
         assertFalse(pending.controlsDisabled)
@@ -131,33 +140,28 @@ class OptionsActionModelTest {
     fun observeInput404MarksCardUnavailableAndResyncCanRecover() = runWithModel {
         var failNotFound = true
         api.observe = { thread, event ->
-            if (failNotFound) throw ApiFailure.Http(404, null, "Not found", null)
+            if (failNotFound) throw httpError(404, message = "Not found")
             InputObservation(thread, event, disposition = null)
         }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         assertTrue(card().isUnavailable)
         assertTrue(card().controlsDisabled)
 
         failNotFound = false
-        model.onChatChanges(ChatChanges(resync = true))
-        runCurrent()
+        resyncAndRun()
         assertFalse(card().isUnavailable)
         assertEquals(OptionsReadStatus.Pending, card().readStatus)
     }
 
     @Test
     fun accessLossDiscardsQueuedReadsAndSelectionUntilAuthorizedAgain() = runWithModel {
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         model.selectOption(request, "warm")
         val gate = CompletableDeferred<InputObservation>()
         api.observe = { _, _ -> gate.await() }
+        resyncAndRun()
         model.onChatChanges(ChatChanges(resync = true))
-        runCurrent()
-        model.onChatChanges(ChatChanges(resync = true))
-        gate.completeExceptionally(ApiFailure.Http(403, null, null, null))
-        runCurrent()
+        runStep { gate.completeExceptionally(httpError(403)) }
         assertEquals(2, api.observations.size)
         assertTrue(card().isUnavailable)
 
@@ -166,23 +170,20 @@ class OptionsActionModelTest {
         scope.advanceUntilIdle()
         assertTrue(card().isUnavailable)
         model.selectOption(request, "warm")
-        model.confirm(request)
-        runCurrent()
+        confirmAndRun()
         assertTrue(api.writes.isEmpty())
 
         api.observe = { thread, event -> InputObservation(thread, event, null) }
-        model.onChatChanges(ChatChanges(resync = true))
-        runCurrent()
+        resyncAndRun()
         assertFalse(card().controlsDisabled)
         assertEquals("direct", card().selectedOption.id)
     }
 
     @Test
     fun retryAfterRespectsDuplicateCardsAndStopsWhenLastCardLeaves() = runWithModel {
-        api.observe = { _, _ -> throw ApiFailure.Http(429, null, null, 7) }
+        api.observe = { _, _ -> throw httpError(429, retryAfter = 7) }
         model.activate(request)
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         model.deactivate(request)
         scope.advanceTimeBy(7_000)
         assertEquals(1, api.observations.size)
@@ -191,8 +192,7 @@ class OptionsActionModelTest {
         model.deactivate(request)
 
         api.observe = { thread, event -> InputObservation(thread, event, null) }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         assertFalse(card().controlsDisabled)
         scope.advanceUntilIdle()
         assertEquals(3, api.observations.size)
@@ -203,8 +203,7 @@ class OptionsActionModelTest {
         api.observe = { thread, event ->
             InputObservation(thread, event, disposition = TextDisposition.Completed)
         }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         val settled = card()
         assertTrue(settled.isSettled)
         assertEquals(FollowupState.Sent, settled.followup)
@@ -215,8 +214,7 @@ class OptionsActionModelTest {
     @Test
     fun observeInputReadFailureKeepsControlsInteractiveForIdempotentConfirm() = runWithModel {
         api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         repeat(2) { retry ->
             scope.advanceTimeBy(3_000)
             assertEquals(retry + 1, api.observations.size)
@@ -229,8 +227,7 @@ class OptionsActionModelTest {
         assertFalse(failed.controlsDisabled)
 
         model.selectOption(request, "warm")
-        model.confirm(request)
-        runCurrent()
+        confirmAndRun()
         val confirmed = card()
         assertEquals(FollowupState.Sent, confirmed.followup)
         assertEquals("warm", confirmed.selectedOption.id)
@@ -250,8 +247,7 @@ class OptionsActionModelTest {
                 ),
             )
 
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         val settled = card()
         assertTrue(api.observations.isEmpty())
         assertTrue(settled.isSettled)
@@ -271,14 +267,12 @@ class OptionsActionModelTest {
                 parts = "$metadata,$answer,${part("additional_info", "Presentation preferences")}",
             )
         val transcript = recordTranscript(row)
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         val settled = card()
         assertEquals(request.payload.options[1], settled.selectedOption)
         assertEquals("Warm intro", settled.confirmedLabel)
         assertTrue(settled.controlsDisabled)
-        model.confirm(request)
-        runCurrent()
+        confirmAndRun()
         assertTrue(api.writes.isEmpty())
 
         val message = transcript.messages.single()
@@ -336,8 +330,7 @@ class OptionsActionModelTest {
         assertTrue(transcript.optionsSelections.isEmpty())
         assertTrue(transcript.messages.isEmpty())
 
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         val revoked = card()
         assertEquals(FollowupState.Revoked, revoked.followup)
         assertNull(revoked.confirmedLabel)
@@ -357,8 +350,7 @@ class OptionsActionModelTest {
                     parts = "$metadata,$answer",
                 ),
             )
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         assertTrue(transcript.optionsSelections.isEmpty())
         val rejected = transcript.messages.single()
         assertTrue(rejected.rejected)
@@ -376,29 +368,24 @@ class OptionsActionModelTest {
             gate.await()
             if (failNext) throw ApiFailure.Network(IOException("timeout"))
         }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         model.selectOption(request, "warm")
         model.confirm(request)
         model.confirm(request)
-        model.selectOption(request, "direct")
-        runCurrent()
+        runStep { model.selectOption(request, "direct") }
         assertEquals(FollowupState.Sending, card().followup)
         assertEquals("warm", card().selectedOption.id)
         assertEquals(1, api.writes.size)
 
         model.deactivate(request)
-        gate.complete(Unit)
-        runCurrent()
-        model.activate(request)
-        runCurrent()
+        runStep { gate.complete(Unit) }
+        activateAndRun()
         assertEquals(FollowupState.Failed, card().followup)
         assertEquals("warm", card().selectedOption.id)
         assertFalse(card().controlsDisabled)
 
         failNext = false
-        model.confirm(request)
-        runCurrent()
+        confirmAndRun()
         val confirmed = card()
         assertEquals(FollowupState.Sent, confirmed.followup)
         assertEquals("Warm intro", confirmed.confirmedLabel)
@@ -417,10 +404,8 @@ class OptionsActionModelTest {
     fun sessionFailuresForwardToCallbackWithoutMarkingCardFailed() =
         runWithModel(onSessionFailure = null) {
             api.send = { throw ApiFailure.Unauthenticated() }
-            model.activate(request)
-            runCurrent()
-            model.confirm(request)
-            runCurrent()
+            activateAndRun()
+            confirmAndRun()
             assertEquals(1, sessionFailures.size)
             assertEquals(FollowupState.Idle, card().followup)
         }
@@ -429,8 +414,7 @@ class OptionsActionModelTest {
     fun readSessionFailureForwardsToCallbackWithoutUnlockingControls() =
         runWithModel(onSessionFailure = null) {
             api.observe = { _, _ -> throw ApiFailure.Unauthenticated() }
-            model.activate(request)
-            runCurrent()
+            activateAndRun()
             assertEquals(1, sessionFailures.size)
             assertEquals(OptionsReadStatus.Loading, card().readStatus)
             assertTrue(card().controlsDisabled)
@@ -448,24 +432,20 @@ class OptionsActionModelTest {
             resyncGate.await()
             InputObservation(thread, event, disposition = null)
         }
-        model.activate(request)
-        runCurrent()
+        activateAndRun()
         assertEquals(OptionsReadStatus.LoadFailed, card().readStatus)
 
-        model.onChatChanges(ChatChanges(resync = true))
-        runCurrent()
+        resyncAndRun()
         assertEquals(2, api.observations.size)
 
         model.selectOption(request, "warm")
-        model.confirm(request)
-        runCurrent()
+        confirmAndRun()
         val confirmed = card()
         assertEquals(FollowupState.Sent, confirmed.followup)
         assertEquals("warm", confirmed.selectedOption.id)
         assertEquals("Warm intro", confirmed.confirmedLabel)
         assertEquals(1, api.writes.size)
-        resyncGate.complete(Unit)
-        runCurrent()
+        runStep { resyncGate.complete(Unit) }
         assertEquals(FollowupState.Sent, card().followup)
     }
 
@@ -493,8 +473,7 @@ class OptionsActionModelTest {
             assertEquals(bothBrief, copy())
             assertTrue(api.observations.isEmpty())
 
-            model.activate(second)
-            runCurrent()
+            activateAndRun(second)
             model.selectOption(second, "two")
             assertEquals("Choose\n\n$brief\n\nThen\n\nPlan\nLong\nHidden detail\n\nEnd", copy())
             val selection =
@@ -510,8 +489,7 @@ class OptionsActionModelTest {
         val thread = request.threadId
         val inline = checkNotNull(parseOptionsFence(PlanOptionsJson, thread, "reply/0", 0))
         api.observe = { chat, event -> InputObservation(chat, event, TextDisposition.Revoked) }
-        model.activate(inline)
-        runCurrent()
+        activateAndRun(inline)
 
         // The transcript has received the prompt, but not yet its revocation.
         val selection = formatChatOptionsSelectionMessage(inline.requestId, "Plan", "two", "Long")
@@ -535,9 +513,8 @@ class OptionsActionModelTest {
     fun unavailableInlineOptionsLeaveOnlyTheSurroundingReplyText() = runWithModel {
         val inline =
             checkNotNull(parseOptionsFence(PlanOptionsJson, request.threadId, "reply/0", 0))
-        api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
-        model.activate(inline)
-        runCurrent()
+        api.observe = { _, _ -> throw httpError(403) }
+        activateAndRun(inline)
         val copy =
             conversationMarkdownForCopy(
                 "Choose\n\n$PlanOptionsFence",
@@ -551,15 +528,12 @@ class OptionsActionModelTest {
 
     @Test
     fun authoritativeTranscriptSelectionOverridesOptimisticLocalChoice() = runWithModel {
-        model.activate(request)
-        runCurrent()
-        model.confirm(request)
-        runCurrent()
+        activateAndRun()
+        confirmAndRun()
         assertEquals("direct", card().selectedOption.id)
         assertEquals("Direct pitch", card().confirmedLabel)
 
-        recordTranscript(promptRow(parts = "$metadata,$answer"))
-        runCurrent()
+        runStep { recordTranscript(promptRow(parts = "$metadata,$answer")) }
         val reconciled = card()
         assertEquals("warm", reconciled.selectedOption.id)
         assertEquals("Warm intro", reconciled.confirmedLabel)
@@ -585,29 +559,25 @@ class OptionsActionModelTest {
         type: String = "input.prompt",
         parts: String,
     ): HistoryEvent =
-        HistoryEvent.decode(
-            historyEventWire(
-                id = id,
-                seq = seq,
-                thread = request.threadId,
-                type = type,
-                payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
-                run = run,
-                revoke = revokesId,
-            ),
+        testHistoryEvent(
+            id = id,
+            seq = seq,
+            thread = request.threadId,
+            type = type,
+            payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+            run = run,
+            revoke = revokesId,
         )
 
     private fun revokeRow(id: String, seq: Long, revokesId: String): HistoryEvent =
-        HistoryEvent.decode(
-            historyEventWire(
-                id = id,
-                seq = seq,
-                thread = request.threadId,
-                type = "control.revoke",
-                payload = "{}",
-                run = null,
-                revoke = revokesId,
-            ),
+        testHistoryEvent(
+            id = id,
+            seq = seq,
+            thread = request.threadId,
+            type = "control.revoke",
+            payload = "{}",
+            run = null,
+            revoke = revokesId,
         )
 }
 
@@ -794,7 +764,7 @@ class OptionsActionContractTest {
     }
 
     @Test
-    fun resolvesPrefillPlaceholderForAllOccurrences() {
+    fun resolvesPrefillPlaceholderForAllOccurrences() =
         assertEquals(
             "Adjust Warm intro — keep Warm intro concise.",
             resolveChatOptionsPrefillText(
@@ -802,5 +772,4 @@ class OptionsActionContractTest {
                 "Warm intro",
             ),
         )
-    }
 }

@@ -4,16 +4,9 @@ import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestMotionDurationScale
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
-import ai.okou.android.advanceFrame
-import ai.okou.android.desc
-import ai.okou.android.isColorClose
-import ai.okou.android.node
+import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.displayedBounds
 import ai.okou.android.resolvePalette
-import ai.okou.android.runWithManualClock
-import ai.okou.android.tag
-import ai.okou.android.text
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -35,9 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
@@ -51,11 +42,12 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -66,7 +58,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 internal class ChatListViewportTest : ComposeRuleFixture {
     private val animationScale = mutableFloatStateOf(1f)
     @get:Rule
@@ -74,14 +66,12 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         createComposeRule(ComposeUiTestConfig(TestMotionDurationScale(animationScale)))
 
     @Test
-    fun floatingActionKeepsListGeometryStableUnderFeedback() {
+    fun floatingActionKeepsListGeometryStableUnderFeedback() =
         verifyFeedbackOverlay(480.dp, floatingAction = true)
-    }
 
     @Test
-    fun inlineActionKeepsListGeometryStableUnderFeedback() {
+    fun inlineActionKeepsListGeometryStableUnderFeedback() =
         verifyFeedbackOverlay(200.dp, floatingAction = false)
-    }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -93,37 +83,39 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             background = true,
             newChatEnabled = { enabled.value },
             newChat = { opens++ },
-            openProjectCreation = { opens++ },
         )
-
-        val action = node(hasText("New chat") and hasClickAction())
+        val action = compose.onNode(hasText("New Message") and hasClickAction())
         action
             .assertIsDisplayed()
             .assertIsNotEnabled()
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnLongClick))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-
+        // The flat capsule (iOS draws glass) keeps its surface when disabled and dims its
+        // placeholder glyph and label to Material's 38 %.
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        val container = colors.onSurface.copy(alpha = 0.12f).compositeOver(colors.background)
-        val content = colors.onSurface.copy(alpha = 0.38f).compositeOver(container)
+        val okou = okouColors(dark = false)
+        val container = okou.floatingControl
+        val content = okou.placeholder.copy(alpha = 0.38f).compositeOver(container)
+        fun Color.matches(expected: Color): Boolean {
+            val tolerance = 2f / 255f
+            return abs(red - expected.red) <= tolerance &&
+                abs(green - expected.green) <= tolerance &&
+                abs(blue - expected.blue) <= tolerance
+        }
         val buttonPixels = action.captureToImage().toPixelMap()
         assertTrue(
-            "Disabled container uses 12% OnSurface",
-            isColorClose(
-                buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6],
-                container,
-                tolerance = 2f / 255f,
-            ),
+            "Disabled container keeps the floating surface",
+            buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].matches(container),
         )
         assertTrue(
-            "Disabled content uses 38% OnSurface over the container",
+            "The capsule has no outline",
+            buttonPixels[buttonPixels.width / 2, 1].matches(container),
+        )
+        assertTrue(
+            "Disabled content uses 38% of the placeholder color over the container",
             (0 until buttonPixels.width).any { x ->
-                (0 until buttonPixels.height).any { y ->
-                    isColorClose(buttonPixels[x, y], content, tolerance = 2f / 255f)
-                }
+                (0 until buttonPixels.height).any { y -> buttonPixels[x, y].matches(content) }
             },
         )
-
         val viewport = tag("viewport")
         val buttonBounds = action.getUnclippedBoundsInRoot()
         val viewportBounds = viewport.getUnclippedBoundsInRoot()
@@ -133,9 +125,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             val bottom = buttonBounds.bottom - viewportBounds.top
             assertEquals(colors.background, pixels[center.roundToPx(), bottom.roundToPx()])
         }
-
         action.performTouchInput { click() }
-        action.performTouchInput { longClick() }
         compose.runOnIdle {
             assertEquals(0, opens)
             enabled.value = true
@@ -150,9 +140,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             height = { height },
             feedback = {
                 if (feedbackHeight.value > 0.dp) {
-                    Box(
-                        Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"),
-                    )
+                    Box(Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"))
                 }
             },
         ) { listState, bottomSpace, inline ->
@@ -171,21 +159,22 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val row = text("Chat 19")
         val feedback = tag("feedback")
         rows.performScrollToIndex(if (floatingAction) 19 else 20)
-        val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val rowBounds = row.displayedBounds()
         val feedbackBottom =
             if (floatingAction)
-                node(hasText("New chat") and hasClickAction()).getUnclippedBoundsInRoot().top - 8.dp
+                compose
+                    .onNode(hasText("New Message") and hasClickAction())
+                    .getUnclippedBoundsInRoot()
+                    .top - 8.dp
             else tag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
-
         for (height in listOf(48.dp, 100.dp, 0.dp)) {
             compose.runOnIdle { feedbackHeight.value = height }
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             if (height == 0.dp) feedback.assertDoesNotExist()
             else assertEquals(feedbackBottom, feedback.getUnclippedBoundsInRoot().bottom)
         }
-
         rows.performScrollToIndex(7)
-        val midList = text(if (floatingAction) "Chat 7" else "Chat 6")
+        val midList = compose.onNodeWithText(if (floatingAction) "Chat 7" else "Chat 6")
         val midBounds = midList.getUnclippedBoundsInRoot()
         compose.runOnIdle { feedbackHeight.value = 100.dp }
         assertEquals(midBounds, midList.getUnclippedBoundsInRoot())
@@ -196,7 +185,7 @@ internal class ChatListViewportTest : ComposeRuleFixture {
     fun newChatSharesTheRowEndAcrossTheShortHeightBreakpoint() {
         val height = mutableStateOf(320.dp)
         val inset = 24.dp
-        renderViewport(height = { height.value }, contentInset = inset, openProjectCreation = {}) {
+        renderViewport(height = { height.value }, contentInset = inset) {
             listState,
             bottomSpace,
             inline ->
@@ -209,122 +198,17 @@ internal class ChatListViewportTest : ComposeRuleFixture {
                 item { Box(Modifier.fillMaxWidth().height(56.dp).testTag("chat_row")) }
             }
         }
-        val action = node(hasText("New chat") and hasClickAction())
+        val action = compose.onNode(hasText("New Message") and hasClickAction())
         val row = tag("chat_row")
         val viewport = tag("viewport").getUnclippedBoundsInRoot()
         val floating = action.getUnclippedBoundsInRoot()
         assertEquals(114.dp, viewport.right - floating.right)
         assertEquals(16.dp, viewport.bottom - floating.bottom)
         assertEquals(row.getUnclippedBoundsInRoot().right, floating.right)
-
         compose.runOnIdle { height.value = 200.dp }
         val inline = action.getUnclippedBoundsInRoot()
         assertEquals(floating.right, inline.right)
         assertEquals(row.getUnclippedBoundsInRoot().right, inline.right)
-        assertEquals(
-            "New Project",
-            action.fetchSemanticsNode().config[SemanticsActions.OnLongClick].label,
-        )
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
-        animationScale.floatValue = 0f
-        renderViewport(dark = false, tag = null, syncing = { true }, newChatEnabled = { false })
-        val indicator = desc("Syncing chats…")
-        assertEquals(
-            ProgressBarRangeInfo.Indeterminate,
-            indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
-        )
-        val pixels = indicator.captureToImage().toPixelMap()
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
-        assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun refreshFadesReversesAndRetiresWhenTheFilterChanges() {
-        val syncing = mutableStateOf(false)
-        val filter = mutableStateOf(ChatListFilter.Inbox)
-        renderViewport(
-            dark = false,
-            syncing = { syncing.value },
-            filter = { filter.value },
-            newChatEnabled = { false },
-        ) { _, _, _ ->
-            Box(Modifier.fillMaxWidth().height(56.dp).background(Color.White))
-        }
-        val viewport = tag("viewport")
-        val progress = desc("Syncing chats…")
-        val progressRange =
-            node(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
-                useUnmergedTree = true,
-            )
-        fun tint(): Float {
-            val pixels = viewport.captureToImage().toPixelMap()
-            return 1f - (0 until pixels.width).minOf { pixels[it, 2].blue }
-        }
-        fun step(millis: Long) {
-            // SubcomposeLayout installs the overlay during Android layout, outside the test clock.
-            advanceFrame()
-            compose.waitForIdle()
-            advance(millis)
-        }
-        compose.runWithManualClock {
-            assertEquals(0f, tint())
-            compose.runOnIdle { syncing.value = true }
-            step(64)
-            val entering = tint()
-            step(160)
-            val active = tint()
-            assertTrue(
-                "Entry tint $entering, settled tint $active",
-                entering > 0f && entering < active,
-            )
-            progress.assertIsDisplayed()
-            progressRange.assertExists()
-
-            compose.runOnIdle { syncing.value = false }
-            step(64)
-            progress.assertDoesNotExist()
-            progressRange.assertDoesNotExist()
-            val exiting = tint()
-            assertTrue("Exit tint $exiting, settled tint $active", exiting > 0f && exiting < active)
-
-            compose.runOnIdle { syncing.value = true }
-            step(16)
-            val reversalStart = tint()
-            // The in-flight exit can advance a frame before Compose observes the new target.
-            assertEquals(
-                "The first reversal frame retains the exit tint",
-                exiting,
-                reversalStart,
-                active * 0.2f,
-            )
-            step(200)
-            progress.assertIsDisplayed()
-            assertTrue("The reversed transition resumes fading in", tint() > reversalStart)
-
-            compose.runOnIdle { syncing.value = false }
-            step(48)
-            assertTrue(tint() > 0f)
-            compose.runOnIdle { filter.value = ChatListFilter.Unread }
-            step(32)
-            assertEquals(0f, tint())
-            progress.assertDoesNotExist()
-
-            compose.runOnIdle { syncing.value = true }
-            step(192)
-            assertTrue(tint() > 0f)
-            compose.runOnIdle { syncing.value = false }
-            // Allow the first animation frame before checking the completed 150 ms exit.
-            step(192)
-            assertEquals(0f, tint())
-            progressRange.assertDoesNotExist()
-        }
     }
 
     @Test
@@ -332,13 +216,11 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val height = mutableStateOf(480.dp)
         val projectCount = mutableStateOf(0)
         val rowCount = mutableStateOf(30)
-        val syncing = mutableStateOf(false)
         var clickedChat: Int? = null
         renderViewport(
             height = { height.value },
             tag = null,
             contentChangeKey = { projectCount.value to "chat_${rowCount.value - 1}" },
-            syncing = { syncing.value },
         ) { listState, bottomSpace, _ ->
             LazyColumn(
                 Modifier.widthIn(max = 280.dp).fillMaxWidth().testTag("rows"),
@@ -363,43 +245,21 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val rows = tag("rows")
         rows.performScrollToIndex(29)
         tag("chat_29").assertIsDisplayed()
-
         compose.runOnIdle { rowCount.value = 32 }
-
         val lastRow = tag("chat_31")
         lastRow.assertIsDisplayed()
-
         compose.runOnIdle { projectCount.value = 160 }
         lastRow.assertIsDisplayed()
-
         compose.runOnIdle { height.value = 280.dp }
-
         lastRow.assertIsDisplayed()
-        val action = text("New chat").getUnclippedBoundsInRoot()
+        val action = text("New Message").getUnclippedBoundsInRoot()
         assertTrue(lastRow.getUnclippedBoundsInRoot().bottom < action.top)
-
         rows.performScrollToIndex(projectCount.value + 8)
         val visibleRow = tag("chat_8")
         val position = visibleRow.getUnclippedBoundsInRoot().top
-        val progress = desc("Syncing chats…")
-        progress.assertDoesNotExist()
-
-        compose.runOnIdle { syncing.value = true }
-        val progressBounds = progress.assertIsDisplayed().getUnclippedBoundsInRoot()
-        val listBounds = rows.getUnclippedBoundsInRoot()
-        assertTrue(listBounds.left > 0.dp)
-        assertTrue(progressBounds.top <= listBounds.top && progressBounds.bottom > listBounds.top)
-        assertEquals(listBounds.left, progressBounds.left)
-        assertEquals(listBounds.right, progressBounds.right)
-        assertEquals(position, visibleRow.getUnclippedBoundsInRoot().top)
         visibleRow.performTouchInput { click(Offset(center.x, 1.dp.toPx())) }
         compose.runOnIdle { assertEquals(8, clickedChat) }
-
-        compose.runOnIdle { syncing.value = false }
-        progress.assertDoesNotExist()
-
         compose.runOnIdle { rowCount.value = 33 }
-
         assertEquals(position, visibleRow.getUnclippedBoundsInRoot().top)
     }
 
@@ -410,8 +270,6 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         tag: String? = "viewport",
         contentInset: Dp = 16.dp,
         contentChangeKey: () -> Any? = { null },
-        syncing: () -> Boolean = { false },
-        filter: () -> ChatListFilter = { ChatListFilter.Inbox },
         newChatEnabled: () -> Boolean = { true },
         newChat: () -> Unit = {},
         openProjectCreation: (() -> Unit)? = null,
@@ -419,34 +277,29 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         content: @Composable (LazyListState, Dp, (@Composable () -> Unit)?) -> Unit = { _, _, _ ->
             Box(Modifier.fillMaxWidth())
         },
-    ) {
-        compose.setContent {
-            val body: @Composable () -> Unit = {
-                val listState = rememberLazyListState()
-                val modifier =
-                    Modifier.fillMaxWidth()
-                        .height(height())
-                        .let {
-                            if (background) it.background(MaterialTheme.colorScheme.background)
-                            else it
-                        }
-                        .let { if (tag != null) it.testTag(tag) else it }
-                ChatListViewport(
-                    modifier,
-                    listState,
-                    contentInset = contentInset,
-                    contentChangeKey = contentChangeKey(),
-                    syncing = syncing(),
-                    filter = filter(),
-                    newChatEnabled = newChatEnabled(),
-                    newChat = newChat,
-                    openProjectCreation = openProjectCreation,
-                    feedback = feedback,
-                ) { _, bottomSpace, inline ->
-                    content(listState, bottomSpace, inline)
-                }
+    ) = compose.setContent {
+        val body: @Composable () -> Unit = {
+            val listState = rememberLazyListState()
+            val modifier =
+                Modifier.fillMaxWidth()
+                    .height(height())
+                    .let {
+                        if (background) it.background(MaterialTheme.colorScheme.background) else it
+                    }
+                    .let { if (tag != null) it.testTag(tag) else it }
+            ChatListViewport(
+                modifier,
+                listState,
+                contentInset = contentInset,
+                contentChangeKey = contentChangeKey(),
+                newChatEnabled = newChatEnabled(),
+                newChat = newChat,
+                openProjectCreation = openProjectCreation,
+                feedback = feedback,
+            ) { _, bottomSpace, inline ->
+                content(listState, bottomSpace, inline)
             }
-            if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
         }
+        if (dark != null) OkouTheme(dark = dark) { body() } else OkouTheme { body() }
     }
 }

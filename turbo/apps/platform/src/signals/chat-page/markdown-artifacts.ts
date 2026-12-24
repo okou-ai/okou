@@ -87,7 +87,9 @@ function artifactDescriptor(url: unknown): ArtifactDescriptor | undefined {
   return { ...attachment, kind: classifyChatAttachment(attachment) };
 }
 
-function markdownArtifact(node: Element): ArtifactDescriptor | undefined {
+export function markdownArtifact(
+  node: Element,
+): ArtifactDescriptor | undefined {
   const url =
     node.tagName === "a"
       ? node.properties.href

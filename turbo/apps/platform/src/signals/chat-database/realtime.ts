@@ -1,8 +1,9 @@
 import { command, computed } from "ccstate";
-import { visibleChatThreads } from "./visible-chat-threads.ts";
+import { object, uuid } from "zod";
 
 import { syncActiveChatEvents$ } from "../chat-page/chat-event-signal-registry.ts";
 import {
+  canonicalProjectChatThreads$,
   catchUpChatThreadEventSource$,
   chatThreadMetaMap$,
 } from "../chat-page/chat-thread-event-sourcing.ts";
@@ -12,6 +13,7 @@ import {
   startChatThreadIndicatorsRefresh$,
 } from "../chat-page/chat-thread-indicators.ts";
 import { logger } from "../log.ts";
+import { reloadThreadGit$ } from "../projects/project-git.ts";
 import { syncProjects$ } from "../projects/projects.ts";
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
 import {
@@ -27,14 +29,10 @@ import {
   setLoop,
   throttleCommand,
 } from "../utils.ts";
-import {
-  catchUpChatEventsInDatabase$,
-  queryChatThreadEventDatabase$,
-} from "./signals.ts";
+import { catchUpChatEventsInDatabase$ } from "./signals.ts";
 
 const L = logger("ChatDatabaseRealtime");
 
-const CHAT_EVENT_CATCH_UP_THROTTLE_MS = 1000;
 const THREAD_LIST_SYNC_THROTTLE_MS = 1000;
 const RECENT_CHAT_EVENT_CATCH_UP_THREAD_COUNT = 100;
 
@@ -78,20 +76,13 @@ function chatThreadMessageSyncThroughSeqId(
 const executeCatchUpChatEvent$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
-    const [indicators, threadEvents] = await Promise.all([
-      get(chatThreadIndicators$),
-      set(
-        queryChatThreadEventDatabase$,
-        {
-          dataKey: { kind: "chat-thread-event" },
-          afterSeqId: null,
-          consistency: "cache-only",
-        },
-        signal,
-      ),
-    ]);
+    const threads = get(canonicalProjectChatThreads$);
+    if (!threads.length) {
+      return;
+    }
+    const indicators = await get(chatThreadIndicators$);
     signal.throwIfAborted();
-    const threadIds = visibleChatThreads(threadEvents)
+    const threadIds = [...threads]
       .sort((left, right) => {
         const sortAt = right.sortAt.localeCompare(left.sortAt);
         return sortAt === 0 ? right.id.localeCompare(left.id) : sortAt;
@@ -120,23 +111,16 @@ const executeCatchUpChatEvent$ = command(
   },
 );
 
-const catchUpChatEventThrottle$ = computed((get) => {
-  get(rootVersion$);
-  return throttleCommand(
-    executeCatchUpChatEvent$,
-    CHAT_EVENT_CATCH_UP_THROTTLE_MS,
-  );
-});
-
-/** Start globally serialized ChatEvent warming without blocking its trigger. */
-const startChatEventWarming$ = command(({ get, set }): void => {
-  const signal = get(rootSignal$);
-  detach(
-    set(get(catchUpChatEventThrottle$), signal),
-    Reason.Daemon,
-    "chat event warming",
-  );
-});
+/** Warm history once the initial thread list is ready, off the startup critical path. */
+export const startChatEventWarming$ = command(
+  ({ set }, signal: AbortSignal): void => {
+    detach(
+      set(executeCatchUpChatEvent$, signal),
+      Reason.Daemon,
+      "chat event warming",
+    );
+  },
+);
 
 const syncProjectsThrottle$ = computed((get) => {
   get(rootVersion$);
@@ -178,9 +162,6 @@ const handleChatDatabaseRealtimeMessage$ = command(
       : null;
     if (threadId !== null && get(chatThreadMetaMap$).has(threadId)) {
       const syncThroughSeqId = chatThreadMessageSyncThroughSeqId(payload);
-      // Dispatch the exact thread sync before the broader cache warm.
-      // Both run detached so a slow consumer side effect or cache warm cannot
-      // hold this realtime payload loop.
       detach(
         set(
           syncActiveChatEvents$,
@@ -191,12 +172,26 @@ const handleChatDatabaseRealtimeMessage$ = command(
         Reason.Daemon,
         "sync active chat events",
       );
-      set(startChatEventWarming$);
       return false;
     }
     if (topic === "threadListChanged") {
       set(startThreadListSync$);
     }
+    return false;
+  },
+);
+
+const chatRunFinishedSchema = object({ threadId: uuid() });
+
+const handleChatRunFinished$ = command(
+  async ({ set }, payload: unknown, signal: AbortSignal): Promise<boolean> => {
+    signal.throwIfAborted();
+    const { threadId } = chatRunFinishedSchema.parse(payload);
+    await Promise.all([
+      set(reloadThreadGit$, threadId, signal),
+      set(catchUpChatEventsInDatabase$, [threadId], signal),
+    ]);
+    signal.throwIfAborted();
     return false;
   },
 );
@@ -307,6 +302,16 @@ export const setupChatDatabaseRealtime$ = command(
         topic: null,
         loopCommand$: handleChatDatabaseRealtimeMessage$,
         includeMessage: true,
+        options: { onError },
+      },
+      signal,
+    );
+    set(
+      setAblyPayloadLoop$,
+      {
+        scope: "credential",
+        topic: "chatRunFinished",
+        loopCommand$: handleChatRunFinished$,
         options: { onError },
       },
       signal,

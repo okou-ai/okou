@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.httpStatusResponse
@@ -31,11 +32,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -103,7 +100,7 @@ class VoiceMessageTest {
                 JsonObject(mapOf("version" to JsonPrimitive(1), "parts" to JsonArray(listOf(part))))
             val draft = JsonObject(mapOf("draftAttachments" to JsonNull, "draftUserMessage" to doc))
             assertNull(draft.editableContent())
-            val block = projectUserMessageBlocks(doc, emptyList()).single()
+            val block = projectUserMessageBlocks(doc).single()
             assertEquals(HistoryBlockKind.Unsupported, block.kind)
             assertTrue(block.text.isEmpty())
         }
@@ -286,11 +283,11 @@ class VoiceMessageTest {
     fun aLaterSegmentFailureNeverReturnsAPartialTranscript() = withService { service ->
         val samples = ShortArray(76 * VoiceSampleRate)
         enqueueQuotaSpeech("Partial", httpStatusResponse(429))
-        val failure = runCatching {
-            service.dictate(encodeVoiceWav(samples, samples.size), "", 0, 0)
-        }
-            .exceptionOrNull()
-        assertEquals(429, (failure as ApiFailure.Http).status)
+        val failure =
+            expectFailure<ApiFailure.Http> {
+                service.dictate(encodeVoiceWav(samples, samples.size), "", 0, 0)
+            }
+        assertEquals(429, failure.status)
         assertEquals(3, requestCount)
     }
 
@@ -302,11 +299,9 @@ class VoiceMessageTest {
             enqueueAll(httpStatusResponse(503, "0"), quota(), httpStatusResponse(503, "0"))
 
             assertEquals(signed, service.resolve(first))
-            val failure = runCatching {
-                service.dictate(oneSecondWav(), "", 0, 0)
-            }
-                .exceptionOrNull()
-            assertEquals(503, (failure as ApiFailure.Http).status)
+            val failure =
+                expectFailure<ApiFailure.Http> { service.dictate(oneSecondWav(), "", 0, 0) }
+            assertEquals(503, failure.status)
 
             assertEquals("/api/web/file-url", requireRequest().requestUrl?.encodedPath)
             assertEquals("/api/web/file-url", requireRequest().requestUrl?.encodedPath)
@@ -321,13 +316,8 @@ class VoiceMessageTest {
         val authorized = AtomicBoolean(false)
         withService(canRead = authorized::get) { service ->
             val wav = oneSecondWav()
-            assertTrue(
-                runCatching { service.resolve(first) }.exceptionOrNull() is CancellationException,
-            )
-            assertTrue(
-                runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
-                    is CancellationException,
-            )
+            expectFailure<CancellationException> { service.resolve(first) }
+            expectFailure<CancellationException> { service.dictate(wav, "", 0, 0) }
             assertEquals(0, requestCount)
 
             val attempts = AtomicInteger(0)
@@ -340,16 +330,11 @@ class VoiceMessageTest {
                     }
                 }
             authorized.set(true)
-            assertTrue(
-                runCatching { service.resolve(first) }.exceptionOrNull() is CancellationException,
-            )
+            expectFailure<CancellationException> { service.resolve(first) }
             assertEquals(1, attempts.get())
 
             authorized.set(true)
-            assertTrue(
-                runCatching { service.dictate(wav, "", 0, 0) }.exceptionOrNull()
-                    is CancellationException,
-            )
+            expectFailure<CancellationException> { service.dictate(wav, "", 0, 0) }
             assertEquals(2, attempts.get())
         }
     }
@@ -358,22 +343,20 @@ class VoiceMessageTest {
     fun signedClip401IsNotASessionFailureWhileApi401Is() = withService { service ->
         enqueueFileUrl()
         enqueue(httpStatusResponse(401))
-        val downloadFailure = runCatching { service.readClip(null, first) }.exceptionOrNull()
-        assertTrue(downloadFailure is SignedTransferHttpException)
-        assertEquals(401, (downloadFailure as SignedTransferHttpException).status)
+        val downloadFailure =
+            expectFailure<SignedTransferHttpException> { service.readClip(null, first) }
+        assertEquals(401, downloadFailure.status)
         assertFalse(downloadFailure.isWorkspaceSessionFailure())
 
         enqueue(httpStatusResponse(401))
-        val resolveUnauthorized = runCatching { service.resolve(first) }.exceptionOrNull()
-        assertEquals(401, (resolveUnauthorized as ApiFailure.Http).status)
+        val resolveUnauthorized = expectFailure<ApiFailure.Http> { service.resolve(first) }
+        assertEquals(401, resolveUnauthorized.status)
         assertTrue(resolveUnauthorized.isWorkspaceSessionFailure())
 
         enqueueQuotaSpeech("Raw", httpStatusResponse(401))
-        val polishFailure = runCatching {
-            service.dictate(oneSecondWav(), "", 0, 0)
-        }
-            .exceptionOrNull()
-        assertEquals(401, (polishFailure as ApiFailure.Http).status)
+        val polishFailure =
+            expectFailure<ApiFailure.Http> { service.dictate(oneSecondWav(), "", 0, 0) }
+        assertEquals(401, polishFailure.status)
         assertTrue(polishFailure.isWorkspaceSessionFailure())
         assertEquals(6, requestCount)
     }

@@ -554,7 +554,7 @@ function WorkflowListFooter({
         onMouseMove={() => {
           onPreview(layout.manageWorkflows);
         }}
-        onClick={onManageWorkflows}
+        beforeNavigate={onManageWorkflows}
       >
         <QuietRowContent icon={<Settings2 size={16} aria-hidden />}>
           {t(($) => {

@@ -12,8 +12,15 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal inline fun TestScope.runStep(action: () -> Unit) {
+    action()
+    runCurrent()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal open class RemoteDeviceDirectoryFixture {
@@ -120,6 +127,9 @@ internal open class RemoteDeviceDirectoryFixture {
         val invalidations: MutableSharedFlow<RemoteDeviceRealtimeInvalidation>,
         var authorized: Boolean = true,
     ) {
+        val ui
+            get() = model.uiState.value
+
         var mutations = 0
         val sessionFailures = mutableListOf<Exception>()
         val model =
@@ -132,6 +142,14 @@ internal open class RemoteDeviceDirectoryFixture {
                 onSessionFailure = { sessionFailures += it },
             )
     }
+
+    protected suspend fun TestScope.invalidateDevices(h: Harness) = runStep {
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+    }
+
+    protected fun TestScope.loadMembers(h: Harness) = runStep { h.model.loadOrgMembers() }
+
+    protected fun TestScope.openComputerSetup(h: Harness) = runStep { h.model.openComputerSetup() }
 
     protected fun runHarness(block: suspend TestScope.(Harness) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -159,19 +177,11 @@ internal open class RemoteDeviceDirectoryFixture {
         batchAccess: Boolean = false,
         services: List<RemoteDeviceServicePolicy>? =
             listOf(
-                RemoteDeviceServicePolicy(
                     RemoteDevicePolicyService.EXEC,
-                    RemoteDevicePolicyAction.ASK,
-                ),
-                RemoteDeviceServicePolicy(
                     RemoteDevicePolicyService.FS,
-                    RemoteDevicePolicyAction.ASK,
-                ),
-                RemoteDeviceServicePolicy(
                     RemoteDevicePolicyService.FORWARD,
-                    RemoteDevicePolicyAction.ASK,
-                ),
-            ),
+                )
+                .map { RemoteDeviceServicePolicy(it, RemoteDevicePolicyAction.ASK) },
         resourcePolicy: RemoteDeviceResourcePolicy? =
             RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
         software: RemoteDeviceSoftwareInfo? =
@@ -195,7 +205,6 @@ internal open class RemoteDeviceDirectoryFixture {
                 },
             accessDurations = accessDurations,
             sharing = sharing,
-            sharedWithMe = false,
             unifiedAccess = unifiedAccess,
             batchAccess = batchAccess,
             services = services,

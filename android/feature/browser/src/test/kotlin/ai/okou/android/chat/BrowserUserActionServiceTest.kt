@@ -3,6 +3,8 @@ package ai.okou.android.chat
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
+import ai.okou.android.releaseLatches
+import ai.okou.android.requireRequest
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -98,7 +100,7 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                 assertEquals(bytes.size.toLong(), selected.single().size)
                 assertEquals("text/plain", selected.single().type)
                 api.service.uploadFiles(browserInputRequest, "file", selected)
-                val uploaded = checkNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
+                val uploaded = storage.requireRequest()
                 assertEquals("PUT", uploaded.method)
                 assertEquals("application/octet-stream", uploaded.getHeader("Content-Type"))
                 assertEquals(bytes.size.toString(), uploaded.getHeader("Content-Length"))
@@ -147,17 +149,14 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                     api.prepareUrl = storage.url("/upload?signature=fixture").toString()
                     api.response =
                         browserInputResponse(
-                            fields =
-                                listOf(
-                                    browserInputField("file", FieldKind.FILE, InputType.FILE) {
-                                        it.copy(
-                                            fileSetFingerprint = fingerprint,
-                                            accept = "text/plain",
-                                            multiple = false,
-                                            files = emptyList(),
-                                        )
-                                    },
-                                ),
+                            browserInputField("file", FieldKind.FILE, InputType.FILE) {
+                                it.copy(
+                                    fileSetFingerprint = fingerprint,
+                                    accept = "text/plain",
+                                    multiple = false,
+                                    files = emptyList(),
+                                )
+                            },
                         )
                 },
             ) { api, model, changes ->
@@ -194,12 +193,12 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                     }
                     assertNotNull(failed.editor?.form)
                     assertTrue(api.requests.none { it.path.orEmpty().endsWith("/apply") })
-                    assertNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
+                    val _ = storage.requireRequest()
 
                     storage.enqueue(httpStatusResponse(204))
                     model.submit(request)
                     model.settled { it.followup == FollowupState.Sent }
-                    val uploaded = checkNotNull(storage.takeRequest(5, TimeUnit.SECONDS))
+                    val uploaded = storage.requireRequest()
                     assertEquals("PUT", uploaded.method)
                     assertArrayEquals(bytes, uploaded.body.readByteArray())
                     val paths = api.requests.mapNotNull { it.requestUrl?.encodedPath }

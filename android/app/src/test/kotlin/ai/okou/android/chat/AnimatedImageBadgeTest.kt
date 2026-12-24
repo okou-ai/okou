@@ -1,11 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
@@ -13,21 +12,20 @@ import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.allowAnimatedImage
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
-import ai.okou.android.desc
-import ai.okou.android.hasAny
+import ai.okou.android.assertDisplayed
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
-import ai.okou.android.tag
+import ai.okou.android.setOkouContent
+import ai.okou.android.stateDesc
 import ai.okou.android.testPngBytes
-import ai.okou.android.text
-import ai.okou.android.waitIdle
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withViewModel
 import android.graphics.Bitmap
 import android.graphics.drawable.Animatable
 import android.util.Base64
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,7 +54,6 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -79,49 +76,38 @@ import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class AnimatedImageBadgeTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+internal fun testAnimatedGifBytes(): ByteArray =
+    Base64.decode(
+        "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
+        Base64.DEFAULT,
+    )
 
-    private val animatedGif: ByteArray =
-        Base64.decode(
-            "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7",
-            Base64.DEFAULT,
-        )
-    private val staticGif: ByteArray =
-        Base64.decode(
-            "R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAOw==",
-            Base64.DEFAULT,
-        )
-    private val animatedWebP: ByteArray =
-        Base64.decode(
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class AnimatedImageBadgeTest : ActivityFileFixture() {
+    private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
+
+    private val animatedGif = testAnimatedGifBytes()
+    private val staticGif = b64("R0lGODlhAQABAIAAAP8AAAAA/yH5BAAKAAAALAAAAAABAAEAAAICRAEAOw==")
+    private val animatedWebP =
+        b64(
             "UklGRsAAAABXRUJQVlA4WAoAAAACAAAAAQAAAQAAQU5JTQYAAAD/////AABBTk1GSAAAAAAAAAAAAAEAAAEAAGQAAAJWUDggMAAAANABAJ0BKgIAAgACADQloAJ0ugH4AAOwAP7w6Pf/ILlhdcjX/yA/5Af8gP/48gAAAEFOTUZEAAAAAAAAAAAAAQAAAQAAZAAAAFZQOCAsAAAAlAEAnQEqAgACAAAANCWgAnS6AAOYAP75k2//kB//kB//kB//ID/iF3sgMAA=",
-            Base64.DEFAULT,
         )
 
     private class InlineSpecimen(
+        id: Int,
         val reference: String,
         val alt: String,
         val filename: String,
-        val contentType: String,
         val bytes: ByteArray,
-        val fileId: String,
-    )
+    ) {
+        val contentType = if (filename.endsWith(".webp")) "image/webp" else "image/gif"
+        val fileId = "20000000-1000-4000-8000-${id.toString().padStart(12, '0')}"
+    }
 
     @Test
     fun applicationLoaderDecodesAnimatedOriginalsAfterStaticPreviews() = runBlocking {
@@ -135,7 +121,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 "Expected a static $format preview, got $preview",
                 preview is SuccessResult && preview.image is BitmapImage,
             )
-
             val original = loader.execute(request.newBuilder().allowAnimatedImage().build())
             assertTrue(
                 "Expected a playable $format original, got $original",
@@ -150,41 +135,18 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
     fun conversationInlineImagesShowUnifiedGifBadgeAndHideOnStaticImages() {
         val specimens =
             listOf(
+                InlineSpecimen(1, "animgif001.gif", "Animated GIF", "anim.gif", animatedGif),
                 InlineSpecimen(
-                    reference = "animgif001.gif",
-                    alt = "Animated GIF",
-                    filename = "anim.gif",
-                    contentType = "image/gif",
-                    bytes = animatedGif,
-                    fileId = "20000000-1000-4000-8000-000000000001",
+                    2,
+                    "trnsgif002.gif",
+                    "Transcoded GIF",
+                    "transcoded.gif",
+                    animatedWebP,
                 ),
-                InlineSpecimen(
-                    reference = "trnsgif002.gif",
-                    alt = "Transcoded GIF",
-                    filename = "transcoded.gif",
-                    contentType = "image/gif",
-                    bytes = animatedWebP,
-                    fileId = "20000000-1000-4000-8000-000000000002",
-                ),
-                InlineSpecimen(
-                    reference = "animwbp003.webp",
-                    alt = "Animated WebP",
-                    filename = "sticker.webp",
-                    contentType = "image/webp",
-                    bytes = animatedWebP,
-                    fileId = "20000000-1000-4000-8000-000000000003",
-                ),
-                InlineSpecimen(
-                    reference = "statgif004.gif",
-                    alt = "Static GIF",
-                    filename = "still.gif",
-                    contentType = "image/gif",
-                    bytes = staticGif,
-                    fileId = "20000000-1000-4000-8000-000000000004",
-                ),
+                InlineSpecimen(3, "animwbp003.webp", "Animated WebP", "sticker.webp", animatedWebP),
+                InlineSpecimen(4, "statgif004.gif", "Static GIF", "still.gif", staticGif),
             )
         val byRef = specimens.associateBy { it.reference }
-
         withInlineImages { api, images ->
             api.interceptCommand { request ->
                 val path = checkNotNull(request.requestUrl).encodedPath
@@ -205,15 +167,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     else -> null
                 }
             }
-
-            val artifacts =
-                ChatArtifactActions(
-                    threadId = CHAT_PERSONAL,
-                    open = { _, _ -> },
-                    restoreKey = null,
-                    restored = {},
-                    images = images,
-                )
+            val artifacts = artifactActions(images = images)
             val active = mutableStateOf(specimens.first())
             setInteractiveContent {
                 Box(Modifier.width(240.dp)) {
@@ -228,19 +182,13 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     )
                 }
             }
-
             fun assertAnimated(specimen: InlineSpecimen) {
                 compose.runOnIdle { active.value = specimen }
-                compose.waitUntilExactlyOneExists(animatedImageMatcher(specimen.alt), 5_000)
-                tag("inline_image_animated_badge", useUnmergedTree = true).assertIsDisplayed()
-                text("GIF", useUnmergedTree = true).assertIsDisplayed()
+                waitExists(animatedImageMatcher(specimen.alt), 5_000)
+                assertDisplayed(unmergedTag("inline_image_animated_badge"), unmergedText("GIF"))
                 text("GIF").assertDoesNotExist()
             }
-
-            assertAnimated(specimens[0])
-            assertAnimated(specimens[1])
-            assertAnimated(specimens[2])
-
+            specimens.take(3).forEach(::assertAnimated)
             val staticSpecimen = specimens[3]
             compose.runOnIdle { active.value = staticSpecimen }
             compose.waitUntilExactlyOneExists(
@@ -248,9 +196,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription),
                 5_000,
             )
-            compose
-                .onAllNodesWithTag("inline_image_animated_badge", useUnmergedTree = true)
-                .assertCountEquals(0)
+            allUnmergedTags("inline_image_animated_badge").assertCountEquals(0)
         }
     }
 
@@ -260,39 +206,50 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
         val gifFile = File(temporary.root, "loop.gif").apply { writeBytes(animatedGif) }
         val webpFile = File(temporary.root, "dance.webp").apply { writeBytes(animatedWebP) }
         val staticFile = File(temporary.root, "still.gif").apply { writeBytes(staticGif) }
-
-        val gifAttachment = imageRef("att-gif", "loop.gif", "image/gif", animatedGif)
-        val webpAttachment = imageRef("att-webp", "dance.webp", "image/webp", animatedWebP)
-        val staticAttachment = imageRef("att-static", "still.gif", "image/gif", staticGif)
-        val actions =
-            ChatArtifactActions(
-                open = { _, _ -> },
-                restoreKey = null,
-                restored = {},
-                threadId = CHAT_PERSONAL,
+        val gifAttachment =
+            ChatAttachmentReference(
+                id = "att-gif",
+                filename = "loop.gif",
+                contentType = "image/gif",
+                size = animatedGif.size.toLong(),
             )
-
+        val webpAttachment =
+            ChatAttachmentReference(
+                id = "att-webp",
+                filename = "dance.webp",
+                contentType = "image/webp",
+                size = animatedWebP.size.toLong(),
+            )
+        val staticAttachment =
+            ChatAttachmentReference(
+                id = "att-static",
+                filename = "still.gif",
+                contentType = "image/gif",
+                size = staticGif.size.toLong(),
+            )
         setInteractiveContent {
             Box(Modifier.width(320.dp).padding(16.dp)) {
-                ChatMessageAttachments(
-                    messageId = "msg-anim",
-                    attachments = listOf(gifAttachment, webpAttachment, staticAttachment),
-                    actions = actions,
-                    localFiles =
-                        mapOf(
-                            gifAttachment.id to gifFile,
-                            webpAttachment.id to webpFile,
-                            staticAttachment.id to staticFile,
-                        ),
-                )
+                // Neighbouring pictures of one message stack, so each is its own here.
+                Column {
+                    listOf(
+                            gifAttachment to gifFile,
+                            webpAttachment to webpFile,
+                            staticAttachment to staticFile,
+                        )
+                        .forEach { (attachment, file) ->
+                            ChatMessageAttachments(
+                                messageId = "msg-${attachment.id}",
+                                attachments = listOf(attachment),
+                                actions = artifactActions(),
+                                localFiles = mapOf(attachment.id to file),
+                            )
+                        }
+                }
             }
         }
-
-        compose.waitUntilExactlyOneExists(animatedImageMatcher("loop.gif"), 5_000)
-        compose.waitUntilExactlyOneExists(animatedImageMatcher("dance.webp"), 5_000)
-        compose
-            .onAllNodesWithTag("chat_attachment_animated_badge", useUnmergedTree = true)
-            .assertCountEquals(2)
+        waitExists(animatedImageMatcher("loop.gif"), 5_000)
+        waitExists(animatedImageMatcher("dance.webp"), 5_000)
+        allUnmergedTags("chat_attachment_animated_badge").assertCountEquals(2)
         compose.onAllNodesWithText("GIF", useUnmergedTree = true).assertCountEquals(2)
         desc("still.gif")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -322,33 +279,20 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     modifier = Modifier.size(180.dp),
                 )
             }
-
-            compose.waitUntilExactlyOneExists(animatedImageMatcher("remote.webp"), 5_000)
-            tag("chat_attachment_animated_badge", useUnmergedTree = true).assertIsDisplayed()
-            text("GIF", useUnmergedTree = true).assertIsDisplayed()
+            waitExists(animatedImageMatcher("remote.webp"), 5_000)
+            assertDisplayed(unmergedTag("chat_attachment_animated_badge"), unmergedText("GIF"))
         }
 
     @Test
     fun draftImageAttachmentShowsAnimatedBadgeOnlyAfterUploadCompletes() {
-        val animatedDraft =
-            DraftChatAttachment(
-                key = UUID.randomUUID().toString(),
-                filename = "party.gif",
-                contentType = "image/gif",
-                size = animatedGif.size.toLong(),
-                staged = true,
-            )
+        val animatedDraft = draftAttachment("party.gif", animatedGif)
         val staticDraft =
-            DraftChatAttachment(
-                key = UUID.randomUUID().toString(),
-                filename = "still.gif",
-                contentType = "image/gif",
-                size = staticGif.size.toLong(),
-                staged = true,
+            draftAttachment(
+                "still.gif",
+                staticGif,
                 reference = imageRef("uploaded-static", "still.gif", "image/gif", staticGif),
             )
         val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
-
         withDraftComposer(
             compose.activity,
             temporary.root,
@@ -356,7 +300,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
         ) { model ->
             model.writeStagedBytes(animatedDraft.key, animatedGif)
             model.writeStagedBytes(staticDraft.key, staticGif)
-
             setInteractiveContent {
                 DraftAttachmentPreviewHost(
                     model = model,
@@ -366,24 +309,17 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     openUploaded = {},
                 )
             }
-
             compose.waitForIdle()
-            compose
-                .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
-                .assertCountEquals(0)
-
+            allUnmergedTags("chat_draft_animated_badge").assertCountEquals(0)
             val uploadedAnimated =
                 animatedDraft.copy(
                     reference = imageRef("uploaded-anim", "party.gif", "image/gif", animatedGif),
                 )
             compose.runOnIdle { displayed.value = listOf(uploadedAnimated, staticDraft) }
             compose.waitUntil(5_000) {
-                compose
-                    .onAllNodesWithTag("chat_draft_animated_badge", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .size == 1
+                allUnmergedTags("chat_draft_animated_badge").fetchSemanticsNodes().size == 1
             }
-            text("GIF", useUnmergedTree = true).assertIsDisplayed()
+            unmergedText("GIF").assertIsDisplayed()
         }
     }
 
@@ -410,14 +346,12 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     MockResponse().setResponseCode(500)
                 },
             )
-
             releaseLatches(releaseResolve) {
                 runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
                 val expectedRequest =
                     InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 180)
                 var localFile by mutableStateOf<File?>(staged)
                 var routeEpoch by mutableIntStateOf(0)
-
                 setInteractiveContent {
                     key(routeEpoch) {
                         ChatAttachmentImage(
@@ -429,12 +363,10 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                         )
                     }
                 }
-
                 // Frame 0 while sending: image renders immediately with zero placeholder and
                 // without hitting /api/web/file-url before settle.
                 assertNoPlaceholder()
                 assertEquals(0, resolveCalls.get())
-
                 // Settle clears localFile, deletes staged file, remounts route (NewChat -> Chat),
                 // and calls revisit(); image stays displayed while resolveChatUpload is in flight.
                 assertTrue(staged.delete())
@@ -445,7 +377,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 }
                 waitIdle("image resolution to start", 5_000) { resolveCalls.get() > 0 }
                 assertNoPlaceholder()
-
                 releaseResolve.countDown()
                 waitIdle(5_000) {
                     images.get(expectedRequest)?.status == InlineImageStatus.Ready
@@ -460,13 +391,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
     @Test
     fun sentVideoRetainsCachedPosterAfterSettleAndHidesItWhenRevoked() =
         withInlineImages { api, images ->
-            val video =
-                ChatAttachmentReference(
-                    id = "sent-video-1",
-                    filename = "demo.mp4",
-                    contentType = "video/mp4",
-                    size = 4096L,
-                )
+            val video = ChatAttachmentReference("sent-video-1", "demo.mp4", "video/mp4", 4096L)
             val posterFile = File(temporary.root, "poster.png").apply { writeBytes(testPngBytes()) }
             val videoDownloads = AtomicInteger()
             val denied = AtomicBoolean(false)
@@ -480,7 +405,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     MockResponse().setResponseCode(500)
                 },
             )
-
             // Seed the shared poster cache entry as upload poster extraction does on device.
             runBlocking {
                 assertTrue(
@@ -490,7 +414,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     ),
                 )
             }
-
             setInteractiveContent {
                 ChatAttachmentImage(
                     file = video,
@@ -500,13 +423,11 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                     modifier = Modifier.size(180.dp),
                 )
             }
-
             val contentMatcher = hasTestTag("chat_attachment_image_content")
-            compose.waitUntil(5_000) { hasAny(contentMatcher) }
+            waitAny(contentMatcher, 5_000)
             tag("chat_attachment_image_content").assertIsDisplayed()
             tag("chat_attachment_video_play_badge").assertIsDisplayed()
             assertEquals(0, videoDownloads.get())
-
             denied.set(true)
             compose.runOnUiThread { images.revisit(CHAT_PERSONAL) }
             compose.waitUntil(5_000) { !hasAny(contentMatcher) }
@@ -534,12 +455,11 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 },
             )
             val initial =
-                DraftChatAttachment(
-                    key = "10000000-1000-4000-8000-000000000201",
-                    filename = reference.filename,
-                    contentType = reference.contentType,
-                    size = reference.size,
-                    staged = true,
+                draftAttachment(
+                    reference.filename,
+                    png,
+                    reference.contentType,
+                    "10000000-1000-4000-8000-000000000201",
                 )
             withDraftComposer(
                 compose.activity,
@@ -548,7 +468,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
             ) { model ->
                 model.writeStagedBytes(initial.key, png)
                 var currentAttachment by mutableStateOf(initial)
-
                 setInteractiveContent {
                     ChatDraftAttachments(
                         model,
@@ -563,26 +482,19 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                         onImageFocusRestored = {},
                     )
                 }
-
                 // Before upload completion: local AsyncImage is rendered.
-                tag("chat-draft-local-image", useUnmergedTree = true).assertExists()
-
+                unmergedTag("chat-draft-local-image").assertExists()
                 // Upload completes (reference arrives while local staged file still exists):
                 // stays on the same local composable without switching to ChatAttachmentImage.
                 compose.runOnUiThread { currentAttachment = initial.copy(reference = reference) }
                 compose.waitForIdle()
-                tag("chat-draft-local-image", useUnmergedTree = true).assertExists()
+                unmergedTag("chat-draft-local-image").assertExists()
                 assertEquals(0, resolveCalls.get())
-
                 // Restored cross-device draft (staged == false -> local == null):
                 // falls back to remote ChatAttachmentImage and loads from server.
                 compose.runOnUiThread { currentAttachment = reference.restoredAttachment() }
                 compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodes(
-                            hasTestTag("chat_attachment_image_content"),
-                            useUnmergedTree = true,
-                        )
+                    allUnmergedTags("chat_attachment_image_content")
                         .fetchSemanticsNodes()
                         .isNotEmpty()
                 }
@@ -610,11 +522,10 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
         withNonTouchAttachments(
             interactive = { interactive },
             actions =
-                ChatArtifactActions(
-                    open = { id, _ -> opened += id },
+                artifactActions(
                     restoreKey = "chat-attachment/msg-1/0",
                     restored = { restored++ },
-                    threadId = CHAT_PERSONAL,
+                    open = { id, _ -> opened += id },
                 ),
         ) {
             val imageNode = desc("photo.png")
@@ -627,7 +538,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
             fileNode.performClick()
             assertEquals(0, restored)
             assertTrue(opened.isEmpty())
-
             compose.runOnIdle { interactive = true }
             desc("photo.png").assertIsFocused()
             assertEquals(1, restored)
@@ -638,7 +548,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-    fun centersOneSentImageAtFourByThreeAcrossWidths() {
+    fun oneSentImageKeepsTheTranscriptTileAtTheTrailingEdgeAcrossWidths() {
         val width = mutableStateOf(400.dp)
         val image = ChatAttachmentReference("image", "Rollout diagram.png", "image/png")
         val entry =
@@ -648,41 +558,54 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
         compose.setContent {
             OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
         }
-
         val attachment = desc(image.filename)
-        attachment.assertWidthIsEqualTo(240.dp).assertHeightIsEqualTo(180.dp)
-        val wide = attachment.getUnclippedBoundsInRoot()
-        val group = tag("chat-message-attachments").getUnclippedBoundsInRoot()
-        assertEquals(10.dp, wide.left - group.left)
-        assertEquals(10.dp, group.right - wide.right)
-
+        val group = tag("chat-message-attachments")
+        fun assertTile() {
+            attachment
+                .assertWidthIsEqualTo(OkouControl.mediaTileWidth)
+                .assertHeightIsEqualTo(OkouControl.cardMediaHeight)
+            assertEquals(
+                group.getUnclippedBoundsInRoot().right,
+                attachment.getUnclippedBoundsInRoot().right,
+            )
+        }
+        assertTile()
         compose.runOnIdle { width.value = 240.dp }
-        attachment.assertWidthIsEqualTo(172.dp).assertHeightIsEqualTo(129.dp)
+        assertTile()
     }
+
+    private fun artifactActions(
+        images: InlineArtifactImages? = null,
+        restoreKey: String? = null,
+        restored: () -> Unit = {},
+        open: (String, String) -> Unit = { _, _ -> },
+    ) = ChatArtifactActions(open, restoreKey, restored, images, CHAT_PERSONAL)
+
+    private fun draftAttachment(
+        filename: String,
+        bytes: ByteArray,
+        contentType: String = "image/gif",
+        key: String = UUID.randomUUID().toString(),
+        reference: ChatAttachmentReference? = null,
+    ) = DraftChatAttachment(key, filename, contentType, bytes.size.toLong(), true, reference)
+
+    private fun allUnmergedTags(name: String) =
+        compose.onAllNodesWithTag(name, useUnmergedTree = true)
 
     private fun setInteractiveContent(
         interactive: () -> Boolean = { true },
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
-                    content()
-                }
-            }
+    ) = compose.setOkouContent {
+        CompositionLocalProvider(LocalDestinationInteractive provides interactive()) {
+            content()
         }
     }
 
-    private fun imageRef(
-        id: String,
-        filename: String,
-        contentType: String,
-        bytes: ByteArray,
-    ) = ChatAttachmentReference(id, filename, contentType, bytes.size.toLong())
+    private fun imageRef(id: String, filename: String, contentType: String, bytes: ByteArray) =
+        ChatAttachmentReference(id, filename, contentType, bytes.size.toLong())
 
     private fun animatedImageMatcher(description: String) =
-        hasContentDescription(description) and
-            SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Animated image")
+        hasContentDescription(description) and stateDesc("Animated image")
 
     private fun assertFocusOutlineOn(node: SemanticsNodeInteraction, message: String) {
         val unfocused = node.captureToImage().asAndroidBitmap()
@@ -694,7 +617,7 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
 
     private fun withInlineImages(
         block: (api: ChatListApiFixture, images: InlineArtifactImages) -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             compose.withViewModel(
                 "inline images",
@@ -703,7 +626,6 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
                 block(api, catalog.inlineImages)
             }
         }
-    }
 
     private fun ChatListApiFixture.stubFileUrl(
         fileId: String,
@@ -731,24 +653,12 @@ internal class AnimatedImageBadgeTest : ComposeRuleFixture {
 
     private fun assertNoPlaceholder() {
         tag("chat_attachment_image_content").assertIsDisplayed()
-        assertEquals(
-            0,
-            compose
-                .onAllNodesWithTag("chat_attachment_image_placeholder")
-                .fetchSemanticsNodes()
-                .size,
-        )
+        compose.onAllNodesWithTag("chat_attachment_image_placeholder").assertCountEquals(0)
     }
 
     private fun withNonTouchAttachments(
         interactive: () -> Boolean = { true },
-        actions: ChatArtifactActions =
-            ChatArtifactActions(
-                open = { _, _ -> },
-                restoreKey = null,
-                restored = {},
-                threadId = CHAT_PERSONAL,
-            ),
+        actions: ChatArtifactActions = artifactActions(),
         block: () -> Unit,
     ) = compose.withKeyboardInput {
         val png = testPngBytes()

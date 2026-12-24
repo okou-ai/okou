@@ -114,7 +114,6 @@ function BuiltinAccountManagerDialog() {
       icon={<ConnectorIcon icon={connector.icon} size={20} />}
       onClose={closeAccountManager}
       onAdd={() => {
-        closeAccountManager();
         launchConnectorConnect({
           connector,
           ...accountConnectHandlers(connector),

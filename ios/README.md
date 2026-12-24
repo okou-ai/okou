@@ -56,9 +56,9 @@ draft until it is used or discarded) through the web's voice-io APIs, and camera
 document-scan attachments where the device supports them. The native composer Connector
 sheet supports service access, conversation account choices, permission grants, a
 Manus-style catalog (category chips, cards that connect with "+", connector detail
-pages), connection, and Cloud Browser. Computers is always available in
-Settings → Connections. With `iosComposerComputers` enabled, Add to chat
-also opens the same page from a row below Connectors. Separate
+pages), connection, and Cloud Browser. Open Computers from Settings → Connections
+or from the row below Connectors in Add to chat. Type `@` in the chat composer
+to mention a computer. Separate
 setup/settings destinations open in Safari and refresh on return. An answer can be
 copied, shared as text, or shared as a workspace or public link to that exchange;
 artifact publishing remains on the web. Mail drafts and Desktop Shell authorizations
@@ -371,8 +371,10 @@ in parallel; archive publication and the required gate both require those checks
 Linux runs SwiftLint for selected iOS changes on PRs, main pushes, manual
 dispatch and merge groups without a full native worker. On the native path, `ci-gate-ios`
 and archive publication require successful lint, including when only test
-evidence is reused. A release merge group skips lint when `resolve-release`
-verifies both the published archive and matching test evidence.
+evidence is reused. Only a queued `chore: release` entry changing
+`ios/version.txt` builds and publishes an unsigned Release archive. The
+required gate rejects missing release artifacts and unexpected archive jobs
+on ordinary entries.
 On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
@@ -398,14 +400,14 @@ in `build-for-testing`. Incomplete or mismatched checkouts require a separate
 locked resolution before compilation.
 
 With `IOS_MINI_NATIVE=true` the same trusted worker runs SwiftLint alongside
-the App build and simulator tests, package tests and unsigned Release archive.
+the App build, simulator tests and package tests on ordinary queue entries.
 Linux and the Mac independently verify the full Git tree
 for the PR and up to two preceding PRs outside `ios/`. Earlier authors must
 be team members, with one exception for verified release-please metadata.
 Unrelated CI files can accompany the change.
 The [queue policy](../ops/ios-simulator-runner/README.md#queue-verification)
 keeps iOS build controls and runner changes on GitHub for every entry.
-GitHub verifies the results before publication. The default uses the worker
+GitHub verifies the results before accepting the gate. The default uses the worker
 for simulator tests only and requires a single PR directly on main.
 
 For hosted builds on an initial or full run with source changes, the
@@ -425,8 +427,9 @@ On PRs, native jobs and source preparation check out `ios/`, `.github/` and
 root files. Keep this selection in sync with native inputs. Merge groups retain
 the full checkout for historical evidence lookup.
 
-Manual runs and release-only groups that require fresh tests compile on the
-simulator runner before booting, with package tests on their own runner.
+Manual runs compile on the simulator runner before booting, with package
+tests on their own runner. Queued iOS releases use hosted runners and build
+the archive in parallel with native validation.
 The hosted `build-test` job has a 30-minute limit. The
 [simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
 limit, including setup and cleanup. Hosted package tests and device archiving each
@@ -440,8 +443,11 @@ fallback runs in the parent's `build-test` job. Measure elapsed time from
 the first required job through `ci-gate-ios`.
 Compilation and simulator startup may overlap, and a build-cache hit still runs
 the tests.
-Release-only merge groups can reuse App test evidence only when exact input fingerprints match
-the verified prior result; missing evidence and mixed groups run the tests.
+Ordinary first-attempt queue checks save a small test receipt in GitHub Actions.
+A metadata-only iOS release runs Swift package tests independently and can reuse
+App tests from a merged queue commit with identical normalized inputs and toolchain.
+Missing proof runs the full App suite on the simulator runner. Mixed groups
+always run both suites.
 See [archive promotion](ARCHIVE_PROMOTION.md).
 
 ### PR staging device builds

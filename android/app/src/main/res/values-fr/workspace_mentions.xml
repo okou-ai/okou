@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_paths_title">Mentionner un élément</string>
+    <string name="composer_paths_search">Rechercher des discussions, projets et chemins</string>
+    <string name="composer_paths_searching">Recherche de fichiers et de dossiers…</string>
+    <string name="composer_paths_empty">Aucun fichier ou dossier correspondant</string>
+    <string name="composer_paths_unavailable">Impossible de rechercher des fichiers et dossiers</string>
+</resources>

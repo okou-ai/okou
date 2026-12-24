@@ -1,4 +1,12 @@
 import { now } from "../../../lib/time.ts";
+import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
+import {
+  gmailTriggerUrl,
+  gmailTriggerId,
+} from "@okouai/api-contracts/validators/gmail-trigger";
+import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
+import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import {
   mailContract,
   type MailDraft,
@@ -24,6 +32,7 @@ import {
   queryAllByRoleFast,
   setupPage,
 } from "../../../__tests__/page-helper.ts";
+import { createDeferredPromise } from "../../../signals/utils.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
@@ -35,9 +44,11 @@ import {
   SECOND_CAPABILITY_RUN_ID,
 } from "./chat-capability-test-helpers.ts";
 import {
+  completedEvent,
   createChatRunFixtures,
   findButton,
   promptEvent,
+  publishRunUpdate,
 } from "./chat-run-test-fixtures.ts";
 import { findNamedMenuItem } from "./chat-attachment-test-helpers.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -150,8 +161,324 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
+const inbox = "invoices@example.com";
+const triggerConfig = {
+  provider: "gmail",
+  event: "new_message",
+  match: { subject: { contains: "Invoice" } },
+} as const;
+
+function arrangeTrigger(mailbox: string | null = inbox) {
+  const sourceEventId = crypto.randomUUID();
+  const sourceUrl = gmailTriggerUrl(
+    RUN_THREAD_ID,
+    crypto.randomUUID(),
+    triggerConfig,
+    mailbox ?? undefined,
+  );
+  const events = completedConversation(
+    `Watch invoices.\n\n[Review Gmail trigger](${sourceUrl})`,
+  );
+  events[1] = { ...events[1]!, id: sourceEventId };
+  events.push(
+    completedEvent({
+      id: crypto.randomUUID(),
+      runId: FIRST_CAPABILITY_RUN_ID,
+      seqId: 3,
+    }),
+  );
+  installCapabilityChat({ events });
+  const triggerId = gmailTriggerId(RUN_THREAD_ID, sourceEventId);
+  const addReceipt = () => {
+    events.push(
+      promptEvent({
+        id: triggerId,
+        runId: SECOND_CAPABILITY_RUN_ID,
+        seqId: 4,
+        text: "The Gmail trigger is set up. Check that it’s enabled and continue.",
+      }),
+    );
+  };
+  const card = {
+    sourceUrl,
+    workflowName: "Invoice summary",
+    eventConfig: triggerConfig,
+    mailbox: mailbox ?? undefined,
+    created: false,
+  };
+  const open = async (enabled = true) => {
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+    });
+    await readyChat();
+    await screen.findByText(/Watch invoices/u);
+  };
+  return { open, card, triggerId, sourceEventId, addReceipt };
+}
+
+test("does not promote Gmail trigger links outside remediation", async () => {
+  const { open } = arrangeTrigger();
+  await open(false);
+  expect(screen.queryByText("Invoice summary")).toBeNull();
+  expect(screen.getByText("Review Gmail trigger")).toBeInTheDocument();
+});
+
+test("opening a completed Gmail trigger does not request another review", async () => {
+  const { open, addReceipt } = arrangeTrigger();
+  addReceipt();
+  let requests = 0;
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      requests++;
+      return respond(404, {
+        error: { code: "NOT_FOUND", message: "Review unavailable" },
+      });
+    },
+  );
+  await open();
+  await screen.findByText("Gmail trigger created");
+  expect(requests).toBe(0);
+});
+
+test("a Gmail trigger confirmed in another tab keeps the reviewed rule and inbox in this chat", async () => {
+  const { open, card, addReceipt } = arrangeTrigger();
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      return respond(200, {
+        ...card,
+        mailboxes: [{ id: crypto.randomUUID(), email: inbox, action: "use" }],
+      });
+    },
+  );
+  await open();
+  const create = await findButton("Create trigger");
+  await screen.findByText(inbox);
+  addReceipt();
+  publishRunUpdate();
+  await expect(
+    screen.findByText("Gmail trigger created"),
+  ).resolves.toBeInTheDocument();
+  expect(create).not.toBeInTheDocument();
+  expect(screen.getByText("Invoice summary")).toBeInTheDocument();
+  expect(screen.getByText(/Subject contains.*Invoice/iu)).toBeInTheDocument();
+  expect(screen.getByText(inbox)).toBeInTheDocument();
+});
+
+test("Gmail trigger waits for an explicit choice between connected inboxes", async () => {
+  const { open, card, triggerId } = arrangeTrigger(null);
+  const chosen = crypto.randomUUID();
+  context.mocks.api(
+    workflowAutomationsContract.reviewGmailTrigger,
+    ({ respond }) => {
+      return respond(200, {
+        ...card,
+        mailboxes: [
+          {
+            id: crypto.randomUUID(),
+            email: "other@example.com",
+            action: "use",
+          },
+          { id: chosen, email: inbox, action: "use" },
+        ],
+      });
+    },
+  );
+  const requests: unknown[] = [];
+  context.mocks.api(
+    workflowAutomationsContract.confirmGmailTrigger,
+    ({ body, respond }) => {
+      requests.push(body);
+      return respond(201, { id: triggerId });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ respond }) => {
+    return respond(201, { threadId: RUN_THREAD_ID });
+  });
+  await open();
+  const approve = await findButton("Create trigger");
+  expect(approve).toBeDisabled();
+  click(
+    await screen.findByRole("combobox", {
+      name: "Which inbox should I watch?",
+    }),
+  );
+  click(await screen.findByRole("option", { name: inbox }));
+  await waitForEnabled(approve);
+  expect(requests).toHaveLength(0);
+  click(approve);
+  await screen.findByText("Gmail trigger created");
+  expect(requests).toStrictEqual([
+    {
+      sourceUrl: card.sourceUrl,
+      gmailConnectionId: chosen,
+      gmailSourceId: chosen,
+    },
+  ]);
+});
+
+test.each(["add", "cancel", "wrong", "retry"] as const)(
+  "Gmail trigger approval only resumes after creating the reviewed trigger (%s)",
+  async (scenario) => {
+    const { open, card, triggerId, sourceEventId } = arrangeTrigger();
+    const sourceId = crypto.randomUUID();
+    const connectionId = crypto.randomUUID();
+    const attempt = crypto.randomUUID();
+    const popup = Object.assign(context.mocks.browser.authWindow(), {
+      location: { href: "about:blank" },
+    });
+    const opened = context.mocks.browser.open(popup);
+    const completions = mockOAuthCompletions(context);
+    const authorizationUrl = "https://accounts.example.org/gmail-oauth";
+    context.mocks.api(
+      workflowAutomationsContract.reviewGmailTrigger,
+      ({ params, respond }) => {
+        expect(params.sourceEventId).toBe(sourceEventId);
+        return respond(200, {
+          ...card,
+          mailboxes: [{ id: sourceId, email: inbox, action: "add" }],
+        });
+      },
+    );
+    context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+      return respond(200, {
+        connector: catalogConnector({
+          slug: "gmail",
+          label: "Gmail",
+          method: browserAuthMethod(),
+        }),
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ body, respond }) => {
+        expect(body.account).toStrictEqual({ intent: "add" });
+        return respond(200, { authorizationUrl, oauthAttemptId: attempt });
+      },
+    );
+    context.mocks.api(connectorAccountsContract.connection, ({ respond }) => {
+      return respond(
+        200,
+        connectorAccountFixture(
+          { kind: "builtin", connectorSlug: "gmail" },
+          { id: connectionId },
+        ),
+      );
+    });
+    const requests: unknown[] = [];
+    context.mocks.api(
+      workflowAutomationsContract.confirmGmailTrigger,
+      ({ params, body, respond }) => {
+        expect(params.sourceEventId).toBe(sourceEventId);
+        requests.push(body);
+        if (scenario === "wrong") {
+          return respond(400, {
+            error: { code: "GMAIL_MAILBOX_REQUIRED", message: "Choose Gmail" },
+          });
+        }
+        return respond(201, { id: triggerId });
+      },
+    );
+    const callbacks: string[] = [];
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      expect(body.threadId).toBe(RUN_THREAD_ID);
+      expect(body.clientEventId).toBe(triggerId);
+      expect(JSON.stringify(body.userMessage)).toContain(
+        "okou workflow automation show " + triggerId,
+      );
+      callbacks.push(body.clientEventId ?? "");
+      if (scenario === "retry" && callbacks.length === 1) {
+        return respond(503, {
+          error: { code: "SERVICE_UNAVAILABLE", message: "Try later" },
+        });
+      }
+      return respond(201, { threadId: RUN_THREAD_ID });
+    });
+    await open();
+    const approve = await findButton("Connect and create");
+    await screen.findByText(inbox);
+    await screen.findByText(/Subject contains.*Invoice/iu);
+    expect(opened.calls).toHaveLength(0);
+    click(approve);
+    fireEvent.click(approve);
+    await waitFor(() => {
+      expect(popup.location.href).toBe(authorizationUrl);
+    });
+    expect(opened.calls).toHaveLength(1);
+    expect(requests).toHaveLength(0);
+    if (scenario === "cancel") {
+      popup.close();
+      await waitForEnabled(approve);
+    } else {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+      if (scenario === "wrong") {
+        await screen.findByText(/Choose the Gmail account shown/u);
+      } else {
+        if (scenario === "retry") {
+          const retry = await findButton("Continue");
+          await waitForEnabled(retry);
+          click(retry);
+        }
+        await screen.findByText("Gmail trigger created");
+      }
+    }
+    const callbackCount = { wrong: 0, cancel: 0, add: 1, retry: 2 };
+    await waitFor(() => {
+      expect(callbacks).toHaveLength(callbackCount[scenario]);
+    });
+    const expected = {
+      sourceUrl: card.sourceUrl,
+      gmailConnectionId: connectionId,
+      gmailSourceId: sourceId,
+    };
+    expect(requests).toStrictEqual(scenario === "cancel" ? [] : [expected]);
+  },
+);
+async function waitForEnabled(button: HTMLElement) {
+  await waitFor(() => {
+    expect(button).toBeEnabled();
+  });
+}
 const attachmentUrl = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice%20%231.pdf&file=items.csv`;
 const attachmentRequest = `Review the invoice.\n\n[Review attachments](${attachmentUrl})`;
+
+test("leaving a Gmail card cancels its metadata lookup", async () => {
+  installCapabilityChat({ events: completedConversation(attachmentRequest) });
+  const started = createDeferredPromise<AbortSignal>(context.signal);
+  const release = createDeferredPromise<void>(context.signal);
+  context.mocks.api(
+    webFilesContract.gmailAttachmentAccess,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { kind: "ready" });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  await screen.findByText("invoice #1.pdf");
+  const request = await started.promise;
+  expect(request.aborted).toBeFalsy();
+  click(screen.getByText("New chat", { selector: "a span" }));
+  await waitFor(() => {
+    expect(request.aborted).toBeTruthy();
+  });
+  release.resolve();
+});
 
 test("a single inline Gmail approval continues without a dialog or upload", async () => {
   const sourceEventId = "a0000000-0000-4000-a000-000000000710";
@@ -574,17 +901,27 @@ async function sendForBounceCheck(
   expect(checks).toStrictEqual([]);
   click(action("Send", panel));
   await within(panel).findByText("Sent");
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
   await waitFor(() => {
+    expect(mailCard("Open sent email: After sending")).toBeDefined();
     return expect(checks).toContainEqual({ sentMessageId });
   });
   expect(opened.calls).toHaveLength(0);
   return {
     panel,
     sends,
-    checks,
     opened,
     popup,
     auth,
+    disconnect() {
+      ready = false;
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+    },
     complete() {
       completions.set(attempt, connectionId);
       context.mocks.ably.trigger("connector:changed", {
@@ -595,6 +932,47 @@ async function sendForBounceCheck(
 }
 
 const enableBounceChecks = "Enable bounce checks";
+
+test("leaving a sent card cancels its pending bounce lookup", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({
+    status: "sent",
+    sentGmailMessageId: "sent-1",
+    sentAt: new Date(now()).toISOString(),
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    mailContract.gmailBounceAccess,
+    async ({ request, respond }) => {
+      if (!started.settled()) {
+        started.resolve(request.signal);
+      }
+      await release.promise;
+      return respond(200, { kind: "ready" });
+    },
+  );
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const request = await started.promise;
+  try {
+    expect(mailCard("Open sent email: " + draft.subject)).toBeDefined();
+    expect(request.aborted).toBeFalsy();
+    click(screen.getByText("New chat", { selector: "a span" }));
+    await waitFor(() => {
+      expect(request.aborted).toBeTruthy();
+    });
+  } finally {
+    release.resolve();
+  }
+});
 
 test.each(["off", "historical", "bounced"] as const)(
   "no bounce permission lookup on an ineligible sent card (%s)",
@@ -648,8 +1026,8 @@ test("a connected Gmail mailbox needs no bounce prompt after sending", async () 
   expect(sends).toHaveLength(1);
 });
 
-test("the sent card offers only the bounce action alongside the email and hides it after authorization", async () => {
-  const { panel, opened, popup, auth, complete, sends } =
+test("the sent card offers one bounce action and updates it as the Gmail grant changes", async () => {
+  const { panel, opened, popup, auth, complete, disconnect, sends } =
     await sendForBounceCheck("add");
   await within(panel).findByText(enableBounceChecks);
   expect(within(panel).queryByLabelText("Not now")).toBeNull();
@@ -657,17 +1035,25 @@ test("the sent card offers only the bounce action alongside the email and hides 
   await closeMail(panel);
   const card = await screen.findByTestId("mail-draft-card-shell");
   const enable = await within(card).findByText(enableBounceChecks);
-  expect(within(card).getByText(/planner@example\.com/u)).toBeInTheDocument();
+  expect(enable).toHaveAccessibleDescription(
+    "planner@example.com will stay connected to Okou.",
+  );
   expect(queryAllByRoleFast("button", card)).toHaveLength(2);
-  click(enable);
+  enable.focus();
+  await userEvent.setup().keyboard("{Enter}");
   await waitFor(() => {
     return expect(popup.location.href).toBe(auth);
   });
+  expect(enable).toHaveAttribute("aria-busy", "true");
+  expect(enable).toHaveAttribute("aria-disabled", "true");
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   complete();
-  await waitFor(() => {
-    return expect(screen.queryByText(enableBounceChecks)).toBeNull();
-  });
+  await screen.findByText(
+    "I’ll check for delivery failures at the next scheduled check.",
+  );
+  expect(screen.queryByText(enableBounceChecks)).toBeNull();
+  disconnect();
+  await within(card).findByText(enableBounceChecks);
   expect(opened.calls).toHaveLength(1);
   expect(sends).toHaveLength(1);
   expect(mailCard("Open sent email: After sending")).toBeDefined();
@@ -682,7 +1068,8 @@ test("closing Google leaves the bounce option available without another send", a
   });
   popup.close();
   await waitFor(() => {
-    return expect(enable).toBeEnabled();
+    expect(enable).not.toHaveAttribute("aria-busy", "true");
+    expect(enable).not.toHaveAttribute("aria-disabled", "true");
   });
   expect(sends).toHaveLength(1);
   expect(within(panel).getByText("Sent")).toBeInTheDocument();
@@ -753,6 +1140,81 @@ test("A delivery failure updates the single email chat card and its details", as
   expect(
     within(details).getByText("reviewer@example.com · Address not found"),
   ).toBeInTheDocument();
+});
+
+test("closing the mail sidebar cancels a pending Gmail attachment connection", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({ gmailReview: "ready", subject: "Budget" });
+  mockMailDrafts(new Map([[id, draft]]));
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  const popup = Object.assign(context.mocks.browser.authWindow(), {
+    location: { href: "about:blank" },
+  });
+  context.mocks.browser.open(popup);
+  context.mocks.api(connectorCatalogContract.get, ({ respond }) => {
+    return respond(200, {
+      connector: catalogConnector({
+        slug: "gmail",
+        label: "Gmail",
+        method: browserAuthMethod(),
+      }),
+    });
+  });
+  const authorizationUrl = "https://provider.example.org/oauth/gmail";
+  const oauthAttemptId = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    return respond(200, { authorizationUrl, oauthAttemptId });
+  });
+  const requests: unknown[] = [];
+  context.mocks.api(
+    mailContract.listReviewedGmailAttachments,
+    ({ respond, body }) => {
+      requests.push(body);
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Connect Gmail" },
+        connection: { account: { intent: "add" }, email: "sender@example.com" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const details = await openMail("Open draft email: Budget");
+  click(await findButton("Load attachments"));
+  const authorize = await findButton("Allow and continue");
+  expect(
+    within(details).getByText(
+      "I can’t see which files are attached to this email yet. Can I check Gmail for you?",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(details).getByText(
+      "sender@example.com will stay connected to Okou after you allow access.",
+    ),
+  ).toBeInTheDocument();
+  click(authorize);
+  await waitFor(() => {
+    expect(popup.location.href).toBe(authorizationUrl);
+  });
+  expect(action("Allow and continue", details)).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  expect(
+    within(details).getByText(/sender@example\.com will stay connected/u),
+  ).toBeInTheDocument();
+  await closeMail(details);
+  expect(popup.closed).toBeTruthy();
+  completions.set(oauthAttemptId, crypto.randomUUID());
+  context.mocks.ably.trigger("connector:changed", { connectorSlug: "gmail" });
+  const panel = await openMail("Open draft email: Budget");
+  await within(panel).findByText("Load attachments");
+  expect(requests).toStrictEqual([{ messageId: "message-1" }]);
 });
 
 test("Open a trusted email card with safe, complete details", async () => {
@@ -880,6 +1342,116 @@ async function findPreview(
   });
 }
 
+test("A draft opens over Artifacts without loading its source chat and closes in place", async () => {
+  const id = "a0000000-0000-4000-a000-000000000741";
+  const draft = gmailDraft({
+    subject: "Status",
+    body: "Ready for a final read",
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, {
+      artifacts: [
+        artifactSummary(crypto.randomUUID(), "file", "Keep this row"),
+      ],
+      nextCursor: null,
+    });
+  });
+  await setupPage({
+    context,
+    path: "/artifacts?pnl_type=mail&pnl_mailId=" + id,
+    host: "app.okou.ai",
+  });
+  const panel = await screen.findByTestId("mail-draft-sidebar");
+  await within(panel).findByText(draft.body);
+  const row = await screen.findByText("Keep this row");
+  await closeMail(panel);
+  expect(row).toBeInTheDocument();
+  expect(location.pathname + location.search).toBe("/artifacts");
+  window.history.back();
+  await within(await screen.findByTestId("mail-draft-sidebar")).findByText(
+    draft.body,
+  );
+  expect(row).toBeInTheDocument();
+});
+
+test("A mail detail deep link opens without the source card or a second chat", async () => {
+  const id = "a0000000-0000-4000-a000-000000000741";
+  const draft = gmailDraft({
+    subject: "Independent review",
+    body: "Ready for a final read",
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  installCapabilityChat({
+    events: completedConversation("Keep this chat open"),
+  });
+  const query = new URLSearchParams({
+    pnl_type: "mail",
+    pnl_mailId: id,
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH + "?" + query.toString(),
+    host: "app.okou.ai",
+  });
+  const panel = await screen.findByTestId("mail-draft-sidebar");
+  await within(panel).findByText(draft.body);
+  const message = await screen.findByText("Keep this chat open");
+  await closeMail(panel);
+  expect(message).toBeInTheDocument();
+  expect(location.search).toBe("");
+});
+
+test("The card and the mail panel read independently and both receive credential notices", async () => {
+  const id = "a0000000-0000-4000-a000-000000000741";
+  let reads = 0;
+  let draft = gmailDraft({
+    subject: "Before opening",
+    body: "Earlier version",
+  });
+  context.mocks.api(mailContract.getDraft, ({ respond }) => {
+    reads++;
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: draft,
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  await waitFor(() => {
+    expect(mailCard("Open draft email: Before opening")).toBeDefined();
+  });
+  draft = { ...draft, body: "Read on open" };
+  const panel = await openMail("Open draft email: Before opening");
+  await within(panel).findByText("Read on open");
+  expect(reads).toBe(2);
+  draft = { ...draft, subject: "After update", body: "Updated text" };
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+  await within(panel).findByText("Updated text");
+  await waitFor(() => {
+    expect(mailCard("Open draft email: After update")).toBeDefined();
+  });
+  expect(reads).toBe(4);
+  await closeMail(panel);
+  draft = { ...draft, subject: "Card only", body: "Reopened text" };
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${id}`,
+  );
+  await waitFor(() => {
+    expect(mailCard("Open draft email: Card only")).toBeDefined();
+  });
+  expect(reads).toBe(5);
+  const reopened = await openMail("Open draft email: Card only");
+  await within(reopened).findByText("Reopened text");
+  expect(reads).toBe(6);
+});
+
 test("A Gmail preview opened from an uppercase UUID link shows a confirmed revision during its run", async () => {
   const id = "a0000000-0000-4000-a000-000000000741";
   const otherId = "a0000000-0000-4000-a000-000000000742";
@@ -972,7 +1544,7 @@ test("A Gmail draft opened from Manage emails refreshes before the next chat eve
   click(await findButton("More actions"));
   const menu = await screen.findByRole("menu");
   click(await findNamedMenuItem("Manage emails", menu));
-  const list = await screen.findByRole("dialog", { name: "Emails" });
+  const list = await screen.findByRole("complementary", { name: "Emails" });
   click(await within(list).findByText(draft.subject));
   const panel = await screen.findByTestId("mail-draft-sidebar");
   await within(panel).findByText(draft.body);
@@ -985,6 +1557,61 @@ test("A Gmail draft opened from Manage emails refreshes before the next chat eve
   await expect(
     within(panel).findByText("Deliver on Tuesday"),
   ).resolves.toBeInTheDocument();
+});
+
+test("a confirmed draft stays locked when history reopens the panel before the provider replies", async () => {
+  const id = "a0000000-0000-4000-a000-000000000733";
+  const draft = gmailDraft({ subject: "Reopen before sending completes" });
+  const drafts = new Map([[id, draft]]);
+  mockMailDrafts(drafts);
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  let sends = 0;
+  context.mocks.api(mailContract.sendDraft, async ({ request, respond }) => {
+    sends++;
+    if (!started.settled()) {
+      started.resolve(request.signal);
+    }
+    await release.promise;
+    const sent = {
+      ...draft,
+      status: "sent",
+      sentGmailMessageId: "sent-reopened",
+      sentAt: TIMESTAMP,
+    } as MailDraft;
+    drafts.set(id, sent);
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: sent,
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({ context, path: RUN_PATH, host: "app.okou.ai" });
+  await readyChat();
+  const details = await openMail("Open draft email: " + draft.subject);
+  await waitFor(() => {
+    expect(action("Send", details)).toBeEnabled();
+  });
+  click(action("Send", details));
+  const request = await started.promise;
+  try {
+    window.history.back();
+    await waitFor(() => {
+      expect(details).not.toBeInTheDocument();
+    });
+    expect(request.aborted).toBeFalsy();
+    window.history.forward();
+    const reopened = await screen.findByTestId("mail-draft-sidebar");
+    await waitFor(() => {
+      expect(action("Delete", reopened)).toBeDisabled();
+      expect(action("Send", reopened)).toBeDisabled();
+    });
+  } finally {
+    release.resolve();
+  }
+  await screen.findByText("Email sent");
+  expect(sends).toBe(1);
 });
 
 test("Send, revisit, and delete mail drafts from chat", async () => {
@@ -1041,6 +1668,10 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   click(action("Send", launch));
 
   await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${launchId}`,
+  );
   await waitFor(() => {
     expect(mailCard("Open sent email: Launch approval")).toBeDefined();
   });
@@ -1064,7 +1695,13 @@ test("Send, revisit, and delete mail drafts from chat", async () => {
   await waitFor(() => {
     expect(vendorAgain).not.toBeInTheDocument();
   });
-  expect(mailCard("Open draft email: Vendor follow-up")).toBeUndefined();
+  context.mocks.ably.triggerOnChannel(
+    "user-org:test-user-123:org_default",
+    `mailDraftChanged:${vendorId}`,
+  );
+  await waitFor(() => {
+    expect(mailCard("Open draft email: Vendor follow-up")).toBeUndefined();
+  });
   expect(mailCard("Open sent email: Launch approval")).toBeDefined();
 });
 
@@ -1106,6 +1743,10 @@ test.each(["cc", "bcc"] as const)(
     expect(send).toBeEnabled();
     click(send);
     await expect(screen.findByText("Email sent")).resolves.toBeInTheDocument();
+    context.mocks.ably.triggerOnChannel(
+      "user-org:test-user-123:org_default",
+      `mailDraftChanged:${id}`,
+    );
     await waitFor(() => {
       expect(mailCard("Open sent email: Recipient-only review")).toBeDefined();
     });

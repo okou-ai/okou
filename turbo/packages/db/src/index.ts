@@ -37,7 +37,6 @@ import * as blobSchema from "./schema/blob";
 
 import * as runnerStateSchema from "./runtime/runner-state";
 import * as chatRelationSchema from "./schema/chat-relation";
-import * as chatNetworkBodyCaptureSchema from "./schema/chat-network-body-capture";
 import * as chatAgentphoneContextSchema from "./schema/chat-agentphone-context";
 import * as chatAutomationContextSchema from "./schema/chat-automation-context";
 import * as chatDiscordContextSchema from "./schema/chat-discord-context";
@@ -48,7 +47,11 @@ import * as chatTeamsContextSchema from "./schema/chat-teams-context";
 import * as chatTelegramContextSchema from "./schema/chat-telegram-context";
 import * as secretSchema from "./schema/secret";
 import * as modelProviderSchema from "./schema/model-provider";
-import * as modelProviderAccountSchema from "./schema/model-provider-account";
+import { modelProviderAccounts } from "./runtime/model-provider-account";
+import {
+  modelProviderAccountSecrets,
+  modelProviderSubscriptionUsage,
+} from "./schema/model-provider-account";
 import * as runModelCatalogSchema from "./schema/run-model-catalog";
 import * as modelRouteSchema from "./schema/model-route";
 import * as variableSchema from "./schema/variable";
@@ -109,7 +112,6 @@ import * as userCacheSchema from "./schema/user-cache";
 import * as providerResponseCacheSchema from "./schema/provider-response-cache";
 import * as workflowOwnerProfileCacheSchema from "./schema/workflow-owner-profile-cache";
 import * as exportJobSchema from "./schema/export-job";
-import * as apiTaskSchema from "./schema/api-task";
 import * as backgroundJobSchema from "./schema/background-job";
 import * as userExportEntrySchema from "./schema/user-export-entry";
 import * as emailSuppressionSchema from "./schema/email-suppression";
@@ -204,7 +206,6 @@ export const schema = {
 
   ...runnerStateSchema,
   ...chatRelationSchema,
-  ...chatNetworkBodyCaptureSchema,
   ...chatAgentphoneContextSchema,
   ...chatAutomationContextSchema,
   ...chatDiscordContextSchema,
@@ -215,7 +216,9 @@ export const schema = {
   ...chatTelegramContextSchema,
   ...secretSchema,
   ...modelProviderSchema,
-  ...modelProviderAccountSchema,
+  modelProviderAccounts,
+  modelProviderAccountSecrets,
+  modelProviderSubscriptionUsage,
   ...runModelCatalogSchema,
   ...modelRouteSchema,
   ...slackOrgInstallationSchema,
@@ -278,7 +281,6 @@ export const schema = {
   ...providerResponseCacheSchema,
   ...workflowOwnerProfileCacheSchema,
   ...exportJobSchema,
-  ...apiTaskSchema,
   ...backgroundJobSchema,
   ...userExportEntrySchema,
   ...emailSuppressionSchema,

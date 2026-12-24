@@ -2,7 +2,20 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceAccessTarget
+import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.RevocationPending
+import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind.SharingSaveFailed
+import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Cancelled
+import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Failed
+import ai.okou.android.remotedevices.RemoteDeviceMutationResult.Succeeded
+import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.Allow
+import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.Ask
+import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.Deny
+import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.StopNetwork
+import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Members
+import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
+import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
 import ai.okou.android.requireRequest
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.withMockApiTransport
@@ -15,10 +28,12 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,27 +47,17 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         val controlDevice = ownedDevice(id = "dev-control", unifiedAccess = false)
         val macDevice = ownedDevice(id = "dev-mac", unifiedAccess = true, batchAccess = false)
         openWith(h, controlDevice, macDevice)
-
-        h.model.changePolicy(
-            controlDevice.id,
-            RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.HOURS_24),
-        )
+        h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24))
         runCurrent()
-        h.model.changePolicy(macDevice.id, RemoteDevicePolicyChoice.StopNetwork)
-        runCurrent()
-
+        runStep { h.model.changePolicy(macDevice.id, StopNetwork) }
         assertEquals(
             listOf(
                 Triple(
                     controlDevice.id,
                     RemoteDeviceAccessTarget.CONTROL,
-                    RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.HOURS_24),
+                    Allow(RemoteDeviceDuration.HOURS_24),
                 ),
-                Triple(
-                    macDevice.id,
-                    RemoteDeviceAccessTarget.MAC,
-                    RemoteDevicePolicyChoice.StopNetwork,
-                ),
+                Triple(macDevice.id, RemoteDeviceAccessTarget.MAC, StopNetwork),
             ),
             h.service.policyCalls,
         )
@@ -65,17 +70,15 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
     fun policyLimitRejectionRefreshesDirectoryAndEmitsAccessLimitFeedback() = runHarness { h ->
         val device = ownedDevice()
         h.service.setServiceAccessHandler = { _, _, _ ->
-            throw ApiFailure.Http(403, "COMPUTER_ACCESS_LIMIT", "Too long", null)
+            throw httpError(403, "COMPUTER_ACCESS_LIMIT", message = "Too long")
         }
         openWith(h, device)
-
-        h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.ALWAYS))
+        h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.ALWAYS))
         runCurrent()
-
         assertEquals(2, h.service.listCalls)
         assertEquals(
             listOf(RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.AccessLimit)),
-            h.model.uiState.value.detailFeedback.map { it.value },
+            h.ui.detailFeedback.map { it.value },
         )
     }
 
@@ -83,138 +86,83 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
     fun policyRevocationPendingAndGenericFailureEmitDistinctFeedback() = runHarness { h ->
         val device = ownedDevice()
         openWith(h, device)
-
         h.service.setServiceAccessHandler = { _, _, _ ->
-            throw ApiFailure.Http(503, "REVOCATION_PENDING", "Pending", null)
+            throw httpError(503, "REVOCATION_PENDING", message = "Pending")
         }
-        h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Ask)
-        runCurrent()
-        val firstReceipt = h.model.uiState.value.detailFeedback.single()
-        assertEquals(
-            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.RevocationPending),
-            firstReceipt.value,
-        )
+        runStep { h.model.changePolicy(device.id, Ask) }
+        val firstReceipt = h.ui.detailFeedback.single()
+        assertEquals(RemoteDeviceDetailFeedback(device.id, RevocationPending), firstReceipt.value)
         h.model.dismissFeedback(firstReceipt)
-
         h.service.setServiceAccessHandler = { _, _, _ ->
-            throw ApiFailure.Http(500, null, "Server error", null)
+            throw httpError(500, message = "Server error")
         }
-        h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Deny)
-        runCurrent()
+        runStep { h.model.changePolicy(device.id, Deny) }
         assertEquals(
             listOf(
                 RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.PolicySaveFailed),
             ),
-            h.model.uiState.value.detailFeedback.map { it.value },
+            h.ui.detailFeedback.map { it.value },
         )
     }
 
     @Test
     fun sharingExpansionRequiresReverificationWhileNarrowingDoesNot() = runHarness { h ->
-        val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+        val device = ownedDevice()
         openWith(h, device)
-
-        // Expand Private -> Members (reverify = true)
-        val membersA = RemoteDeviceSharingAudience.Members(listOf("u-1"))
-        h.service.listDevicesHandler = { listOf(device.copy(sharing = membersA)) }
-        assertEquals(
-            RemoteDeviceMutationResult.Succeeded,
-            saveSharingAndRun(h, device.id, membersA),
-        )
-        assertEquals(1, h.service.reverifyCalls)
-
-        // Expand Members(u-1) -> Members(u-1, u-2) (reverify = true)
-        val membersAB = RemoteDeviceSharingAudience.Members(listOf("u-1", "u-2"))
-        h.service.listDevicesHandler = { listOf(device.copy(sharing = membersAB)) }
-        saveSharingAndRun(h, device.id, membersAB)
-        assertEquals(2, h.service.reverifyCalls)
-
-        // Narrow Members(u-1, u-2) -> Members(u-1) (reverify = false)
-        h.service.listDevicesHandler = { listOf(device.copy(sharing = membersA)) }
-        saveSharingAndRun(h, device.id, membersA)
-        assertEquals(2, h.service.reverifyCalls)
-
-        // Expand Members -> Organization (reverify = true)
-        h.service.listDevicesHandler = {
-            listOf(device.copy(sharing = RemoteDeviceSharingAudience.Organization))
-        }
-        saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Organization)
-        assertEquals(3, h.service.reverifyCalls)
-
-        // Narrow Organization -> Private (reverify = false)
-        h.service.listDevicesHandler = {
-            listOf(device.copy(sharing = RemoteDeviceSharingAudience.Private))
-        }
-        saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Private)
-        assertEquals(3, h.service.reverifyCalls)
-
-        assertEquals(
+        val membersA = Members(listOf("u-1"))
+        val membersAB = Members(listOf("u-1", "u-2"))
+        val steps =
             listOf(
-                membersA,
-                membersAB,
-                membersA,
-                RemoteDeviceSharingAudience.Organization,
-                RemoteDeviceSharingAudience.Private,
-            ),
-            h.service.sharingCalls.map { it.second },
-        )
+                membersA to 1, // Private -> Members (reverify)
+                membersAB to 2, // Members(u-1) -> Members(u-1, u-2) (reverify)
+                membersA to 2, // Members(u-1, u-2) -> Members(u-1) (narrow, no reverify)
+                Organization to 3, // Members -> Organization (reverify)
+                Private to 3, // Organization -> Private (no reverify)
+            )
+        for ((audience, expectedReverify) in steps) {
+            h.service.listDevicesHandler = { listOf(device.copy(sharing = audience)) }
+            assertEquals(Succeeded, saveSharingAndRun(h, device.id, audience))
+            assertEquals(expectedReverify, h.service.reverifyCalls)
+        }
+        assertEquals(steps.map { it.first }, h.service.sharingCalls.map { it.second })
     }
 
     @Test
     fun saveSharingRejectsEmptyMembersAndSharedWithMeDevices() = runHarness { h ->
-        val mine = ownedDevice(id = "dev-mine", sharing = RemoteDeviceSharingAudience.Private)
+        val mine = ownedDevice(id = "dev-mine", sharing = Private)
         val shared = sharedDevice(id = "dev-shared")
         openWith(h, mine, shared)
-
         val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }
-        assertEquals(
-            RemoteDeviceMutationResult.Cancelled,
-            saveSharingAndRun(h, mine.id, RemoteDeviceSharingAudience.Members(emptyList())),
-        )
-        assertEquals(
-            RemoteDeviceMutationResult.Cancelled,
-            saveSharingAndRun(h, mine.id, RemoteDeviceSharingAudience.Members(overLimit)),
-        )
-        assertEquals(
-            RemoteDeviceMutationResult.Cancelled,
-            saveSharingAndRun(h, shared.id, RemoteDeviceSharingAudience.Private),
-        )
+        assertEquals(Cancelled, saveSharingAndRun(h, mine.id, Members(emptyList())))
+        assertEquals(Cancelled, saveSharingAndRun(h, mine.id, Members(overLimit)))
+        assertEquals(Cancelled, saveSharingAndRun(h, shared.id, Private))
         assertTrue(h.service.sharingCalls.isEmpty())
     }
 
     @Test
     fun saveSharingFailureReturnsInlineRevocationPendingOrGenericFailureWithoutPaneFeedback() =
         runHarness { h ->
-            val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+            val device = ownedDevice()
             openWith(h, device)
-
             h.service.setSharingHandler = { _, _ ->
-                throw ApiFailure.Http(503, "REVOCATION_PENDING", "Pending", null)
+                throw httpError(503, "REVOCATION_PENDING", message = "Pending")
             }
-            assertEquals(
-                RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.RevocationPending),
-                saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Organization),
-            )
-            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
-
+            assertEquals(Failed(RevocationPending), saveSharingAndRun(h, device.id, Organization))
+            assertTrue(h.ui.detailFeedback.isEmpty())
             h.service.setSharingHandler = { _, _ ->
-                throw ApiFailure.Http(500, null, "Failed", null)
+                throw httpError(500, message = "Failed")
             }
-            assertEquals(
-                RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.SharingSaveFailed),
-                saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Organization),
-            )
-            assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
+            assertEquals(Failed(SharingSaveFailed), saveSharingAndRun(h, device.id, Organization))
+            assertTrue(h.ui.detailFeedback.isEmpty())
         }
 
     @Test
     fun isSharingAudienceExpandedCoversAllTransitions() {
-        val p = RemoteDeviceSharingAudience.Private
-        val o = RemoteDeviceSharingAudience.Organization
-        val m1 = RemoteDeviceSharingAudience.Members(listOf("a"))
-        val m12 = RemoteDeviceSharingAudience.Members(listOf("a", "b"))
-        val m2 = RemoteDeviceSharingAudience.Members(listOf("b"))
-
+        val p = Private
+        val o = Organization
+        val m1 = Members(listOf("a"))
+        val m12 = Members(listOf("a", "b"))
+        val m2 = Members(listOf("b"))
         assertFalse(isSharingAudienceExpanded(p, p))
         assertTrue(isSharingAudienceExpanded(p, m1))
         assertTrue(isSharingAudienceExpanded(p, o))
@@ -236,77 +184,63 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             h.service.setServiceAccessHandler = { _, _, _ -> policyGate.await() }
             openWith(h, device)
             val listCallsBefore = h.service.listCalls
-
-            h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Deny)
-            runCurrent()
+            runStep { h.model.changePolicy(device.id, Deny) }
             h.model.setOpen(open = false)
-            policyGate.complete(Unit)
-            runCurrent()
-
-            assertNull(h.model.uiState.value.directoryConfirmedAt)
+            runStep { policyGate.complete(Unit) }
+            assertNull(h.ui.directoryConfirmedAt)
             assertEquals(listCallsBefore, h.service.listCalls)
         }
 
     @Test
     fun policyAndSharingRetryUnexecuted429WithoutRepeatingReverificationAndRefreshOn404() =
         runHarness { h ->
-            val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+            val device = ownedDevice()
             openWith(h, device)
             assertEquals(1, h.service.listCalls)
-
             var policyAttempts = 0
             h.service.setServiceAccessHandler = { _, _, _ ->
-                if (++policyAttempts == 1) throw ApiFailure.Http(429, null, "Rate limited", 1L)
+                if (++policyAttempts == 1)
+                    throw httpError(429, message = "Rate limited", retryAfter = 1L)
             }
             assert429RetriesOnce({ policyAttempts }) {
-                h.model.changePolicy(
-                    device.id,
-                    RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.HOUR_1),
-                )
+                h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1))
             }
             assertEquals(1, h.service.reverifyCalls)
             assertEquals(2, h.service.listCalls)
-
             h.service.setServiceAccessHandler = { _, _, _ ->
-                throw ApiFailure.Http(404, null, "Missing", null)
+                throw httpError(404, message = "Missing")
             }
-            h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Ask)
-            runCurrent()
+            runStep { h.model.changePolicy(device.id, Ask) }
             assertEquals(1, h.service.reverifyCalls)
             assertEquals(3, h.service.listCalls)
-
             var sharingAttempts = 0
             h.service.setSharingHandler = { _, _ ->
-                if (++sharingAttempts == 1) throw ApiFailure.Http(429, null, "Rate limited", 1L)
+                if (++sharingAttempts == 1)
+                    throw httpError(429, message = "Rate limited", retryAfter = 1L)
             }
             var sharingResult: RemoteDeviceMutationResult? = null
             assert429RetriesOnce({ sharingAttempts }) {
-                h.model.saveSharing(device.id, RemoteDeviceSharingAudience.Organization) {
+                h.model.saveSharing(device.id, Organization) {
                     sharingResult = it
                 }
             }
             assertEquals(2, h.service.reverifyCalls)
-            assertEquals(RemoteDeviceMutationResult.Succeeded, sharingResult)
+            assertEquals(Succeeded, sharingResult)
             assertEquals(4, h.service.listCalls)
-
             h.service.setSharingHandler = { _, _ ->
-                throw ApiFailure.Http(404, null, "Missing", null)
+                throw httpError(404, message = "Missing")
             }
-            assertEquals(
-                RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.SharingSaveFailed),
-                saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Private),
-            )
+            assertEquals(Failed(SharingSaveFailed), saveSharingAndRun(h, device.id, Private))
             assertEquals(2, h.service.reverifyCalls)
             assertEquals(5, h.service.listCalls)
         }
 
     @Test
     fun reverificationConnectionFailureDoesNotRetryPromptOrExecuteWrite() = runHarness { h ->
-        val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+        val device = ownedDevice()
         h.service.reverifyHandler = { throw ApiFailure.Network(ConnectException("offline")) }
         openWith(h, device)
-
-        h.model.changePolicy(device.id, RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.HOUR_1))
+        h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1))
         runCurrent()
         advanceTimeBy(10_000)
         runCurrent()
@@ -316,91 +250,24 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             listOf(
                 RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.PolicySaveFailed),
             ),
-            h.model.uiState.value.detailFeedback.map { it.value },
+            h.ui.detailFeedback.map { it.value },
         )
-
-        val sharingResult =
-            saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Organization)
+        val sharingResult = saveSharingAndRun(h, device.id, Organization)
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(2, h.service.reverifyCalls)
         assertTrue(h.service.sharingCalls.isEmpty())
-        assertEquals(
-            RemoteDeviceMutationResult.Failed(RemoteDeviceFeedbackKind.SharingSaveFailed),
-            sharingResult,
-        )
+        assertEquals(Failed(SharingSaveFailed), sharingResult)
     }
 
     @Test
     fun saveSharingReverificationCancellationReturnsCancelledSilently() = runHarness { h ->
-        val device = ownedDevice(sharing = RemoteDeviceSharingAudience.Private)
+        val device = ownedDevice()
         h.service.reverifyHandler = { throw CancellationException("reverify cancelled") }
         openWith(h, device)
-
-        assertEquals(
-            RemoteDeviceMutationResult.Cancelled,
-            saveSharingAndRun(h, device.id, RemoteDeviceSharingAudience.Organization),
-        )
+        assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
         assertTrue(h.service.sharingCalls.isEmpty())
-        assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
-    }
-
-    @Test
-    fun computersReturnRowPositionIndexesActiveChatsAndDeviceRows() {
-        val owned = RemoteDeviceItem("dev-1", "Mac Studio", accessAllowed = true)
-        val shared =
-            RemoteDeviceItem("dev-2", "Shared Mac", accessAllowed = true, sharedWithMe = true)
-        val sections = ComputersCatalogSections(mine = listOf(owned), shared = listOf(shared))
-        val chats = listOf(ActiveCloudChat("chat-1", "Build"), ActiveCloudChat("chat-2", "Test"))
-
-        // Cloud card (0), My active chats heading (1), chat-1 (2), chat-2 (3), scope hint (4),
-        // My devices heading (5), dev-1 (6), Shared with me heading (7), dev-2 (8).
-        assertEquals(
-            RowPosition(activeCloudChatRowKey("chat-2"), 3),
-            computersReturnRowPosition(
-                sections = sections,
-                showCloudCard = true,
-                key = activeCloudChatRowKey("chat-2"),
-                activeChats = chats,
-                showEmptyActiveChats = false,
-                showActiveChatsScopeHint = true,
-            ),
-        )
-        assertEquals(
-            RowPosition(computerRowKey("dev-1"), 6),
-            computersReturnRowPosition(
-                sections = sections,
-                showCloudCard = true,
-                key = computerRowKey("dev-1"),
-                activeChats = chats,
-                showEmptyActiveChats = false,
-                showActiveChatsScopeHint = true,
-            ),
-        )
-        assertEquals(
-            RowPosition(computerRowKey("dev-2"), 8),
-            computersReturnRowPosition(
-                sections = sections,
-                showCloudCard = true,
-                key = computerRowKey("dev-2"),
-                activeChats = chats,
-                showEmptyActiveChats = false,
-                showActiveChatsScopeHint = true,
-            ),
-        )
-        // With empty active chats + no scope hint: cloud card (0), heading (1), empty (2),
-        // My devices heading (3), dev-1 (4).
-        assertEquals(
-            RowPosition(computerRowKey("dev-1"), 4),
-            computersReturnRowPosition(
-                sections = sections,
-                showCloudCard = true,
-                key = computerRowKey("dev-1"),
-                activeChats = emptyList(),
-                showEmptyActiveChats = true,
-                showActiveChatsScopeHint = false,
-            ),
-        )
+        assertTrue(h.ui.detailFeedback.isEmpty())
     }
 
     @Test
@@ -410,13 +277,13 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         val state = RemoteDeviceDirectoryUiState(devices = listOf(shared))
         val key = computerRowKey(shared.id)
         val all = computersCatalogSections(state, ComputersDirectoryScope.All, "")
-        // Cloud and active chats headings, My devices with Connect, then Shared with me.
+        // My computers with Connect, then Shared with me.
         assertEquals(
-            RowPosition(key, 4),
+            RowPosition(key, 2),
             computersReturnRowPosition(all, true, key, showConnect = true),
         )
         assertEquals(
-            RowPosition(key, 3),
+            RowPosition(key, 1),
             computersReturnRowPosition(all, true, key, showConnect = false),
         )
     }
@@ -429,10 +296,11 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             _ ->
             val deviceId = "11111111-1111-4111-8111-111111111111"
             val hostId = "22222222-2222-4222-8222-222222222222"
-            server.enqueue(
-                MockResponse()
-                    .setBody(
-                        """
+            val nodeId = "33333333-3333-4333-8333-333333333333"
+            val phoneId = "44444444-4444-4444-8444-444444444444"
+            server.enqueueCode(
+                200,
+                """
                     {"devices":[
                       {"id":"$deviceId","displayName":"Mac","accessAllowed":false,"accessExpiresAt":null,
                        "connections":[{"id":"$deviceId","kind":"desktop","hostKind":"desktop",
@@ -440,14 +308,17 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
                       {"id":"$hostId","displayName":"Pixel","accessAllowed":false,"accessExpiresAt":null,
                        "supportsTunnelV3":true,"services":[],
                        "connections":[{"id":"$hostId","kind":"desktop","hostKind":"android",
-                         "displayName":"Pixel","lastSeenAt":null,"sshDependencyIds":[]}]}
+                         "displayName":"Pixel","lastSeenAt":null,"sshDependencyIds":[]}]},
+                      {"id":"$nodeId","displayName":"Node","accessAllowed":false,"accessExpiresAt":null,
+                       "connections":[{"id":"$nodeId","kind":"standalone","displayName":"Node","lastSeenAt":null}]},
+                      {"id":"$phoneId","displayName":"Phone","accessAllowed":false,"accessExpiresAt":null,
+                       "connections":[{"id":"$phoneId","kind":"android","displayName":"Phone","lastSeenAt":null}]}
                     ]}
                     """
-                            .trimIndent(),
-                    ),
+                    .trimIndent(),
             )
             val devices = service.listDevices()
-            assertEquals(listOf(false, true), devices.map { it.isAndroidHost })
+            assertEquals(listOf(false, true, false, true), devices.map { it.isAndroidHost })
             val phone = devices.last()
             assertNull(phone.software)
             assertEquals(false, phone.canShare)
@@ -457,8 +328,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
                     devices = devices,
                     setup = ComputerSetupState(initialHostIds = emptySet()),
                 )
-            assertEquals(2, state.linkedComputerCount)
-            assertEquals(listOf(devices.first()), state.newComputers)
+            assertEquals(4, state.linkedComputerCount)
+            assertEquals(listOf(deviceId, nodeId), state.newComputers.map { it.id })
         }
 
     @Test
@@ -469,60 +340,34 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             reverifyCount ->
             val deviceId = "11111111-1111-4111-8111-111111111111"
             val hostId = "22222222-2222-4222-8222-222222222222"
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody("""{"desktop":"1.5.0","node":"0.9.1"}"""),
-            )
+            server.enqueueCode(200, """{"desktop":"1.5.0","node":"0.9.1"}""")
             val releases = service.releases()
             assertEquals("1.5.0", releases.desktop)
             assertEquals("0.9.1", releases.node)
             assertEquals("/api/remote-devices/releases", server.requireRequest().path)
-
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody(
-                        """{"id":"$hostId","displayName":"Mac","appVersion":"1.4.0","osVersion":"15.2","status":"online","lastSeenAt":"2026-12-18T12:00:00Z"}""",
-                    ),
+            server.enqueueCode(
+                200,
+                """{"id":"$hostId","displayName":"Mac","appVersion":"1.4.0","osVersion":"15.2","status":"online","lastSeenAt":"2026-12-18T12:00:00Z"}""",
             )
             val presence = service.hostPresence(hostId)
             assertEquals(RemoteDeviceHostLiveState.Online, presence.state)
             assertEquals("/api/computer-use/hosts/$hostId", server.requireRequest().path)
-
             // Update accepts HTTP 202
-            server.enqueue(MockResponse().setResponseCode(202))
+            server.enqueueCode(202)
             service.updateDevice(deviceId, "1.4.0")
-            val updateReq = server.requireRequest()
-            assertEquals("POST", updateReq.method)
-            assertEquals("/api/remote-devices/$deviceId/update", updateReq.path)
-            assertEquals(
-                "1.4.0",
-                Json.parseToJsonElement(updateReq.body.readUtf8())
-                    .jsonObject["currentVersion"]
-                    ?.jsonPrimitive
-                    ?.content,
-            )
-
+            val updateReq = server.requireRequest("POST", "/api/remote-devices/$deviceId/update")
+            assertEquals("1.4.0", updateReq.bodyJson()["currentVersion"]?.jsonPrimitive?.content)
             // Rename
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody(
-                        """{"id":"$deviceId","displayName":"New Mac","accessAllowed":true,"accessExpiresAt":null}""",
-                    ),
+            server.enqueueCode(
+                200,
+                """{"id":"$deviceId","displayName":"New Mac","accessAllowed":true,"accessExpiresAt":null}""",
             )
             assertEquals("New Mac", service.renameDevice(deviceId, "New Mac"))
-            val renameReq = server.requireRequest()
-            assertEquals("PATCH", renameReq.method)
-            assertEquals("/api/remote-devices/$deviceId", renameReq.path)
-
+            server.requireRequest("PATCH", "/api/remote-devices/$deviceId")
             // Delete returns HTTP 204
-            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueueCode(204)
             service.deleteDevice(deviceId)
-            val deleteReq = server.requireRequest()
-            assertEquals("DELETE", deleteReq.method)
-            assertEquals("/api/remote-devices/$deviceId", deleteReq.path)
+            server.requireRequest("DELETE", "/api/remote-devices/$deviceId")
             assertEquals(0, reverifyCount())
         }
 
@@ -535,54 +380,43 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             val deviceId = "11111111-1111-4111-8111-111111111111"
             service.reverify()
             assertEquals(1, reverifyCount())
-
             // Allow request body encodes target service, action, and duration without
             // calling reverify inside the transport write.
-            server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueueCode(204)
             service.setServiceAccess(
                 deviceId,
                 RemoteDeviceAccessTarget.CONTROL,
-                RemoteDevicePolicyChoice.Allow(RemoteDeviceDuration.DAYS_7),
+                Allow(RemoteDeviceDuration.DAYS_7),
             )
             val allowReq = server.requireRequest()
             assertEquals("/api/remote-devices/$deviceId/service-access", allowReq.path)
-            val allowBody = Json.parseToJsonElement(allowReq.body.readUtf8()).jsonObject
+            val allowBody = allowReq.bodyJson()
             assertEquals("control", allowBody["service"]?.jsonPrimitive?.content)
             assertEquals("allow", allowBody["action"]?.jsonPrimitive?.content)
             assertEquals("7d", allowBody["expiresIn"]?.jsonPrimitive?.content)
             assertEquals(1, reverifyCount())
-
             // Stop network encodes forward/ask (HTTP 204)
-            server.enqueue(MockResponse().setResponseCode(204))
-            service.setServiceAccess(
-                deviceId,
-                RemoteDeviceAccessTarget.CONTROL,
-                RemoteDevicePolicyChoice.StopNetwork,
-            )
-            val stopBody =
-                Json.parseToJsonElement(server.requireRequest().body.readUtf8()).jsonObject
+            server.enqueueCode(204)
+            service.setServiceAccess(deviceId, RemoteDeviceAccessTarget.CONTROL, StopNetwork)
+            val stopBody = server.requireRequest().bodyJson()
             assertEquals("forward", stopBody["service"]?.jsonPrimitive?.content)
             assertEquals("ask", stopBody["action"]?.jsonPrimitive?.content)
             assertEquals(1, reverifyCount())
-
-            // Sharing writes send the audience payload directly without re-entering
-            // reverify.
-            server.enqueue(MockResponse().setResponseCode(204))
-            service.setSharing(deviceId, RemoteDeviceSharingAudience.Organization)
-            assertEquals(
-                "/api/remote-devices/$deviceId/sharing",
-                server.requireRequest().path,
-            )
-            assertEquals(1, reverifyCount())
-
-            server.enqueue(MockResponse().setResponseCode(204))
-            service.setSharing(deviceId, RemoteDeviceSharingAudience.Private)
-            assertEquals(
-                "/api/remote-devices/$deviceId/sharing",
-                server.requireRequest().path,
-            )
-            assertEquals(1, reverifyCount())
+            // Sharing writes send the audience payload directly without re-entering reverify.
+            for (audience in listOf(Organization, Private)) {
+                server.enqueueCode(204)
+                service.setSharing(deviceId, audience)
+                assertEquals("/api/remote-devices/$deviceId/sharing", server.requireRequest().path)
+                assertEquals(1, reverifyCount())
+            }
         }
+
+    private fun MockWebServer.enqueueCode(code: Int, body: String? = null) {
+        enqueue(MockResponse().setResponseCode(code).apply { if (body != null) setBody(body) })
+    }
+
+    private fun RecordedRequest.bodyJson(): JsonObject =
+        Json.parseToJsonElement(body.readUtf8()).jsonObject
 
     private fun withDirectoryService(
         usage: CloudComputersUsage,
@@ -595,7 +429,7 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
 
                 override suspend fun cloudComputersUsage(): CloudComputersUsage = usage
             }
-        withMockApiTransport(tokens = { "session-token" }, version = "0.1.0") { server, transport ->
+        withMockApiTransport(tokens = { "session-token" }) { server, transport ->
             val service =
                 CanonicalRemoteDeviceDirectoryService(
                     transport = transport,
@@ -617,40 +451,30 @@ internal fun TestScope.openWith(
     runCurrent()
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+private fun TestScope.mutationResult(
+    submit: ((RemoteDeviceMutationResult) -> Unit) -> Unit,
+): RemoteDeviceMutationResult? {
+    var result: RemoteDeviceMutationResult? = null
+    runStep { submit { result = it } }
+    return result
+}
+
 internal fun TestScope.renameAndRun(
     h: RemoteDeviceDirectoryFixture.Harness,
     deviceId: String,
     name: String,
-): RemoteDeviceMutationResult? {
-    var result: RemoteDeviceMutationResult? = null
-    h.model.renameDevice(deviceId, name) { result = it }
-    runCurrent()
-    return result
-}
+) = mutationResult { h.model.renameDevice(deviceId, name, it) }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.deleteAndRun(
     h: RemoteDeviceDirectoryFixture.Harness,
     deviceId: String,
-): RemoteDeviceMutationResult? {
-    var result: RemoteDeviceMutationResult? = null
-    h.model.deleteDevice(deviceId) { result = it }
-    runCurrent()
-    return result
-}
+) = mutationResult { h.model.deleteDevice(deviceId, it) }
 
-@OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.saveSharingAndRun(
     h: RemoteDeviceDirectoryFixture.Harness,
     deviceId: String,
     audience: RemoteDeviceSharingAudience,
-): RemoteDeviceMutationResult? {
-    var result: RemoteDeviceMutationResult? = null
-    h.model.saveSharing(deviceId, audience) { result = it }
-    runCurrent()
-    return result
-}
+) = mutationResult { h.model.saveSharing(deviceId, audience, it) }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.assert429RetriesOnce(attempts: () -> Int, start: () -> Unit) {

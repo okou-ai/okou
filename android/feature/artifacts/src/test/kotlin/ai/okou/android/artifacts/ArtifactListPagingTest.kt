@@ -4,7 +4,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.feature.artifacts.R
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,9 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.dp
@@ -32,16 +28,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = ArtifactsTestApplication::class)
-class ArtifactListPagingTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
 
     private val previewActions =
         ArtifactPreviewActions(
@@ -79,18 +69,18 @@ class ArtifactListPagingTest {
             }
         }
 
-        val list = compose.onNodeWithTag("list")
+        val list = tag("list")
         list.performScrollToKey("artifact-6")
-        compose.onNodeWithText("Artifact 6").assertIsDisplayed()
+        text("Artifact 6").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(0, requests)
             grouped = true
         }
         list.performScrollToKey("heading-7")
-        compose.onNodeWithText("Artifact 7").assertIsDisplayed()
+        text("Artifact 7").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, requests) }
         list.performScrollToKey("related-0")
-        compose.onNodeWithText("Related 0").assertIsDisplayed()
+        text("Related 0").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, requests) }
 
         list.performScrollToKey("artifact-7")
@@ -115,7 +105,7 @@ class ArtifactListPagingTest {
 
         compose.waitUntil(5_000) { requests == 1 }
         compose.runOnIdle { page = ArtifactPage(artifactRows(1), null) }
-        compose.onNodeWithText("Artifact 0").assertIsDisplayed()
+        text("Artifact 0").assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, requests) }
     }
 
@@ -149,16 +139,16 @@ class ArtifactListPagingTest {
         }
 
         // Plain text
-        compose.onNodeWithTag("artifact_selection_hook").assertIsDisplayed()
-        compose.onNodeWithText("Plain truncated log line").assertIsDisplayed()
+        tag("artifact_selection_hook").assertIsDisplayed()
+        text("Plain truncated log line").assertIsDisplayed()
         val firstState = observedStates.single()
 
         // Truncated plain text keeps notice outside SelectionContainer while keeping same state key
         compose.runOnIdle {
             truncationState.value = ArtifactTextTruncation(MAX_TEXT_BYTES, 900_000L)
         }
-        compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_selection_hook").assertIsDisplayed()
+        tag("artifact_text_truncation_notice").assertIsDisplayed()
+        tag("artifact_selection_hook").assertIsDisplayed()
         assertSame(firstState, observedStates.last())
 
         // Structured CSV/Code/JSON & Markdown all use the same hook
@@ -170,8 +160,8 @@ class ArtifactListPagingTest {
                     rows = listOf(listOf("Metric", "Value"), listOf("Latency", "42ms")),
                 )
         }
-        compose.onNodeWithTag("artifact_selection_hook").assertIsDisplayed()
-        compose.onNodeWithText("42ms").assertIsDisplayed()
+        tag("artifact_selection_hook").assertIsDisplayed()
+        text("42ms").assertIsDisplayed()
 
         compose.runOnIdle {
             structuredState.value =
@@ -182,18 +172,18 @@ class ArtifactListPagingTest {
                     copyText = "val answer = 42",
                 )
         }
-        compose.onNodeWithText("val answer = 42").assertIsDisplayed()
+        text("val answer = 42").assertIsDisplayed()
 
         compose.runOnIdle {
             structuredState.value = ArtifactStructuredText.FormattedJson("{\n  \"ok\": true\n}")
         }
-        compose.onNodeWithTag("artifact_json_preview").assertIsDisplayed()
+        tag("artifact_json_preview").assertIsDisplayed()
 
         compose.runOnIdle {
             structuredState.value = null
             markdownState.value = fakeMarkdown
         }
-        compose.onNodeWithText("Markdown body").assertIsDisplayed()
+        text("Markdown body").assertIsDisplayed()
 
         // Changing selectionKey allocates a fresh SelectionState
         compose.runOnIdle { keyState.value = "art-2" }
@@ -246,8 +236,8 @@ class ArtifactListPagingTest {
                     state.page != null && related?.created != null && related.communicating != null
                 }
             }
-            compose.onNodeWithText("No artifacts yet").assertIsDisplayed()
-            compose.onNodeWithText("No chat resources yet").assertDoesNotExist()
+            text("No artifacts yet").assertIsDisplayed()
+            text("No chat resources yet").assertDoesNotExist()
 
             val forwarded =
                 ConversationLink.Chat(
@@ -265,13 +255,13 @@ class ArtifactListPagingTest {
                         ),
                     )
             }
-            compose.onNodeWithText("Original chat").performClick()
+            text("Original chat").performClick()
             compose.runOnIdle {
                 assertEquals(forwarded to "related:$TEST_CHAT_IN_PROJECT", opened)
                 visible = emptyMap()
             }
-            compose.onNodeWithText("Original chat").assertDoesNotExist()
-            compose.onNodeWithText("No chat resources yet").assertIsDisplayed()
+            text("Original chat").assertDoesNotExist()
+            text("No chat resources yet").assertIsDisplayed()
         }
     }
 

@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">%1$s 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>
     <string name="artifact_workspace_unnamed_hint">원래 워크스페이스의 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>
     <string name="artifact_workspace_role_hint">이전 워크스페이스 역할을 대체할 역할을 선택하세요.</string>
-    <string name="artifact_workspace_legacy_hint">이전 워크스페이스 역할에 편집 권한이 있을 수 있습니다.</string>
     <string name="artifact_private_from_public_viewer_hint">나와 초대받은 사람만 이 링크를 열 수 있습니다. 초대받은 편집자는 다시 편집할 수 있습니다.</string>
     <string name="artifact_public_first_hint">처음에는 초대받은 편집자도 링크로 보기만 할 수 있습니다. 저장한 후 편집자를 선택할 수 있습니다.</string>
     <string name="artifact_workspace_role">워크스페이스 역할</string>
@@ -189,4 +188,10 @@
     <string name="artifact_table_sorted_ascending">오름차순 정렬됨</string>
     <string name="artifact_table_sorted_descending">내림차순 정렬됨</string>
     <string name="artifact_table_not_sorted">정렬 안 됨</string>
+    <string name="artifact_details">세부정보</string>
+    <string name="artifact_details_kind">종류</string>
+    <string name="artifact_details_created">만든 날짜</string>
+    <string name="artifact_details_access">액세스</string>
+    <string name="artifact_details_source">원본 대화</string>
+    <string name="artifact_website_no_cover">이 웹사이트에 사용할 수 있는 미리보기가 없습니다</string>
 </resources>

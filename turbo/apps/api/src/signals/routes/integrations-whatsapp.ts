@@ -1,6 +1,4 @@
 import { agentPhoneRateLimitResponse$ } from "./agentphone-send-rate-limit";
-import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
-import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
 import {
   integrationsWhatsappContract as contract,
   type WhatsappFile,
@@ -405,17 +403,16 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
           signal,
         )
       : undefined;
+  signal.throwIfAborted();
   if (result.data.taskCompleted && !completedTask) {
     return badRequestMessage(
       "Task-completion notifications require a current run with an owned chat thread",
     );
   }
-  const footerText = await get(integrationMessageSendFooterText$);
-  signal.throwIfAborted();
   return await set(
     sendMessageParts$,
     {
-      text: appendIntegrationMessageFooter(result.data.text, footerText),
+      text: result.data.text,
       agentphoneAgentId,
       fromNumber,
       link,
@@ -493,15 +490,7 @@ const sendUploadedFile$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
   const fetchUrl = await set(uploadedArtifactFetchUrl$, object, signal);
   signal.throwIfAborted();
-  const footerText = object.contentType.startsWith("audio/")
-    ? undefined
-    : await get(integrationMessageSendFooterText$);
-  signal.throwIfAborted();
-  const caption = appendIntegrationMessageFooter(
-    result.data.caption,
-    footerText,
-    1024,
-  );
+  const caption = result.data.caption ?? "";
   const sent = await settle(
     set(
       sendAgentPhoneMessage$,

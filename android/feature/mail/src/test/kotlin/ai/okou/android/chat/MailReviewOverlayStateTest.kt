@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.resolvePalette
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,14 +26,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun pausingMailReviewCancelsInFlightReadWithoutEvictingMountedContent() =
@@ -86,16 +84,16 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             assertPanelVisible()
 
             // Delete confirmation survives recreating MailReviewPanel against the same model.
-            text("Delete").performClick()
-            text("Delete email draft?").assertIsDisplayed()
+            text("Discard").performClick()
+            text("Discard this draft?").assertIsDisplayed()
             onIdle { fixture.showReview = false }
             compose.waitForIdle()
-            assertTextNotShown("Delete email draft?")
+            assertTextNotShown("Discard this draft?")
             onIdle { fixture.showReview = true }
             compose.waitForIdle()
-            text("Delete email draft?").assertIsDisplayed()
+            text("Discard this draft?").assertIsDisplayed()
             text("Cancel").performClick()
-            assertTextNotShown("Delete email draft?")
+            assertTextNotShown("Discard this draft?")
             assertNull(fixture.model.draftReviews.value[firstMailId])
 
             // Attachment preview survives panel recreation and clears on Close.
@@ -144,9 +142,8 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             // Release batch while holding first draft read -> streaming delivers the row summary,
             // and opening the row exposes the lazy detail skeleton label.
             checkNotNull(fixture.batchReadGate).complete(Unit)
-            val pendingFirstDraftRow = batchRow("Release review", "Draft")
-            waitNode(pendingFirstDraftRow)
-            node(pendingFirstDraftRow).performClick()
+            val pendingFirstDraftRow = batchRow("Release review", "Draft · not sent")
+            awaitNode(pendingFirstDraftRow).performClick()
             waitUnmergedTag("mail-review-detail-skeleton")
             compose
                 .onNodeWithTag("mail-review-detail-skeleton", useUnmergedTree = true)
@@ -230,12 +227,12 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             draft = mailDraft().copy(status = MailDraftStatus.QUEUED),
             singleMemberBatch = true,
         ) {
-            waitNode(campaignCard and hasText("Queued"))
+            waitNode(campaignCard and hasText("Queued to send"))
             node(campaignCard and hasText("1 queued")).assertDoesNotExist()
             openBatch()
             compose
                 .onNode(
-                    inPanel and hasText("Queued") and !hasAnyAncestor(batchRow),
+                    inPanel and hasText("Queued to send") and !hasAnyAncestor(batchRow),
                     useUnmergedTree = true,
                 )
                 .assertIsDisplayed()
@@ -245,8 +242,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     fun batchDetailsReadFailureUsesSupportingColor() =
         withMailFixture(batchFailure = ApiFailure.IncompatibleResponse()) {
             val card = mailCard and hasText("Couldn’t load this mail batch.")
-            waitNode(card)
-            node(card).assert(politeLiveRegion).performClick()
+            awaitNode(card).assert(politeLiveRegion).performClick()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             panelText("Couldn’t load this mail batch.")
                 .assertIsDisplayed()
@@ -267,7 +263,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             text("Couldn’t load this draft.").assertTextColor(colors.onSurfaceVariant)
             onIdle {
-                fixture.readFailure = ApiFailure.Http(400, "MAIL_RATE_LIMITED", null, 30)
+                fixture.readFailure = httpError(400, "MAIL_RATE_LIMITED", retryAfter = 30)
                 fixture.replaceFirstDraft(draft)
             }
             text("Your email provider is limiting requests. Try again later.")
@@ -282,7 +278,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         withMailFixture(
             standalone = true,
             draft = draft,
-            sendFailure = ApiFailure.Http(400, "MAIL_SEND_TEMPORARILY_REJECTED", null, null),
+            sendFailure = httpError(400, "MAIL_SEND_TEMPORARILY_REJECTED"),
             dark = true,
         ) { fixture ->
             waitText(draft.subject)
@@ -294,7 +290,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             text("Your email provider couldn’t send this email right now. Try again later.")
                 .assertTextColor(colors.onSurfaceVariant)
             text("Send").assertIsEnabled()
-            text("Delete").assertIsEnabled()
+            text("Discard").assertIsEnabled()
             onIdle {
                 assertEquals(beforeSend + 1, fixture.reads.size)
                 assertEquals(listOf(firstMailId), fixture.sends)
@@ -307,12 +303,11 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
         }
     }
 
-    private fun waitUnmergedTag(tag: String) {
+    private fun waitUnmergedTag(tag: String) =
         compose.waitUntil(5_000) {
             compose
                 .onAllNodesWithTag(tag, useUnmergedTree = true)
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-    }
 }

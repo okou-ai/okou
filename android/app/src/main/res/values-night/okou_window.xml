@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="okou_window_background">#242321</color>
+    <bool name="okou_window_light_bars">false</bool>
+</resources>

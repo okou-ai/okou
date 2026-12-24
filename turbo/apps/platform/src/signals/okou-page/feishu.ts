@@ -1,5 +1,3 @@
-import { larkOfficialContract } from "@okouai/api-contracts/client/lark-official";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   FEISHU_PLATFORMS,
@@ -27,6 +25,12 @@ import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { i18n } from "../../i18n/index.ts";
+
+export function feishuAppConnectUrl(connectUrl: string): string {
+  const url = new URL(connectUrl);
+  url.searchParams.set("callbackTarget", "app");
+  return url.toString();
+}
 
 export const feishuPlatform$ = computed((get): FeishuPlatform => {
   const path = get(pathname$);
@@ -446,10 +450,9 @@ export const completeFeishuInstallationSetup$ = command(
       return;
     }
     if (!result.body.isConnected && result.body.connectUrl) {
-      const url = new URL(result.body.connectUrl);
-      url.searchParams.set("callbackTarget", "app");
+      const url = feishuAppConnectUrl(result.body.connectUrl);
       set(resetFeishuSettingsUi$);
-      window.location.assign(url.toString());
+      window.location.assign(url);
       return;
     }
     set(closeFeishuSetup$);
@@ -582,77 +585,3 @@ export const resetFeishuSettingsUi$ = command(({ set }) => {
     encryptKey: "",
   });
 });
-
-export const larkOfficialEnabled$ = computed(async (get) => {
-  return (
-    get(feishuPlatform$) === "lark" &&
-    (await get(featureSwitches$))[FeatureSwitchKey.LarkOfficialBot]
-  );
-});
-
-export const larkOfficialData$ = computed(async (get) => {
-  get(reload$);
-  if (!(await get(larkOfficialEnabled$))) {
-    return null;
-  }
-  const client = get(apiClient$)(larkOfficialContract);
-  return (await accept(client.getStatus({}), [200])).body;
-});
-
-export class LarkOfficialPopupBlockedError extends Error {
-  constructor() {
-    super(
-      i18n.t(($) => {
-        return $.connectors.providerSettings.lark.official.popupBlocked;
-      }),
-    );
-    this.name = "LarkOfficialPopupBlockedError";
-  }
-}
-
-export const connectLarkOfficial$ = command(
-  async ({ get }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const popup = window.open("about:blank", "_blank");
-    if (!popup) {
-      throw new LarkOfficialPopupBlockedError();
-    }
-    popup.opener = null;
-    const close = () => {
-      popup.close();
-    };
-    signal.addEventListener("abort", close, { once: true });
-    let handedOff = false;
-    using _popup = {
-      [Symbol.dispose]() {
-        signal.removeEventListener("abort", close);
-        if (!handedOff && !popup.closed) {
-          popup.close();
-        }
-      },
-    };
-    const client = get(apiClient$)(larkOfficialContract);
-    const result = await accept(
-      client.connect({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    signal.throwIfAborted();
-    popup.location.replace(result.body.authorizationUrl);
-    handedOff = true;
-  },
-);
-
-export const disconnectLarkOfficial$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const client = get(apiClient$)(larkOfficialContract);
-    await accept(
-      client.disconnect({ fetchOptions: { signal } }),
-      [200],
-      signal,
-    );
-    set(reloadFeishuInstallations$);
-    await get(larkOfficialData$);
-    signal.throwIfAborted();
-  },
-);

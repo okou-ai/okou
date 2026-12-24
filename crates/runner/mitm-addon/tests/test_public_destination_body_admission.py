@@ -43,9 +43,7 @@ from tests.upstream_connection_helpers import mark_connected_tls_upstream
 _HOST = "service.example.com"
 
 
-def _write_deferred_registry(
-    tmp_path: Path, *, capture_body: bool, auth_config: dict[str, object] | None = None
-) -> Path:
+def _write_deferred_registry(tmp_path: Path, auth_config: dict[str, object] | None = None) -> Path:
     return _write_registry(
         tmp_path,
         sandbox_info=_single_firewall_sandbox(
@@ -61,7 +59,6 @@ def _write_deferred_registry(
                 "permissions": [{"name": "upload", "rules": ["POST /upload"]}],
             },
             network_policy={"allow": ["upload"], "deny": [], "ask": [], "unknownPolicy": "allow"},
-            sandbox_fields={"captureNetworkBodies": capture_body},
         ),
     )
 
@@ -69,7 +66,7 @@ def _write_deferred_registry(
 async def test_headers_only_http2_deferred_request_needs_no_declared_body_length(
     tmp_path: Path, fake_firewall_headers
 ) -> None:
-    registry_path = _write_deferred_registry(tmp_path, capture_body=False)
+    registry_path = _write_deferred_registry(tmp_path)
     with (
         patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
         taddons.context(Proxyserver(), mitm_addon) as addon_context,
@@ -101,20 +98,17 @@ async def test_headers_only_http2_deferred_request_needs_no_declared_body_length
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == 0
     assert entry["status"] == 200
-    assert not any(key.startswith("request_body") for key in entry)
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 @pytest.mark.parametrize("policy_only", [False, True], ids=["credentials", "policy-only"])
 @pytest.mark.parametrize("framing", ["oversized", "chunked", "http2-open"])
 async def test_deferred_unbounded_upload_terminates_before_consumption(
     tmp_path: Path,
     fake_firewall_headers,
-    capture_body: bool,
     policy_only: bool,
     framing: Literal["oversized", "chunked", "http2-open"],
 ) -> None:
-    registry_path = _write_deferred_registry(tmp_path, capture_body=capture_body)
+    registry_path = _write_deferred_registry(tmp_path)
     method = "OPTIONS" if policy_only else "POST"
     path = "*" if policy_only else "/upload"
     with (
@@ -205,7 +199,7 @@ async def test_deferred_unbounded_upload_terminates_before_consumption(
 def test_policy_only_deferred_upload_uses_body_budget_without_auth(
     tmp_path, real_flow, mitm_ctx, headers, fake_firewall_headers, auth_config
 ):
-    registry_path = _write_deferred_registry(tmp_path, capture_body=False, auth_config=auth_config)
+    registry_path = _write_deferred_registry(tmp_path, auth_config=auth_config)
     flow = real_flow(
         with_response=False,
         client_ip="10.200.0.5",
@@ -229,11 +223,10 @@ def test_policy_only_deferred_upload_uses_body_budget_without_auth(
     auth_fetch.assert_not_awaited()
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 async def test_bounded_deferred_upload_forwards_after_authorization_and_releases_after_response(
-    tmp_path: Path, real_flow, fake_firewall_headers, headers, capture_body: bool
+    tmp_path: Path, real_flow, fake_firewall_headers, headers
 ) -> None:
-    registry_path = _write_deferred_registry(tmp_path, capture_body=capture_body)
+    registry_path = _write_deferred_registry(tmp_path)
     body = b"x" * (STREAM_BUFFER_LIMIT + 1)
     with (
         patch.object(mitm_addon, "__file__", str(tmp_path / "mitm_addon.py")),
@@ -334,20 +327,17 @@ async def test_bounded_deferred_upload_forwards_after_authorization_and_releases
     [entry] = read_jsonl_entries_after_flush(tmp_path / "net.jsonl")
     assert entry["request_size"] == len(body)
     assert entry["status"] == 200
-    if not capture_body:
-        assert not any(key.startswith("request_body") for key in entry)
 
 
-@pytest.mark.parametrize("capture_body", [False, True])
 @pytest.mark.parametrize(
     ("body_size", "capacity"),
     [(STREAM_BUFFER_LIMIT + 1, 16), (32 * 1024 * 1024, 4)],
     ids=["count-budget", "byte-budget"],
 )
 def test_deferred_upload_budget_recovers_after_disconnect(
-    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, capture_body, body_size, capacity
+    tmp_path, real_flow, mitm_ctx, fake_firewall_headers, headers, body_size, capacity
 ):
-    registry_path = _write_deferred_registry(tmp_path, capture_body=capture_body)
+    registry_path = _write_deferred_registry(tmp_path)
 
     def upload_flow():
         return real_flow(
@@ -398,7 +388,7 @@ def test_deferred_upload_budget_recovers_after_disconnect(
 async def test_deferred_body_admission_releases_on_request_cancellation(
     tmp_path, real_flow, mitm_ctx, headers, monkeypatch
 ):
-    registry_path = _write_deferred_registry(tmp_path, capture_body=False)
+    registry_path = _write_deferred_registry(tmp_path)
     body_size = public_destination_body_admission.MAX_REQUEST_BODY_BYTES
 
     def upload_flow():

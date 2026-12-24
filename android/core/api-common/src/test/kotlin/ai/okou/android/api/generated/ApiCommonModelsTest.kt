@@ -5,11 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ApiCommonModelsTest {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
+    private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun canonicalPrimitivesAndSessionOutputDeltaRoundTripOnWire() {

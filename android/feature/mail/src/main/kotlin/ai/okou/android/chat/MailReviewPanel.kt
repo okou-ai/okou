@@ -7,6 +7,8 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFilterChip
 import ai.okou.android.OkouFormFooter
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -17,6 +19,14 @@ import ai.okou.android.chat.MailDraftModel.BatchMemberReview
 import ai.okou.android.chat.MailDraftModel.Entry
 import ai.okou.android.chat.MailDraftModel.Error
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
+import ai.okou.android.designsystem.components.content.OkouApprovalLinkRow
+import ai.okou.android.designsystem.components.content.OkouApprovalSection
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.mail.R as MailR
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openMailLink
@@ -24,7 +34,7 @@ import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.retainLivePageContent
-import ai.okou.android.showFeedbackResult
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.ActivityNotFoundException
@@ -32,7 +42,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +58,6 @@ import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -96,6 +104,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 private val MailPanelRowShape = RoundedCornerShape(12.dp)
+private val MailBatchTileSize = 40.dp
 private const val MailBatchPageSize = 20
 private const val MailBatchConfirmPreviewLimit = 3
 
@@ -295,28 +304,43 @@ fun MailReviewCard(
             ConversationResourceCardHeader(
                 modifier = cardContent,
                 leading = {
-                    val tile =
-                        if (batchLink != null) {
-                            val shape = RoundedCornerShape(8.dp)
-                            Modifier.size(40.dp)
-                                .background(colors.surfaceContainerLowest, shape)
-                                .border(1.dp, colors.outlineVariant, shape)
-                        } else Modifier
-                    Box(tile, contentAlignment = Alignment.Center) {
-                        if (icon != null && renderProviderMark != null) {
-                            renderProviderMark(icon, if (batchLink != null) 24.dp else 20.dp)
-                        } else {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_mail),
-                                null,
-                                Modifier.size(20.dp),
-                            )
+                    if (batchLink != null) {
+                        // iOS `MailBatchHeader`: the provider logo on a 40 dp `OkouLogoTile`, a
+                        // quiet neutral tile whose corner is 27 % of its size.
+                        val shape = RoundedCornerShape(MailBatchTileSize * 0.27f)
+                        Box(
+                            Modifier.size(MailBatchTileSize)
+                                .background(LocalOkouColors.current.fieldFill, shape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (icon != null && renderProviderMark != null) {
+                                renderProviderMark(icon, OkouIconSize.partnerLogo)
+                            } else {
+                                Icon(
+                                    painterResource(UiR.drawable.okou_ic_mail),
+                                    null,
+                                    Modifier.size(OkouIconSize.standard),
+                                    tint = colors.onSurfaceVariant,
+                                )
+                            }
                         }
+                    } else {
+                        // iOS `ChatCardHeader`: a 16 dp glyph in supporting grey, no tile.
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_mail),
+                            null,
+                            Modifier.size(OkouIconSize.inline),
+                            tint = colors.onSurfaceVariant,
+                        )
                     }
                 },
                 trailing = {
+                    // iOS: a 16 dp chevron in supporting grey.
                     if (enabled)
-                        ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_chevron_right)
+                        ConversationResourceCardTrailingIcon(
+                            UiR.drawable.okou_ic_chevron_right,
+                            OkouIconSize.inline,
+                        )
                 },
             ) {
                 if (batchEntry == null && entry == null) {
@@ -325,7 +349,7 @@ fun MailReviewCard(
                         "mail-review-skeleton",
                         loadingLabel = MailR.string.mail_review_loading,
                         topPadding = 0.dp,
-                        lineStyle = MaterialTheme.typography.bodySmall,
+                        lineStyle = MaterialTheme.typography.bodyMedium,
                     )
                 } else if (batch != null) {
                     MailBatchCardSummary(batch)
@@ -335,7 +359,7 @@ fun MailReviewCard(
                         Text(
                             stringResource(MailR.string.mail_review_batch_read_failed),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
                     } else if (timeoutId != null) {
@@ -346,19 +370,18 @@ fun MailReviewCard(
                                 else MailR.string.mail_review_gmail_timeout,
                             ),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
                     } else {
                         entry?.draft?.let { draft -> MailRecipientSummary(draft) }
-                        val status = mailDraftStatusLabel(entry)
+                        // As iOS `ChatCardHeader`, every detail line keeps the one supporting
+                        // style (Bounced too); the review panel carries the status colour.
                         Text(
-                            stringResource(status),
+                            stringResource(mailDraftStatusLabel(entry)),
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.bodySmall,
-                            color =
-                                if (mailDraftStatusIsError(status)) colors.error
-                                else colors.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
                         )
                     }
                 }
@@ -368,9 +391,11 @@ fun MailReviewCard(
             Column(Modifier.fillMaxWidth()) {
                 header()
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
+                    Modifier.fillMaxWidth()
+                        .padding(start = OkouSpace.md, end = OkouSpace.md, bottom = OkouSpace.sm),
                     horizontalArrangement = Arrangement.Start,
                 ) {
+                    // As iOS: the timed-out card's Try again is the filled compact primary.
                     OkouActionButton(
                         label = stringResource(UiR.string.okou_retry),
                         onClick = { model.retryTimedOutDraft(timeoutId) },
@@ -409,7 +434,7 @@ private fun MailBatchCardSummary(batch: MailDraftBatch) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            MailBatchProgress(batch, MaterialTheme.typography.bodySmall, onCard = true)
+            MailBatchProgress(batch, MaterialTheme.typography.bodyMedium, onCard = true)
         }
     }
 }
@@ -437,7 +462,7 @@ private fun MailBatchProgress(
                 stringResource(MailR.string.mail_review_bounced),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 style = style,
-                color = colors.error,
+                color = colors.onSurfaceVariant,
             )
         }
         return
@@ -463,7 +488,7 @@ private fun MailBatchProgress(
             Text(
                 pluralStringResource(MailR.plurals.mail_review_bounced_count, bounced, bounced),
                 style = style,
-                color = colors.error,
+                color = if (onCard) colors.onSurfaceVariant else colors.error,
             )
         }
     }
@@ -536,7 +561,7 @@ private fun MailRecipientSummary(draft: MailDraft) {
     val summary = mailRecipientSummaryText(draft) ?: return
     Text(
         summary,
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
@@ -728,7 +753,7 @@ fun MailReviewPanel(
                 else -> cannotOpenBrowser.takeUnless { openWebLink(context, url, opener) }
             }
         if (failure != null) {
-            scope.launch { snackbar.showFeedbackResult(failure) }
+            scope.launch { snackbar.showFeedbackFailure(failure) }
         }
     }
     val detailBack =
@@ -775,9 +800,13 @@ fun MailReviewPanel(
                     val deleteLabel =
                         stringResource(
                             if (trash) MailR.string.mail_review_gmail_trash
-                            else UiR.string.okou_action_delete,
+                            else MailR.string.mail_review_discard,
                         )
-                    val deletingLabel = stringResource(UiR.string.okou_action_deleting)
+                    val deletingLabel =
+                        stringResource(
+                            if (trash) UiR.string.okou_action_deleting
+                            else MailR.string.mail_review_discarding,
+                        )
                     val sendLabel = stringResource(UiR.string.composer_send)
                     val sendingLabel = stringResource(UiR.string.composer_sending)
                     val footerError = mailDraftErrorLabel(entry.error)
@@ -797,6 +826,7 @@ fun MailReviewPanel(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            // A destructive verb keeps the outline with a red label (iOS).
                             OkouActionButton(
                                 label = if (deleting) deletingLabel else deleteLabel,
                                 onClick = {
@@ -804,7 +834,8 @@ fun MailReviewPanel(
                                     else model.openDeleteConfirmation(id, draft)
                                 },
                                 enabled = entry.canDelete,
-                                treatment = OkouActionTreatment.Text,
+                                treatment = OkouActionTreatment.Outline,
+                                destructive = true,
                                 layoutLabels = listOf(deleteLabel, deletingLabel),
                                 pending = deleting,
                             )
@@ -901,7 +932,8 @@ fun MailReviewPanel(
                                                 )
                                             },
                                             enabled = canAct,
-                                            treatment = OkouActionTreatment.Text,
+                                            treatment = OkouActionTreatment.Outline,
+                                            destructive = true,
                                             layoutLabels = listOf(discardLabel, discardingLabel),
                                             pending = discarding,
                                         )
@@ -1094,60 +1126,62 @@ fun MailReviewPanel(
                             else -> ToggleableState.Indeterminate
                         }
                     val selectAllEnabled = filterReadyIds.isNotEmpty() && !bulkBusy
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .clip(MailPanelRowShape)
-                            .triStateToggleable(
-                                state = selectAllState,
-                                interactionSource = null,
-                                indication = ripple(focusRingShape = MailPanelRowShape),
-                                enabled = selectAllEnabled,
-                                role = Role.Checkbox,
-                                onClick = {
-                                    model.toggleBatchSelectAll(
-                                        batchLink.id,
-                                        filterReadyIds,
-                                        selectAll = selectAllState != ToggleableState.On,
-                                    )
-                                },
-                            )
-                            .heightIn(min = 56.dp)
-                            .testTag("mail-review-select-all"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            TriStateCheckbox(
-                                state = selectAllState,
-                                onClick = null,
-                                enabled = selectAllEnabled,
-                            )
-                        }
-                        FlowRow(
-                            Modifier.weight(1f)
-                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
+                    SettingsGroup {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(MailPanelRowShape)
+                                .triStateToggleable(
+                                    state = selectAllState,
+                                    interactionSource = null,
+                                    indication = ripple(focusRingShape = MailPanelRowShape),
+                                    enabled = selectAllEnabled,
+                                    role = Role.Checkbox,
+                                    onClick = {
+                                        model.toggleBatchSelectAll(
+                                            batchLink.id,
+                                            filterReadyIds,
+                                            selectAll = selectAllState != ToggleableState.On,
+                                        )
+                                    },
+                                )
+                                .heightIn(min = 56.dp)
+                                .testTag("mail-review-select-all"),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                stringResource(MailR.string.mail_review_select_all_ready),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color =
-                                    if (selectAllEnabled) colors.onSurface
-                                    else colors.onSurface.copy(alpha = 0.38f),
-                            )
-                            if (effectiveSelectedIds.isNotEmpty()) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                                TriStateCheckbox(
+                                    state = selectAllState,
+                                    onClick = null,
+                                    enabled = selectAllEnabled,
+                                )
+                            }
+                            FlowRow(
+                                Modifier.weight(1f)
+                                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
-                                    pluralStringResource(
-                                        MailR.plurals.mail_review_selected_count,
-                                        effectiveSelectedIds.size,
-                                        effectiveSelectedIds.size,
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    stringResource(MailR.string.mail_review_select_all_ready),
+                                    style = MaterialTheme.typography.bodyLarge,
                                     color =
-                                        if (selectAllEnabled) colors.onSurfaceVariant
+                                        if (selectAllEnabled) colors.onSurface
                                         else colors.onSurface.copy(alpha = 0.38f),
                                 )
+                                if (effectiveSelectedIds.isNotEmpty()) {
+                                    Text(
+                                        pluralStringResource(
+                                            MailR.plurals.mail_review_selected_count,
+                                            effectiveSelectedIds.size,
+                                            effectiveSelectedIds.size,
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color =
+                                            if (selectAllEnabled) colors.onSurfaceVariant
+                                            else colors.onSurface.copy(alpha = 0.38f),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1192,91 +1226,99 @@ fun MailReviewPanel(
                         else MailR.string.mail_review_filter_empty,
                     )
                 }
-                for (rowMember in pageMembers) {
-                    val mailId = rowMember.mailDraftId
-                    key(mailId) {
-                        val item = memberReviews[mailId]
-                        val available = rowMember.isAvailable && item?.unavailable != true
-                        val rowEffectiveStatus = rowMember.effectiveReviewStatus(item?.summary)
-                        val showCheckbox =
-                            available &&
-                                rowEffectiveStatus != MailDraftStatus.SENT &&
-                                rowEffectiveStatus != MailDraftStatus.DELETED
-                        val ready = mailId in readyIds
-                        val checked = (ready || item?.busy == true) && mailId in selectedIds
-                        val selectedRow = returnRow == mailId
-                        val rowFocus = remember(mailId) { FocusRequester() }
-                        val keyboard = LocalInputModeManager.current.inputMode == InputMode.Keyboard
-                        if (selectedRow) {
-                            LaunchedWhenInteractive(mailId) {
-                                if (keyboard) rowFocus.requestFocus()
-                                returnRow = null
-                            }
-                        }
-                        val rowTitle =
-                            item?.summary?.subjectLabel()
-                                ?: stringResource(MailR.string.mail_review_draft)
-                        val rowStatus =
-                            mailBatchRowStatusLabel(
-                                item,
-                                rowMember,
-                                streaming = batchStreaming,
-                            )
-                        val selectLabel =
-                            stringResource(MailR.string.mail_review_select_email, rowTitle)
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (showCheckbox) {
-                                Checkbox(
-                                    checked = checked,
-                                    onCheckedChange = { isChecked ->
-                                        model.toggleBatchSelection(
-                                            batchLink.id,
-                                            mailId,
-                                            isChecked,
-                                        )
-                                    },
-                                    enabled = ready && !bulkBusy,
-                                    modifier =
-                                        Modifier.testTag("mail-review-batch-checkbox-$mailId")
-                                            .semantics { contentDescription = selectLabel },
-                                )
-                            }
-                            SettingsRow(
-                                title = rowTitle,
-                                leading = {},
-                                supportingText = stringResource(rowStatus),
-                                supportingTextColor =
-                                    if (mailBatchRowStatusIsError(rowStatus)) colors.error
-                                    else Color.Unspecified,
-                                modifier =
-                                    Modifier.weight(1f)
-                                        .testTag("mail-review-batch-row")
-                                        .then(
-                                            if (available) Modifier.focusRequester(rowFocus)
-                                            else
-                                                Modifier.clip(MailPanelRowShape)
-                                                    .updateFocusOutline(
-                                                        MailPanelRowShape,
-                                                        colors.onSurface,
+                if (pageMembers.isNotEmpty())
+                    SettingsGroup {
+                        pageMembers.forEachIndexed { index, rowMember ->
+                            if (index > 0)
+                                SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                            val mailId = rowMember.mailDraftId
+                            key(mailId) {
+                                val item = memberReviews[mailId]
+                                val available = rowMember.isAvailable && item?.unavailable != true
+                                val rowEffectiveStatus =
+                                    rowMember.effectiveReviewStatus(item?.summary)
+                                val showCheckbox =
+                                    available &&
+                                        rowEffectiveStatus != MailDraftStatus.SENT &&
+                                        rowEffectiveStatus != MailDraftStatus.DELETED
+                                val ready = mailId in readyIds
+                                val checked = (ready || item?.busy == true) && mailId in selectedIds
+                                val selectedRow = returnRow == mailId
+                                val rowFocus = remember(mailId) { FocusRequester() }
+                                val keyboard =
+                                    LocalInputModeManager.current.inputMode == InputMode.Keyboard
+                                if (selectedRow) {
+                                    LaunchedWhenInteractive(mailId) {
+                                        if (keyboard) rowFocus.requestFocus()
+                                        returnRow = null
+                                    }
+                                }
+                                val rowTitle =
+                                    item?.summary?.subjectLabel()
+                                        ?: stringResource(MailR.string.mail_review_draft)
+                                val rowStatus =
+                                    mailBatchRowStatusLabel(
+                                        item,
+                                        rowMember,
+                                        streaming = batchStreaming,
+                                    )
+                                val selectLabel =
+                                    stringResource(MailR.string.mail_review_select_email, rowTitle)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (showCheckbox) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = { isChecked ->
+                                                model.toggleBatchSelection(
+                                                    batchLink.id,
+                                                    mailId,
+                                                    isChecked,
+                                                )
+                                            },
+                                            enabled = ready && !bulkBusy,
+                                            modifier =
+                                                Modifier.testTag(
+                                                        "mail-review-batch-checkbox-$mailId",
                                                     )
-                                                    .focusRequester(rowFocus)
-                                                    .focusable()
-                                                    .semantics(mergeDescendants = true) {},
-                                        ),
-                                onClick =
-                                    if (available) {
-                                        {
-                                            model.refreshOnReviewEntry(mailId)
-                                            model.selectBatchDraft(batchLink.id, mailId)
-                                        }
-                                    } else null,
-                            )
+                                                    .semantics { contentDescription = selectLabel },
+                                        )
+                                    }
+                                    SettingsRow(
+                                        title = rowTitle,
+                                        leading = null,
+                                        supportingText = stringResource(rowStatus),
+                                        supportingTextColor =
+                                            mailStatusColor(rowStatus, Color.Unspecified),
+                                        modifier =
+                                            Modifier.weight(1f)
+                                                .testTag("mail-review-batch-row")
+                                                .then(
+                                                    if (available) Modifier.focusRequester(rowFocus)
+                                                    else
+                                                        Modifier.clip(MailPanelRowShape)
+                                                            .updateFocusOutline(
+                                                                MailPanelRowShape,
+                                                                colors.onSurface,
+                                                            )
+                                                            .focusRequester(rowFocus)
+                                                            .focusable()
+                                                            .semantics(mergeDescendants = true) {},
+                                                ),
+                                        onClick =
+                                            if (available) {
+                                                {
+                                                    model.refreshOnReviewEntry(mailId)
+                                                    model.selectBatchDraft(batchLink.id, mailId)
+                                                }
+                                            } else null,
+                                    )
+                                }
+                            }
                         }
                     }
-                }
             } else if (batchEntry?.failed == true) {
                 MailReviewNotice(
                     if (batchEntry.unavailable) UiR.string.conversation_action_unavailable_title
@@ -1295,7 +1337,7 @@ fun MailReviewPanel(
         if (id != null) {
             OkouConfirmationDialog(
                 title = stringResource(MailR.string.mail_review_delete_title),
-                confirm = stringResource(UiR.string.okou_action_delete),
+                confirm = stringResource(MailR.string.mail_review_discard),
                 onDismiss = { model.dismissDeleteConfirmation(id) },
                 onConfirm = { model.delete(id, reviewed) },
                 destructive = true,
@@ -1539,7 +1581,8 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                 label = approval.deny.reviewLabel(action, approval),
                 onClick = { choose(approval.deny) },
                 enabled = !busy,
-                treatment = OkouActionTreatment.Text,
+                treatment = OkouActionTreatment.Outline,
+                destructive = true,
                 pending = review.submitting == approval.deny,
             )
             OkouActionButton(
@@ -1604,15 +1647,34 @@ private fun MailDraftDetails(
     val problem = entry?.error
     val timedOut = problem == Error.GmailReadTimeout && !unavailable
     val status = mailDraftStatusLabel(entry, member)
-    if (draft != null || unavailable || (member != null && !timedOut)) {
-        MailReviewNotice(status, isError = mailDraftStatusIsError(status))
+    // The Status row alone says that a draft waits, is being sent or is being deleted, as on iOS.
+    val showsStatusRow = draft != null && member.effectiveStatus(draft) != MailDraftStatus.DELETED
+    if (
+        (draft != null || unavailable || (member != null && !timedOut)) &&
+            !(showsStatusRow &&
+                (status == MailR.string.mail_review_draft_status ||
+                    status == UiR.string.composer_sending ||
+                    status == MailR.string.mail_review_discarding))
+    ) {
+        ConversationApprovalStatus(
+            stringResource(status),
+            when (status) {
+                MailR.string.mail_review_sent -> ConversationNoteTone.Success
+                MailR.string.mail_review_bounced -> ConversationNoteTone.Error
+                else -> ConversationNoteTone.Muted
+            },
+        )
     }
     val error = mailDraftErrorLabel(problem)
     val effectiveStatus = member.effectiveStatus(draft)
     val reconnectRequired = member.needsReconnect(draft)
     val unconfirmed = problem == Error.SendUnconfirmed || problem == Error.DeleteUnconfirmed
     if (error != null && (!unavailable || unconfirmed) && !showErrorInFooter) {
-        MailReviewNotice(error, isError = problem == Error.WriteRejected)
+        ConversationApprovalStatus(
+            stringResource(error),
+            if (problem == Error.WriteRejected) ConversationNoteTone.Error
+            else ConversationNoteTone.Muted,
+        )
     }
     if (timedOut) {
         if (draft == null) {
@@ -1677,22 +1739,34 @@ private fun MailDraftDetails(
         }
     val from =
         draft.fromName?.takeIf { it.isNotBlank() }?.let { "$it <${draft.from}>" } ?: draft.from
-    MailDetailField(MailR.string.mail_review_from, "$from · ${stringResource(provider)}")
-    if (draft.to.isNotEmpty())
-        MailDetailField(MailR.string.mail_review_to, draft.to.joinToString(", "))
-    if (draft.cc.isNotEmpty())
-        MailDetailField(MailR.string.mail_review_cc, draft.cc.joinToString(", "))
-    if (draft.bcc.isNotEmpty())
-        MailDetailField(MailR.string.mail_review_bcc, draft.bcc.joinToString(", "))
-    if (status == MailR.string.mail_review_bounced) key(id) { MailBounceDetails(draft) }
-    MailDetailField(MailR.string.mail_review_subject, draft.subjectLabel())
-    val providerLink = effectiveStatus?.let { draft.providerReviewUrl(it) }
-    if (providerLink != null) {
-        OkouActionButton(
-            label =
-                stringResource(MailR.string.mail_review_open_provider, stringResource(provider)),
-            onClick = { openLink(providerLink.toString()) },
-            treatment = OkouActionTreatment.Text,
+    OkouApprovalSection {
+        OkouApprovalDetailRow(
+            stringResource(MailR.string.mail_review_from),
+            "$from · ${stringResource(provider)}",
+        )
+        if (draft.to.isNotEmpty())
+            OkouApprovalDetailRow(
+                stringResource(MailR.string.mail_review_to),
+                draft.to.joinToString(", "),
+            )
+        if (draft.cc.isNotEmpty())
+            OkouApprovalDetailRow(
+                stringResource(MailR.string.mail_review_cc),
+                draft.cc.joinToString(", "),
+            )
+        if (draft.bcc.isNotEmpty())
+            OkouApprovalDetailRow(
+                stringResource(MailR.string.mail_review_bcc),
+                draft.bcc.joinToString(", "),
+            )
+        OkouApprovalDetailRow(
+            stringResource(MailR.string.mail_review_subject),
+            draft.subjectLabel(),
+        )
+        OkouApprovalDetailRow(
+            stringResource(MailR.string.mail_review_status),
+            stringResource(status),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     }
     if (
@@ -1700,41 +1774,79 @@ private fun MailDraftDetails(
             draft.gmailReview == GmailReviewState.TRASHING
     )
         return
+    if (status == MailR.string.mail_review_bounced)
+        key(id) {
+            OkouApprovalSection {
+                Box(Modifier.padding(horizontal = OkouSpace.lg, vertical = OkouSpace.md)) {
+                    MailBounceDetails(draft)
+                }
+            }
+        }
     if (!draft.detailAvailable || reconnectRequired) {
         MailReviewNotice(
             if (effectiveStatus == MailDraftStatus.SENT)
                 MailR.string.mail_review_sent_detail_unavailable
             else MailR.string.mail_review_detail_unavailable,
         )
-        return
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
+            OkouSectionHeader(stringResource(MailR.string.mail_review_message))
+            OkouApprovalSection {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = OkouSpace.lg, vertical = OkouSpace.md),
+                ) {
+                    MailDraftBody(
+                        model = model,
+                        id = id,
+                        draft = draft,
+                        effectiveStatus = effectiveStatus,
+                        selectionModifier = selectionModifier,
+                        openLink = openLink,
+                    )
+                }
+            }
+        }
+        if (draft.attachments.isNotEmpty())
+            OkouApprovalSection {
+                for (part in draft.attachments) MailAttachmentRow(
+                    part,
+                    attachmentHost,
+                    openAttachment,
+                )
+            }
     }
-    HorizontalDivider()
-    MailDraftBody(
-        model = model,
-        id = id,
-        draft = draft,
-        effectiveStatus = effectiveStatus,
-        selectionModifier = selectionModifier,
-        openLink = openLink,
+    effectiveStatus
+        ?.let { draft.providerReviewUrl(it) }
+        ?.let { link ->
+            OkouApprovalSection {
+                OkouApprovalLinkRow(
+                    stringResource(
+                        MailR.string.mail_review_open_provider,
+                        stringResource(provider),
+                    ),
+                    onClick = { openLink(link.toString()) },
+                )
+            }
+        }
+}
+
+@Composable
+private fun MailAttachmentRow(
+    part: MailDraftAttachment,
+    attachmentHost: MailAttachmentHost,
+    openAttachment: (MailDraftAttachment) -> Unit,
+) {
+    val clickable = part.partId != null
+    SettingsRow(
+        title = part.filename,
+        leading = {
+            Icon(painterResource(attachmentHost.icon(part.contentType, part.filename)), null)
+        },
+        supportingText = attachmentHost.summary(part.contentType, part.size, part.filename),
+        modifier = if (clickable) Modifier else Modifier.semantics(mergeDescendants = true) {},
+        onClick = if (clickable) ({ openAttachment(part) }) else null,
     )
-    if (draft.gmailReview == GmailReviewState.READY) {
-        for (name in draft.gmailAttachmentNames) Text(name)
-        MailReviewNotice(MailR.string.mail_review_gmail_attachments)
-    }
-    for (part in draft.attachments) {
-        val clickable = part.partId != null
-        SettingsRow(
-            title = part.filename,
-            leading = {
-                Icon(painterResource(attachmentHost.icon(part.contentType, part.filename)), null)
-            },
-            supportingText = attachmentHost.summary(part.contentType, part.size, part.filename),
-            modifier =
-                if (clickable) Modifier
-                else Modifier.clip(MailPanelRowShape).semantics(mergeDescendants = true) {},
-            onClick = if (clickable) ({ openAttachment(part) }) else null,
-        )
-    }
 }
 
 private fun openMailDialer(context: Context, url: String): Boolean =
@@ -1776,7 +1888,7 @@ private fun mailBatchRowStatusLabel(
     return when {
         item?.unavailable == true || !member.isAvailable -> MailR.string.mail_review_unavailable
         item?.writing == MailDraftModel.Write.Send -> UiR.string.composer_sending
-        item?.writing == MailDraftModel.Write.Delete -> UiR.string.okou_action_deleting
+        item?.writing == MailDraftModel.Write.Delete -> MailR.string.mail_review_discarding
         item?.failed == true ->
             if (unconfirmed) MailR.string.mail_review_batch_row_unconfirmed
             else MailR.string.mail_review_read_failed
@@ -1812,8 +1924,17 @@ private fun mailBatchRowStatusLabel(
     }
 }
 
-private fun mailBatchRowStatusIsError(@StringRes label: Int): Boolean =
-    mailDraftStatusIsError(label) || label == MailR.string.mail_review_batch_row_failed
+/**
+ * Red only for a delivery the reader started that failed (Bounced, Failed), as iOS draws a bounce
+ * in `destructive`; anything else, a needed reconnect included, keeps [neutral].
+ */
+@Composable
+private fun mailStatusColor(@StringRes label: Int, neutral: Color): Color =
+    when (label) {
+        MailR.string.mail_review_bounced,
+        MailR.string.mail_review_batch_row_failed -> MaterialTheme.colorScheme.error
+        else -> neutral
+    }
 
 @Composable
 private fun MailBatchOutcomeNotice(result: MailDraftModel.BatchActionResult) {
@@ -1922,7 +2043,7 @@ private fun mailDraftStatusLabel(
         entry?.unavailable == true || member?.isAvailable == false ->
             MailR.string.mail_review_unavailable
         entry?.writing == MailDraftModel.Write.Send -> UiR.string.composer_sending
-        entry?.writing == MailDraftModel.Write.Delete -> UiR.string.okou_action_deleting
+        entry?.writing == MailDraftModel.Write.Delete -> MailR.string.mail_review_discarding
         status == null ->
             if (entry == null) MailR.string.mail_review_loading
             else MailR.string.mail_review_read_failed
@@ -1946,11 +2067,11 @@ private fun mailDraftStatusLabel(
     }
 }
 
-private fun mailDraftStatusIsError(@StringRes label: Int): Boolean =
-    label == MailR.string.mail_review_bounced || label == UiR.string.settings_account_reconnect
-
 @Composable
-private fun MailReviewNotice(@StringRes label: Int, isError: Boolean = false) {
+private fun MailReviewNotice(
+    @StringRes label: Int,
+    isError: Boolean = false,
+) {
     Text(
         stringResource(label),
         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -1959,18 +2080,6 @@ private fun MailReviewNotice(@StringRes label: Int, isError: Boolean = false) {
             if (isError) MaterialTheme.colorScheme.error
             else MaterialTheme.colorScheme.onSurfaceVariant,
     )
-}
-
-@Composable
-private fun MailDetailField(label: Int, value: String) {
-    Column {
-        Text(
-            stringResource(label),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(value, style = MaterialTheme.typography.bodyMedium)
-    }
 }
 
 @Composable

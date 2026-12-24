@@ -2,7 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.completeOnExit
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.runStep
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,7 +30,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
     @Test
     fun onlyExplicitOfflineForEveryConnectionBlocksAPendingGrant() = runFixture { fixture ->
         val device = desktop.copy(ownedDesktopHostIds = listOf("host-a", "host-b"))
-        fixture.readDirectory = { RemoteDeviceDirectorySnapshot(listOf(device)) }
+        fixture.readDirectory = { directorySnapshot(device) }
         val second = CompletableDeferred<RemoteDeviceHostLiveState>()
         fixture.readPresence = { host ->
             if (host == "host-a") RemoteDeviceHostLiveState.Offline else second.await()
@@ -36,8 +38,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         fixture.activate(request)
         assertTrue(fixture.state(request).canAllow)
 
-        second.complete(RemoteDeviceHostLiveState.Offline)
-        runCurrent()
+        runStep { second.complete(RemoteDeviceHostLiveState.Offline) }
         assertFalse(fixture.state(request).canAllow)
         fixture.allow(request)
         assertTrue(fixture.grants.isEmpty())
@@ -63,7 +64,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
     fun visibleCardsShareProbesAndIgnoreLateResultsAfterReentry() = runFixture { fixture ->
         val other = request.copy(actionId = "other", deviceId = "second")
         val second = desktop.copy(id = other.deviceId, ownedDesktopHostIds = listOf("host-b"))
-        fixture.readDirectory = { RemoteDeviceDirectorySnapshot(listOf(desktop, second)) }
+        fixture.readDirectory = { directorySnapshot(desktop, second) }
         val probes = mutableListOf<String>()
         val late = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
@@ -81,22 +82,19 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
             } else RemoteDeviceHostLiveState.Online
         }
         val duplicate = request.copy(actionId = "same-host")
-        try {
+        completeOnExit(late) {
             fixture.activate(request, request, duplicate)
             assertEquals(listOf("host-a"), probes)
             fixture.activate(other)
             assertEquals(listOf("host-a", "host-b"), probes)
             fixture.model.deactivate(request)
-            fixture.model.deactivate(duplicate)
-            runCurrent()
+            runStep { fixture.model.deactivate(duplicate) }
             assertFalse(cancelled.isCompleted)
 
             fixture.model.deactivate(request)
             fixture.readPresence = { RemoteDeviceHostLiveState.Offline }
             fixture.activate(request)
             assertTrue(cancelled.isCompleted)
-        } finally {
-            late.complete(Unit)
         }
         runCurrent()
         assertFalse(fixture.state(request).canAllow)
@@ -107,7 +105,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
     fun switchingVisibleCardsDuringRefreshDoesNotProbeStaleConnections() = runFixture { fixture ->
         val other = request.copy(actionId = "other", deviceId = "second")
         val second = desktop.copy(id = other.deviceId, ownedDesktopHostIds = listOf("stale"))
-        fixture.readDirectory = { RemoteDeviceDirectorySnapshot(listOf(desktop, second)) }
+        fixture.readDirectory = { directorySnapshot(desktop, second) }
         val probes = mutableListOf<String>()
         fixture.readPresence = { host ->
             probes += host
@@ -118,11 +116,8 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         fixture.readDirectory = { refresh.await() }
         fixture.emitDirectoryChange()
         fixture.activate(other)
-        fixture.model.deactivate(request)
-        runCurrent()
-        refresh.complete(
-            RemoteDeviceDirectorySnapshot(listOf(second.copy(ownedDesktopHostIds = listOf("new")))),
-        )
+        runStep { fixture.model.deactivate(request) }
+        refresh.complete(directorySnapshot(second.copy(ownedDesktopHostIds = listOf("new"))))
         runCurrent()
         assertEquals(listOf("host-a", "new"), probes)
         assertFalse(fixture.state(other).canAllow)
@@ -132,11 +127,9 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
     fun grantDuringRefreshKeepsOfflineUpdatesForOtherDevices() = runFixture { fixture ->
         val other = request.copy(actionId = "other", deviceId = "second")
         val directory =
-            RemoteDeviceDirectorySnapshot(
-                listOf(
-                    desktop.copy(ownedDesktopHostIds = emptyList()),
-                    desktop.copy(id = other.deviceId),
-                ),
+            directorySnapshot(
+                desktop.copy(ownedDesktopHostIds = emptyList()),
+                desktop.copy(id = other.deviceId),
             )
         fixture.readDirectory = { directory }
         fixture.readPresence = { RemoteDeviceHostLiveState.Online }
@@ -150,10 +143,8 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         fixture.readDirectory = { refresh.await() }
         fixture.readPresence = { RemoteDeviceHostLiveState.Offline }
         fixture.emitDirectoryChange()
-        grant.complete(Unit)
-        runCurrent()
-        refresh.complete(directory)
-        runCurrent()
+        runStep { grant.complete(Unit) }
+        runStep { refresh.complete(directory) }
 
         assertEquals(FollowupState.Sent, fixture.followup(request))
         assertEquals(setOf(other.deviceId), fixture.state(other).offlineDeviceIds)
@@ -187,7 +178,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
                 services = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW)),
                 ownedDesktopHostIds = listOf("other-host"),
             )
-        fixture.readDirectory = { RemoteDeviceDirectorySnapshot(listOf(pending, other)) }
+        fixture.readDirectory = { directorySnapshot(pending, other) }
         fixture.readPresence = { host ->
             assertEquals("other-host", host)
             RemoteDeviceHostLiveState.Offline
@@ -213,7 +204,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
     fun foregroundRechecksAndOfflineCannotReplaceCompletedOutcomes() = runFixture { fixture ->
         val cancelled = request.copy(actionId = "cancelled")
         val recorded = request.copy(actionId = "recorded")
-        fixture.readDirectory = { RemoteDeviceDirectorySnapshot(listOf(desktop)) }
+        fixture.readDirectory = { directorySnapshot(desktop) }
         fixture.readPresence = { RemoteDeviceHostLiveState.Online }
         fixture.activate(request, cancelled, recorded)
         fixture.model.cancel(cancelled)
@@ -226,7 +217,7 @@ internal class RemoteDeviceApprovalPresenceTest : RemoteDeviceActionFixture() {
         assertEquals(FollowupState.Sent, fixture.followup(recorded))
 
         fixture.readDirectory = {
-            RemoteDeviceDirectorySnapshot(listOf(desktop.copy(ownedDesktopHostIds = emptyList())))
+            directorySnapshot(desktop.copy(ownedDesktopHostIds = emptyList()))
         }
         fixture.emitDirectoryChange()
         assertTrue(fixture.state(request).canAllow)

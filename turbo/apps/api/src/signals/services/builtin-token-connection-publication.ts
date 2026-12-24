@@ -1,4 +1,3 @@
-import { getStartedProgressInsert } from "./task-progress";
 import { tokenConnectionWalletClauses } from "./connector-publication-wallet";
 import { isOneClickConnectorGrantKind } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { ConnectorAuthMethodRuntimeConfig } from "@okouai/connectors/connector-config";
@@ -159,7 +158,6 @@ export function builtinTokenConnectionPublicationClauses(
         },
         sql`SELECT id FROM token_connection`,
       )})`,
-      sql`reward_progress AS (${getStartedProgressInsert("reward_source_event")})`,
     );
   }
   const checks = [...credentials.checks, ...projections.checks];

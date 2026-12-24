@@ -1,29 +1,20 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WORKFLOW_SHARED
-import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.connectors.ConnectedService
 import ai.okou.android.connectors.ConnectorBrowse
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.currentWindowSizeDp
-import ai.okou.android.desc
+import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.resolvePalette
-import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.DefaultModelRecord
-import ai.okou.android.settings.DefaultModelState
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -31,8 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -41,22 +30,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -64,45 +50,36 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkflowRecapCardTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-
+internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     private fun setThemedContent(
         dark: () -> Boolean = { false },
         fontScale: Float? = null,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            if (fontScale == null) OkouTheme(dark = dark(), content = content)
-            else {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                ) {
-                    OkouTheme(dark = dark(), content = content)
-                }
+    ) = compose.setContent {
+        if (fontScale == null) OkouTheme(dark = dark(), content = content)
+        else {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale),
+            ) {
+                OkouTheme(dark = dark(), content = content)
             }
         }
     }
 
     @Test
     fun onlyTheAvailableWorkflowHeaderOpensDetailAndShareIsReadOnly() {
-        val history = recapHistory(recapEvent(1))
+        val history = projectEvents(recapEvent(1))
         val entry = conversationTurns(history.messages, emptySet()).messages.single()
         val available = mutableStateOf(true)
         val share = mutableStateOf(false)
@@ -137,11 +114,11 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
         header.assertHasNoClickAction()
         share.value = true
         header.assertHasNoClickAction()
-        text("Notify").assertIsDisplayed()
+        assertDisplayed("Notify")
     }
 
     private fun reply(vararg events: HistoryEvent) =
-        conversationTurns(recapHistory(*events).messages, emptySet()).messages.single()
+        conversationTurns(projectEvents(*events).messages, emptySet()).messages.single()
 
     @Test
     fun summaryAndStepsUsePublicConnectorNamesFromTheCurrentWorkspace() {
@@ -160,7 +137,7 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
         fun assertLabels(github: String, gmail: String) {
             compose.onAllNodesWithText(github).assertCountEquals(2)
             compose.onAllNodesWithText(gmail).assertCountEquals(2)
-            text("Email").assertIsDisplayed()
+            assertDisplayed("Email")
         }
         assertLabels("GitHub", "Gmail")
         val github = ConnectorEntry("github", "GitHub Cloud", "", null, null, null)
@@ -181,7 +158,6 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
         share.value = true
         assertLabels("GitHub Cloud", "Google Mail")
         text("Morning digest").assertHasNoClickAction()
-
         workspace.value = MutableStateFlow(ConnectorUiState())
         assertLabels("GitHub", "Gmail")
     }
@@ -225,9 +201,8 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
         val header = text("Morning digest")
         header.performSemanticsAction(SemanticsActions.RequestFocus)
         header.assertIsFocused()
-
         row.value = reply(card, recapEvent(2, "Saved"))
-        text("Saved").assertIsDisplayed()
+        assertDisplayed("Saved")
         header.assertIsFocused()
     }
 
@@ -255,10 +230,9 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
         val header = text("Second workflow")
         header.performSemanticsAction(SemanticsActions.RequestFocus)
         header.assertIsFocused()
-
         row.value = reply(first, second, updated)
-        text("Morning digest").assertDoesNotExist()
-        text("Revised digest").assertIsDisplayed()
+        assertMissing("Morning digest")
+        assertDisplayed("Revised digest")
         header.assertIsDisplayed().assertIsFocused()
     }
 
@@ -280,7 +254,6 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
         fun secondCard() = tag("message_${second.id}").getUnclippedBoundsInRoot()
         fun gapBefore(label: String) =
             text(label).getUnclippedBoundsInRoot().top - secondCard().bottom
-
         assertEquals(8.dp, secondCard().top - firstCard.bottom)
         assertEquals(12.dp, gapBefore("Saved"))
         row.value = reply(first, second, recapEvent(4, "[Report](/artifacts/aaaaaaaaaa.pdf)"))
@@ -291,26 +264,30 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
     fun replyActionsUseTheGapForTheLastVisibleBlock() {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
-        setThemedContent {
-            Column {
-                Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
-                ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
+        compose.setContent {
+            OkouTheme {
+                Column {
+                    Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
+                    ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
+                }
             }
         }
         fun gap() =
             tag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
-                tag("message_${row.value.message.id}").getUnclippedBoundsInRoot().bottom
-
-        assertEquals(8.dp, gap())
+                compose
+                    .onNodeWithTag("message_${row.value.message.id}")
+                    .getUnclippedBoundsInRoot()
+                    .bottom
+        assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
         text("Saved").assertIsDisplayed()
-        assertEquals(4.dp, gap())
+        assertEquals(8.dp, gap())
     }
 
     @Test
     fun expandingWorkKeepsTheCardAboveItsConfirmationUnderOneReplyHeader() {
         val history =
-            recapHistory(
+            projectEvents(
                 recapEvent(1, "Preparing"),
                 recapEvent(2),
                 recapEvent(3, "Saved as a private workflow"),
@@ -352,10 +329,12 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
             text("Morning digest").assertHasNoClickAction()
             val github = compose.onAllNodesWithText("GitHub")
             github.assertCountEquals(2)
-            github[0].assertTextColor(colors.onSurface)
-            github[1].assertTextColor(colors.onSurface)
+            // Connector tags are quiet labels.
+            val quiet = okouColors(night).tokens.mutedForeground
+            github[0].assertTextColor(quiet)
+            github[1].assertTextColor(quiet)
             text("1.").assertTextColor(colors.onSurfaceVariant)
-            text("Email").assertTextColor(colors.onSurface)
+            text("Email").assertTextColor(okouColors(night).tokens.foreground)
             compose.onAllNodesWithText("Gmail").assertCountEquals(2)
             for (label in
                 listOf(
@@ -386,154 +365,5 @@ internal class WorkflowRecapCardTest : ComposeRuleFixture {
                 assertEquals(label, layout.size.height.toFloat(), bounds.height, 1f)
             }
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w360dp-h800dp")
-    fun theSelectorExtendsAroundTheAlignedTextAndOpensFromThePadding() {
-        var project by mutableStateOf("Okou Android")
-        var model by mutableStateOf("GPT 6.2 Sol")
-        var opened = false
-        setThemedContent { Header(model, project, open = { opened = true }) }
-
-        checkSubtitleText(project)
-        checkSubtitleText(model)
-        val button = tag("chat-model-selector")
-        val bounds = button.getUnclippedBoundsInRoot()
-        val title = subtitleText("Chat").getUnclippedBoundsInRoot()
-        val context = subtitleText(project).getUnclippedBoundsInRoot()
-        val selection = subtitleText(model).getUnclippedBoundsInRoot()
-        assertEquals(64.dp, title.left)
-        assertEquals(4.dp, title.left - bounds.left)
-        assertEquals(title.left, selection.left)
-        assertEquals(16.dp + 10.dp, context.left - selection.right)
-        assertEquals(4.dp, bounds.right - context.right)
-        assertTrue(title.top - bounds.top >= 4.dp && bounds.bottom - context.bottom >= 4.dp)
-        assertTrue(bounds.height >= 48.dp)
-        button.performTouchInput { click(Offset(2.dp.toPx(), centerY)) }
-        compose.runOnIdle {
-            assertTrue(opened)
-            project = "AI"
-            model = "Claude Sonnet Extended"
-        }
-        checkSubtitleText(project)
-        checkSubtitleText(model)
-        val modelBounds = subtitleText(model).getUnclippedBoundsInRoot()
-        compose.runOnIdle { project = "A longer project name than the available toolbar width" }
-        checkSubtitleText(project, truncated = true)
-        checkSubtitleText(model)
-        assertEquals(modelBounds, subtitleText(model).getUnclippedBoundsInRoot())
-        assertEquals(296.dp, subtitleText(project).getUnclippedBoundsInRoot().right)
-        compose.runOnIdle { model = "Okou" }
-        checkSubtitleText(project, truncated = true)
-        checkSubtitleText(model)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w320dp-h800dp")
-    fun enlargedTextShortensTheProjectFirstAndKeepsTheActionsSeparate() {
-        val project = "Okou Android"
-        val model = "GPT 6.2 Sol"
-        var queueVisible by mutableStateOf(false)
-        setThemedContent(fontScale = 2f) { Header(model, project, queue = queueVisible) }
-
-        assertEquals(60.dp, subtitleText("Chat").getUnclippedBoundsInRoot().left)
-        assertEquals(60.dp, subtitleText(model).getUnclippedBoundsInRoot().left)
-        checkSubtitleText(project, truncated = true)
-        checkSubtitleText(model)
-        compose.runOnIdle { queueVisible = true }
-        checkSubtitleText(project, truncated = true)
-        checkSubtitleText(model, truncated = true)
-        val selector = tag("chat-model-selector")
-        selector.assertContentDescriptionEquals("Model, $model")
-        val bounds = selector.fetchSemanticsNode().touchBoundsInRoot
-        val back = desc("Back").fetchSemanticsNode().touchBoundsInRoot
-        val queue = tag("open_conversation_queue").fetchSemanticsNode().touchBoundsInRoot
-        val more = tag("more").fetchSemanticsNode().touchBoundsInRoot
-        assertTrue(
-            back.right <= bounds.left && bounds.right <= queue.left && queue.right <= more.left,
-        )
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w360dp-h800dp")
-    fun theTextStartIsStableAcrossProjectOnlyUnavailableAndModelOnlyStates() {
-        var model by mutableStateOf<String?>(null)
-        var project by mutableStateOf<String?>("Okou Android")
-        setThemedContent { Header(model, project, enabled = project == null) }
-        val start = subtitleText("Chat").getUnclippedBoundsInRoot().left
-        assertEquals(64.dp, start)
-        val button = tag("chat-model-selector")
-        button.assertDoesNotExist()
-        checkSubtitleText("Okou Android")
-        compose.runOnIdle { model = "GPT 6.2 Sol" }
-        button.assertIsNotEnabled()
-        assertEquals(start, subtitleText("Chat").getUnclippedBoundsInRoot().left)
-        assertEquals(start, subtitleText("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
-        checkSubtitleText("GPT 6.2 Sol")
-        compose.runOnIdle { project = null }
-        assertEquals(start, subtitleText("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
-        subtitleText("Okou Android").assertDoesNotExist()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w360dp-h800dp")
-    fun withoutBackTheActionKeepsThePaneTextInset() {
-        var model by mutableStateOf<String?>(null)
-        setThemedContent { Header(model, "Okou Android", back = false) }
-        assertEquals(32.dp, subtitleText("Chat").getUnclippedBoundsInRoot().left)
-        compose.runOnIdle { model = "GPT 6.2 Sol" }
-        assertEquals(32.dp, subtitleText("Chat").getUnclippedBoundsInRoot().left)
-        assertEquals(32.dp, subtitleText("GPT 6.2 Sol").getUnclippedBoundsInRoot().left)
-    }
-
-    private fun subtitleText(value: String) = text(value, useUnmergedTree = true)
-
-    private fun checkSubtitleText(value: String, truncated: Boolean = false) {
-        assertEquals(
-            value,
-            truncated,
-            subtitleText(value).assertIsDisplayed().textLayoutResult().isLineEllipsized(0),
-        )
-    }
-
-    @Composable
-    private fun Header(
-        label: String?,
-        project: String?,
-        queue: Boolean = false,
-        enabled: Boolean = true,
-        back: Boolean = true,
-        open: () -> Unit = {},
-    ) {
-        val model = label?.let {
-            ChatModelPickerState(
-                DefaultModelState(
-                    record = DefaultModelRecord(),
-                    options = DefaultModelOptions(emptyList()),
-                ),
-                conversation = null,
-                draft = DraftModelSelection(it),
-                draftReady = true,
-                draftEditable = enabled,
-            )
-        }
-        WorkspaceDetailTopBar(
-            title = "Chat",
-            titleStyle =
-                MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 18.sp,
-                    letterSpacing = 0.sp,
-                ),
-            titleActionModifier = model?.let { Modifier.chatModelSelector(it, open) },
-            subtitle = { ChatModelSubtitle(model, project) },
-            onBack = if (back) ({}) else null,
-            noBackTitleStartInset = 32.dp,
-            horizontalInset = if (currentWindowSizeDp().width < 360) 8.dp else 12.dp,
-            actions = {
-                if (queue) ConversationQueueButton(2, {})
-                IconButton({}, Modifier.testTag("more")) {}
-            },
-        )
     }
 }

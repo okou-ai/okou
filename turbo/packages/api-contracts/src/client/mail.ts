@@ -38,6 +38,32 @@ export const mailContract: ClientDescriptor<typeof OriginalMailContract> = {
       409: true,
     },
   },
+  listReviewedGmailAttachments: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-attachments",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
+  getReviewedGmailAttachment: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-attachments/content",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+      503: true,
+    },
+  },
   getAttachment: {
     method: "GET",
     path: "/api/mail/drafts/:mailDraftId/attachments/:partId",

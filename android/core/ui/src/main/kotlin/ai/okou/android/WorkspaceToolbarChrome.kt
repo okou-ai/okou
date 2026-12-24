@@ -1,13 +1,19 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchBar
+import ai.okou.android.designsystem.components.navigationandsearch.OkouSearchBarDefaults
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import android.view.WindowManager
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -32,16 +37,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -58,12 +62,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.InputMode
@@ -81,9 +85,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -92,16 +98,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.zIndex
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlin.math.roundToInt
 
-val WorkspaceSearchFieldEdge = 12.dp
-val WorkspaceSearchIconSize = 20.dp
-val WorkspaceSearchIconGap = 8.dp
+val WorkspaceSearchFieldEdge = OkouSearchBarDefaults.HorizontalPadding
+val WorkspaceSearchIconSize = OkouSearchBarDefaults.IconSize
+val WorkspaceSearchIconGap = OkouSearchBarDefaults.IconSpacing
 private val menuIconSlot = 24.dp
+private val menuIconInset = (menuIconSlot - OkouIconSize.menu) / 2
 private val toolbarSearchGap = 8.dp
 private val toolbarActionWidth = 100.dp
 
@@ -128,13 +136,7 @@ fun WorkspaceSearchToolbar(
     field: @Composable (Modifier) -> Unit,
     actions: (@Composable (Modifier) -> Unit)? = null,
 ) {
-    val inset =
-        when {
-            listWidth == 320 -> 10.dp
-            listWidth == null && isAtLeastMediumWindowWidth(widthDp) -> 16.dp
-            widthDp < 360 -> 8.dp
-            else -> 12.dp
-        }
+    val inset = workspaceToolbarInset(widthDp, listWidth)
     val homeEndSpace = toolbarSearchGap + toolbarActionWidth + inset
     val endSpace = lerp(homeEndSpace, 16.dp, expansion())
     Box(Modifier.widthIn(max = 720.dp).fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -156,6 +158,11 @@ fun WorkspaceSearchToolbar(
     }
 }
 
+/**
+ * The search capsule as the inbox and the search page draw it: [OkouSearchBar] (Material's search
+ * bar shape on the floating controls' surface, the `search` glyph in placeholder grey 16 dp in). An
+ * in-field [leadingAction] (Back) replaces the glyph in the taller integrated field.
+ */
 @Composable
 fun WorkspaceSearchField(
     modifier: Modifier,
@@ -166,7 +173,6 @@ fun WorkspaceSearchField(
     leadingAction: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val integrated = leadingAction != null
     val height =
         if (integrated) workspaceIntegratedSearchControlHeight() else workspaceSearchControlHeight()
@@ -184,39 +190,28 @@ fun WorkspaceSearchField(
             else -> WorkspaceSearchFieldEdge
         }
     val gap = if (integrated) 0.dp else WorkspaceSearchIconGap
-    Row(
-        modifier
-            .height(height)
-            .clip(shape)
-            .background(colors.surfaceContainerHigh)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = null,
-                        indication = ripple(focusRingShape = shape),
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else Modifier,
-            )
-            .padding(start = startPadding, end = endPadding),
+    OkouSearchBar(
+        modifier = modifier,
+        onClick = onClick,
+        height = height,
+        shape = shape,
+        startPadding = startPadding,
+        endPadding = endPadding,
         horizontalArrangement = if (iconOnly) Arrangement.Center else Arrangement.spacedBy(gap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leadingAction != null) {
-            leadingAction()
-        } else {
-            Icon(
-                painterResource(R.drawable.okou_ic_search),
-                contentDescription = null,
-                modifier = Modifier.size(WorkspaceSearchIconSize),
-                tint = colors.onSurface,
-            )
-        }
-        content()
-    }
+        leading = leadingAction ?: { OkouSearchBarDefaults.SearchIcon() },
+        content = content,
+    )
 }
 
+/**
+ * The inbox header, as the iOS sidebar draws it: the workspace switcher ([avatar], logo and name)
+ * on the leading edge and the list's actions on the trailing edge, 12 dp apart. There is no search
+ * field at rest: as on iOS, search starts from the bottom bar's search button. It opens in place
+ * over this header (Android's exception to the iOS search sheet): the home row fades out, Back and
+ * the field fade in as the field grows across the header, and system Back, with its predictive
+ * gesture, seeks the same transition home. The field's slot is laid out (empty) at rest so the
+ * morph has a start width; it is tagged `workspace_search_field`.
+ */
 @Composable
 fun WorkspaceListSearchToolbar(
     widthDp: Int,
@@ -231,77 +226,97 @@ fun WorkspaceListSearchToolbar(
     val reducedMotion = rememberReducedMotion()
     val expansion =
         transition.animateFloat(
-            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = OkouMotion.Standard) },
+            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = OkouMotion.standard) },
             label = "Search field width",
         ) { search ->
             if (search) 1f else 0f
         }
-    WorkspaceSearchToolbar(
-        widthDp = widthDp,
-        listWidth = listWidth,
-        expansion = { if (reducedMotion) (if (liveSearch) 1f else 0f) else expansion.value },
-        leading = {
-            LiveTransitionContent(
-                transition = transition,
-                enterMillis = 150,
-                enterDelayMillis = 60,
-                exitMillis = WorkspacePageExitMillis,
-                modifier =
-                    Modifier.size(workspaceSearchControlHeight())
-                        .testTag("workspace_search_leading"),
-                contentAlignment = Alignment.Center,
-                liveState = liveSearch,
-            ) { search ->
-                if (search) searchBack()
-                else if (avatar != null) avatar()
-                else
-                    Box(
-                        Modifier.fillMaxSize()
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerHigh,
-                                CircleShape,
-                            ),
-                    )
-            }
-        },
-        field = { modifier ->
-            LiveTransitionContent(
-                transition = transition,
-                enterMillis = 150,
-                enterDelayMillis = 60,
-                exitMillis = WorkspacePageExitMillis,
-                modifier =
-                    modifier
-                        .height(workspaceSearchControlHeight())
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
-                contentAlignment = Alignment.CenterStart,
-                liveState = liveSearch,
-            ) { search ->
-                field(Modifier.fillMaxWidth(), search)
-            }
-        },
-        actions = { modifier ->
-            LiveTransitionVisibility(
-                transition = transition,
-                enterMillis = 150,
-                enterDelayMillis = 100,
-                exitMillis = WorkspacePageExitMillis,
-                modifier = modifier,
-                liveVisible = !liveSearch,
+    val expanded = { if (reducedMotion) (if (liveSearch) 1f else 0f) else expansion.value }
+    val fieldColor = OkouSearchBarDefaults.containerColor
+    Box(Modifier.widthIn(max = 720.dp).fillMaxWidth()) {
+        WorkspaceSearchToolbar(
+            widthDp = widthDp,
+            listWidth = listWidth,
+            expansion = expanded,
+            leading = {
+                LiveTransitionContent(
+                    transition = transition,
+                    enterMillis = 150,
+                    enterDelayMillis = 60,
+                    exitMillis = WorkspacePageExitMillis,
+                    modifier =
+                        Modifier.size(workspaceSearchControlHeight())
+                            .testTag("workspace_search_leading"),
+                    contentAlignment = Alignment.Center,
+                    liveState = liveSearch,
+                ) { search ->
+                    if (search) searchBack()
+                }
+            },
+            field = { modifier ->
+                LiveTransitionContent(
+                    transition = transition,
+                    enterMillis = 150,
+                    enterDelayMillis = 60,
+                    exitMillis = WorkspacePageExitMillis,
+                    modifier =
+                        modifier
+                            .height(workspaceSearchControlHeight())
+                            .clip(CircleShape)
+                            .drawBehind {
+                                drawRect(fieldColor.copy(alpha = expanded()))
+                            }
+                            .testTag("workspace_search_field"),
+                    contentAlignment = Alignment.CenterStart,
+                    liveState = liveSearch,
+                ) { search ->
+                    if (search) field(Modifier.fillMaxWidth(), true)
+                }
+            },
+        )
+        LiveTransitionVisibility(
+            transition = transition,
+            enterMillis = 150,
+            enterDelayMillis = 100,
+            exitMillis = WorkspacePageExitMillis,
+            // As LiveTransitionContent does, keep the live layer on top: while search owns the
+            // header, the fading home row stays under the field so it cannot take its touches.
+            modifier = Modifier.fillMaxWidth().zIndex(if (liveSearch) -1f else 1f),
+            liveVisible = !liveSearch,
+        ) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = TopAppBarDefaults.TopAppBarExpandedHeight)
+                    .padding(
+                        horizontal = workspaceToolbarInset(widthDp, listWidth),
+                        vertical = 8.dp,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(OkouSpace.md),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    avatar?.invoke()
+                }
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                    horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     actions()
                 }
             }
-        },
-    )
+        }
+    }
 }
 
+fun workspaceToolbarInset(widthDp: Int, listWidth: Int?): Dp =
+    when {
+        listWidth == 320 -> 10.dp
+        listWidth == null && isAtLeastMediumWindowWidth(widthDp) -> 16.dp
+        widthDp < 360 -> 8.dp
+        else -> 12.dp
+    }
+
+/** [leading] stands in for [icon], and [trailing] for the check of the [selected] item. */
 data class WorkspaceMenuItem(
     val label: String,
     @DrawableRes val icon: Int? = null,
@@ -309,9 +324,16 @@ data class WorkspaceMenuItem(
     val enabled: Boolean = true,
     val destructive: Boolean = false,
     val key: Any = label,
+    val leading: (@Composable () -> Unit)? = null,
+    val trailing: (@Composable () -> Unit)? = null,
     val onClick: () -> Unit,
 )
 
+/**
+ * A catalog's round filter at the end of its chips: the floating control's fill and edge, as
+ * [ai.okou.android.designsystem.components.actions.OkouFloatingIconButton], or the selected
+ * container while a filter is [active].
+ */
 @Composable
 fun WorkspaceToolFilterButton(
     active: Boolean,
@@ -337,23 +359,28 @@ fun WorkspaceToolFilterButton(
         WithButtonFocusOutline(
             if (active) colors.onSecondaryContainer else colors.onSurface,
         ) {
-            IconButton(
+            val container =
+                if (active) colors.secondaryContainer
+                else OkouFloatingControlDefaults.containerColor
+            FilledIconButton(
                 onClick = {
                     onMenuOpened()
                     menu = true
                 },
                 enabled = enabled,
+                shape = OkouFloatingControlDefaults.shape,
                 colors =
-                    IconButtonDefaults.iconButtonColors(
-                        containerColor =
-                            if (active) colors.secondaryContainer else Color.Transparent,
+                    IconButtonDefaults.filledIconButtonColors(
+                        containerColor = container,
                         contentColor =
-                            if (active) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                            if (active) colors.onSecondaryContainer else colors.onSurface,
+                        disabledContainerColor = container,
                     ),
                 modifier =
-                    Modifier.focusRequester(focusRequester).testTag(testTag).semantics {
-                        this.stateDescription = stateDescription
-                    },
+                    Modifier.size(OkouControl.minimumTarget)
+                        .focusRequester(focusRequester)
+                        .testTag(testTag)
+                        .semantics { this.stateDescription = stateDescription },
             ) {
                 Icon(
                     painterResource(R.drawable.okou_ic_filter_list),
@@ -398,6 +425,8 @@ private data class WorkspaceMenuSnapshot(
     val separatorBefore: Int?,
     val separatorsBefore: Set<Int>,
     val showSelectedOnOpen: Boolean,
+    val heading: String?,
+    val footer: (@Composable () -> Unit)?,
 )
 
 private class WorkspaceMenuState {
@@ -406,6 +435,11 @@ private class WorkspaceMenuState {
     var visit = 0
 }
 
+/**
+ * The app's anchored menu. [heading] names what the menu acts on in quiet text above the items, as
+ * an iOS context menu's title does; [footer] keeps a message under them. [alignment] is the edge of
+ * the anchor the menu lines up with.
+ */
 @Composable
 fun WorkspaceMenu(
     expanded: Boolean,
@@ -415,6 +449,9 @@ fun WorkspaceMenu(
     separatorBefore: Int? = null,
     separatorsBefore: Set<Int> = emptySet(),
     showSelectedOnOpen: Boolean = false,
+    heading: String? = null,
+    footer: (@Composable () -> Unit)? = null,
+    alignment: Alignment.Horizontal = Alignment.End,
     back: () -> Unit = close,
 ) {
     val resumed = rememberDestinationResumed()
@@ -437,6 +474,8 @@ fun WorkspaceMenu(
                 separatorBefore,
                 separatorsBefore,
                 showSelectedOnOpen,
+                heading,
+                footer,
             )
         else null
     val rendered = currentSnapshot ?: menuState.snapshot
@@ -450,9 +489,14 @@ fun WorkspaceMenu(
     val window = currentWindowSizeDp()
     val density = LocalDensity.current
     val position =
-        remember(density) {
+        remember(density, alignment) {
             with(density) {
-                WorkspaceMenuPosition(12.dp.roundToPx(), 8.dp.roundToPx(), 4.dp.roundToPx())
+                WorkspaceMenuPosition(
+                    12.dp.roundToPx(),
+                    8.dp.roundToPx(),
+                    4.dp.roundToPx(),
+                    alignment,
+                )
             }
         }
     DropdownMenuPopup(
@@ -504,6 +548,8 @@ fun WorkspaceMenu(
                     rendered.separatorBefore,
                     rendered.separatorsBefore,
                     rendered.showSelectedOnOpen,
+                    rendered.heading,
+                    rendered.footer,
                     interactive = open,
                 )
             }
@@ -520,6 +566,8 @@ private fun WorkspaceMenuItems(
     separatorBefore: Int?,
     separatorsBefore: Set<Int>,
     showSelectedOnOpen: Boolean,
+    heading: String?,
+    footer: (@Composable () -> Unit)?,
     interactive: Boolean,
 ) {
     val inputMode = LocalInputModeManager.current.inputMode
@@ -542,6 +590,9 @@ private fun WorkspaceMenuItems(
     val enabled = items.indices.filter { items[it].enabled }
     var focusedKey by remember { mutableStateOf<Pair<Any, Int>?>(null) }
     val focusedIndex = focusedKey?.let(itemKeys::indexOf) ?: -1
+    // The item the person is on: opened at, moved to or activated. An action can disable the items
+    // and bring them back one at a time, so focus may wait on another one before it returns here.
+    var chosenKey by remember { mutableStateOf<Pair<Any, Int>?>(null) }
     var appliedOpeningFocus by remember { mutableStateOf(false) }
     val openingKey = remember {
         if (showSelectedOnOpen)
@@ -565,6 +616,7 @@ private fun WorkspaceMenuItems(
     }
     LaunchedEffect(interactive, containerFocusable, itemKeys, enabled) {
         if (!interactive) return@LaunchedEffect
+        val chosenIndex = chosenKey?.let(itemKeys::indexOf)?.takeIf { it in enabled }
         if (containerFocusable) {
             // The popup can receive Back even before an option is available.
             popupFocus.requestFocus()
@@ -572,10 +624,11 @@ private fun WorkspaceMenuItems(
             // The selected option may start outside the popup's viewport.
             withFrameNanos {}
             appliedOpeningFocus = true
+            chosenKey = openingKey
             itemFocus[openingIndex].requestFocus()
-        } else if (focusedIndex !in enabled) {
+        } else if (focusedIndex !in enabled || chosenIndex != null && chosenIndex != focusedIndex) {
             appliedOpeningFocus = true
-            itemFocus[enabled.first()].requestFocus()
+            itemFocus[chosenIndex ?: enabled.first()].requestFocus()
         }
     }
 
@@ -607,6 +660,7 @@ private fun WorkspaceMenuItems(
                                         if (position <= 0) enabled.last() else enabled[position - 1]
                                     else -> enabled[(position + 1) % enabled.size]
                                 }
+                            chosenKey = itemKeys[next]
                             itemFocus[next].requestFocus()
                         }
                         true
@@ -616,45 +670,65 @@ private fun WorkspaceMenuItems(
             }
             .focusProperties { canFocus = containerFocusable }
             .focusRequester(popupFocus)
-            .focusTarget()
-            .verticalScroll(scroll)
-            .padding(vertical = 8.dp),
+            .focusTarget(),
     ) {
-        val row: @Composable (Int) -> Unit = { index ->
-            val itemKey = itemKeys[index]
-            val openAtItem =
-                if (interactive && itemKey == openingKey) {
-                    Modifier.onPlaced {
-                        if (selectedTop < 0) {
-                            selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(vertical = 8.dp),
+        ) {
+            val row: @Composable (Int) -> Unit = { index ->
+                val itemKey = itemKeys[index]
+                val openAtItem =
+                    if (interactive && itemKey == openingKey) {
+                        Modifier.onPlaced {
+                            if (selectedTop < 0) {
+                                selectedTop = it.positionInParent().y.roundToInt().coerceAtLeast(0)
+                            }
                         }
-                    }
-                } else Modifier
-            WorkspaceMenuRow(
-                items[index],
-                openAtItem.focusRequester(itemFocus[index]).onFocusChanged {
-                    if (it.isFocused) focusedKey = itemKey
-                    else if (focusedKey == itemKey) focusedKey = null
-                },
-                focused = interactive && inputMode == InputMode.Keyboard && focusedKey == itemKey,
-                interactive = interactive,
-            )
-        }
-        if (filter) {
-            key(itemKeys[0]) { row(0) }
-            HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-            Column(Modifier.selectableGroup()) {
-                for (index in 1 until items.lastIndex) key(itemKeys[index]) { row(index) }
+                    } else Modifier
+                WorkspaceMenuRow(
+                    items[index],
+                    openAtItem.focusRequester(itemFocus[index]).onFocusChanged {
+                        if (it.isFocused) focusedKey = itemKey
+                        else if (focusedKey == itemKey) focusedKey = null
+                    },
+                    focused =
+                        interactive && inputMode == InputMode.Keyboard && focusedKey == itemKey,
+                    interactive = interactive,
+                    onClick = {
+                        chosenKey = itemKey
+                        items[index].onClick()
+                    },
+                )
             }
-            HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-            key(itemKeys.last()) { row(items.lastIndex) }
-        } else {
-            for (index in items.indices) {
-                if (index == separatorBefore || index in separatorsBefore)
-                    HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
-                key(itemKeys[index]) { row(index) }
+            if (heading != null) {
+                Text(
+                    heading,
+                    Modifier.padding(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 8.dp)
+                        .testTag("workspace_menu_heading")
+                        .semantics { this.heading() },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (filter) {
+                key(itemKeys[0]) { row(0) }
+                HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+                Column(Modifier.selectableGroup()) {
+                    for (index in 1 until items.lastIndex) key(itemKeys[index]) { row(index) }
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+                key(itemKeys.last()) { row(items.lastIndex) }
+            } else {
+                for (index in items.indices) {
+                    if (index == separatorBefore || index in separatorsBefore)
+                        HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
+                    key(itemKeys[index]) { row(index) }
+                }
             }
         }
+        footer?.invoke()
     }
 }
 
@@ -664,8 +738,9 @@ private fun WorkspaceMenuRow(
     modifier: Modifier,
     focused: Boolean,
     interactive: Boolean,
+    onClick: () -> Unit,
 ) {
-    val (label, icon, selected, enabled, destructive, _, onClick) = item
+    val (label, icon, selected, enabled, destructive) = item
     val gesture =
         when {
             !interactive -> Modifier
@@ -701,11 +776,15 @@ private fun WorkspaceMenuRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
+        if (item.leading != null) item.leading.invoke()
+        else if (icon != null) {
             Icon(
                 painterResource(icon),
                 null,
-                Modifier.size(menuIconSlot).testTag("workspace_menu_leading_icon"),
+                // The 20 dp Lucide glyph centred in Material's 24 dp menu icon slot.
+                Modifier.size(menuIconSlot)
+                    .testTag("workspace_menu_leading_icon")
+                    .padding(menuIconInset),
                 tint = if (enabled) foreground else disabledColors.disabledLeadingIconColor,
             )
         }
@@ -715,11 +794,12 @@ private fun WorkspaceMenuRow(
             style = MaterialTheme.typography.labelLarge,
             color = if (enabled) foreground else disabledColors.disabledTextColor,
         )
-        if (selected == true) {
+        if (item.trailing != null) item.trailing.invoke()
+        else if (selected == true) {
             Icon(
                 painterResource(R.drawable.okou_ic_check),
                 null,
-                Modifier.size(24.dp),
+                Modifier.size(menuIconSlot).padding(menuIconInset),
                 tint = if (enabled) foreground else disabledColors.disabledTrailingIconColor,
             )
         }
@@ -761,6 +841,7 @@ private class WorkspaceMenuPosition(
     private val edge: Int,
     private val topEdge: Int,
     private val gap: Int,
+    private val alignment: Alignment.Horizontal,
 ) : DropdownMenuPopupPositionProvider {
     override var transformOrigin by mutableStateOf(TransformOrigin.Center)
         private set
@@ -773,15 +854,14 @@ private class WorkspaceMenuPosition(
     ): IntOffset {
         val width = popupContentSize.width
         val height = popupContentSize.height
-        val endAligned =
-            if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width
-            else anchorBounds.left
+        val aligned =
+            anchorBounds.left + alignment.align(width, anchorBounds.width, layoutDirection)
         val below = anchorBounds.bottom + gap
         val bottom = windowSize.height - edge - height
         val vertical = if (below <= bottom) below else anchorBounds.top - gap - height
         val offset =
             IntOffset(
-                endAligned.coerceIn(edge, maxOf(edge, windowSize.width - edge - width)),
+                aligned.coerceIn(edge, maxOf(edge, windowSize.width - edge - width)),
                 vertical.coerceIn(topEdge, maxOf(topEdge, bottom)),
             )
         transformOrigin =

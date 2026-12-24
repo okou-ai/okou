@@ -33,7 +33,6 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadFollowupRoutes } from "../chat-threads-followup";
@@ -473,7 +472,6 @@ describe("chat-events-pi-lifecycle", () => {
             sandboxHeaders,
             [200],
           );
-          await flushApiTasksForTest();
         });
       },
     };
@@ -613,7 +611,6 @@ describe("chat-events-pi-lifecycle", () => {
         exec.sandboxHeaders,
         [200],
       );
-      await flushApiTasksForTest();
     });
     return {
       runId: writer.runId,
@@ -662,7 +659,7 @@ describe("chat-events-pi-lifecycle", () => {
           idempotencyKey: randomUUID(),
           kind: "model" as const,
           provider: AUTO_PRESET,
-          category: "input_tokens",
+          category: "tokens.input",
           quantity: 1200,
         },
       ],
@@ -708,7 +705,6 @@ describe("chat-events-pi-lifecycle", () => {
         exec1.sandboxHeaders,
         [200],
       );
-      await flushApiTasksForTest();
     });
 
     const secondPrompt = `${firstPrompt}\nfollow-up turn`;
@@ -726,7 +722,7 @@ describe("chat-events-pi-lifecycle", () => {
           idempotencyKey: randomUUID(),
           kind: "model" as const,
           provider: AUTO_PRESET,
-          category: "output_tokens",
+          category: "tokens.output",
           quantity: 640,
         },
       ],
@@ -772,7 +768,6 @@ describe("chat-events-pi-lifecycle", () => {
         exec2.sandboxHeaders,
         [200],
       );
-      await flushApiTasksForTest();
     });
 
     const [storedRun1, storedRun2, history] = await Promise.all([
@@ -984,7 +979,6 @@ describe("chat-events-pi-lifecycle", () => {
         await chatActor.run(() => {
           return fixture.api.requestCancelRun(actor, run.runId, [200]);
         });
-        await flushApiTasksForTest();
 
         const [cancelledRun, usage] = await Promise.all([
           fixture.api.readThreadRunOutcome(actor, run.threadId, run.runId),
@@ -1268,7 +1262,6 @@ describe("chat-events-pi-lifecycle", () => {
           expect(sent.body.createdAt).toBeTruthy();
         }
 
-        await flushApiTasksForTest();
         const launchedPage = await fixture.chat.listThreadEvents(
           actor,
           targetThread.id,
@@ -1320,7 +1313,6 @@ describe("chat-events-pi-lifecycle", () => {
             piExec.sandboxHeaders,
             [200],
           );
-          await flushApiTasksForTest();
         });
 
         const history = await fixture.chat.listThreadEvents(
@@ -1431,7 +1423,6 @@ describe("chat-events-pi-lifecycle", () => {
             exec1.sandboxHeaders,
             [200],
           );
-          await flushApiTasksForTest();
         });
 
         const run2 = await chatActor.sendChatRun(actor, {
@@ -1484,7 +1475,6 @@ describe("chat-events-pi-lifecycle", () => {
           success: true,
           status: "failed",
         });
-        await flushApiTasksForTest();
 
         const failedReadback = await fixture.api.readThreadRunOutcome(
           actor,
@@ -2144,7 +2134,6 @@ describe("chat-events-pi-lifecycle", () => {
         });
         expect(sentReplay.body.threadId).toBe(sentFirst.body.threadId);
 
-        await flushApiTasksForTest();
         const staleAfterNextTurn = await chatActor.run(() => {
           return requestFollowup(userEventId);
         });
@@ -2226,7 +2215,6 @@ describe("chat-events-pi-lifecycle", () => {
             exec1.sandboxHeaders,
             [200],
           );
-          await flushApiTasksForTest();
         });
 
         const secondPrompt = "Refine the rollback verification steps";
@@ -2265,7 +2253,6 @@ describe("chat-events-pi-lifecycle", () => {
             [201],
           );
         });
-        await flushApiTasksForTest();
 
         const firstPoll = await owned.run(() => {
           return fixture.api.nextSteerableInput(
@@ -2300,7 +2287,6 @@ describe("chat-events-pi-lifecycle", () => {
           );
         });
         expect(steered).toStrictEqual({ outcome: "steered" });
-        await flushApiTasksForTest();
 
         const [threadEvents, modelCredits] = await Promise.all([
           fixture.chat.listThreadEvents(actor, run1.threadId),

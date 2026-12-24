@@ -45,5 +45,5 @@ mod types;
 pub use subscribe::{Subscription, subscribe};
 pub use types::{
     BoxError, Error, Event, Message, SubscribeConfig, TimingConfig, TokenDetails, TokenFuture,
-    TokenRequest,
+    TokenRequest, TokenRequestStatus,
 };

@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">Adicionar automação</string>
     <string name="workflow_automations">Automações</string>
     <string name="workflow_last_run">Última execução · %1$s</string>
-    <string name="workflow_view_rule">Ver regra</string>
+    <string name="workflow_view_rule">Ver automação</string>
     <string name="workflow_run_now">Executar agora</string>
     <string name="workflow_queueing">Adicionando à fila</string>
     <string name="workflow_queued">Adicionado à fila</string>
@@ -13,8 +13,8 @@
     <string name="workflow_calendar_id">ID da agenda</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Execução do chat encerrada</string>
-    <string name="workflow_connect_provider">Conecte %1$s para ativar esta regra.</string>
-    <string name="workflow_create_uncertain">Não foi possível confirmar a criação. Feche o editor e verifique as regras antes de tentar novamente.</string>
+    <string name="workflow_connect_provider">Conecte %1$s para ativar esta automação.</string>
+    <string name="workflow_create_uncertain">Não foi possível confirmar a criação. Feche o editor e verifique suas automações antes de tentar novamente.</string>
     <string name="workflow_daily">Todos os dias</string>
     <string name="workflow_daily_schedule">Todos os dias às %1$s</string>
     <string name="workflow_edit_automation">Editar automação</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Instruções</string>
     <string name="workflow_instructions_heading">Instruções do fluxo de trabalho</string>
-    <string name="workflow_rules_load_failed">Não foi possível carregar as regras de acionamento.</string>
+    <string name="workflow_rules_load_failed">Não foi possível carregar as automações.</string>
     <string name="workflow_mail_from_contains">Remetente contém %1$s</string>
     <string name="workflow_mail_field_body">Corpo</string>
     <string name="workflow_mail_field_cc">Cc</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">Nome de exibição</string>
     <string name="workflow_name_required">Insira um nome de exibição.</string>
     <string name="workflow_field_too_long">Use no máximo %1$s caracteres.</string>
-    <string name="workflow_connect_to_save">Conecte %1$s para salvar esta regra.</string>
+    <string name="workflow_connect_to_save">Conecte %1$s para salvar esta automação.</string>
     <string name="workflow_needs_connection">Requer conexão</string>
     <string name="workflow_new">Novo</string>
     <string name="workflow_next_run">Próxima execução · %1$s</string>
@@ -91,15 +91,16 @@
     <string name="workflow_pause">Pausar</string>
     <string name="workflow_paused">Automações pausadas</string>
     <string name="workflow_purpose">Finalidade</string>
-    <string name="workflow_resume_provider">Conecte %1$s para retomar esta regra.</string>
+    <string name="workflow_resume_provider">Conecte %1$s para retomar esta automação.</string>
     <string name="workflow_refresh_failed">Não foi possível atualizar. Exibindo os últimos dados carregados.</string>
     <string name="workflow_rule_paused">Pausada</string>
-    <string name="workflow_rule_stays_paused">A regra fica pausada até você ativá-la.</string>
+    <string name="workflow_rule_stays_paused">A automação fica pausada até você ativá-la.</string>
     <string name="workflow_rule_timezone">Fuso horário · %1$s</string>
     <string name="workflow_schedule">Agendamento</string>
     <string name="workflow_scope_filter">Filtrar por escopo do fluxo de trabalho</string>
     <string name="workflow_select">Selecione um fluxo de trabalho para ver os detalhes</string>
     <string name="workflow_shadowed">Um fluxo de trabalho privado usa este comando.</string>
+    <string name="workflow_command_unavailable">Comando indisponível</string>
     <string name="workflow_shared">Compartilhados</string>
     <string name="workflow_shared_manageable">Compartilhado no espaço · Pode gerenciar</string>
     <string name="workflow_shared_usable">Compartilhado no espaço · Pode usar</string>
@@ -108,12 +109,12 @@
     <string name="workflow_time">Hora</string>
     <string name="workflow_transcript">Transcrição do Google Meet disponível</string>
     <string name="workflow_trigger">Gatilho</string>
-    <string name="workflow_trigger_rules">Regras de acionamento</string>
+    <string name="workflow_trigger_rules">Suas automações</string>
     <string name="workflow_unavailable">Fluxo de trabalho indisponível</string>
     <string name="workflow_use_in_chat">Usar no chat</string>
     <string name="workflow_view_connection">Ver conexões</string>
     <string name="workflow_webhook">Webhook recebido</string>
-    <string name="workflow_rule_id">ID da regra</string>
+    <string name="workflow_rule_id">ID da automação</string>
     <string name="workflow_weekday_schedule">Em dias úteis às %1$s</string>
     <string name="workflow_weekdays">Dias úteis</string>
     <plurals name="workflow_enabled_count">
@@ -121,8 +122,8 @@
         <item quantity="many">%d automações ativas</item>
         <item quantity="other">%d automações ativas</item>
     </plurals>
-    <string name="workflow_rule_change_failed">Não foi possível alterar esta regra.</string>
-    <string name="workflow_rule_network_failed">Não foi possível alterar esta regra. Verifique sua conexão e tente novamente.</string>
+    <string name="workflow_rule_change_failed">Não foi possível alterar esta automação.</string>
+    <string name="workflow_rule_network_failed">Não foi possível alterar esta automação. Verifique sua conexão e tente novamente.</string>
     <string name="workflow_write_conflict">Este fluxo de trabalho mudou durante o salvamento. Suas alterações foram preservadas.</string>
     <string name="workflow_catalog_refresh_failed">Não foi possível atualizar o diretório de fluxos de trabalho. A mostrar os fluxos carregados.</string>
     <string name="workflow_rule_checking">A verificar o resultado…</string>

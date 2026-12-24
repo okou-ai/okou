@@ -16,6 +16,11 @@ from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
 ANDROID_SDK = "Android-SDK"
+PLAY_CORE_TERMS = "Play Core Software Development Kit Terms of Service"
+PLAY_UPDATE_MODULES = {
+    "com.google.android.play:app-update:2.1.0",
+    "com.google.android.play:core-common:2.0.3",
+}
 LICENSE_NAMES = {
     "apache-2.0": "Apache-2.0",
     "apache 2.0": "Apache-2.0",
@@ -149,6 +154,9 @@ def module_metadata(module: Module, approved_sdk: set[str]) -> Metadata:
     for declaration in declared:
         name = expand_pom_property(declaration, properties)
         license_id = LICENSE_NAMES.get(name.strip().lower())
+        # Both Play Core AARs supply the full terms and third-party notices.
+        if name.strip() == PLAY_CORE_TERMS and module.coordinate in PLAY_UPDATE_MODULES:
+            license_id = PLAY_CORE_TERMS
         if license_id is None or (
             license_id == ANDROID_SDK
             and module_name(module.coordinate) not in approved_sdk
@@ -479,12 +487,29 @@ class LicenseCatalog:
                 geist,
             ),
             (
+                # Same Geist Project license text as Geist (ios/Okou/Resources/Fonts).
+                "Geist Mono",
+                "geist-mono",
+                "GeistMono.ttf",
+                "https://vercel.com/font/mono",
+                "OFL-1.1",
+                geist,
+            ),
+            (
                 "Material Symbols Outlined",
                 "material-symbols",
                 "Material Symbols Outlined",
                 "https://developers.google.com/fonts/docs/material_symbols",
                 "Apache-2.0",
                 self.bundled / "Material-Symbols-LICENSE.txt",
+            ),
+            (
+                "Lucide",
+                "lucide",
+                "lucide-static 1.49.0",
+                "https://lucide.dev",
+                "ISC",
+                self.bundled / "Lucide-LICENSE.txt",
             ),
             (
                 "Lobe Icons",

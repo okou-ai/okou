@@ -1,18 +1,27 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { channel } from "node:diagnostics_channel";
+import { expect, onTestFinished, test } from "vitest";
 
+import { mockEnv } from "../lib/env";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
 import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
+import { createChatEventsFixture } from "../signals/routes/__tests__/helpers/chat-events-fixture";
 import {
   createApnsProvider,
   registerIosPush,
 } from "../signals/routes/__tests__/helpers/ios-push";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
+import { createRunEstimatesFixture } from "../signals/routes/__tests__/helpers/run-estimates-fixture";
+import {
+  OPENROUTER_URL,
+  openRouterTextRequest,
+  openRouterTextResponse,
+} from "../signals/routes/__tests__/helpers/openrouter";
 import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
 import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
@@ -55,11 +64,6 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   ]);
   const metadataBody: unknown = await metadata.json();
   await denied.arrayBuffer();
-  const settled = await Promise.allSettled([
-    ...host.workflows,
-    ...anonymous.workflows,
-  ]);
-
   expect(created.status).toBe(201);
   expect(createdBody).toMatchObject({ title: "Worker foreground" });
   expect(denied.status).toBe(401);
@@ -68,11 +72,54 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
     id: createdBody.id,
     title: "Worker foreground",
   });
-  expect(
-    settled.filter((result) => {
-      return result.status === "rejected";
+});
+
+test("worker-lifecycle-011 keeps database checkout failures private on reads and receiver bootstrap", async () => {
+  createRouteMocks(context).clerk.session(
+    `user_${randomUUID()}`,
+    `org_${randomUUID()}`,
+  );
+  const secret = randomBytes(32).toString("hex");
+  mockEnv("WECHAT_GATEWAY_SECRET", secret);
+  // Use the local PostgreSQL server with a missing database. The Worker still
+  // runs the real pg pool and HTTP handler with an untraced local binding.
+  const missing = new URL(localHyperdrive().connectionString);
+  missing.pathname = `/missing_${randomUUID()}`;
+  mockEnv("DATABASE_URL", missing.toString());
+  const host = workerHost();
+  const headers = {
+    authorization: "Bearer clerk-session",
+    "content-type": "application/json",
+  };
+  const body = JSON.stringify({ connectionId: randomUUID() });
+  const timestamp = String(Math.floor(now() / 1000));
+  const signature = createHmac("sha256", secret)
+    .update(`${timestamp}.${body}`)
+    .digest("hex");
+  const responses = await Promise.all([
+    host.request("/api/auth/me", { headers }),
+    host.request(`/api/chat-threads/${randomUUID()}/activity-summary`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ runId: randomUUID() }),
     }),
-  ).toStrictEqual([]);
+    host.request("/api/internal/wechat/receiver", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-wechat-timestamp": timestamp,
+        "x-wechat-signature": signature,
+      },
+      body,
+    }),
+  ]);
+
+  for (const response of responses) {
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toStrictEqual({
+      error: "Internal server error",
+    });
+  }
 });
 
 test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
@@ -155,19 +202,238 @@ test("the API Worker signs badge pushes through its private APNs binding and ret
   expect(directRequests).toStrictEqual([]);
 });
 
-test("worker-lifecycle-009 persists the terminal chat event when the Guest disconnects during completion", async () => {
+// Chat delivery invalidates indicators. Settlement refreshes authorization cards.
+function captureTerminalSignals(onDelivery?: () => Promise<void>) {
+  const signals: string[] = [];
+  captureAblyPublications(context, {
+    onPublish({ name }) {
+      if (
+        name === "chatIndicatorsChanged" ||
+        name === "desktopShellAuthorizationChanged"
+      ) {
+        signals.push(name);
+        if (name === "chatIndicatorsChanged") {
+          return onDelivery?.();
+        }
+      }
+    },
+  });
+  return signals;
+}
+
+test("a Web send reaches the Runner before responding and a retry cannot launch it twice", async () => {
+  const fixture = createChatEventsFixture(context);
+  const { actor } = await fixture.entitledNativeChatActor();
+  const thread = await fixture.chat.createThread(actor, {
+    title: "Direct Web launch",
+    model: "claude-fable-5-1",
+  });
+  const clientEventId = randomUUID();
+  const prompt = "Launch from the HTTP request";
+  const body = JSON.stringify({
+    threadId: thread.id,
+    clientEventId,
+    prompt,
+    hasTextContent: true,
+    userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+  });
+  async function send() {
+    const host = workerHost();
+    const response = await host.request("/api/chat/events", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer clerk-session",
+        "content-type": "application/json",
+      },
+      body,
+    });
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      threadId: thread.id,
+    });
+  }
+
+  await send();
+  const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
+  const claimed = events.filter((event) => {
+    return (
+      event.eventType === "input.prompt" &&
+      event.revokesEventId === clientEventId
+    );
+  });
+  expect(claimed).toHaveLength(1);
+  const runId = claimed[0]?.runId;
+  if (!runId) {
+    throw new Error("Expected the committed Web input to launch");
+  }
+  const { execution, sandboxHeaders } = await fixture.runExecution(runId);
+  expect(execution.prompt).toContain(prompt);
+  await send();
+  const repeated = await fixture.chat.listThreadEvents(actor, thread.id);
+  expect(
+    repeated.events.filter((event) => {
+      return event.revokesEventId === clientEventId;
+    }),
+  ).toStrictEqual(claimed);
+  await fixture.completeChatRunOk(runId, sandboxHeaders);
+});
+
+async function sendForChatTail(prompt: string) {
+  const { fixture, autoActor, enableEstimates, readEstimates } =
+    createRunEstimatesFixture(context);
+  const actor = await autoActor();
+  await enableEstimates(actor);
+  const thread = await fixture.chat.createThread(actor, { model: null });
+  const messages: unknown[] = [];
+  const launches = channel("okou.chat.launch.v1");
+  const capture = (message: unknown) => {
+    messages.push(message);
+  };
+  launches.subscribe(capture);
+  onTestFinished(() => {
+    launches.unsubscribe(capture);
+  });
+  const calls: string[] = [];
+  server.use(
+    http.post(OPENROUTER_URL, async ({ request }) => {
+      const parsed = openRouterTextRequest(await request.json());
+      if (parsed.response_format) {
+        calls.push("estimate");
+        return openRouterTextResponse(JSON.stringify({ kind: "report" }));
+      }
+      calls.push("title");
+      return openRouterTextResponse("Quarterly review");
+    }),
+  );
+  const host = workerHost();
+  const clientEventId = randomUUID();
+  const response = await host.request("/api/chat/events", {
+    method: "POST",
+    headers: {
+      ...fixture.sessionHeaders(actor),
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      threadId: thread.id,
+      clientEventId,
+      prompt,
+      hasTextContent: true,
+      userMessage: { version: 1, parts: [{ type: "text", text: prompt }] },
+    }),
+  });
+  expect(response.status).toBe(201);
+  await expect(response.json()).resolves.toMatchObject({ threadId: thread.id });
+  const { events } = await fixture.chat.listThreadEvents(actor, thread.id);
+  const runId = events.find((event) => {
+    return (
+      event.eventType === "input.prompt" &&
+      event.revokesEventId === clientEventId
+    );
+  })?.runId;
+  if (!runId) {
+    throw new Error("Expected a launched prompt");
+  }
+  expect(messages).toStrictEqual([runId]);
+  expect(calls).toStrictEqual([]);
+  const event = {
+    timestamp: now(),
+    channel: "okou.chat.launch.v1",
+    message: runId,
+  };
+  const trace = {
+    scriptName: "api-test",
+    diagnosticsChannelEvents: [event, event],
+  };
+  return {
+    calls,
+    runId,
+    async unrelated() {
+      await host.tail([
+        { ...trace, scriptName: "other" },
+        {
+          ...trace,
+          diagnosticsChannelEvents: [
+            { ...event, channel: "other" },
+            { ...event, message: "invalid" },
+          ],
+        },
+      ]);
+    },
+    deliver() {
+      return host.tail([trace]);
+    },
+    rename() {
+      return fixture.chat.renameThread(actor, thread.id, "My title");
+    },
+    readThread() {
+      return fixture.readThreadProjection(actor, thread.id);
+    },
+    readEstimates() {
+      return readEstimates(actor, thread.id, [runId]);
+    },
+  };
+}
+
+test("chat tail generates the title and Auto estimate only after the Web response, once across deliveries", async () => {
+  const run = await sendForChatTail("Write a quarterly report");
+  await run.unrelated();
+  expect(run.calls).toStrictEqual([]);
+  await Promise.all([run.deliver(), run.deliver()]);
+  await run.deliver();
+  expect(run.calls.toSorted()).toStrictEqual(["estimate", "title"]);
+  await expect(run.readThread()).resolves.toMatchObject({
+    title: "Quarterly review",
+  });
+  await expect(run.readEstimates()).resolves.toMatchObject({
+    status: 200,
+    body: { runs: [{ runId: run.runId, kind: "report" }] },
+  });
+});
+
+test("chat tail respects a manual rename before delivery and a Unicode estimate boundary", async () => {
+  const run = await sendForChatTail("a".repeat(3999) + "🌟");
+  await run.rename();
+  await run.deliver();
+  expect(run.calls).toStrictEqual(["estimate"]);
+  await expect(run.readThread()).resolves.toMatchObject({ title: "My title" });
+});
+
+test("a failed cancellation publication fails the request without rolling back the cancellation", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const run = await member.launchChatRun({ prompt: "Cancel this run" });
+  const publications = captureAblyPublications(context, { reject: true });
+  const response = await workerHost().request(`/api/runs/${run.runId}/cancel`, {
+    method: "POST",
+    headers: { authorization: "Bearer clerk-session" },
+  });
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toStrictEqual({
+    error: "Internal server error",
+  });
+  expect(
+    publications.filter(({ name }) => {
+      return name === "cancel";
+    }),
+  ).toHaveLength(1);
+  await expect(
+    member.readRunOutcome(run.threadId, run.runId),
+  ).resolves.toMatchObject({ status: "cancelled" });
+});
+
+test("worker-lifecycle-009 holds the completion response until delivery and settlement finish", async () => {
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish this turn" });
-  const client = new AbortController();
   const started = createDeferredPromise<void>(context.signal);
-  const host = workerHost({
-    onFirstTask: started.resolve,
-    withholdWakes: true,
+  const release = createDeferredPromise<void>(context.signal);
+  const signals = captureTerminalSignals(() => {
+    started.resolve();
+    return release.promise;
   });
+  const host = workerHost();
   const response = host.request("/api/webhooks/run/complete", {
     method: "POST",
-    signal: client.signal,
     headers: {
       authorization: `Bearer ${run.execution.sandboxToken}`,
       "content-type": "application/json",
@@ -175,24 +441,27 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
     body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
   });
 
-  // Disconnect as the private Workflow is woken. Drop the wake and let a fresh host consume the receipt.
-  await started.promise;
-  client.abort();
-  expect(host.workflows).toHaveLength(0);
-  expect(host.workflowKeys.length).toBeGreaterThan(0);
-  const recovery = workerHost();
-  for (const id of host.workflowKeys) {
-    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe(
-      "completed",
-    );
-    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe("idle");
-  }
+  const first = await Promise.race([
+    started.promise.then(() => {
+      return "delivery";
+    }),
+    response.then(() => {
+      return "response";
+    }),
+  ]);
+  release.resolve();
+  const receipt = await response;
+  run.trackedEntry.done = true;
+  expect(first).toBe("delivery");
+  expect(receipt.status).toBe(200);
+  expect(signals).toStrictEqual([
+    "chatIndicatorsChanged",
+    "desktopShellAuthorizationChanged",
+  ]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
   );
-  await response;
-  run.trackedEntry.done = true;
   expect(
     rows.filter((row) => {
       return row.runId === run.runId && row.eventType === "run.completed";
@@ -204,6 +473,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
   const { setupNativeRunMember } = createRunCompletionFixture(context);
   const member = await setupNativeRunMember();
   const run = await member.launchChatRun({ prompt: "Finish exactly once" });
+  const signals = captureTerminalSignals();
   const hosts = [workerHost(), workerHost()];
   const responses = await Promise.all(
     hosts.map(async (host) => {
@@ -219,12 +489,11 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
       return await response.json();
     }),
   );
-  await Promise.all(
-    hosts.flatMap((host) => {
-      return host.workflows;
-    }),
-  );
   run.trackedEntry.done = true;
+  expect(signals).toStrictEqual([
+    "chatIndicatorsChanged",
+    "desktopShellAuthorizationChanged",
+  ]);
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
@@ -290,45 +559,32 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
   expect(retry).toBeFalsy();
 });
 
-test("the task RPC survives a lost wakeup and admits one monitor per UTC occurrence", async () => {
-  const scheduledTime = now();
-  const producer = workerHost();
-  await expect(producer.tasks.admitMonitor(scheduledTime)).resolves.toBe(
-    "admitted",
+test("the minute Cron runs the chat queue monitor once and awaits its HTTP result", async () => {
+  const calls: string[] = [];
+  const monitor = "/api/cron/monitor-chat-event-queue";
+  const tick = worker.scheduled(
+    { cron: "* * * * *", scheduledTime: now(), noRetry() {} },
+    { HYPERDRIVE: localHyperdrive() },
+    {
+      exports: {
+        default: {
+          fetch(input, init) {
+            const path = new URL(new Request(input, init).url).pathname;
+            calls.push(path);
+            return Promise.resolve(
+              new Response(null, { status: path === monitor ? 503 : 200 }),
+            );
+          },
+        },
+      },
+    },
   );
-
-  // Drop the first host before consumption. A later Workflow can recover a
-  // pending occurrence even when delivery of the original tick is replayed.
-  const next = workerHost();
-  await expect(
-    next.tasks.admitMonitor(scheduledTime, true),
-  ).resolves.toStrictEqual({
-    outcome: "duplicate",
-    workflowProgress: true,
-    continuations: true,
+  await expect(tick).rejects.toMatchObject({
+    errors: [new Error(`Cron ${monitor} returned HTTP 503`)],
   });
-  await expect(next.tasks.admitMonitor(scheduledTime)).resolves.toBe(
-    "duplicate",
-  );
-  const consumers = await Promise.all([
-    next.tasks.consumeMonitor(scheduledTime),
-    workerHost().tasks.consumeMonitor(scheduledTime),
-  ]);
-  expect(consumers.sort()).toStrictEqual(["completed", "idle"]);
-  const replay = workerHost();
-  await expect(replay.tasks.admitMonitor(scheduledTime)).resolves.toBe(
-    "duplicate",
-  );
-  await expect(replay.tasks.consumeMonitor(scheduledTime)).resolves.toBe(
-    "idle",
-  );
-  await expect(replay.tasks.admitMonitor(scheduledTime + 60_000)).resolves.toBe(
-    "admitted",
-  );
-  await expect(
-    replay.tasks.consumeMonitor(scheduledTime + 60_000),
-  ).resolves.toBe("completed");
-  expect(producer.workflows).toHaveLength(0);
-  expect(next.workflows).toHaveLength(0);
-  expect(replay.workflows).toHaveLength(0);
+  expect(
+    calls.filter((path) => {
+      return path === monitor;
+    }),
+  ).toStrictEqual([monitor]);
 });

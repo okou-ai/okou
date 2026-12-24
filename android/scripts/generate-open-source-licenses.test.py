@@ -61,6 +61,10 @@ class LicenseCatalogTest(unittest.TestCase):
         (self.bundled / "Material-Symbols-LICENSE.txt").write_text(
             "Apache terms.", encoding="utf-8"
         )
+        (self.bundled / "Lucide-LICENSE.txt").write_text(
+            "ISC License\n\nCopyright (c) 2026 Lucide Icons and Contributors\n\nISC terms.",
+            encoding="utf-8",
+        )
         (self.bundled / "Lobe-Icons-LICENSE.txt").write_text(
             "MIT License\n\nCopyright (c) 2023 LobeHub\n\nMIT terms.", encoding="utf-8"
         )
@@ -342,6 +346,20 @@ class LicenseCatalogTest(unittest.TestCase):
         self.assertIn(
             "Copyright (c) Tokio Contributors", texts_for(catalog, crates["tokio"], "licenses")[0]
         )
+
+    def test_play_update_terms_only_apply_to_the_two_reviewed_artifacts(self):
+        terms = "Play Core Software Development Kit Terms of Service"
+        metadata = generator["module_metadata"]
+        for coordinate in (
+            "com.google.android.play:app-update:2.1.0",
+            "com.google.android.play:core-common:2.0.3",
+        ):
+            module = Module(coordinate, None, [], [pom(terms)])
+            self.assertEqual([terms], metadata(module, set()).licenses)
+            with self.assertRaisesRegex(ValueError, "needs the complete upstream"):
+                LicenseCatalog(self.licenses, self.bundled).attribution(module, [terms])
+        with self.assertRaisesRegex(ValueError, "unapproved license"):
+            metadata(Module("example:other:1", None, [], [pom(terms)]), set())
 
     def test_remote_native_libraries_use_reviewed_versions(self):
         metadata = generator["module_metadata"]

@@ -230,7 +230,6 @@ class ArtifactMarkdownFindLogicTest {
         assertEquals(AnnotatedString("auth/TokenService.kt"), plain)
 
         val emphasized = highlightInlineMatches("auth/TokenService.kt", "token", bg, fg)
-        assertEquals(1, emphasized.spanStyles.size)
         val span = emphasized.spanStyles.single()
         assertEquals(5, span.start)
         assertEquals(10, span.end)
@@ -272,7 +271,6 @@ class ArtifactMarkdownFindLogicTest {
 
         assertEquals(groups, filterZipArchiveGroups(groups, ""))
         val byDir = filterZipArchiveGroups(groups, "AUTH")
-        assertEquals(1, byDir.size)
         assertEquals("src/auth", byDir.single().directoryPath)
         assertEquals(listOf(authEntry), byDir.single().entries)
 

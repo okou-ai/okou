@@ -15,7 +15,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsSlackUploadInitRoutes } from "../integrations-slack-upload-init";
 import { integrationsSlackUploadMaterializeRoutes } from "../integrations-slack-upload-materialize";
 import { integrationsSlackUploadCompleteRoutes } from "../integrations-slack-upload-complete";
@@ -48,7 +47,6 @@ async function installedUpload() {
   const { actor, slackUserId, slackWorkspaceId } = await slack.installOrg({
     withConnection: true,
   });
-  await flushApiTasksForTest();
   context.mocks.slack.conversations.open.mockClear();
   const run = await runs.forActor(actor);
   mockSharedSlackConversations();
@@ -229,7 +227,8 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
       files: [{ id: fileId, title: "Self report" }],
       channel_id: "D-SELF",
       thread_ts: undefined,
-      initial_comment: `Triggered by <@${upload.slackUserId}>`,
+      initial_comment:
+        target === "me" ? undefined : `Triggered by <@${upload.slackUserId}>`,
     });
     return { body: result.body, fileId, permalink };
   }
@@ -259,7 +258,10 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
   ) {
     const upload = await installedUpload();
     if ("user" in recipient) {
-      mockSharedSlackConversations([], recipient.user);
+      mockSharedSlackConversations(
+        [],
+        recipient.user === "me" ? upload.slackUserId : recipient.user,
+      );
       context.mocks.slack.conversations.open.mockResolvedValue({
         ok: true,
         channel: { id: "D-SELF" },
@@ -406,6 +408,31 @@ describe("POST /api/integrations/slack/upload-file/complete", () => {
       ).toHaveBeenCalledTimes(1);
     },
   );
+
+  it("preserves the file comment when delivering to the resolved Slack self DM", async () => {
+    const upload = await pendingUpload({ user: "me" });
+    server.use(
+      http.post("https://files.slack.com/upload/v1/materialized", () => {
+        return new HttpResponse("OK");
+      }),
+    );
+    const initialComment = "My report";
+    await accept(
+      upload.client.deliver({
+        headers: upload.request.headers,
+        body: { ...upload.request.body, initialComment },
+      }),
+      [200],
+    );
+    expect(
+      context.mocks.slack.files.completeUploadExternal,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel_id: upload.channel,
+        initial_comment: initialComment,
+      }),
+    );
+  });
 
   it(
     "integrations-slack-upload-complete-037 retains a canonical upload's selected direct-message channel",

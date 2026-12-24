@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -14,11 +14,8 @@ import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
 import { workerBuildOptions } from "./worker-build-options.mjs";
-import {
-  bundleApnsTransport,
-  bundleTaskWorkflow,
-  bundleWorker,
-} from "./worker-modules.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
+import { createTestWorker, workerModules } from "./worker-test-runtime.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -179,39 +176,8 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
-function workerModules(files) {
-  const scripts = [];
-  const wasm = [];
-  for (const { path, contents } of files) {
-    if (path.endsWith(".js")) {
-      scripts.push({ type: "ESModule", path, contents });
-    } else if (path.endsWith(".wasm")) {
-      wasm.push({ type: "CompiledWasm", path, contents });
-    }
-  }
-  // Miniflare treats the first module as the entry point.
-  return [...scripts, ...wasm];
-}
-
 async function startTestWorker(t, contents, options) {
-  const { outputFiles } = await build({
-    ...workerBuildOptions(apiRoot),
-    outfile: resolve(apiRoot, "dist-worker/worker.js"),
-    write: false,
-    stdin: { resolveDir: apiRoot, contents },
-  });
-  const runtime = new Miniflare(
-    convertV4MiniflareOptions({
-      name: "user-export",
-      compatibilityDate: "2026-09-02",
-      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
-      cf: false,
-      telemetry: { enabled: false },
-      modulesRoot: resolve(apiRoot, "dist-worker"),
-      modules: workerModules(outputFiles),
-      ...options,
-    }),
-  );
+  const runtime = await createTestWorker(contents, options);
   t.after(() => {
     return runtime.dispose();
   });
@@ -538,87 +504,6 @@ test("Worker decrypts a WeChat attachment from the provider stream", async (t) =
   const response = await runtime.dispatchFetch("https://api.test/wechat-input");
   assert.equal(response.status, 200);
   assert.equal(await response.text(), text);
-});
-
-test("Worker sends a WeChat file that the recipient can decrypt", async (t) => {
-  const { createDecipheriv } = await import("node:crypto");
-  const file = Buffer.from("WeChat attachment with a partial final block.");
-  const bot = "https://ilinkai.weixin.qq.com/ilink/bot";
-  let encrypted;
-  let media;
-  const provider = [
-    http.post(`${bot}/getuploadurl`, () => {
-      return HttpResponse.json({ ret: 0, upload_param: "upload" });
-    }),
-    http.post(
-      "https://novac2c.cdn.weixin.qq.com/c2c/upload",
-      async ({ request }) => {
-        encrypted = Buffer.from(await request.arrayBuffer());
-        return new HttpResponse(null, {
-          headers: { "x-encrypted-param": "download" },
-        });
-      },
-    ),
-    http.post(`${bot}/sendmessage`, async ({ request }) => {
-      const { msg } = await request.json();
-      media = msg.item_list[0].file_item.media;
-      return HttpResponse.json({ ret: 0, message_id: "123" });
-    }),
-  ];
-  const runtime = await startTestWorker(
-    t,
-    `
-      import { WECHAT_ORIGIN } from "@okouai/core/wechat-client";
-      import { uploadWechatMedia, sendWechatMedia } from "./src/signals/external/wechat-media";
-      export default {
-        async fetch(request) {
-          const { signal } = request;
-          const chat = { baseUrl: WECHAT_ORIGIN, token: "fixture", senderId: "recipient@im.wechat" };
-          const item = await uploadWechatMedia({
-            ...chat, filename: "notes.txt", contentType: "text/plain",
-            bytes: new Uint8Array(await request.arrayBuffer()),
-          }, signal);
-          return Response.json(await sendWechatMedia({
-            ...chat, item, contextToken: "context", clientId: "client",
-          }, signal));
-        },
-      };
-    `,
-    {
-      name: "wechat-outbound",
-      bindings: {
-        API_VALIDATED_ENV: JSON.stringify({
-          ENV: "preview",
-          GIT_COMMIT_SHA: "worker-test",
-        }),
-      },
-      async outboundService(request) {
-        const response = await getResponse(provider, request);
-        assert.ok(response, "Unexpected outbound WeChat request");
-        return response;
-      },
-    },
-  );
-  const response = await runtime.dispatchFetch(
-    "https://api.test/wechat-output",
-    {
-      method: "POST",
-      body: file,
-    },
-  );
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { message_id: "123" });
-  assert.equal(media.encrypt_query_param, "download");
-  const hex = Buffer.from(media.aes_key, "base64").toString("ascii");
-  const decipher = createDecipheriv(
-    "aes-128-ecb",
-    Buffer.from(hex, "hex"),
-    null,
-  );
-  assert.deepEqual(
-    Buffer.concat([decipher.update(encrypted), decipher.final()]),
-    file,
-  );
 });
 
 test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
@@ -1193,147 +1078,4 @@ test("the deployed APNs transport rejects HTTP callers without contacting Apple"
   assert.equal(response.status, 404);
   assert.equal(await response.text(), "");
   assert.deepEqual(requests, []);
-});
-
-async function createTaskWorkflowRuntime(name, expectedId) {
-  const bundle = await bundleTaskWorkflow(apiRoot);
-  return new Miniflare(
-    convertV4MiniflareOptions({
-      cf: false,
-      telemetry: { enabled: false },
-      workers: [
-        {
-          name,
-          compatibilityDate: "2026-09-02",
-          modulesRoot: apiRoot,
-          modules: [
-            {
-              type: "ESModule",
-              path: resolve(apiRoot, "schedule.js"),
-              // Local Workflow.create has no scheduled event source.
-              contents: `
-                import { ApiTaskWorkflow } from "./dist-worker/task-workflow.js";
-                export { default } from "./dist-worker/task-workflow.js";
-                export class Scheduled extends ApiTaskWorkflow {
-                  run(event, step) {
-                    return super.run({ ...event, schedule: event.payload.schedule }, step);
-                  }
-                }
-              `,
-            },
-            {
-              type: "ESModule",
-              path: bundle.outputFiles[0].path,
-              contents: bundle.outputFiles[0].text,
-            },
-          ],
-          workflowExports: { Scheduled: { name } },
-          workflows: { MONITOR: { name, className: "Scheduled" } },
-          serviceBindings: {
-            TASKS: { name: "api", entrypoint: "ApiTaskRunner" },
-          },
-        },
-        {
-          name: "api",
-          compatibilityDate: "2026-09-02",
-          modules: true,
-          script: `
-            import { WorkerEntrypoint } from "cloudflare:workers";
-            let pending = 0;
-            let progress = 0;
-            let recovered = 0;
-            const direct = new Set();
-            export default { fetch() { return Response.json({ progress, recovered, direct: direct.size }); } };
-            export class ApiTaskRunner extends WorkerEntrypoint {
-              admitMonitor(time, capabilities) {
-                // A pre-upgrade API returns a scalar and has no progress RPC.
-                if (time === 1_800_000_060_000) return "duplicate";
-                if (time !== 1_800_000_000_000) throw new Error("Wrong occurrence");
-                if (!capabilities) throw new Error("Missing capability check");
-                pending += 5;
-                return { outcome: "admitted", workflowProgress: true, continuations: true };
-              }
-              consumeContinuation(key) {
-                if (key === undefined) {
-                  recovered++;
-                  return "completed";
-                }
-                if (key !== ${JSON.stringify(expectedId)}) throw new Error("Expected only the opaque key");
-                if (direct.has(key)) return "idle";
-                direct.add(key);
-                return "completed";
-              }
-              consumeWorkflowProgress() {
-                progress++;
-                return "completed";
-              }
-              consumeMonitor(time) {
-                if (time === 1_800_000_060_000 && pending === 0) return "idle";
-                if (pending === 5 && time !== 1_800_000_000_000) throw new Error("Expected current occurrence");
-                if (pending < 5 && time !== undefined) throw new Error("Expected backlog scan");
-                if (pending === 0) return "idle";
-                pending--;
-                return "completed";
-              }
-            }
-          `,
-        },
-      ],
-    }),
-  );
-}
-
-test("a scheduled Workflow admits the UTC occurrence and bounds recovery work per wake", async (t) => {
-  const name = "api-task-pilot";
-  const taskId = randomUUID();
-  const runtime = await createTaskWorkflowRuntime(name, taskId);
-  t.after(() => {
-    return runtime.dispose();
-  });
-  const response = await runtime.dispatchFetch("https://workflow.test/");
-  assert.equal(response.status, 404);
-  const { MONITOR } = await runtime.getBindings(name);
-  async function run(params) {
-    const instance = await MONITOR.create({ params });
-    await t.waitFor(async () => {
-      const { status } = await instance.status();
-      assert.equal(status, "complete");
-    });
-    return (await instance.status()).output;
-  }
-  const schedule = { cron: "* * * * *", scheduledTime: 1_800_000_000_000 };
-  assert.deepEqual(await run({ schedule }), [
-    "completed",
-    "completed",
-    "completed",
-    "completed",
-  ]);
-  const api = await runtime.getWorker("api");
-  async function progressBatches() {
-    return (await api.fetch("https://fixture.test/")).json();
-  }
-  assert.deepEqual(await progressBatches(), {
-    progress: 4,
-    recovered: 4,
-    direct: 0,
-  });
-  assert.deepEqual(await run({}), ["completed"]);
-  assert.deepEqual(await run({}), []);
-  assert.deepEqual(
-    await run({ schedule: { ...schedule, scheduledTime: 1_800_000_060_000 } }),
-    [],
-  );
-  assert.deepEqual(await progressBatches(), {
-    progress: 4,
-    recovered: 4,
-    direct: 0,
-  });
-  const wake = { apiTask: taskId };
-  assert.equal(await run(wake), "completed");
-  assert.equal(await run(wake), "idle");
-  assert.deepEqual(await progressBatches(), {
-    progress: 4,
-    recovered: 4,
-    direct: 1,
-  });
 });

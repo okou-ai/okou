@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMonoFontFamily
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -48,7 +48,7 @@ data class MarkdownArtifactMatch(
 
 class MarkdownParseHooks(
     val parseArtifact: ((String) -> MarkdownArtifactMatch?)? = null,
-    val classifyAction: ((destination: String, inTable: Boolean) -> Any?)? = null,
+    val classifyAction: ((destination: String, inTable: Boolean, link: Node) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
     val linkLabelsOnly: Boolean = false,
@@ -543,11 +543,15 @@ private fun MarkdownContent.findPassages(
     if (start < text.length) yield(MarkdownFindPassage(index, visibleFindSlice(start, text.length)))
 }
 
-fun parseConversationMarkdownWithLinks(source: String): Node =
+fun parseConversationMarkdownWithLinks(
+    source: String,
+    allowUrlAfterIdeograph: Boolean = false,
+): Node =
     parseConversationMarkdownDocumentWithLinks(
         source,
         relativePrefixes = TrustedPlatformUrls.relativePrefixes,
         completeRelativePaths = listOf(BankingAccessPath),
+        allowUrlAfterIdeograph = allowUrlAfterIdeograph,
     )
 
 fun parseSearchMarkdown(source: String): Node =
@@ -558,15 +562,17 @@ fun workspaceSearchMarkdownExcerpt(
     source: String,
     ranges: List<IntRange>,
     document: Node = parseSearchMarkdown(source),
+    htmlPreview: Boolean = false,
 ): SearchMessageExcerpt {
     val orderedRanges = ranges.sortedBy { it.last }
+    val search = MarkdownSearch(source, orderedRanges, htmlPreview)
     val first = orderedRanges.firstOrNull()
-    val initial = first?.let { document.searchExcerptAt(source, orderedRanges, it) }
+    val initial = first?.let { document.searchExcerptAt(search, it) }
     if (first != null) {
         if (initial?.sourceRange == first) return initial
-        val readable = document.firstReadableSearchRange(source, orderedRanges)
+        val readable = search.firstReadableRange(document)
         if (readable != null) {
-            val excerpt = document.searchExcerptAt(source, orderedRanges, readable)
+            val excerpt = document.searchExcerptAt(search, readable)
             if (excerpt?.sourceRange == readable) return excerpt
         }
     }
@@ -575,23 +581,22 @@ fun workspaceSearchMarkdownExcerpt(
             ?: document
                 .children()
                 .firstNotNullOfOrNull {
-                    it.searchExcerpt(source, emptyList()).text.takeIf(String::isNotBlank)
+                    search.excerpt(it).text.takeIf(String::isNotBlank)
                 }
                 .orEmpty()
     return SearchMessageExcerpt(context, emptyList(), first)
 }
 
 private fun Node.searchExcerptAt(
-    source: String,
-    ranges: List<IntRange>,
+    search: MarkdownSearch,
     anchor: IntRange,
 ): SearchMessageExcerpt? {
     val (_, block) = workspaceSearchReadingBlock(anchor) ?: return null
-    val escapes = block.tablePipeEscapes(source)
+    val escapes = block.tablePipeEscapes(search.source)
     val image = block.markdownImages().containingMatch(anchor, escapes)?.value
-    val description = image?.searchExcerpt(source, ranges, escapes)
+    val description = image?.let { search.excerpt(it, escapes) }
     if (description != null && description.text.isNotBlank()) return description
-    return block.searchExcerpt(source, ranges, escapes).takeIf { it.text.isNotBlank() }
+    return search.excerpt(block, escapes).takeIf { it.text.isNotBlank() }
 }
 
 fun Node.workspaceSearchReadingBlock(range: IntRange): Pair<String, Node>? {
@@ -654,18 +659,8 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 // Only direct children of the reply count toward an Options receipt's occurrence index.
 fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
 
-fun hasOptionsFence(source: String, valid: (String) -> Boolean): Boolean =
-    ("~~~" in source || "```" in source) &&
-        ("options" in source || "&#" in source) &&
-        parseHistoryMarkdownDocument(source).children().any {
-            it is FencedCodeBlock &&
-                it.isOptionsFence() &&
-                it.closingFenceLength != null &&
-                valid(it.literal)
-        }
-
 // While streaming, the open fence occupies a placeholder. An interrupted fence shows code.
-private fun FencedCodeBlock.isHtmlPreview(streaming: Boolean) =
+internal fun FencedCodeBlock.isHtmlPreview(streaming: Boolean) =
     info?.trim() == "html-preview" &&
         if (closingFenceLength == null) streaming else literal.isNotBlank()
 
@@ -1036,8 +1031,8 @@ private fun renderMarkdownNode(
             private val showColors: Boolean
                 get() = copyTracker == null && linkDepth == 0 && imageFallbackDepth == 0
 
-            private fun actionFor(destination: String): Any? =
-                parseHooks?.classifyAction?.invoke(destination, inTable)
+            private fun actionFor(destination: String, link: Node): Any? =
+                parseHooks?.classifyAction?.invoke(destination, inTable, link)
 
             // Record the Markdown occurrence before localized text or card layout can change
             // its display offset. An image can split a single link into multiple text controls.
@@ -1066,7 +1061,7 @@ private fun renderMarkdownNode(
                     return
                 }
                 val start = length
-                val action = actionFor(destination)
+                val action = actionFor(destination, node)
                 if (action != null) {
                     append(node.raw)
                     actions?.add(MarkdownInsert.Action(start, length, action))
@@ -1225,7 +1220,8 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: StrongEmphasis) {
-                pushStyle(SpanStyle(fontWeight = FontWeight.Bold))
+                // Web and iOS set strong text in semibold, the heading weight.
+                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
                 visitChildren(node)
                 pop()
             }
@@ -1237,10 +1233,14 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: Code) {
-                pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                // Web `.wmde-markdown code`: 85 % monospace; the chip is drawn behind the span.
+                pushStyle(InlineCodeStyle)
                 val start = length
                 append(node.literal)
                 pop()
+                if (node.literal.isNotEmpty()) {
+                    addStringAnnotation(ConversationInlineCodeAnnotation, "", start, length)
+                }
                 if (showColors && isExactHexRgbColor(node.literal)) {
                     addStringAnnotation(ConversationColorAnnotation, node.literal, start, length)
                 }
@@ -1278,7 +1278,7 @@ private fun renderMarkdownNode(
             }
 
             private fun code(text: String) {
-                builder.pushStyle(SpanStyle(fontFamily = FontFamily.Monospace))
+                builder.pushStyle(SpanStyle(fontFamily = OkouMonoFontFamily))
                 builder.append(text)
                 builder.pop()
                 builder.append("\n")
@@ -1305,7 +1305,7 @@ private fun renderMarkdownNode(
                             is BareConversationLink -> firstChild.raw == node.destination
                             else -> false
                         }
-                val action = actionFor(node.destination)
+                val action = actionFor(node.destination, node)
                 val artifact =
                     if (action == null && seenArtifacts != null) {
                         parseHooks?.parseArtifact?.invoke(node.destination)?.takeIf {
@@ -1562,9 +1562,14 @@ private fun renderMarkdownNode(
     )
 }
 
+/** Marks an inline code span, so the text that shows it can draw the web's code chip. */
+const val ConversationInlineCodeAnnotation = "conversation-inline-code"
+
+private val InlineCodeStyle = SpanStyle(fontFamily = OkouMonoFontFamily, fontSize = 0.85.em)
+
 private fun SafeHtmlKind.spanStyle(): SpanStyle =
     when (this) {
-        SafeHtmlKind.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
+        SafeHtmlKind.Bold -> SpanStyle(fontWeight = FontWeight.SemiBold)
         SafeHtmlKind.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
         SafeHtmlKind.Strikethrough -> SpanStyle(textDecoration = TextDecoration.LineThrough)
         SafeHtmlKind.Superscript ->
@@ -1572,7 +1577,7 @@ private fun SafeHtmlKind.spanStyle(): SpanStyle =
         SafeHtmlKind.Subscript ->
             SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = 0.75.em)
         SafeHtmlKind.Keyboard ->
-            SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
+            SpanStyle(fontFamily = OkouMonoFontFamily, fontWeight = FontWeight.Medium)
     }
 
 private fun Node.imageDescription(): String =

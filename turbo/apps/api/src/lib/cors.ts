@@ -2,7 +2,10 @@
 // CORS owner and wraps hono's cors helper into a single middleware.
 import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
-import { CLIENT_HEADER_NAMES } from "@okouai/api-contracts/contracts/client-headers";
+import {
+  CLIENT_HEADER_NAMES,
+  SESSION_TOKEN_EXPIRED_HEADER,
+} from "@okouai/api-contracts/contracts/client-headers";
 
 import { safeUrlParse } from "../signals/utils";
 import { env } from "./env";
@@ -63,9 +66,6 @@ export function allowedCorsOrigin(origin: string | undefined): string | null {
     if (hostname === "localhost") {
       return normalizedOrigin;
     }
-    if (hostname.endsWith(".vm6.ai")) {
-      return normalizedOrigin;
-    }
     if (hostname.endsWith(".vm7.ai")) {
       return normalizedOrigin;
     }
@@ -94,6 +94,7 @@ const firstPartyCors: MiddlewareHandler = cors({
     "X-Okou-API-Route",
     ...CLIENT_HEADER_NAMES,
   ],
+  exposeHeaders: [SESSION_TOKEN_EXPIRED_HEADER],
   maxAge: 86_400,
 });
 

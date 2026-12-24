@@ -75,7 +75,7 @@ class MessageArtifactLinkTest {
                     web.replace("app.", "platform."),
                     prodWeb,
                     "https://pr-42-app.vm7.ai",
-                    "https://pr-42-platform.vm6.ai",
+                    "https://pr-42-platform.vm7.ai",
                 )
             for (hash in listOf("j0cekeay38", uuid)) {
                 for (ext in listOf("", ".png")) {

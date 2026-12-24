@@ -2,6 +2,8 @@ package ai.okou.android.auth
 
 import ai.okou.android.OkouMonogramAvatar
 import ai.okou.android.R
+import ai.okou.android.designsystem.components.identity.okouWorkspaceLogoShape
+import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.rememberDestinationActivated
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
@@ -16,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.platform.LocalDensity
@@ -23,7 +26,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
 import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImageModelEqualityDelegate
@@ -32,75 +34,97 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 
-@OptIn(ExperimentalCoilApi::class)
+/** Where an uploaded logo or photo stands; an identity without an upload has none. */
+internal enum class IdentityUpload {
+    Loading,
+    Shown,
+    Failed,
+}
+
+/**
+ * iOS `OkouWorkspaceLogo`: an uploaded logo as the admin drew it, or the workspace's deterministic
+ * Web texture with its initial. The neutral `state-hover` tile stands in only while an upload loads
+ * or before the workspace is known ([name] is null), so a workspace never shows another one's mark
+ * first; a loaded upload keeps its own transparency, with no tile behind it. An upload that fails
+ * falls back to the texture. [shape] is a rounded square with a corner of a quarter of the size,
+ * and a circle where the logo sits concentric in the inbox header's round control.
+ */
 @Composable
 internal fun WorkspaceLogo(
     id: String,
     name: String?,
     uploadedImageUrl: String?,
     size: Dp,
+    shape: Shape = okouWorkspaceLogoShape(size),
 ) {
+    var upload by
+        remember(uploadedImageUrl) {
+            mutableStateOf(if (uploadedImageUrl == null) null else IdentityUpload.Loading)
+        }
+    val showsDefault = name != null && (upload == null || upload == IdentityUpload.Failed)
     val initial = remember(name) { name?.let(::workspaceInitial) }
     val ratio = if (initial != null && wideScript.containsMatchIn(initial)) 0.44f else 0.5f
-    val fontSize = with(LocalDensity.current) { (size * ratio).toSp() }
-    val initialStyle =
-        MaterialTheme.typography.titleMedium.copy(
-            fontSize = if (uploadedImageUrl == null) fontSize else minOf(16f, fontSize.value).sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = TextUnit.Unspecified,
-        )
-    if (uploadedImageUrl != null) {
-        val colors = MaterialTheme.colorScheme
-        val context = LocalPlatformContext.current
-        val allowNetwork = rememberDestinationActivated(uploadedImageUrl)
-        val currentAllowNetwork by rememberUpdatedState(allowNetwork)
-        var loadFailed by remember(uploadedImageUrl) { mutableStateOf(false) }
-        val request =
-            remember(context, uploadedImageUrl, allowNetwork) {
-                ImageRequest.Builder(context)
-                    .data(uploadedImageUrl)
-                    .networkCachePolicy(
-                        if (allowNetwork) CachePolicy.ENABLED else CachePolicy.DISABLED,
-                    )
-                    .build()
-            }
-        OkouMonogramAvatar(
-            initial = initial.takeIf { loadFailed },
-            size = size,
-            contentColor = colors.onSurface,
-            containerColor = colors.surfaceContainerHighest,
-            initialStyle = initialStyle,
-        ) {
-            CompositionLocalProvider(
-                LocalAsyncImageModelEqualityDelegate provides
-                    AsyncImageModelEqualityDelegate.AllProperties,
-            ) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = null,
-                    modifier = Modifier.matchParentSize(),
-                    contentScale = ContentScale.Crop,
-                    onLoading = { loadFailed = false },
-                    onSuccess = { loadFailed = false },
-                    onError = { if (currentAllowNetwork) loadFailed = true },
-                )
-            }
-        }
-        return
-    }
-
     val colorway = remember(id) { workspaceColorway(id) }
     OkouMonogramAvatar(
-        initial = initial,
+        initial = initial.takeIf { showsDefault },
         size = size,
         contentColor = colorway.letter,
-        initialStyle = initialStyle,
+        containerColor =
+            if (name == null || upload == IdentityUpload.Loading) LocalOkouColors.current.fillHover
+            else Color.Transparent,
+        initialStyle =
+            MaterialTheme.typography.titleMedium.copy(
+                fontSize = with(LocalDensity.current) { (size * ratio).toSp() },
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = TextUnit.Unspecified,
+            ),
+        shape = shape,
     ) {
-        Image(
-            painterResource(colorway.texture),
+        if (showsDefault) {
+            Image(
+                painterResource(colorway.texture),
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = workspaceTextureCrop,
+            )
+        }
+        if (name != null && uploadedImageUrl != null) {
+            UploadedIdentityImage(uploadedImageUrl, Modifier.matchParentSize()) { upload = it }
+        }
+    }
+}
+
+/** An uploaded logo or photo, cropped to its avatar; it waits for the page before the network. */
+@OptIn(ExperimentalCoilApi::class)
+@Composable
+internal fun UploadedIdentityImage(
+    url: String,
+    modifier: Modifier,
+    onChange: (IdentityUpload) -> Unit,
+) {
+    val context = LocalPlatformContext.current
+    val allowNetwork = rememberDestinationActivated(url)
+    val currentAllowNetwork by rememberUpdatedState(allowNetwork)
+    val request =
+        remember(context, url, allowNetwork) {
+            ImageRequest.Builder(context)
+                .data(url)
+                .networkCachePolicy(
+                    if (allowNetwork) CachePolicy.ENABLED else CachePolicy.DISABLED,
+                )
+                .build()
+        }
+    CompositionLocalProvider(
+        LocalAsyncImageModelEqualityDelegate provides AsyncImageModelEqualityDelegate.AllProperties,
+    ) {
+        AsyncImage(
+            model = request,
             contentDescription = null,
-            modifier = Modifier.matchParentSize(),
-            contentScale = workspaceTextureCrop,
+            modifier = modifier,
+            contentScale = ContentScale.Crop,
+            onLoading = { onChange(IdentityUpload.Loading) },
+            onSuccess = { onChange(IdentityUpload.Shown) },
+            onError = { if (currentAllowNetwork) onChange(IdentityUpload.Failed) },
         )
     }
 }
@@ -124,7 +148,7 @@ internal fun workspaceInitial(name: String): String? {
 private data class WorkspaceColorway(@DrawableRes val texture: Int, val letter: Color)
 
 // Web displays the shared texture at 160%, centered inside the workspace tile.
-private val workspaceTextureCrop =
+internal val workspaceTextureCrop =
     object : ContentScale {
         override fun computeScaleFactor(srcSize: Size, dstSize: Size): ScaleFactor {
             val crop = ContentScale.Crop.computeScaleFactor(srcSize, dstSize)

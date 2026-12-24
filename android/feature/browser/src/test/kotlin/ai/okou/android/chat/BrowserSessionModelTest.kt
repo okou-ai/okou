@@ -1,10 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.completeOnExit
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.util.concurrent.CountDownLatch
@@ -86,7 +89,6 @@ class BrowserSessionModelTest {
     ) =
         withMockApiTransport(
             tokens = { "token" },
-            version = "0.1.0",
             dispatcher = dispatcher,
         ) { server, transport ->
             block(server, CanonicalBrowserSessionService(transport))
@@ -179,9 +181,8 @@ class BrowserSessionModelTest {
         withService { server, service ->
             server.enqueueSession()
             assertEquals(BrowserSessionStatus.Live, service.read(BROWSER_TEST_THREAD).status)
-            val request = server.requireRequest()
-            assertEquals("GET", request.method)
-            assertEquals("/api/chat-threads/$BROWSER_TEST_THREAD/browser", request.path)
+            val request =
+                server.requireRequest("GET", "/api/chat-threads/$BROWSER_TEST_THREAD/browser")
             assertEquals("Bearer token", request.getHeader("Authorization"))
             assertEquals(0L, request.bodySize)
             server.enqueueSession(
@@ -317,9 +318,8 @@ class BrowserSessionModelTest {
             status = 401,
             body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
         ) { failures ->
-            assertEquals(1, failures.size)
             assertTrue(
-                failures[0] is ApiFailure.Http && (failures[0] as ApiFailure.Http).status == 401,
+                (failures.single() as? ApiFailure.Http)?.status == 401,
             )
         }
 
@@ -367,9 +367,6 @@ class BrowserSessionModelTest {
     private val browserId = "11111111-1111-4111-8111-111111111111"
 
     private fun gate() = CompletableDeferred<Unit>()
-
-    private fun http(code: Int, retryAfter: Long? = null) =
-        ApiFailure.Http(code, null, null, retryAfter)
 
     private fun req(token: String, prompt: String? = "Continue") =
         BrowserAuthorizationTarget(token, targetThreadId, prompt)
@@ -504,12 +501,12 @@ class BrowserSessionModelTest {
         val authorized = mutableSetOf<String>()
         browserTest(
             read = { token ->
-                if (failRead) throw http(400)
+                if (failRead) throw httpError(400)
                 auth(if (token == resynced.token) resyncedId else browserId, token in authorized)
             },
             allow = { token ->
                 allowWrites++
-                if (failAllow) throw http(503, 0)
+                if (failAllow) throw httpError(503, retryAfter = 0)
                 authorized += token
             },
             onSend = {},
@@ -554,8 +551,8 @@ class BrowserSessionModelTest {
         var failRead = false
         var failSend = true
         browserTest(
-            read = { if (failRead) throw http(503, 0) else auth(enabled = true) },
-            onSend = { if (failSend) throw http(503, 0) },
+            read = { if (failRead) throw httpError(503, retryAfter = 0) else auth(enabled = true) },
+            onSend = { if (failSend) throw httpError(503, retryAfter = 0) },
         ) {
             activate(request)
             assertEquals(authEntry(), entry(request))
@@ -580,7 +577,7 @@ class BrowserSessionModelTest {
         browserTest(
             read = {
                 reads++
-                throw http(404)
+                throw httpError(404)
             },
         ) {
             activate(request)
@@ -638,13 +635,13 @@ class BrowserSessionModelTest {
             read = { token ->
                 if (token == settled.token) {
                     settledReads++
-                    if (failSettled) throw http(404)
+                    if (failSettled) throw httpError(404)
                     auth(enabled = true)
                 } else if (++inFlightReads == 1) {
                     auth(inFlightId, enabled = false)
                 } else {
                     holdInFlightRead.await()
-                    throw http(404)
+                    throw httpError(404)
                 }
             },
         ) {
@@ -675,7 +672,7 @@ class BrowserSessionModelTest {
             read = { auth(enabled = true) },
             onSend = {
                 sendGate.await()
-                throw http(503)
+                throw httpError(503)
             },
         ) {
             activate(request)
@@ -698,7 +695,7 @@ class BrowserSessionModelTest {
             read = {
                 val gate = holdRead
                 if (gate != null) gate.await()
-                if (failRead) throw http(400)
+                if (failRead) throw httpError(400)
                 auth(enabled = authorized)
             },
         ) {
@@ -736,41 +733,36 @@ class BrowserSessionModelTest {
         var calls = 0
         val firstStarted = gate()
         val releaseFirst = gate()
-        val secondStarted = gate()
-        val releaseSecond = gate()
+        val secondGate = SuspendGate()
         browserTest(
             read = {
                 if (++calls == 1) {
                     firstStarted.complete(Unit)
                     withContext(NonCancellable) {
                         releaseFirst.await()
-                        throw http(400)
+                        throw httpError(400)
                     }
                 } else {
-                    secondStarted.complete(Unit)
-                    releaseSecond.await()
+                    secondGate.hold()
                     auth(enabled = false)
                 }
             },
         ) {
-            try {
+            completeOnExit(releaseFirst, secondGate.release) {
                 activate(request)
                 firstStarted.await()
                 deactivate(request)
                 assertEquals(null, entry(request))
 
                 activate(request)
-                secondStarted.await()
+                secondGate.started.await()
                 val reading = AuthEntry(Reading, reading = true)
                 assertEquals(reading, entry(request))
                 // Cancelled first read throws ApiFailure after second read starts; must be ignored.
                 release(releaseFirst)
                 assertEquals(reading, entry(request))
-                release(releaseSecond, settle = true)
+                release(secondGate.release, settle = true)
                 assertEquals(readyEntry(), entry(request))
-            } finally {
-                releaseFirst.complete(Unit)
-                releaseSecond.complete(Unit)
             }
         }
     }

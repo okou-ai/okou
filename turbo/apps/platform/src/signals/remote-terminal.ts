@@ -8,7 +8,7 @@ import {
 import { command, computed, state, type Computed, type Command } from "ccstate";
 import { uuid } from "zod";
 
-import { searchParams$ } from "./route.ts";
+import { searchParams$, panelSearchParams$ } from "./route.ts";
 import { createResourceMonitor } from "./node-resources.ts";
 import { onRef, resetSignal, waitForAnimationFrame } from "./utils.ts";
 
@@ -53,12 +53,14 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
         }
         const embedded =
           element.dataset.embedded && sidebar ? sidebar : undefined;
-        const params = get(searchParams$);
+        const params = get(embedded ? panelSearchParams$ : searchParams$);
         const resume =
           element.dataset.resume ??
-          (params.get("terminal") === connectionId
-            ? uuid().safeParse(params.get("session")).data
-            : undefined);
+          (embedded && params.get("pnl_connectionId") === connectionId
+            ? uuid().safeParse(params.get("pnl_sessionId")).data
+            : params.get("terminal") === connectionId
+              ? uuid().safeParse(params.get("session")).data
+              : undefined);
         signal.addEventListener(
           "abort",
           () => {

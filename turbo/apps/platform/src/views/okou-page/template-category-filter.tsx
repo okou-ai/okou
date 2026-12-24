@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CapabilityTrayBody } from "./capability-tray-body.tsx";
-import { cn, Tabs, TabsList, TabsTrigger } from "@okouai/ui";
+import {
+  cn,
+  ScrollArea,
+  ScrollBar,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from "@okouai/ui";
+import { SCROLL_FADE_Y_START_WHEN_OVERFLOWING } from "./scroll-fade.ts";
 
 /**
  * A category is the shared plain tab, with the type, radius and selected
@@ -22,12 +30,26 @@ const CATEGORY_TAB = "focus-visible:ring-inset";
  */
 const CATEGORY_FILTER_BODY = "h-[calc(var(--capability-tray-body)_-_2.25rem)]";
 
-/** A sticky tab can change the entire catalog while its scroller is far down. */
+/**
+ * A template page is a column: its lines stay at the top and only the catalog
+ * under them scrolls. Every box between the page and `TemplateCategoryBody`
+ * takes this, so the page's height reaches the scroller.
+ */
+export const TEMPLATE_PAGE_FILL = "flex min-h-0 min-w-0 flex-1 flex-col";
+
+/**
+ * The page runs the pane's full width, so its scroller does too, and each part
+ * insets itself to the reading column. The host sets the distance; a host that
+ * is already a column leaves it out.
+ */
+export const TEMPLATE_PAGE_GUTTER = "px-[var(--template-page-gutter,0px)]";
+
+/** A tab can change the entire catalog while its scroller is far down. */
 export function resetTemplateScroll(event: Event) {
   if (event.target instanceof Element) {
-    const viewport = event.target.closest<HTMLElement>(
-      "[data-template-scroller]",
-    );
+    const viewport = event.target
+      .closest('[data-slot="tabs"]')
+      ?.querySelector<HTMLElement>("[data-template-scroller]");
     if (viewport) {
       viewport.scrollTop = 0;
     }
@@ -75,21 +97,24 @@ export function TemplateSearchEmpty({
 }
 
 /**
- * A page catalog's cards, or `TemplateSearchEmpty` once a search has left it
- * none. Outside a search, or while loading, the cards always show.
+ * Only a loaded catalog can confirm an empty search. Keep local matches
+ * accessible while the built-in catalog loads or needs a retry.
  */
 export function TemplateSearchResults({
   page,
-  isLoading,
+  catalogReady,
   count,
   children,
 }: {
   readonly page: TemplatePage | undefined;
-  readonly isLoading: boolean;
+  readonly catalogReady: boolean;
   readonly count: number;
   readonly children: ReactNode;
 }) {
-  return page && templatePageQuery(page) !== "" && !isLoading && count === 0 ? (
+  return page &&
+    templatePageQuery(page) !== "" &&
+    catalogReady &&
+    count === 0 ? (
     <TemplateSearchEmpty />
   ) : (
     children
@@ -98,9 +123,9 @@ export function TemplateSearchResults({
 
 /**
  * A page's second line: what narrows the catalog, under the first line that
- * names it (a title, or Create's types) and holds its search. It sticks under
- * that line, which stands 56px tall, or 100px once a narrow page drops the
- * search to a line of its own.
+ * names it (a title, or Create's types) and holds its search. Both lines stand
+ * above the scroller and paint nothing, so the canvas shows through them in
+ * every color theme.
  */
 export function TemplatePageHeader({
   children,
@@ -111,13 +136,25 @@ export function TemplatePageHeader({
     return null;
   }
   return (
-    <div className="sticky top-14 z-30 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-2 pb-2 @max-lg:top-25">
+    <div
+      className={cn(
+        "flex min-w-0 shrink-0 items-center gap-4 py-2",
+        TEMPLATE_PAGE_GUTTER,
+      )}
+    >
       {children}
     </div>
   );
 }
 
-/** The page owns scrolling. Only the legacy tray needs a second viewport. */
+/**
+ * A catalog's scroller. On a page it fills what the page's lines leave, and
+ * covers leaving its top edge fade through its own mask, as in
+ * `PageScrollArea`: the workspace canvas is a gradient under most color themes,
+ * so no fill behind the lines could hide the covers without showing itself.
+ * It is laid out in flow, unlike `PageScrollArea`, so a page in a composer's
+ * tray can still take its catalog's height up to the tray's limit.
+ */
 export function TemplateCategoryBody({
   page,
   children,
@@ -126,7 +163,24 @@ export function TemplateCategoryBody({
   readonly children: ReactNode;
 }) {
   return page ? (
-    children
+    <ScrollArea.Root className={cn("relative", TEMPLATE_PAGE_FILL)}>
+      <ScrollArea.Viewport
+        focusable={false}
+        data-template-scroller=""
+        className={cn(
+          "min-h-0 flex-1 scroll-pt-5",
+          SCROLL_FADE_Y_START_WHEN_OVERFLOWING,
+        )}
+      >
+        <ScrollArea.Content
+          style={{ minWidth: 0 }}
+          className={cn("@container pt-2 pb-19", TEMPLATE_PAGE_GUTTER)}
+        >
+          {children}
+        </ScrollArea.Content>
+      </ScrollArea.Viewport>
+      <ScrollBar />
+    </ScrollArea.Root>
   ) : (
     <CapabilityTrayBody className={CATEGORY_FILTER_BODY}>
       {children}
@@ -209,7 +263,7 @@ export function TemplateCategoryFilter<Value extends string>({
       }}
       className={cn(
         "@container flex min-w-0 flex-col",
-        page ? "gap-2" : "gap-4",
+        page ? "min-h-0 flex-1" : "gap-4",
       )}
     >
       {page ? (

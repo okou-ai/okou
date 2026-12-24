@@ -21,7 +21,6 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsTeamsDownloadFileRoutes } from "../integrations-teams-download-file";
 import { teamsBotRoutes } from "../teams-bot";
@@ -122,7 +121,6 @@ async function deliver(activity: Record<string, unknown>) {
     }),
     [200],
   );
-  await flushApiTasksForTest();
   return response.body;
 }
 
@@ -144,7 +142,6 @@ async function complete(execution: RunnerExecutionInput) {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 function downloadAttachment(id: string, name: string) {
@@ -366,7 +363,6 @@ function teamsInbox() {
       expect(
         redirect && new URL(redirect).searchParams.get("error"),
       ).toBeNull();
-      await flushApiTasksForTest();
     }
     if (confirm) {
       await deliver(personal("/connect", `identity-${installation.fixtureId}`));
@@ -693,7 +689,6 @@ test(
       { authorization: `Bearer ${first.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
     const notices = inbox.userNotices().filter((text) => {
       return text?.includes(notice);
     });
@@ -897,7 +892,6 @@ test(
       { type: "text", text: `@Nova ${secondText}` },
     ]);
     await createChatFilesBddApi(context).deleteThread(actor, threadOf(initial));
-    await flushApiTasksForTest();
   },
 );
 
@@ -1121,6 +1115,26 @@ async function teamsNativeSender() {
   };
 }
 
+test("keeps a Teams personal conversation reply free of self mentions", async () => {
+  const inbox = teamsInbox();
+  const fixture = await inbox.entitled();
+  const conversationId = `a:personal-${inbox.installation.fixtureId}`;
+  const execution = await fixture.receive(
+    inbox.personal("Send the agenda", undefined, conversationId),
+  );
+  const text = "Here is the agenda";
+  await accept(
+    setupApp({ context, routes: integrationsTeamsMessageRoutes })(
+      integrationsTeamsMessageContract,
+    ).sendMessage({
+      headers: { authorization: `Bearer ${okouTokenFromExecution(execution)}` },
+      body: { conversationId, text },
+    }),
+    [200],
+  );
+  expect(inbox.messages.at(-1)?.body.text).toBe(text);
+});
+
 test(
   "integrations-teams-001 attributes a Markdown reply in the connected Teams thread",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1254,34 +1268,47 @@ async function sendWorkflowCard(user: "me" | "29:other-recipient") {
     authorization: `Bearer ${providerToken.access_token}`,
     body: {
       type: "message",
-      summary: "Pick a workflow\n\nTriggered by <at>Ada Lovelace</at>",
+      summary:
+        user === "me"
+          ? "Pick a workflow"
+          : "Pick a workflow\n\nTriggered by <at>Ada Lovelace</at>",
       channelData: { tenant: { id: teamsTenantId } },
       attachments: [
         {
           contentType: "application/vnd.microsoft.card.adaptive",
-          content: {
-            type: "AdaptiveCard",
-            body: [
-              original,
-              {
-                type: "TextBlock",
-                size: "Small",
-                isSubtle: true,
-                separator: true,
-                text: "Triggered by <at>Ada Lovelace</at>",
-              },
-            ],
-            msteams: {
-              width: "Full",
-              entities: [
-                {
-                  type: "mention",
-                  mentioned: { id: teamsAadObjectId, name: "Ada Lovelace" },
-                  text: "<at>Ada Lovelace</at>",
+          content:
+            user === "me"
+              ? {
+                  type: "AdaptiveCard",
+                  body: [original],
+                  msteams: { width: "Full" },
+                }
+              : {
+                  type: "AdaptiveCard",
+                  body: [
+                    original,
+                    {
+                      type: "TextBlock",
+                      size: "Small",
+                      isSubtle: true,
+                      separator: true,
+                      text: "Triggered by <at>Ada Lovelace</at>",
+                    },
+                  ],
+                  msteams: {
+                    width: "Full",
+                    entities: [
+                      {
+                        type: "mention",
+                        mentioned: {
+                          id: teamsAadObjectId,
+                          name: "Ada Lovelace",
+                        },
+                        text: "<at>Ada Lovelace</at>",
+                      },
+                    ],
+                  },
                 },
-              ],
-            },
-          },
         },
       ],
     },
@@ -1450,7 +1477,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
     expect(ping.body).toStrictEqual({ ok: true });
     expect(tokenRequests).toBe(0);
     expect(emitted).toStrictEqual([]);
@@ -1608,7 +1634,6 @@ test(
       [200],
     );
     expect(completed.body).toMatchObject({ status: "failed" });
-    await flushApiTasksForTest();
     const notices = inbox.userNotices().filter((notice) => {
       return notice?.includes("?settings=billing");
     });
@@ -1772,7 +1797,6 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushApiTasksForTest();
 
     const switchActionData = inbox.messages
       .flatMap(({ body }) => {
@@ -1850,7 +1874,6 @@ test(
       }),
     );
     expect(ownerResult.task.value).toContain("Switched to Okou");
-    await flushApiTasksForTest();
     const continuedRun = await fixture.next();
     expect(threadOf(continuedRun)).toBe(threadId);
     await expect(

@@ -13,13 +13,17 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.api.writeDidNotExecute
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -72,7 +76,6 @@ internal data class ConversationShareLink(
 
 internal data class ConversationShareState(
     val rows: List<ConversationMessage> = emptyList(),
-    val inlineOptionsIds: Set<String> = emptySet(),
     val selected: Set<String> = emptySet(),
     val panel: ConversationSharePanel? = null,
     val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PRIVATE,
@@ -80,22 +83,21 @@ internal data class ConversationShareState(
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,
 ) {
-    fun hasIncompletePreview(chatFormsEnabled: Boolean): Boolean = rows.any { row ->
-        val message = row.message
-        message.id in selected &&
-            (message.hasIncompleteSharePreview() ||
-                (chatFormsEnabled && message.id in inlineOptionsIds))
-    }
-
     val outcomeUnconfirmed: Boolean
         get() = problem == ConversationShareProblem.Unconfirmed
 
     val canSelectAudience: Boolean
         get() =
-            (panel == ConversationSharePanel.Review && selected.isNotEmpty() ||
-                panel == ConversationSharePanel.Access && link != null) &&
-                progress == null &&
-                !outcomeUnconfirmed
+            when (panel) {
+                null -> true
+                // A single reply that is gone cannot be shared again from its panel.
+                ConversationSharePanel.Review -> selected.isNotEmpty()
+                ConversationSharePanel.Link -> false
+                ConversationSharePanel.Access -> link != null
+            } && progress == null && !outcomeUnconfirmed
+
+    val canChoose: Boolean
+        get() = panel == null && progress == null && !outcomeUnconfirmed
 
     val canSaveAccess: Boolean
         get() =
@@ -106,27 +108,14 @@ internal data class ConversationShareState(
 
     val canCreate: Boolean
         get() =
-            panel == ConversationSharePanel.Review &&
+            (panel == null || panel == ConversationSharePanel.Review) &&
                 progress == null &&
                 selected.isNotEmpty() &&
                 problem != ConversationShareProblem.TooLarge
 }
 
-private val HistoryBlock.sharedFileId: String?
-    get() = annotatedFileId ?: attachment?.id
-
-internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? {
-    val id = sharedFileId
-    if (id != null)
-        names[id]?.let {
-            return it
-        }
-    val name = title ?: return null
-    if (annotatedFileId == null) return name
-    // Match annotatedImageFilename, including extensionless files and leading dots.
-    val stem = name.substringBeforeLast('.').ifEmpty { name }
-    return "$stem.annotated.png"
-}
+internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()): String? =
+    attachment?.id?.let { names[it] } ?: title
 
 // The server reuses the first selected copy of each file in event order, even across turns.
 internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
@@ -136,7 +125,7 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
         val message = row.message
         val seq = message.sourceSeqId ?: continue
         for (block in message.blocks) {
-            val id = block.sharedFileId ?: continue
+            val id = block.attachment?.id ?: continue
             val previous = first[id]
             if (previous != null && previous <= seq) continue
             names[id] = block.sharedFilename() ?: continue
@@ -144,36 +133,6 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
         }
     }
     return names
-}
-
-internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
-
-// Preview shows a single choice, but a link can include the entire original message.
-private fun HistoryMessage.hasInlineOptions(): Boolean =
-    role == HistoryRole.Assistant &&
-        blocks.any { block ->
-            block.kind == HistoryBlockKind.Text &&
-                hasOptionsFence(block.text) { parseOptionsFencePayload(it) != null }
-        }
-
-private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
-    val block = this[index]
-    when (block.kind) {
-        HistoryBlockKind.Voice,
-        HistoryBlockKind.Unsupported -> true
-        HistoryBlockKind.Attachment -> block.title.isNullOrBlank()
-        HistoryBlockKind.Feedback -> block.feedback?.note?.needsPreviewWarning() == true
-        HistoryBlockKind.Reference -> {
-            val title = block.title ?: return@any true
-            // The publisher skips workspace labels and brackets each other title separately.
-            when (block.inlineReference) {
-                null -> true
-                HistoryInlineReference.Workspace -> false
-                HistoryInlineReference.Title -> hasSnapshotLinkInTitle(index, title)
-            }
-        }
-        else -> false
-    }
 }
 
 internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscript): Boolean =
@@ -185,16 +144,18 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
         id !in history.pendingInputIds &&
         when (role) {
             HistoryRole.User ->
-                blocks.any {
-                    when (it.kind) {
-                        HistoryBlockKind.Attachment,
-                        HistoryBlockKind.Reference,
-                        HistoryBlockKind.Feedback -> true
-                        HistoryBlockKind.Text,
-                        HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
-                        else -> false
+                // A share selects an entire event, including all of its files.
+                blocks.none { it.isFilenameOnly } &&
+                    blocks.any {
+                        when (it.kind) {
+                            HistoryBlockKind.Attachment,
+                            HistoryBlockKind.Reference,
+                            HistoryBlockKind.Feedback -> true
+                            HistoryBlockKind.Text,
+                            HistoryBlockKind.QuestionAnswer -> it.text.isNotBlank()
+                            else -> false
+                        }
                     }
-                }
             HistoryRole.Assistant -> hasCopyableReplyText()
             HistoryRole.System -> false
         }
@@ -226,6 +187,71 @@ internal fun conversationShareRows(
     return eligible
 }
 
+/** One share visit for the selected conversation in a verified workspace. */
+class ConversationSharingModel
+internal constructor(
+    private val service: ConversationShareService?,
+    private val history: StateFlow<ConversationUiState>,
+    private val authorized: () -> Boolean,
+    private val onSessionFailure: (Exception) -> Unit,
+    private val onCreated: (String) -> Unit,
+) : ViewModel() {
+    private val mutableVisit = MutableStateFlow<ConversationShareVisit?>(null)
+    internal val visit = mutableVisit.asStateFlow()
+    private var selectionJob: Job? = null
+
+    internal val available: Boolean
+        get() = service != null && authorized()
+
+    private fun ConversationUiState.matches(threadId: String) =
+        thread?.id == threadId && phase != HistoryPhase.Missing
+
+    internal fun canShare(threadId: String): Boolean {
+        if (!available) return false
+        val transcript = history.value.takeIf { it.matches(threadId) }?.transcript ?: return false
+        return transcript.messages.asReversed().any { it.eligibleForConversationShare(transcript) }
+    }
+
+    internal fun open(threadId: String, replyId: String? = null): Boolean {
+        val service = service ?: return false
+        if (mutableVisit.value != null || !canShare(threadId)) return false
+        val generation = history.value.generation
+        fun current(state: ConversationUiState) =
+            state.generation == generation && state.matches(threadId)
+
+        val visit =
+            ConversationShareVisit(
+                threadId,
+                service,
+                viewModelScope,
+                history = { history.value.takeIf(::current)?.transcript },
+                authorized = { authorized() && current(history.value) },
+                onSessionFailure = onSessionFailure,
+                onCreated = { onCreated(threadId) },
+                replyId = replyId,
+            )
+        mutableVisit.value = visit
+        selectionJob = viewModelScope.launch {
+            history.first { !current(it) }
+            close(visit)
+        }
+        visit.prepare()
+        return true
+    }
+
+    internal fun close(visit: ConversationShareVisit): Boolean {
+        if (mutableVisit.value !== visit) return false
+        selectionJob?.cancel()
+        visit.close()
+        mutableVisit.value = null
+        return true
+    }
+
+    override fun onCleared() {
+        mutableVisit.value?.let(::close)
+    }
+}
+
 /** Selection and write identity belong to one authorized conversation visit. */
 internal class ConversationShareVisit(
     val threadId: String,
@@ -246,19 +272,16 @@ internal class ConversationShareVisit(
     fun prepare() {
         val current = history()
         launch(ConversationShareProgress.Preparing) {
-            val (rows, inlineOptionsIds) =
+            val rows =
                 withContext(Dispatchers.Default) {
-                    val rows = current?.let { conversationShareRows(it, replyId) }.orEmpty()
-                    rows to
-                        rows.mapNotNullTo(mutableSetOf()) { row ->
-                            row.message.id.takeIf { row.message.hasInlineOptions() }
-                        }
+                    current?.let { conversationShareRows(it, replyId) }.orEmpty()
                 }
-            val prepared = mutable.value.copy(rows = rows, inlineOptionsIds = inlineOptionsIds)
+            if (!active()) return@launch
             mutable.value =
-                if (replyId == null) prepared
+                if (replyId == null) mutable.value.copy(rows = rows)
                 else
-                    prepared.copy(
+                    mutable.value.copy(
+                        rows = rows,
                         selected = rows.mapTo(linkedSetOf()) { it.message.id },
                         panel = ConversationSharePanel.Review,
                         problem =
@@ -269,24 +292,18 @@ internal class ConversationShareVisit(
 
     fun toggle(id: String) {
         val current = mutable.value
-        if (current.progress != null || current.panel != null) return
+        if (!current.canChoose) return
         val selected = if (id in current.selected) current.selected - id else current.selected + id
         mutable.value = current.copy(selected = selected, problem = null)
     }
 
     fun toggleAll() {
         val current = mutable.value
-        if (current.progress != null || current.panel != null) return
+        if (!current.canChoose) return
         val selected =
             if (current.rows.size == current.selected.size) emptySet()
             else current.rows.mapTo(linkedSetOf()) { it.message.id }
         mutable.value = current.copy(selected = selected, problem = null)
-    }
-
-    fun review() {
-        val current = mutable.value
-        if (current.selected.isEmpty() || current.progress != null || current.panel != null) return
-        mutable.value = current.copy(panel = ConversationSharePanel.Review, problem = null)
     }
 
     fun selectAudience(audience: ConversationShareVisibilityAudience) {
@@ -375,6 +392,7 @@ internal class ConversationShareVisit(
                         UUID.randomUUID().toString(),
                         CreateConversationShareRequestAudience.valueOf(current.audience.name),
                     )
+            if (!active()) return@launch
             attempt = request
             setProgress(ConversationShareProgress.Creating)
             try {

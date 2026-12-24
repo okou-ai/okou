@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">可视化</string>
+    <string name="visualization_format">输出格式</string>
+    <string name="visualization_none">不限</string>
+    <string name="visualization_types">图表类型</string>
+    <string name="visualization_clear">清除选择</string>
+    <string name="visualization_edit">编辑可视化选项</string>
+    <string name="visualization_presentation">演示稿</string>
+    <string name="visualization_website">网站</string>
+    <string name="visualization_spreadsheet">电子表格</string>
+    <string name="visualization_report">报告</string>
+    <string name="visualization_bar">柱状图</string>
+    <string name="visualization_line">折线图</string>
+    <string name="visualization_pie">饼图</string>
+    <string name="visualization_scatter">散点图</string>
+    <string name="visualization_area">面积图</string>
+    <string name="visualization_stacked_bar">堆叠柱状图</string>
+    <string name="visualization_heatmap">热力图</string>
+    <string name="visualization_bubble">气泡图</string>
+    <string name="visualization_radar">雷达图</string>
+    <string name="visualization_sankey">桑基图</string>
+    <string name="visualization_gantt">甘特图</string>
+    <string name="visualization_bar_race">动态条形图</string>
+    <string name="visualization_candlestick">K 线图</string>
+    <string name="visualization_funnel">漏斗图</string>
+    <string name="visualization_nested_donut">嵌套环形图</string>
+    <string name="visualization_route_map">路线地图</string>
+    <string name="visualization_choropleth_map">分级统计地图</string>
+    <string name="visualization_word_cloud">词云图</string>
+</resources>

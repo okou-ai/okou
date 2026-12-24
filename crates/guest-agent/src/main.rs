@@ -131,7 +131,7 @@ fn helper_exit_code_from_args() -> Option<i32> {
                     println!("{report}");
                     0
                 }
-                Err(_) => 1,
+                Err(exit_code) => exit_code,
             })
         }
         "prepare-for-reuse" | "prepare-for-cache" => {

@@ -3,6 +3,7 @@ import { createDeferredPromise } from "../../../signals/utils.ts";
 import userEvent from "@testing-library/user-event";
 import {
   billingStatusContract,
+  billingAutoRechargeContract,
   billingUsagePackManagementContract,
   billingUsagePackMigrationContract,
   billingConcurrencySubscriptionContract,
@@ -23,6 +24,7 @@ import {
   queryAllByRoleFast,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { externalProtocolHandler } from "../../../test/mocks/external-protocol-handler.ts";
 import {
   action,
   addParticipants,
@@ -50,6 +52,44 @@ async function pick(name: string, value: RegExp | string) {
   click(await screen.findByRole("combobox", { name: "Usage for " + name }));
   click(await screen.findByRole("option", { name: value }));
 }
+test("saving an auto-recharge amount preserves edits made during the request", async () => {
+  const saving = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const current = { enabled: true, threshold: 10_000, amount: 100_000 };
+  setBilling(context, () => {
+    return billing("pro", {
+      autoRechargeAllowed: true,
+      autoRecharge: { ...current },
+    });
+  });
+  context.mocks.api(
+    billingAutoRechargeContract.update,
+    async ({ body, respond, withSignal }) => {
+      saving.resolve();
+      await withSignal(release.promise);
+      current.amount = body.amount ?? current.amount;
+      return respond(200, current);
+    },
+  );
+  await openWorkspace(context);
+  const input = await screen.findByLabelText(
+    "Auto-recharge credit amount in credits",
+  );
+  await fill(input, "200000");
+  const bar = await screen.findByTestId("auto-recharge-unsaved-bar");
+  click(within(bar).getByTestId("save-button"));
+  await saving.promise;
+  await fill(input, "300000");
+  release.resolve();
+  await screen.findByText("Auto-recharge updated");
+  expect(input).toHaveValue("300000");
+  expect(bar).toBeInTheDocument();
+  click(within(bar).getByTestId("discard-button"));
+  await waitFor(() => {
+    expect(input).toHaveValue("200000");
+  });
+});
+
 test("org-billing-tab-002 An iPhone billing link opens the Billing section of Settings", async () => {
   context.mocks.browser.userAgent(
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
@@ -116,7 +156,8 @@ test("Plan chooser hides fallback prices and Pro slot counts until billing and c
   expect(pro).toHaveTextContent("Up to 2 active Okou Computers");
   expect(team).toHaveTextContent("from $400/month");
 });
-test("Enterprise links to sales in a new tab alongside the self-service plans", async () => {
+test("Contact sales on the Enterprise plan opens an email to Okou", async () => {
+  const mail = externalProtocolHandler("mailto:");
   setBilling(context, () => {
     return billing("limited-free-1");
   });
@@ -127,9 +168,8 @@ test("Enterprise links to sales in a new tab alongside the self-service plans", 
   const enterprise = await within(chooser).findByRole("article", {
     name: "Enterprise plan",
   });
-  const sales = within(enterprise).getByText("Contact sales");
-  expect(sales).toHaveAttribute("href", "https://www.okou.ai/en/support");
-  expect(sales).toHaveAttribute("target", "_blank");
+  click(within(enterprise).getByText("Contact sales"));
+  expect(mail).toStrictEqual(["mailto:contact@okou.ai"]);
 });
 const defaultWorkspacePackages = [
   { memberId: "alex", usagePackUsd: 20 },

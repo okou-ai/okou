@@ -1,151 +1,100 @@
-import { command, computed, state, type Command, type Computed } from "ccstate";
+import { command, computed, state } from "ccstate";
+import { browserContract } from "@okouai/api-contracts/client/browser";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { i18n } from "../../i18n/index.ts";
+import { accept } from "../../lib/accept.ts";
+import { apiClient$ } from "../api-client.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { textToMessageDocument } from "../okou-page/user-message-document-codec.ts";
-import type { ChatEventSignals } from "./chat-event-signals.ts";
+import { sendChatEvent } from "./chat-event-api.ts";
 
-export type BrowserController = "agent" | "member" | null;
+export type BrowserPresenceSignals = ReturnType<
+  typeof createBrowserPresenceSignals
+>;
 
-export interface BrowserPresenceSignals {
-  /** Who drives the thread's cloud browser right now, if anyone. */
-  readonly controller$: Computed<BrowserController>;
-  /**
-   * Give the member the browser, from the Take over button or their first
-   * input on the page. A live Run is told, not stopped.
-   */
-  readonly takeOver$: Command<Promise<void>, [string, AbortSignal]>;
-  /** Native page input observes the current Lab switch and locale. */
-  readonly pageInput$: Command<Promise<void>, [AbortSignal]>;
-  /**
-   * Settles once the Run has been told about the latest take over. Handing back
-   * before then could reach the Run ahead of the take-over message.
-   */
-  readonly takeOverSent$: Computed<Promise<void>>;
-  /** Tell the agent it may use the browser again. */
-  readonly handBack$: Command<Promise<void>, [string, AbortSignal]>;
-}
-
-/**
- * The member drives from the moment they take over until they hand back or a
- * newer Run starts. A live Run keeps working on everything else: the take-over
- * message is steered into it at its next step. Handing back steers the continue
- * message into the same Run while it is live, and starts a new Run once it has
- * ended, so a member who signed in for a finished Run continues it in one step.
- */
-export function createBrowserPresenceSignals({
-  latestRunId$,
-  liveRunId$,
-  sendEvent$,
-}: {
-  readonly latestRunId$: Computed<string | null>;
-  readonly liveRunId$: Computed<string | null>;
-  readonly sendEvent$: ChatEventSignals["sendEvent$"];
-}): BrowserPresenceSignals {
-  // The Run that was latest when the member took over.
-  const memberRun$ = state<{ readonly runId: string | null } | null>(null);
-  const takeOverSend$ = state<Promise<void> | null>(null);
-  const pendingSend$ = state<Promise<void> | null>(null);
-  const takeOverSent$ = computed((get) => {
-    return get(takeOverSend$) ?? Promise.resolve();
+export function createBrowserPresenceSignals(threadId: string) {
+  const confirmed$ = state(false);
+  const pending$ = state<{ takeOver: boolean; sending: Promise<void> } | null>(
+    null,
+  );
+  const memberInControl$ = computed((get) => {
+    return get(pending$)?.takeOver ?? get(confirmed$);
   });
 
-  const controller$ = computed((get): BrowserController => {
-    const memberRun = get(memberRun$);
-    if (memberRun !== null && memberRun.runId === get(latestRunId$)) {
-      return "member";
-    }
-    return get(liveRunId$) === null ? null : "agent";
-  });
-
-  const sendMessage$ = command(
-    async (
-      { get, set },
-      message: string,
-      after: Promise<void> | null,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      if (after) {
-        await after;
+  const send$ = command(
+    async ({ get, set }, takeOver: boolean, signal: AbortSignal) => {
+      const previous = get(pending$);
+      if (previous) {
+        await previous.sending;
       }
       signal.throwIfAborted();
-      const userMessage = textToMessageDocument(message);
-      if (!userMessage) {
-        throw new Error("Failed to serialize the browser presence message");
+      const client = get(apiClient$);
+      if (takeOver) {
+        await accept(
+          client(browserContract).takeOver({
+            params: { threadId },
+            body: {},
+            fetchOptions: { signal },
+          }),
+          [200],
+          signal,
+        );
+      } else {
+        const prompt = i18n.t(($) => {
+          return $.browserSession.presence.handBackMessage;
+        });
+        const userMessage = textToMessageDocument(prompt);
+        if (!userMessage) {
+          throw new Error("Failed to serialize the browser handback message");
+        }
+        await sendChatEvent(
+          client,
+          {
+            threadId,
+            clientEventId: crypto.randomUUID(),
+            chatThreadSortEventId: crypto.randomUUID(),
+            prompt,
+            hasTextContent: true,
+            userMessage,
+          },
+          signal,
+        );
       }
-      await set(
-        sendEvent$,
-        {
-          kind: "input",
-          delivery: get(liveRunId$) === null ? "run" : "queue",
-          prompt: message,
-          hasTextContent: true,
-          userMessage,
-        },
-        signal,
-      );
+      signal.throwIfAborted();
+      set(confirmed$, takeOver);
     },
   );
 
-  // A later takeover must reach the agent after an older, delayed handback.
-  const sendInOrder$ = command(
-    async ({ get, set }, message: string, signal: AbortSignal) => {
-      const sending = set(sendMessage$, message, get(pendingSend$), signal);
-      set(pendingSend$, sending);
+  // Only transitions send a message. CDP input never waits for the server.
+  const setControl$ = command(
+    async ({ get, set }, takeOver: boolean, signal: AbortSignal) => {
+      if (get(memberInControl$) === takeOver) {
+        return;
+      }
+      const sending = set(send$, takeOver, signal);
+      set(pending$, { takeOver, sending });
       await sending.finally(() => {
-        // Release only this queue tail, including on failure or cancellation.
-        if (get(pendingSend$) === sending) {
-          set(pendingSend$, null);
+        // On failure, expose the last successful action so the user can retry.
+        if (get(pending$)?.sending === sending) {
+          set(pending$, null);
         }
       });
     },
   );
 
-  const takeOver$ = command(
-    async ({ get, set }, message: string, signal: AbortSignal) => {
-      if (get(controller$) === "member") {
-        return;
-      }
-      // Control moves with the member's first input, so repeated input while
-      // the message is in flight does not tell the Run twice.
-      set(memberRun$, { runId: get(latestRunId$) });
-      if (get(liveRunId$) === null) {
-        return;
-      }
-      const sending = set(sendInOrder$, message, signal);
-      set(takeOverSend$, sending);
-      await sending;
-    },
-  );
-
-  const handBack$ = command(
-    async ({ get, set }, message: string, signal: AbortSignal) => {
-      const memberRun = get(memberRun$);
-      await set(sendInOrder$, message, signal);
-      // A newer Run may have been taken over while this send was in flight.
-      if (get(memberRun$) === memberRun) {
-        set(memberRun$, null);
-      }
-    },
-  );
-
   const pageInput$ = command(async ({ get, set }, signal: AbortSignal) => {
+    if (get(memberInControl$)) {
+      return;
+    }
     const enabled = (await get(featureSwitches$))[
       FeatureSwitchKey.CloudBrowserPanel
     ];
     signal.throwIfAborted();
-    if (!enabled) {
-      return;
+    if (enabled) {
+      await set(setControl$, true, signal);
     }
-    await set(
-      takeOver$,
-      i18n.t(($) => {
-        return $.browserSession.presence.takeOverMessage;
-      }),
-      signal,
-    );
   });
 
-  return { controller$, takeOver$, takeOverSent$, handBack$, pageInput$ };
+  return { memberInControl$, setControl$, pageInput$ };
 }

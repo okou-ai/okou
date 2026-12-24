@@ -5,9 +5,11 @@ import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.FixtureHttpsServer
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.assertDisplayed
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.inTag
 import ai.okou.android.releaseLatches
 import ai.okou.android.withKeyboardInput
 import android.os.Looper
@@ -22,9 +24,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -45,16 +45,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class MailAppIntegrationTest : MailAppPanelFixture() {
+internal class MailAppIntegrationTest : MailAppPanelFixture() {
     private val mailCard = hasTestTag("mail-review-card")
 
     private fun openReconnectDraft() {
@@ -64,13 +61,9 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
     }
 
     private val batchRow = hasTestTag("mail-review-batch-row")
-    private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
+    private val inPanel = inTag("mail-review-panel")
     private val connectorSheet = hasTestTag("connector-sheet")
     private val inSheet = hasAnyAncestor(connectorSheet)
-
-    private fun node(matcher: SemanticsMatcher) = compose.onNode(matcher)
-
-    private fun text(label: String) = compose.onNodeWithText(label)
 
     private fun waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
         compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
@@ -78,34 +71,22 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
     private fun waitDisplayed(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
         waitNode(matcher, timeoutMs).also { node(matcher).assertIsDisplayed() }
 
-    private fun waitIdle(timeoutMs: Long = 5_000, condition: () -> Boolean) =
-        compose.waitUntil(timeoutMs) { compose.runOnIdle(condition) }
-
-    private fun assertTextNotShown(vararg labels: String) = labels.forEach {
-        compose.onNodeWithText(it).assertDoesNotExist()
-    }
-
     @Test
     fun markdownPromotesStandaloneDraftAndBatchCardsWhileKeepingInlineAndListLinksClickable() =
         withMailFixture {
             compose.waitUntilNodeCount(mailCard, 2, 10_000)
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(2)
-
             text("Read the inline draft here.").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-            text("Review this email before sending.").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
-
+            assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
+            clickBack()
+            tag("mail-review-panel").assertDoesNotExist()
             text("In a list").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
-            text("Review this email before sending.").assertIsDisplayed()
-            compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
-
+            assertDisplayed(tag("mail-review-panel"), text("Review this email before sending."))
+            clickBack()
+            tag("mail-review-panel").assertDoesNotExist()
             openBatch()
-            compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
+            tag("mail-review-panel").assertIsDisplayed()
             waitNode(hasText("Quarterly follow-up"))
         }
 
@@ -116,7 +97,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
             waitNode(hasText("Release campaign"))
             compose.onAllNodes(mailCard).assertCountEquals(1)
             text("Release campaign").performFirstLinkClick()
-            compose.onNodeWithTag("mail-review-panel").assertDoesNotExist()
+            tag("mail-review-panel").assertDoesNotExist()
             compose.runOnIdle {
                 assertEquals(
                     listOf(
@@ -149,11 +130,9 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                 },
             ) {
                 waitNode(hasText("Release review"))
-                compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        "/gmail-provider-mark.png" in paths
-                    }
+                waitIdle {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    "/gmail-provider-mark.png" in paths
                 }
             }
         }
@@ -171,7 +150,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                 openReconnectDraft()
                 text("Reconnect").performClick()
                 waitDisplayed(hasText("Draft mailbox") and inSheet)
-                assertTextNotShown("Default mailbox", "Send")
+                assertMissing("Default mailbox", "Send")
             }
         }
     }
@@ -185,14 +164,16 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                 waitDisplayed(mailCard and hasText("Reconnect required"))
                 openBatch()
                 node(batchRow and hasText("Reconnect required")).assertIsDisplayed().performClick()
-                node(hasText("Reconnect required") and inPanel).assertIsDisplayed()
-                text("Reconnect").assertIsDisplayed()
-                text("Check status").assertIsDisplayed()
+                compose
+                    .onAllNodes(hasText("Reconnect required") and inPanel)
+                    .onFirst()
+                    .assertIsDisplayed()
+                assertDisplayed("Reconnect", "Check status")
                 text("Draft details are unavailable.").performScrollTo().assertIsDisplayed()
-                assertTextNotShown(
+                assertMissing(
                     "Queued to send shortly. Status updates automatically once sent.",
                     "Send",
-                    "Delete",
+                    "Discard",
                 )
             }
         }
@@ -212,21 +193,21 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                 val row = batchRow and hasText("Reconnect required")
                 waitNode(row)
                 node(row).performClick()
-                text("Reconnect").assertIsDisplayed()
+                assertDisplayed("Reconnect")
                 compose.runOnIdle {
                     fixture.firstDraftReadGate = release
                     fixture.setFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
                     fixture.invalidateFirstDraft()
                 }
-                waitNode(hasText("Queued") and inPanel)
+                waitNode(hasText("Queued to send") and inPanel)
                 text("Queued to send shortly. Status updates automatically once sent.")
                     .assertIsDisplayed()
-                text("Check status").assertIsDisplayed()
-                assertTextNotShown("Reconnect", "Send")
+                assertDisplayed("Check status")
+                assertMissing("Reconnect", "Send")
                 release.complete(Unit)
                 waitNode(hasText("Review this email before sending."))
-                node(hasText("Queued") and inPanel).assertIsDisplayed()
-                assertTextNotShown("Send")
+                node(hasText("Queued to send") and hasText("Status") and inPanel).assertExists()
+                assertMissing("Send")
             }
         }
 
@@ -249,9 +230,8 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                     openReconnectDraft()
                     text("Reconnect").performClick()
                     val submit = hasText("Continue to provider") and inSheet and isEnabled()
-                    compose.waitUntilExactlyOneExists(submit, 5_000)
-                    node(submit).performClick()
-                    waitIdle {
+                    awaitMatch(submit, 5_000).performClick()
+                    waitIdle(5_000) {
                         val action = authorization.uiState.value.action
                         action?.authorization is ConnectorAuthorization.Browser && !action.busy
                     }
@@ -261,7 +241,7 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                         authorization.openBrowser { true }
                         authorization.checkAuthorization()
                     }
-                    waitIdle { authorization.uiState.value.action?.reconciling == true }
+                    waitIdle(5_000) { authorization.uiState.value.action?.reconciling == true }
                     val scenario = compose.activityRule.scenario
                     scenario.moveToState(Lifecycle.State.CREATED)
                     val mainLooper = shadowOf(Looper.getMainLooper())
@@ -286,10 +266,10 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                             fixture.setFirstDraft(repaired)
                             fixture.showReview = false
                         }
-                        compose.waitUntilDoesNotExist(connectorSheet, 5_000)
+                        waitGone(connectorSheet, 5_000)
                         assertEquals(false, fixture.model.reconnect.value?.presented)
                     }
-                    waitIdle {
+                    waitIdle(5_000) {
                         fixture.model.reconnect.value == null &&
                             fixture.model.state.value[firstMailId]?.draft == repaired
                     }
@@ -303,49 +283,35 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
             }
         }
 
-    @Test
-    fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() = compose.withKeyboardInput {
+    private fun checkReconnectFocus(deleteDraft: Boolean) = compose.withKeyboardInput {
         withConnectorAuthorization({
             it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
         }) { _, authorization ->
-            withMailFixture(reconnectDraft(), authorization, keyboard = true) {
+            withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
                 openReconnectDraft()
                 val reconnectButton = node(hasText("Reconnect") and hasClickAction() and inPanel)
                 reconnectButton.assertIsDisplayed().performClick()
                 waitNode(hasText("Draft mailbox") and inSheet)
+                if (deleteDraft)
+                    compose.runOnIdle {
+                        fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
+                        fixture.invalidateFirstDraft()
+                    }
                 node(hasText("Cancel") and inSheet).performClick()
-                compose.waitUntil(5_000) {
-                    compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
-                }
-                reconnectButton.assertIsFocused()
+                compose.waitUntil(5_000) { !hasAny(inSheet) }
+                if (deleteDraft) {
+                    waitNode(hasText("Discarded") and inPanel)
+                    node(hasText("Reconnect") and hasClickAction() and inPanel).assertDoesNotExist()
+                } else reconnectButton.assertIsFocused()
             }
         }
     }
 
     @Test
-    fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() =
-        compose.withKeyboardInput {
-            withConnectorAuthorization({
-                it.addAccount("gmail", CONNECTOR_GMAIL_ACCOUNT, "Draft mailbox")
-            }) { _, authorization ->
-                withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
-                    openReconnectDraft()
-                    val reconnectButton =
-                        node(hasText("Reconnect") and hasClickAction() and inPanel)
-                    reconnectButton.assertIsDisplayed().performClick()
-                    waitNode(hasText("Draft mailbox") and inSheet)
+    fun closingReconnectSheetRestoresKeyboardFocusToReconnectButton() =
+        checkReconnectFocus(deleteDraft = false)
 
-                    compose.runOnIdle {
-                        fixture.setFirstDraft(reconnectDraft(status = MailDraftStatus.DELETED))
-                        fixture.invalidateFirstDraft()
-                    }
-                    node(hasText("Cancel") and inSheet).performClick()
-                    compose.waitUntil(5_000) {
-                        compose.onAllNodes(inSheet).fetchSemanticsNodes().isEmpty()
-                    }
-                    waitNode(hasText("Deleted") and inPanel)
-                    node(hasText("Reconnect") and hasClickAction() and inPanel).assertDoesNotExist()
-                }
-            }
-        }
+    @Test
+    fun closingReconnectSheetAfterDraftDeletedSkipsUnattachedFocusRestore() =
+        checkReconnectFocus(deleteDraft = true)
 }

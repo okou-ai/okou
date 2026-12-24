@@ -3,20 +3,28 @@ package ai.okou.android.artifacts
 import ai.okou.android.LivePagerPage
 import ai.okou.android.PagerSettlement
 import ai.okou.android.core.media.R
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberSystemAnimationScale
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.rememberArtifactImageViewerState
 import ai.okou.android.state.rememberImageViewerExpanded
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -29,10 +37,19 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.github.panpf.zoomimage.compose.ZoomState
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import kotlinx.coroutines.launch
+
+enum class ViewerCountMode {
+    Visible,
+    AccessibilityOnly,
+    Unknown,
+}
 
 @Composable
 fun ImageViewerGroup(
@@ -42,6 +59,7 @@ fun ImageViewerGroup(
     mixedTypes: Boolean = false,
     keepNeighbors: Boolean = false,
     lockPaging: Boolean = false,
+    countMode: ViewerCountMode = ViewerCountMode.Visible,
     settlement: PagerSettlement = rememberPagerSettlement(pager),
     activeKey: Any = settlement.settledPage,
     itemKey: ((Int) -> Any)? = null,
@@ -102,6 +120,7 @@ fun ImageViewerGroup(
         { expanded = it },
         toolbar = toolbar,
     ) { modifier ->
+        PreviewPullLock(lockPaging || (!activeUnavailable && zoom.zoomable.isZoomed))
         if (count == 1 && !keepNeighbors) {
             content(0, zoom, viewer, emptyList(), modifier, animationScale)
         } else {
@@ -109,33 +128,57 @@ fun ImageViewerGroup(
                 if (selected > 0) add(CustomAccessibilityAction(previous) { move(-1) })
                 if (selected + 1 < count) add(CustomAccessibilityAction(next) { move(1) })
             }
-            HorizontalPager(
-                state = pager,
-                key = itemKey,
-                beyondViewportPageCount = if (keepNeighbors) 1 else 0,
-                userScrollEnabled = !lockPaging && (activeUnavailable || !zoom.zoomable.isZoomed),
-                modifier =
-                    modifier
-                        .fillMaxSize()
-                        .testTag("image_viewer_pager")
-                        .then(
-                            if (mixedTypes) Modifier.onKeyEvent(::pageKey)
-                            else Modifier.onPreviewKeyEvent(::pageKey),
-                        ),
-            ) { index ->
-                val active = index == selected
-                LivePagerPage(
-                    active = active,
-                    settled = settlement.isSettled,
-                    modifier = Modifier.fillMaxSize(),
+            val counted = countMode == ViewerCountMode.Visible && count > 1
+            val position =
+                if (countMode == ViewerCountMode.AccessibilityOnly && count > 1) {
+                    val label = viewerCountLabel(selected, count)
+                    Modifier.semantics { stateDescription = label }
+                } else Modifier
+            val bottomControls = remember { mutableStateOf(0.dp) }
+            Box(modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalViewerCountHeight provides if (counted) viewerCountHeight() else 0.dp,
+                    LocalViewerBottomControls provides bottomControls,
                 ) {
-                    content(
-                        index,
-                        zoom.takeIf { active },
-                        viewer.takeIf { active },
-                        pagingActions.takeIf { active }.orEmpty(),
-                        Modifier.fillMaxSize(),
-                        animationScale,
+                    HorizontalPager(
+                        state = pager,
+                        key = itemKey,
+                        beyondViewportPageCount = if (keepNeighbors) 1 else 0,
+                        userScrollEnabled =
+                            !lockPaging && (activeUnavailable || !zoom.zoomable.isZoomed),
+                        modifier =
+                            Modifier.fillMaxSize()
+                                .testTag("image_viewer_pager")
+                                .then(position)
+                                .then(
+                                    if (mixedTypes) Modifier.onKeyEvent(::pageKey)
+                                    else Modifier.onPreviewKeyEvent(::pageKey),
+                                ),
+                    ) { index ->
+                        val active = index == selected
+                        LivePagerPage(
+                            active = active,
+                            settled = settlement.isSettled,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            content(
+                                index,
+                                zoom.takeIf { active },
+                                viewer.takeIf { active },
+                                pagingActions.takeIf { active }.orEmpty(),
+                                Modifier.fillMaxSize(),
+                                animationScale,
+                            )
+                        }
+                    }
+                }
+                if (counted) {
+                    ViewerCount(
+                        pager.currentPage,
+                        count,
+                        Modifier.align(Alignment.BottomCenter)
+                            .pageBottomInset()
+                            .padding(bottom = OkouSpace.sm + bottomControls.value),
                     )
                 }
             }

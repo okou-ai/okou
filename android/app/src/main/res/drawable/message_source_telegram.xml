@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Telegram mark from ios/Okou/Resources/Assets.xcassets/MessageSource-telegram.imageset/icon.svg. Keeps its own colors. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:fillColor="#2AABEE"
+        android:pathData="M0,16a16,16 0 1,0 32,0a16,16 0 1,0 -32,0z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M23.33 9.02c.48-.19.98.22.86.72l-3.25 15.31c-.12.58-.83.8-1.26.39l-4.78-4.45-2.38 2.29c-.42.4-1.13.11-1.13-.47v-3.43l8.68-7.84c.22-.2-.05-.54-.3-.37L9.18 17.86 4.9 16.51c-.58-.18-.62-.98-.06-1.22l18.49-6.27Z" />
+</vector>

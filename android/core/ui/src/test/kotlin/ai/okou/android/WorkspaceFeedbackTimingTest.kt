@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import android.view.accessibility.AccessibilityManager
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,7 +24,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -38,17 +36,12 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-class WorkspaceFeedbackTimingTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
 
     @Test
     fun failureAndQueuedResultEachGetFiveSecondsOnScreen() {
@@ -76,6 +69,62 @@ class WorkspaceFeedbackTimingTest {
         result.assertIsDisplayed()
         compose.mainClock.advanceTimeBy(600)
         result.assertDoesNotExist()
+    }
+
+    @Test
+    fun aDirectPanelFailurePreemptsAResultAndWaitsBehindAnEarlierFailure() {
+        val snackbar = SnackbarHostState()
+        val fail = mutableStateOf(false)
+        compose.setContent {
+            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Saved") }
+            if (fail.value) {
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not open") }
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not refresh") }
+            }
+        }
+        val result = compose.onNodeWithText("Saved").assertIsDisplayed()
+        compose.runOnIdle { fail.value = true }
+        val first = compose.onNodeWithText("Could not open").assertIsDisplayed()
+        val second = compose.onNodeWithText("Could not refresh")
+        result.assertDoesNotExist()
+        second.assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(5_300)
+        first.assertDoesNotExist()
+        second.assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5_300)
+        second.assertDoesNotExist()
+        result.assertDoesNotExist()
+    }
+
+    @Test
+    fun failureInterruptsTheForkActionAndPrecedesAWaitingResult() {
+        val snackbar = SnackbarHostState()
+        val fail = mutableStateOf(false)
+        var outcome: SnackbarResult? = null
+        compose.setContent {
+            OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+            LaunchedEffect(snackbar) {
+                outcome = snackbar.showFeedbackAction("New chat created", "Open")
+            }
+            LaunchedEffect(snackbar) { snackbar.showFeedbackResult("Copied") }
+            if (fail.value) {
+                LaunchedEffect(snackbar) { snackbar.showFeedbackFailure("Could not switch") }
+            }
+        }
+        val open = compose.onNodeWithText("Open").assertIsDisplayed()
+        val copied = compose.onNodeWithText("Copied")
+        copied.assertDoesNotExist()
+        compose.runOnIdle { fail.value = true }
+        val failure = compose.onNodeWithText("Could not switch").assertIsDisplayed()
+        open.assertDoesNotExist()
+        copied.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(SnackbarResult.Dismissed, outcome) }
+
+        compose.mainClock.advanceTimeBy(5_300)
+        failure.assertDoesNotExist()
+        copied.assertIsDisplayed()
+        open.assertDoesNotExist()
     }
 
     @Test
@@ -203,7 +252,7 @@ class WorkspaceFeedbackTimingTest {
         }
 
     @Test
-    fun snackbarResizeKeepsBottomAnchoredAndMessageTopAligned() {
+    fun snackbarResizeKeepsBottomAnchoredAndMessageBetweenRestingOffsets() {
         val snackbar = SnackbarHostState()
         val scale = mutableFloatStateOf(1f)
         val longMessage = "Could not refresh this workspace.\nCheck your connection.\nTry again."
@@ -244,6 +293,9 @@ class WorkspaceFeedbackTimingTest {
         val tallHeight = tallBounds.bottom - tallBounds.top
         val restingBottom = tallBounds.bottom
         val restingTopOffset = longText.getUnclippedBoundsInRoot().top - tallBounds.top
+        // iOS centres a one-line message in the 48 dp row and insets taller text by 2 dp, so each
+        // message has its own resting offset; while resizing, the message stays between the two.
+        var startTopOffset = restingTopOffset
 
         compose.withManualClock {
             fun sampleTransition(
@@ -254,6 +306,7 @@ class WorkspaceFeedbackTimingTest {
             ): List<Dp> {
                 compose.runOnIdle { content.value = content.value.copy(message = message) }
                 compose.waitForIdle()
+                val offsets = mutableListOf<Dp>()
                 return buildList {
                     repeat(6) {
                         compose.mainClock.advanceTimeByFrame()
@@ -266,15 +319,25 @@ class WorkspaceFeedbackTimingTest {
                         )
                         val offset = textNode.getUnclippedBoundsInRoot().top - bounds.top
                         assertTrue(
-                            "Message should stay top-aligned while $phase: expected ~$restingTopOffset, saw $offset",
-                            (!requireNonNegativeTop || offset >= 0.dp) &&
-                                abs(offset.value - restingTopOffset.value) <= 2f,
+                            "Message should not move above the surface while $phase: saw $offset",
+                            !requireNonNegativeTop || offset >= 0.dp,
                         )
+                        offsets += offset
                     }
                 }
                     .also {
                         compose.mainClock.advanceTimeBy(300)
                         compose.waitForIdle()
+                        val settled = surface.getUnclippedBoundsInRoot()
+                        val endTopOffset = textNode.getUnclippedBoundsInRoot().top - settled.top
+                        val low = minOf(startTopOffset, endTopOffset).value - 2f
+                        val high = maxOf(startTopOffset, endTopOffset).value + 2f
+                        assertTrue(
+                            "Message should stay between its resting offsets while $phase: " +
+                                "$startTopOffset -> $endTopOffset, saw $offsets",
+                            offsets.all { it.value in low..high },
+                        )
+                        startTopOffset = endTopOffset
                     }
             }
 

@@ -5,9 +5,11 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
+import ai.okou.android.chat.ChatUpdatesModel
 import ai.okou.android.chat.ComposerPersistence
 import ai.okou.android.chat.ComposerSync
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.RealtimePhase
 import ai.okou.android.chat.RealtimeSnapshot
 import ai.okou.android.chat.RunControlPhase
@@ -72,7 +74,10 @@ class NativeRealtimeTest {
             authentication.state.value = testAuthenticationState()
             var composerJob: Job? = null
             var chatJob: Job? = null
+            var historyJob: Job? = null
+            var historyModel: ConversationHistoryModel? = null
             var chats: ChatListModel? = null
+            var updates: ChatUpdatesModel? = null
             var composer: ChatComposerModel? = null
             var controls: RunControlsModel? = null
             val controlPosts = AtomicInteger()
@@ -85,6 +90,7 @@ class NativeRealtimeTest {
                     withTimeout(NATIVE_WAIT_MS) {
                         composerJob?.join()
                         chatJob?.join()
+                        historyJob?.join()
                     }
                 }
             }
@@ -92,7 +98,7 @@ class NativeRealtimeTest {
             fun diagnostics(): String {
                 val control = controls?.uiState?.value
                 val draft = composer?.uiState?.value
-                val history = chats?.history?.uiState?.value
+                val history = historyModel?.uiState?.value
                 return buildString {
                     appendLine("step=$step")
                     appendLine(
@@ -189,6 +195,9 @@ class NativeRealtimeTest {
                 composerJob = ready.composer.viewModelScope.coroutineContext[Job]
                 chatJob = ready.chats.viewModelScope.coroutineContext[Job]
                 chats = ready.chats
+                historyModel = ready.history
+                historyJob = ready.history.viewModelScope.coroutineContext[Job]
+                updates = ready.updates
                 composer = ready.composer
                 controls = ready.controls
             }
@@ -199,16 +208,21 @@ class NativeRealtimeTest {
             val reply = app.pkgSelector().textContains("Native history")
             assertNotNull(device.waitObject(reply))
             assertFalse(device.hasObject(label(app.getString(UiR.string.okou_retry))))
-            val editor = editor(enabled = true)
-            editor.click()
-            editor.text = "Keep this draft"
+            editor(enabled = true).click()
             ime(true)
-            val expectedDraft = "Keep this draft\n$followupPrompt"
-            step = "Tap the follow-up in the reply footer"
-            text(followupPrompt).click()
-            condition("The suggestion fills a new line and focuses the draft") {
+            // The composer offers the follow-up in the place of Send while its draft is empty.
+            step = "Accept the suggested follow-up in the composer"
+            val accept = app.pkgDesc(R.string.composer_accept_followup)
+            checkNotNull(device.waitObject(accept)).click()
+            condition("The suggestion fills the draft and focuses it") {
                 val input = device.findObject(editText())
-                input?.text == expectedDraft && input.isFocused
+                input?.text == followupPrompt && input.isFocused
+            }
+            condition("Accept gives its place back to Send") { !device.hasObject(accept) }
+            val expectedDraft = "$followupPrompt\nKeep this draft"
+            editor(enabled = true).text = expectedDraft
+            condition("The suggestion stays editable") {
+                device.findObject(editText())?.text == expectedDraft
             }
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             ime(false)
@@ -216,9 +230,11 @@ class NativeRealtimeTest {
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
             condition("Disconnect keeps the conversation visible without a retry action") {
-                chats?.updates?.phase?.value == RealtimePhase.Unavailable &&
+                updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
-                    !device.hasObject(label(app.getString(UiR.string.okou_retry)))
+                    listOf(UiR.string.okou_retry, R.string.recovery_retry).none {
+                        device.hasObject(label(app.getString(it)))
+                    }
             }
 
             val sequence = AtomicLong(41)
@@ -237,23 +253,9 @@ class NativeRealtimeTest {
                 val thread = checkNotNull(request.requestUrl).pathSegments[2]
                 val original =
                     listOf(
-                        17L to
-                            historyEventWire(
-                                "input",
-                                17,
-                                thread,
-                                "input.prompt",
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello history"}]}}""",
-                            ),
+                        17L to promptEventWire("input", 17, "Hello history", thread = thread),
                         23L to historyEventWire("output", 23, thread),
-                        37L to
-                            historyEventWire(
-                                HISTORY_LAST_EVENT,
-                                37,
-                                thread,
-                                "run.completed",
-                                "null",
-                            ),
+                        37L to completedEventWire(thread = thread),
                         41L to
                             historyEventWire(
                                 extraId,
@@ -301,24 +303,15 @@ class NativeRealtimeTest {
                 val rows = buildList {
                     if (cursor < 53)
                         add(
-                            historyEventWire(
-                                activeInput,
-                                53,
-                                CHAT_PERSONAL,
-                                "input.prompt",
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Start live output"}]}}""",
-                                activeRun,
-                            ),
+                            promptEventWire(activeInput, 53, "Start live output", run = activeRun),
                         )
                     if (saved && cursor < 54)
                         add(
-                            historyEventWire(
+                            replyEventWire(
                                 streamedEvent,
                                 54,
-                                CHAT_PERSONAL,
-                                "output.message",
-                                """{"content":"Saved native answer"}""",
-                                activeRun,
+                                "Saved native answer",
+                                run = activeRun,
                             ),
                         )
                 }
@@ -347,8 +340,7 @@ class NativeRealtimeTest {
             external.output(chunk(0, "duplicate"))
             external.output(chunk(1, "answer"))
             condition {
-                chats
-                    ?.history
+                historyModel
                     ?.output
                     ?.state
                     ?.value
@@ -361,8 +353,7 @@ class NativeRealtimeTest {
             reveal("Live native answer")
             external.output(chunk(3, " after a gap"))
             condition {
-                chats
-                    ?.history
+                historyModel
                     ?.output
                     ?.state
                     ?.value
@@ -375,7 +366,7 @@ class NativeRealtimeTest {
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
             condition {
-                chats?.history?.output?.state?.value?.phase ==
+                historyModel?.output?.state?.value?.phase ==
                     ai.okou.android.chat.RunOutputPhase.CatchingUp
             }
             text("Live native answer after a gap")
@@ -390,7 +381,7 @@ class NativeRealtimeTest {
             external.invalidate()
             reveal("Saved native answer")
             assertFalse(device.hasObject(label("Live native answer after a gap after reconnect")))
-            condition { chats?.history?.output?.state?.value?.messages?.isEmpty() == true }
+            condition { historyModel?.output?.state?.value?.messages?.isEmpty() == true }
             // The real follow-up route accepts a new input; stop keeps that queued input intact.
             val followup = AtomicReference<String?>()
             val interrupted = AtomicReference<JsonObject?>()
@@ -406,10 +397,7 @@ class NativeRealtimeTest {
                             interrupted.set(wire)
                             controlResponse.await()
                             // A post-commit failure is uncertain. Recovery must only read back.
-                            jsonResponse(
-                                    """{"error":{"code":"CONTROL_UNCERTAIN","message":"Result unavailable"}}""",
-                                )
-                                .setResponseCode(503)
+                            errorResponse("CONTROL_UNCERTAIN", "Result unavailable", 503)
                         } else {
                             followup.set(wire.getValue("clientEventId").jsonPrimitive.content)
                             jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
@@ -428,33 +416,14 @@ class NativeRealtimeTest {
                 val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
                 val rows = buildList {
                     add(
-                        historyEventWire(
-                            activeInput,
-                            53,
-                            type = "input.prompt",
-                            payload =
-                                """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Start live output"}]}}""",
-                            run = activeRun,
-                        ),
+                        promptEventWire(activeInput, 53, "Start live output", run = activeRun),
                     )
                     add(
-                        historyEventWire(
-                            streamedEvent,
-                            54,
-                            payload = """{"content":"Saved native answer"}""",
-                            run = activeRun,
-                        ),
+                        replyEventWire(streamedEvent, 54, "Saved native answer", run = activeRun),
                     )
                     followup.get()?.let {
                         add(
-                            historyEventWire(
-                                it,
-                                55,
-                                type = "input.prompt",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Native follow-up"}]}}""",
-                                run = null,
-                            ),
+                            promptEventWire(it, 55, "Native follow-up", run = null),
                         )
                     }
                     if (publishControl.get())
@@ -486,7 +455,7 @@ class NativeRealtimeTest {
                 .click()
             condition { followup.get() != null }
             condition {
-                chats?.history?.uiState?.value?.transcript?.messages?.any {
+                historyModel?.uiState?.value?.transcript?.messages?.any {
                     it.id == followup.get()
                 } == true
             }
@@ -502,6 +471,14 @@ class NativeRealtimeTest {
                     state.persistence == ComposerPersistence.Durable &&
                     state.sync(target) == ComposerSync.Saved
             }
+            // Stop takes the place of Send only while the draft is empty.
+            condition("A draft keeps Send in place of Stop") { !device.hasObject(stopAction) }
+            checkNotNull(device.findObject(editText())).setText("")
+            condition("The emptied draft is durable") {
+                val state = composer?.uiState?.value ?: return@condition false
+                state.entry(target).text.isEmpty() &&
+                    state.persistence == ComposerPersistence.Durable
+            }
             clickStop()
             condition("Single interrupt reaches transport while the response is held") {
                 controlPosts.get() == 1 &&
@@ -510,12 +487,20 @@ class NativeRealtimeTest {
                     controls?.uiState?.value?.phases?.values?.singleOrNull() ==
                         RunControlPhase.Sending
             }
+            condition("Stop stays in place, disabled, while its request is held") {
+                generateSequence(device.findObject(stopAction)) { it.parent }
+                    .take(2)
+                    .any { !it.isEnabled }
+            }
+            checkNotNull(device.findObject(editText())).setText("Keep this draft")
             condition("Only the Stop action leaves the running layout") {
                 !device.hasObject(stopAction)
             }
             reveal("Native follow-up")
             reveal(app.getString(R.string.conversation_processing))
-            assertFalse(device.hasObject(label(app.getString(R.string.controls_stop_failed))))
+            assertFalse(
+                device.hasObject(label(app.getString(R.string.conversation_stop_unconfirmed))),
+            )
             assertEquals(
                 activeRun,
                 interrupted.get()!!.getValue("interruptsRunId").jsonPrimitive.content,
@@ -526,7 +511,7 @@ class NativeRealtimeTest {
             assertEquals(1, controlPosts.get())
             external.snapshot.value =
                 external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
-            condition { chats?.updates?.phase?.value == RealtimePhase.Unavailable }
+            condition { updates?.phase?.value == RealtimePhase.Unavailable }
             publishControl.set(true)
             controlResponse.countDown()
             external.snapshot.value =
@@ -536,12 +521,12 @@ class NativeRealtimeTest {
                     changes = ChatChanges(resync = true),
                 )
             condition { controls?.uiState?.value?.pending?.isEmpty() == true }
-            reveal(app.getString(R.string.history_cancelled))
+            reveal(app.getString(R.string.conversation_run_paused))
             reveal("Native follow-up")
             reveal(app.getString(R.string.conversation_run_queued))
             assertEquals(1, controlPosts.get())
             assertTrue(
-                chats?.history?.uiState?.value?.transcript?.messages?.any {
+                historyModel?.uiState?.value?.transcript?.messages?.any {
                     it.id == followup.get() && it.runId == null
                 } == true,
             )
@@ -572,12 +557,12 @@ class NativeRealtimeTest {
             }
             external.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
             condition("The failure is confirmed before scrolling to the recovery action") {
-                chats?.history?.uiState?.value?.transcript?.messages?.any {
+                historyModel?.uiState?.value?.transcript?.messages?.any {
                     it.id == RecoveryApiFixture.FAILURE && it.status == "run.failed"
                 } == true
             }
-            reveal(app.getString(R.string.recovery_retry))
-            text(app.getString(R.string.recovery_retry)).click()
+            reveal(app.getString(UiR.string.okou_retry))
+            text(app.getString(UiR.string.okou_retry)).click()
             condition { recovery.inputs.size == 1 }
             assertEquals(
                 "continue",
@@ -585,7 +570,7 @@ class NativeRealtimeTest {
             )
             external.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
             condition {
-                chats?.history?.uiState?.value?.transcript?.messages?.any {
+                historyModel?.uiState?.value?.transcript?.messages?.any {
                     it.id ==
                         recovery.inputs.single().getValue("clientEventId").jsonPrimitive.content
                 } == true

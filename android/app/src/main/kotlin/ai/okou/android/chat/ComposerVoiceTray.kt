@@ -1,0 +1,148 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.R
+import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLiveWaveform
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+
+internal enum class VoiceTrayPhase {
+    Recording,
+    Converting,
+    Sending,
+}
+
+/** Everything the tray draws, so a catalog page can show it without a microphone. */
+internal data class VoiceTray(
+    val phase: VoiceTrayPhase,
+    val levels: List<Float> = emptyList(),
+    val lastSampleNanos: Long = 0L,
+    /** The recording may go out as a voice message, rather than only become text. */
+    val canSend: Boolean = false,
+    val live: Boolean = true,
+)
+
+/**
+ * iOS `ComposerVoiceInputTray`: it takes the toolbar's place while a recording runs. Discard sits
+ * where `+` was, the live waveform fills the middle, and the two ways to keep the recording close
+ * the row: an amber send and a bordered check that turns it into text. While the recording is
+ * transcribed or sent, a spinner and its caption stand in the same places.
+ */
+@Composable
+internal fun ComposerVoiceTray(
+    tray: VoiceTray,
+    onDiscard: () -> Unit,
+    onSend: () -> Unit,
+    onText: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val okou = LocalOkouColors.current
+    val recording = tray.phase == VoiceTrayPhase.Recording
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = OkouControl.minimumTarget)
+            .testTag("voice-input-tray"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
+    ) {
+        IconButton(
+            onClick = onDiscard,
+            // The recording is already on its way; there is nothing left to throw away.
+            enabled = enabled && recording,
+            colors =
+                IconButtonDefaults.iconButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            modifier = Modifier.size(OkouControl.minimumTarget),
+        ) {
+            Icon(
+                painterResource(UiR.drawable.okou_ic_close),
+                stringResource(R.string.voice_discard),
+                Modifier.size(OkouIconSize.toolbar),
+            )
+        }
+        if (recording) {
+            OkouLiveWaveform(
+                tray.levels,
+                tray.lastSampleNanos,
+                VoiceLevelMillis,
+                Modifier.weight(1f).height(OkouControl.waveformHeight),
+                isLive = tray.live,
+            )
+            if (tray.canSend) {
+                WithButtonFocusOutline(okou.onPrimaryAction) {
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = enabled,
+                        shape = CircleShape,
+                        colors =
+                            IconButtonDefaults.filledIconButtonColors(
+                                containerColor = okou.primaryAction,
+                                contentColor = okou.onPrimaryAction,
+                            ),
+                    ) {
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_arrow_upward),
+                            stringResource(R.string.voice_send_recording),
+                            Modifier.size(OkouIconSize.toolbar),
+                        )
+                    }
+                }
+            }
+            ComposerBorderedButton(
+                UiR.drawable.okou_ic_check,
+                stringResource(R.string.voice_transcribe),
+                onText,
+                Modifier.testTag("finish-voice-input"),
+                enabled = enabled,
+            )
+        } else {
+            OkouCircularProgressIndicator(
+                Modifier.size(OkouIconSize.inline).clearAndSetSemantics {},
+                color = okou.tokens.mutedForeground,
+                strokeWidth = OkouSpace.two,
+            )
+            Text(
+                stringResource(
+                    if (tray.phase == VoiceTrayPhase.Converting) R.string.voice_converting
+                    else R.string.voice_uploading,
+                ),
+                Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                color = okou.tokens.mutedForeground,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

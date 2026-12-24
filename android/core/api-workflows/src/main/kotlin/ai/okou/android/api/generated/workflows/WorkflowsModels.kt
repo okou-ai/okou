@@ -203,6 +203,55 @@ data class ChatWorkflow(
     val `description`: String?,
 )
 
+@Serializable
+data class WorkflowAutomationVariant3EventConfigMatchFrom(
+    val `contains`: String? = null,
+    val `containsAny`: List<String>? = null,
+    val `doesNotContain`: String? = null,
+    val `doesNotContainAny`: List<String>? = null,
+)
+
+@Serializable
+data class WorkflowAutomationVariant3EventConfigMatchSubject(
+    val `contains`: String? = null,
+    val `containsAny`: List<String>? = null,
+    val `doesNotContain`: String? = null,
+    val `doesNotContainAny`: List<String>? = null,
+)
+
+@Serializable
+data class WorkflowAutomationVariant3EventConfigMatchBody(
+    val `contains`: String? = null,
+    val `containsAny`: List<String>? = null,
+    val `doesNotContain`: String? = null,
+    val `doesNotContainAny`: List<String>? = null,
+)
+
+@Serializable
+data class WorkflowAutomationVariant3EventConfigMatchTo(
+    val `contains`: String? = null,
+    val `containsAny`: List<String>? = null,
+    val `doesNotContain`: String? = null,
+    val `doesNotContainAny`: List<String>? = null,
+)
+
+@Serializable
+data class WorkflowAutomationVariant3EventConfigMatchCc(
+    val `contains`: String? = null,
+    val `containsAny`: List<String>? = null,
+    val `doesNotContain`: String? = null,
+    val `doesNotContainAny`: List<String>? = null,
+)
+
+@Serializable
+data class WorkflowAutomationVariant3EventConfigMatch(
+    val `from`: WorkflowAutomationVariant3EventConfigMatchFrom? = null,
+    val `subject`: WorkflowAutomationVariant3EventConfigMatchSubject? = null,
+    val `body`: WorkflowAutomationVariant3EventConfigMatchBody? = null,
+    val `to`: WorkflowAutomationVariant3EventConfigMatchTo? = null,
+    val `cc`: WorkflowAutomationVariant3EventConfigMatchCc? = null,
+)
+
 @Serializable(with = WorkflowAutomationSerializer::class)
 sealed interface WorkflowAutomation {
     val `id`: String
@@ -438,55 +487,6 @@ enum class WorkflowAutomationVariant3EventConfigProvider {
 enum class WorkflowAutomationVariant3EventConfigEvent {
     @SerialName("new_message") NEW_MESSAGE,
 }
-
-@Serializable
-data class WorkflowAutomationVariant3EventConfigMatchFrom(
-    val `contains`: String? = null,
-    val `containsAny`: List<String>? = null,
-    val `doesNotContain`: String? = null,
-    val `doesNotContainAny`: List<String>? = null,
-)
-
-@Serializable
-data class WorkflowAutomationVariant3EventConfigMatchSubject(
-    val `contains`: String? = null,
-    val `containsAny`: List<String>? = null,
-    val `doesNotContain`: String? = null,
-    val `doesNotContainAny`: List<String>? = null,
-)
-
-@Serializable
-data class WorkflowAutomationVariant3EventConfigMatchBody(
-    val `contains`: String? = null,
-    val `containsAny`: List<String>? = null,
-    val `doesNotContain`: String? = null,
-    val `doesNotContainAny`: List<String>? = null,
-)
-
-@Serializable
-data class WorkflowAutomationVariant3EventConfigMatchTo(
-    val `contains`: String? = null,
-    val `containsAny`: List<String>? = null,
-    val `doesNotContain`: String? = null,
-    val `doesNotContainAny`: List<String>? = null,
-)
-
-@Serializable
-data class WorkflowAutomationVariant3EventConfigMatchCc(
-    val `contains`: String? = null,
-    val `containsAny`: List<String>? = null,
-    val `doesNotContain`: String? = null,
-    val `doesNotContainAny`: List<String>? = null,
-)
-
-@Serializable
-data class WorkflowAutomationVariant3EventConfigMatch(
-    val `from`: WorkflowAutomationVariant3EventConfigMatchFrom? = null,
-    val `subject`: WorkflowAutomationVariant3EventConfigMatchSubject? = null,
-    val `body`: WorkflowAutomationVariant3EventConfigMatchBody? = null,
-    val `to`: WorkflowAutomationVariant3EventConfigMatchTo? = null,
-    val `cc`: WorkflowAutomationVariant3EventConfigMatchCc? = null,
-)
 
 @Serializable
 data class WorkflowAutomationVariant3EventConfig(
@@ -2062,6 +2062,140 @@ object WorkflowAutomationSerializer : KSerializer<WorkflowAutomation> {
     }
 }
 
+@Serializable(with = GmailTriggerReviewEventConfigSerializer::class)
+sealed interface GmailTriggerReviewEventConfig
+
+@Serializable
+enum class GmailTriggerReviewEventConfigVariant1Provider {
+    @SerialName("gmail") GMAIL,
+}
+
+@Serializable
+enum class GmailTriggerReviewEventConfigVariant1Event {
+    @SerialName("new_message") NEW_MESSAGE,
+}
+
+@Serializable
+data class GmailTriggerReviewEventConfigVariant1(
+    val `provider`: GmailTriggerReviewEventConfigVariant1Provider,
+    val `event`: GmailTriggerReviewEventConfigVariant1Event,
+    val `threadId`: String? = null,
+    val `match`: WorkflowAutomationVariant3EventConfigMatch? = null,
+) : GmailTriggerReviewEventConfig
+
+@Serializable
+enum class GmailTriggerReviewEventConfigVariant2Provider {
+    @SerialName("gmail") GMAIL,
+}
+
+@Serializable
+enum class GmailTriggerReviewEventConfigVariant2Event {
+    @SerialName("label_applied") LABEL_APPLIED,
+}
+
+@Serializable
+data class GmailTriggerReviewEventConfigVariant2(
+    val `provider`: GmailTriggerReviewEventConfigVariant2Provider,
+    val `event`: GmailTriggerReviewEventConfigVariant2Event,
+    val `labelName`: String,
+    val `resolvedLabelId`: String? = null,
+) : GmailTriggerReviewEventConfig
+
+object GmailTriggerReviewEventConfigSerializer : KSerializer<GmailTriggerReviewEventConfig> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.workflows.GmailTriggerReviewEventConfig",
+        )
+
+    override fun deserialize(decoder: Decoder): GmailTriggerReviewEventConfig {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for GmailTriggerReviewEventConfig",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for GmailTriggerReviewEventConfig")
+        val matches =
+            listOf(
+                (value["event"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("new_message")
+                } == true,
+                (value["event"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("label_applied")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous GmailTriggerReviewEventConfig variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    GmailTriggerReviewEventConfigVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    GmailTriggerReviewEventConfigVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown GmailTriggerReviewEventConfig variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: GmailTriggerReviewEventConfig) {
+        when (value) {
+            is GmailTriggerReviewEventConfigVariant1 ->
+                encoder.encodeSerializableValue(
+                    GmailTriggerReviewEventConfigVariant1.serializer(),
+                    value,
+                )
+            is GmailTriggerReviewEventConfigVariant2 ->
+                encoder.encodeSerializableValue(
+                    GmailTriggerReviewEventConfigVariant2.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
+enum class GmailTriggerReviewMailboxesItemAction {
+    @SerialName("use") USE,
+    @SerialName("add") ADD,
+    @SerialName("reconnect") RECONNECT,
+}
+
+@Serializable
+data class GmailTriggerReviewMailboxesItem(
+    val `id`: String,
+    val `email`: String,
+    val `action`: GmailTriggerReviewMailboxesItemAction,
+)
+
+@Serializable
+data class GmailTriggerReview(
+    val `sourceUrl`: String,
+    val `workflowName`: String,
+    val `eventConfig`: GmailTriggerReviewEventConfig,
+    val `mailbox`: String? = null,
+    val `mailboxes`: List<GmailTriggerReviewMailboxesItem>,
+    val `created`: Boolean,
+)
+
+@Serializable
+data class GmailTriggerConfirmation(
+    val `sourceUrl`: String,
+    val `gmailConnectionId`: String,
+    val `gmailSourceId`: String? = null,
+)
+
+@Serializable
+data class GmailTriggerReceipt(
+    val `id`: String,
+)
+
 typealias ChatWorkflowAutomations = List<WorkflowAutomation>
 
 @Serializable
@@ -2218,6 +2352,76 @@ data class UpdateWorkflowRequest(
     val `displayName`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `description`: CanonicalOptional<String?> = CanonicalOptional.Absent,
 )
+
+@Serializable
+enum class WorkflowAccessVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+enum class WorkflowAccessOrganizationRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class WorkflowAccess(
+    val `visibility`: WorkflowAccessVisibility,
+    val `organizationRole`: WorkflowAccessOrganizationRole,
+    val `canEdit`: Boolean,
+    val `canManage`: Boolean,
+)
+
+@Serializable
+enum class UpdateWorkflowAccessRequestVisibility {
+    @SerialName("private") PRIVATE,
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+enum class UpdateWorkflowAccessRequestOrganizationRole {
+    @SerialName("viewer") VIEWER,
+    @SerialName("editor") EDITOR,
+}
+
+@Serializable
+data class UpdateWorkflowAccessRequest(
+    val `visibility`: UpdateWorkflowAccessRequestVisibility,
+    val `organizationRole`: UpdateWorkflowAccessRequestOrganizationRole,
+)
+
+@Serializable
+enum class CreateSkillImportSessionRequestProvider {
+    @SerialName("claudeCode") CLAUDECODE,
+    @SerialName("codex") CODEX,
+}
+
+@Serializable
+data class CreateSkillImportSessionRequest(
+    val `provider`: CreateSkillImportSessionRequestProvider,
+)
+
+@Serializable
+data class SkillImportSessionLimits(
+    val `maxSkillsPerSession`: Long,
+    val `maxInstructionBytes`: Long,
+    val `maxFilesPerSkill`: Long,
+    val `maxFileBytes`: Long,
+    val `maxTotalFileBytes`: Long,
+    val `maxRequestBytes`: Long,
+)
+
+@Serializable
+class SkillImportSession(
+    val `sessionId`: String,
+    val `uploadUrl`: String,
+    val `token`: String,
+    val `expiresAt`: String,
+    val `limits`: SkillImportSessionLimits,
+)
+
+typealias ImportedSkills = List<WorkflowSummary>
 
 @Serializable
 data class WorkspaceWorkflowAutomationsItem(

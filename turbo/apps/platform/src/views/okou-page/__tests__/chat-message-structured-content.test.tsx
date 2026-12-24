@@ -47,7 +47,13 @@ async function openReview(events: AttachmentChatEvent[]) {
     {
       threadId: SECOND_ATTACHMENT_THREAD_ID,
       title: "Companion desk",
-      events: [entry([{ type: "text", text: "Companion checklist" }])],
+      // IndexedDB keys events by ID across both chats.
+      events: [
+        {
+          ...entry([{ type: "text", text: "Companion checklist" }]),
+          id: "companion-checklist",
+        },
+      ],
     },
   );
   await setupPage({ context, path: "/chats/" + SECOND_ATTACHMENT_THREAD_ID });
@@ -328,4 +334,10 @@ test("chat-message-structured-content-008 keeps the original file and source in 
     "href",
     href,
   );
+  const companion = document.querySelector<HTMLElement>(
+    `[data-chat-thread-container-id="${SECOND_ATTACHMENT_THREAD_ID}"]`,
+  )!;
+  await within(companion).findByText("Companion checklist");
+  expect(within(companion).queryByText(file)).toBeNull();
+  expect(within(companion).queryByText("Receipts intake")).toBeNull();
 });

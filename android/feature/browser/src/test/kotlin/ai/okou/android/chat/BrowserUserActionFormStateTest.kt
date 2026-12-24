@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.browser.BrowserUserActionApplyRequest
 import ai.okou.android.api.generated.browser.BrowserUserActionResponse
 import ai.okou.android.chat.BrowserUserActionColorMode as ColorMode
@@ -27,26 +28,23 @@ class BrowserUserActionFormStateTest {
     fun scalarKindsShareTheWireShapeAndKeepExplicitOptionalClears() {
         val action =
             browserInputResponse(
-                fields =
-                    listOf(
-                        browserInputField("text"),
-                        browserInputField("name", FieldKind.USERNAME),
-                        browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
-                        browserInputField("code", FieldKind.ONE_TIME_CODE),
-                        browserInputField(
-                            "number",
-                            FieldKind.NUMBER,
-                            InputType.NUMBER,
-                            required = false,
-                        ),
-                        browserInputField(
-                            "date",
-                            FieldKind.DATE_TIME,
-                            InputType.DATE,
-                            required = false,
-                        ),
-                        browserInputField("optional", required = false),
-                    ),
+                browserInputField("text"),
+                browserInputField("name", FieldKind.USERNAME),
+                browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD),
+                browserInputField("code", FieldKind.ONE_TIME_CODE),
+                browserInputField(
+                    "number",
+                    FieldKind.NUMBER,
+                    InputType.NUMBER,
+                    required = false,
+                ),
+                browserInputField(
+                    "date",
+                    FieldKind.DATE_TIME,
+                    InputType.DATE,
+                    required = false,
+                ),
+                browserInputField("optional", required = false),
             )
         val edits =
             mapOf(
@@ -86,7 +84,7 @@ class BrowserUserActionFormStateTest {
             browserInputField("number", FieldKind.NUMBER, InputType.NUMBER) {
                 it.copy(min = "-10", max = "10", step = "0.5")
             }
-        val action = browserInputResponse(fields = listOf(number))
+        val action = browserInputResponse(number)
         for ((edit, wire) in
             mapOf(".5" to "0.5", "-.5" to "-0.5", ".5e1" to "0.5e1", "2e0" to "2e0")) {
             val form = BrowserInputForm(action, mapOf("number" to BrowserFieldEdit.Text(edit)))
@@ -156,7 +154,7 @@ class BrowserUserActionFormStateTest {
     @Test
     fun nativeChoicesUseEveryObservedValueAndResetDriftedEditors() {
         val fields =
-            listOf(
+            arrayOf(
                 browserInputField("level", FieldKind.RANGE, InputType.RANGE) {
                     it.copy(rangeValue = "6", min = "0", max = "10", step = "2")
                 },
@@ -289,7 +287,7 @@ class BrowserUserActionFormStateTest {
                     files = listOf(FileInfo("old.txt", "text/plain", 9L)),
                 )
             }
-        val action = browserInputResponse(fields = listOf(field))
+        val action = browserInputResponse(field)
         val keep = BrowserInputForm(action).submission().body.values.single() as ApplyValue.File
         assertEquals(FileOperation.KEEP, keep.operation)
         assertTrue(keep.files.isEmpty())
@@ -354,18 +352,17 @@ class BrowserUserActionFormStateTest {
         BrowserUserActionTestFixture(resolver = { error("unused") }).use { api ->
             api.prepareUrl = "http://storage.example.test/upload"
             val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
-            try {
+            expectFailure<ApiFailure.IncompatibleResponse>(
+                "Expected IncompatibleResponse for non-HTTPS upload URL",
+            ) {
                 api.service.uploadFiles(browserInputRequest, "file", listOf(picked))
-                fail("Expected IncompatibleResponse for non-HTTPS upload URL")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
-            api.response =
-                browserInputResponse(
-                    fields = listOf(browserInputField("dup"), browserInputField("dup")),
-                )
-            try {
+            }
+            api.response = browserInputResponse(browserInputField("dup"), browserInputField("dup"))
+            expectFailure<ApiFailure.IncompatibleResponse>(
+                "Expected IncompatibleResponse for duplicate field keys",
+            ) {
                 api.service.read(browserInputRequest)
-                fail("Expected IncompatibleResponse for duplicate field keys")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
+            }
         }
     }
 }

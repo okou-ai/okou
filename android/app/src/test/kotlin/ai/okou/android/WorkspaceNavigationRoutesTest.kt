@@ -16,7 +16,7 @@ import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ConversationLinkReturn
-import ai.okou.android.state.SettingsDestination
+import ai.okou.android.state.SettingsDestination as Dest
 import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
@@ -24,23 +24,13 @@ import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.ui.input.InputMode
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class WorkspaceNavigationRoutesTest {
     private val rev1 = "rev-1".encodeUtf8()
     private val rev2 = "rev-2".encodeUtf8()
-    private val linkOrigin =
-        ArtifactDocumentChatOrigin(
-            artifactId = "art-1",
-            revision = rev1,
-            openingFocus = "link:chat",
-        )
+    private val linkOrigin = ArtifactDocumentChatOrigin("art-1", rev1, "link:chat")
 
     @Test
     fun wideLayoutUsesTheWindowWidthAndMinimumHeight() {
@@ -52,7 +42,7 @@ internal class WorkspaceNavigationRoutesTest {
     }
 
     @Test
-    fun deduplicateBackStackKeepsLatestOccurrenceAndPreservesResourcesKey() {
+    fun deduplicateBackStackKeepsLatestOccurrence() {
         assertEquals(emptyList<String>(), deduplicateBackStack(emptyList()))
         assertEquals(listOf("b"), deduplicateBackStack(listOf("b")))
         assertEquals(listOf("a", "b"), deduplicateBackStack(listOf("a", "b")))
@@ -61,33 +51,11 @@ internal class WorkspaceNavigationRoutesTest {
             listOf("a", "c", "b", "d"),
             deduplicateBackStack(listOf("a", "b", "c", "b", "d")),
         )
-        val first = WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0)
-        val second = WorkspaceScreen.Settings(SettingsDestination.Instructions, baseDepth = 0)
+        val first = WorkspaceScreen.Settings(Dest.Overview, baseDepth = 0)
+        val second = WorkspaceScreen.Settings(Dest.Instructions, baseDepth = 0)
         assertEquals(
             listOf(second),
             deduplicateBackStack(listOf(first, second), contentKey = WorkspaceScreen::key),
-        )
-        assertEquals(
-            WorkspaceDetailPage.Resources("thread-1").key,
-            WorkspaceDetailPage.Resources("thread-1", retainedPreviewVisit = null).key,
-        )
-        assertEquals(
-            WorkspacePageDirection.Push,
-            workspaceScreenDirection(
-                WorkspaceScreen.Settings(SettingsDestination.CreditBalance, baseDepth = 0),
-                WorkspaceScreen.Settings(SettingsDestination.MemberCreditBalances, baseDepth = 0),
-            ),
-        )
-        assertEquals(
-            WorkspacePageDirection.Push,
-            workspaceScreenDirection(
-                WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0),
-                WorkspaceScreen.Settings(SettingsDestination.CreditUsage, baseDepth = 0),
-            ),
-        )
-        assertEquals(
-            2,
-            WorkspaceScreen.Settings(SettingsDestination.CreditUsage, baseDepth = 0).depth,
         )
     }
 
@@ -98,142 +66,101 @@ internal class WorkspaceNavigationRoutesTest {
             WorkspaceDetailPage.Main(target, key)
         }
         val source = ConversationLinkSource("key-1", null)
+        fun ancestorKeys(
+            entry: ConversationLinkReturn,
+            currentMainKey: String = "thread:chat-b",
+            resolvePage: (ConversationLinkReturn) -> WorkspaceDetailPage? = {
+                mainPage(WorkspaceTarget.Chat(it.threadId))
+            },
+        ) =
+            buildLinkAncestorRoutes(listOf(entry), 1, 0, currentMainKey, resolvePage, mainPage)
+                .map(WorkspaceDetailRoute::key)
 
         // Chat A (from HubArtifact) -> Resources(A) -> Chat B keeps [Hub, Chat A, Resources(A)].
         val resourcesEntry =
             ConversationLinkReturn(
-                navigation =
-                    WorkspaceNavigation(
-                        target = WorkspaceTarget.Chat("chat-a"),
-                        chatResourcesId = "chat-a",
-                        artifacts = ArtifactsDestination(sourceId = "chat-a"),
-                    ),
-                threadId = "chat-a",
-                source = source,
+                WorkspaceNavigation(
+                    target = WorkspaceTarget.Chat("chat-a"),
+                    chatResourcesId = "chat-a",
+                    artifacts = ArtifactsDestination(sourceId = "chat-a"),
+                ),
+                "chat-a",
+                source,
                 fromPreview = true,
-            )
-        val resourcesAncestors =
-            buildLinkAncestorRoutes(
-                linkReturns = listOf(resourcesEntry),
-                linkDepth = 1,
-                linkGeneration = 0,
-                currentMainKey = "thread:chat-b",
-                resolvePage = { WorkspaceDetailPage.Resources(it.threadId) },
-                mainPage = mainPage,
             )
         assertEquals(
             listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
-            resourcesAncestors.map(WorkspaceDetailRoute::key),
+            ancestorKeys(resourcesEntry) { WorkspaceDetailPage.Resources(it.threadId) },
         )
 
         // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.
         val forYouEntry =
             ConversationLinkReturn(
-                navigation =
-                    WorkspaceNavigation(
-                        target = WorkspaceTarget.Chat("chat-a"),
-                        forYouReturnThread = "chat-a",
-                    ),
-                threadId = "chat-a",
-                source = source,
-            )
-        val forYouAncestors =
-            buildLinkAncestorRoutes(
-                linkReturns = listOf(forYouEntry),
-                linkDepth = 1,
-                linkGeneration = 0,
-                currentMainKey = "thread:chat-b",
-                resolvePage = { mainPage(WorkspaceTarget.Chat(it.threadId)) },
-                mainPage = mainPage,
+                WorkspaceNavigation(
+                    target = WorkspaceTarget.Chat("chat-a"),
+                    forYouReturnThread = "chat-a",
+                ),
+                "chat-a",
+                source,
             )
         assertEquals(
             listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a"),
-            forYouAncestors.map(WorkspaceDetailRoute::key),
+            ancestorKeys(forYouEntry),
         )
 
         // Same-chat anchor jump and revoked source stop cleanly without exposing root origins.
         assertEquals(
-            emptyList<WorkspaceDetailRoute>(),
-            buildLinkAncestorRoutes(
-                linkReturns = listOf(forYouEntry),
-                linkDepth = 1,
-                linkGeneration = 0,
-                currentMainKey = "thread:chat-a",
-                resolvePage = { mainPage(WorkspaceTarget.Chat(it.threadId)) },
-                mainPage = mainPage,
-            ),
+            emptyList<String>(),
+            ancestorKeys(forYouEntry, currentMainKey = "thread:chat-a"),
         )
-        assertEquals(
-            emptyList<WorkspaceDetailRoute>(),
-            buildLinkAncestorRoutes(
-                linkReturns = listOf(resourcesEntry),
-                linkDepth = 1,
-                linkGeneration = 0,
-                currentMainKey = "thread:chat-b",
-                resolvePage = { null },
-                mainPage = mainPage,
-            ),
-        )
+        assertEquals(emptyList<String>(), ancestorKeys(resourcesEntry) { null })
     }
 
     @Test
     fun workspaceScreenDirectionResolvesPushPopAndSameKeySuppression() {
+        fun settings(page: Dest) = WorkspaceScreen.Settings(page, baseDepth = 0)
         val workspace = WorkspaceScreen.Workspace(depth = 0)
         val directConnector = WorkspaceScreen.DirectConnector(slug = "github", depth = 1)
         val directWorkflow =
-            WorkspaceScreen.DirectWorkflow(
-                route = WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1"),
-                depth = 1,
-            )
-        val settingsOverview = WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0)
-        val settingsInstructions =
-            WorkspaceScreen.Settings(SettingsDestination.Instructions, baseDepth = 0)
-        val settingsAccount = WorkspaceScreen.Settings(SettingsDestination.Account, baseDepth = 0)
-        val settingsSwitches =
-            WorkspaceScreen.Settings(SettingsDestination.FeatureSwitches, baseDepth = 0)
+            WorkspaceScreen.DirectWorkflow(WorkflowsRoute(WorkflowsMode.Chat, "wf-1"), depth = 1)
+        val overview = settings(Dest.Overview)
+        val account = settings(Dest.Account)
+        val switches = settings(Dest.FeatureSwitches)
+        val usage = settings(Dest.CreditUsage)
+        val push = WorkspacePageDirection.Push
+        val pop = WorkspacePageDirection.Pop
 
-        assertEquals(
-            WorkspacePageDirection.Push,
-            workspaceScreenDirection(workspace, directConnector),
-        )
-        assertEquals(
-            WorkspacePageDirection.Pop,
-            workspaceScreenDirection(directConnector, workspace),
-        )
-        assertNull(workspaceScreenDirection(directConnector, directWorkflow))
-        assertEquals(
-            WorkspacePageDirection.Push,
-            workspaceScreenDirection(workspace, settingsOverview),
-        )
-        assertNull(workspaceScreenDirection(settingsOverview, settingsInstructions))
-        assertEquals(
-            WorkspacePageDirection.Push,
-            workspaceScreenDirection(settingsOverview, settingsAccount),
-        )
-        assertEquals(
-            WorkspacePageDirection.Push,
-            workspaceScreenDirection(settingsAccount, settingsSwitches),
-        )
-        assertEquals(
-            WorkspacePageDirection.Pop,
-            workspaceScreenDirection(settingsSwitches, settingsAccount),
-        )
+        for ((from, to, expected) in
+            listOf(
+                Triple(workspace, directConnector, push),
+                Triple(directConnector, workspace, pop),
+                Triple(directConnector, directWorkflow, null),
+                Triple(workspace, overview, push),
+                Triple(overview, settings(Dest.Instructions), null),
+                Triple(overview, account, push),
+                Triple(account, switches, push),
+                Triple(switches, account, pop),
+                Triple(settings(Dest.CreditBalance), settings(Dest.MemberCreditBalances), push),
+                Triple(overview, usage, push),
+            )) {
+            assertEquals(expected, workspaceScreenDirection(from, to))
+        }
+        assertEquals(2, usage.depth)
     }
 
     @Test
     fun artifactChatReturnCompletesNormallyWithUnavailableAndRecreationFallback() {
         val state = ArtifactChatReturnState()
 
-        assertFalse(state.completeReturn(origin = null))
+        assertFalse(state.completeReturn(null))
         assertNull(state.pending)
 
         assertTrue(state.completeReturn(linkOrigin))
         assertEquals(
             ArtifactChatReturn(
-                artifactId = "art-1",
+                "art-1",
                 revision = rev1,
                 openingFocus = "link:chat",
-                chatUnavailable = false,
             ),
             state.pending,
         )
@@ -241,7 +168,7 @@ internal class WorkspaceNavigationRoutesTest {
         assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         assertEquals(
             ArtifactChatReturn(
-                artifactId = "art-1",
+                "art-1",
                 revision = rev1,
                 openingFocus = "link:chat",
                 chatUnavailable = true,
@@ -250,26 +177,14 @@ internal class WorkspaceNavigationRoutesTest {
         )
 
         assertFalse(
-            state.completeReturn(
-                origin = null,
-                chatUnavailable = false,
-                fallbackArtifactId = "art-1",
-            ),
+            state.completeReturn(null, chatUnavailable = false, fallbackArtifactId = "art-1"),
         )
         assertNull(state.pending)
 
-        assertTrue(
-            state.completeReturn(
-                origin = null,
-                chatUnavailable = true,
-                fallbackArtifactId = "art-1",
-            ),
-        )
+        assertTrue(state.completeReturn(null, chatUnavailable = true, fallbackArtifactId = "art-1"))
         assertEquals(
             ArtifactChatReturn(
-                artifactId = "art-1",
-                revision = null,
-                openingFocus = null,
+                "art-1",
                 chatUnavailable = true,
             ),
             state.pending,
@@ -286,28 +201,16 @@ internal class WorkspaceNavigationRoutesTest {
         // Consuming unavailable feedback first keeps focus return pending.
         assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
         assertTrue(
-            state.pending?.hasPendingFocus(
-                "art-1",
-                markdownRevision = rev1,
-                hasContent = true,
-                unavailable = false,
-            ) == true,
+            state.pending?.hasPendingFocus("art-1", rev1, hasContent = true, unavailable = false) ==
+                true,
         )
         assertFalse(
-            state.pending?.hasPendingFocus(
-                "art-1",
-                markdownRevision = rev2,
-                hasContent = true,
-                unavailable = false,
-            ) == true,
+            state.pending?.hasPendingFocus("art-1", rev2, hasContent = true, unavailable = false) ==
+                true,
         )
         assertFalse(
-            state.pending?.hasPendingFocus(
-                "art-1",
-                markdownRevision = rev1,
-                hasContent = false,
-                unavailable = true,
-            ) == true,
+            state.pending?.hasPendingFocus("art-1", rev1, hasContent = false, unavailable = true) ==
+                true,
         )
         assertTrue(state.pending?.chatUnavailable == true)
 
@@ -329,31 +232,15 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun sourceChatReturnClearsOnNormalReturnAndSurvivesUntilUnavailableFeedbackConsumed() {
         val state = ArtifactChatReturnState()
-        val sourceOrigin = ArtifactDocumentChatOrigin(artifactId = "art-1")
+        val sourceOrigin = ArtifactDocumentChatOrigin("art-1")
 
         assertTrue(state.completeReturn(sourceOrigin))
         assertFalse(
-            state.pending?.hasPendingFocus(
-                "art-1",
-                markdownRevision = null,
-                hasContent = true,
-                unavailable = false,
-            ) == true,
+            state.pending?.hasPendingFocus("art-1", null, hasContent = true, unavailable = false) ==
+                true,
         )
-        assertFalse(
-            state.pending?.isStale(
-                markdownRevision = rev2,
-                hasContent = true,
-                unavailable = false,
-            ) == true,
-        )
-        assertTrue(
-            state.pending?.isStale(
-                markdownRevision = null,
-                hasContent = false,
-                unavailable = true,
-            ) == true,
-        )
+        assertFalse(state.pending?.isStale(rev2, hasContent = true, unavailable = false) == true)
+        assertTrue(state.pending?.isStale(null, hasContent = false, unavailable = true) == true)
         state.clearSourceChat("art-1")
         assertNull(state.pending)
 
@@ -373,31 +260,16 @@ internal class WorkspaceNavigationRoutesTest {
 
         // Same artifact and matching revision stay pending.
         state.onArtifactSelected("art-1")
-        state.reconcile(
-            "art-1",
-            markdownRevision = rev1,
-            hasContent = true,
-            unavailable = false,
-        )
+        state.reconcile("art-1", rev1, hasContent = true, unavailable = false)
         assertEquals("link:chat", state.pending?.openingFocus)
 
         // Content with a different revision invalidates focus return.
-        state.reconcile(
-            "art-1",
-            markdownRevision = rev2,
-            hasContent = true,
-            unavailable = false,
-        )
+        state.reconcile("art-1", rev2, hasContent = true, unavailable = false)
         assertNull(state.pending)
 
         // Unavailable artifact clears pending return.
         state.completeReturn(linkOrigin)
-        state.reconcile(
-            "art-1",
-            markdownRevision = null,
-            hasContent = false,
-            unavailable = true,
-        )
+        state.reconcile("art-1", null, hasContent = false, unavailable = true)
         assertNull(state.pending)
 
         // Opening an overlay or switching to another artifact clears pending return.
@@ -495,21 +367,14 @@ internal class WorkspaceNavigationRoutesTest {
             DefaultModelState(
                 record =
                     DefaultModelRecord(
-                        confirmed = DefaultModelPreference("gpt-test", null, emptyMap()),
-                        lastRefreshMillis = 1L,
-                        confirmedLabel = "GPT 5.6 Sol",
+                        DefaultModelPreference("gpt-test", null, emptyMap()),
+                        1L,
+                        "GPT 5.6 Sol",
                     ),
                 options = options,
             )
         fun stateWith(entry: ComposerEntry) =
-            ComposerState(
-                journal =
-                    ComposerJournal(
-                        format = 5,
-                        entries = mapOf(target.key to entry),
-                        newChatModel = null,
-                    ),
-            )
+            ComposerState(ComposerJournal(format = 5, entries = mapOf(target.key to entry)))
         fun picker(defaults: DefaultModelState, state: ComposerState) =
             ChatModelPickerState(
                 defaults = defaults,
@@ -521,10 +386,7 @@ internal class WorkspaceNavigationRoutesTest {
 
         val overrideState =
             stateWith(
-                ComposerEntry(
-                    createdThreadId = threadId,
-                    createdModel = DraftModelSelection(null),
-                ),
+                ComposerEntry(createdThreadId = threadId, createdModel = DraftModelSelection(null)),
             )
         assertFalse(overrideState.usesDraftModel(target))
         assertFalse(overrideState.canEditDraftModel(target))

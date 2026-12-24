@@ -36,7 +36,6 @@ import {
 } from "@okouai/ui";
 import { assistantName$ } from "../../signals/branding.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
-import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings-dialog.ts";
 import {
   checkInGetStarted$,
   checkinRequest$,
@@ -50,6 +49,7 @@ import {
   getStartedStreak$,
   rewardsNoteOpen$,
   setQuestIntroKey$,
+  inviteFromQuest$,
   setRewardsNoteOpen$,
   setGetStartedMenuOpen$,
   type GetStartedQuest,
@@ -57,10 +57,7 @@ import {
 } from "../../signals/okou-page/get-started.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import {
-  createAgentPhoneLinkCode$,
-  setAgentPhoneConnectDialogOpen$,
-} from "../../signals/okou-page/agentphone.ts";
+import { openAgentPhoneConnection$ } from "../../signals/okou-page/agentphone.ts";
 import { AgentPhoneConnectDialog } from "./agentphone-connect-dialog.tsx";
 import { GetStartedCheckinDialog } from "./get-started-checkin-dialog.tsx";
 import {
@@ -491,11 +488,11 @@ function useQuestHandoffs(
   connectPhone: () => void,
 ): Record<"imessage" | "invite", () => void> {
   const pageSignal = useGet(pageSignal$);
-  const openSettings = useSet(openSettingsDialogAt$);
+  const invite = useSet(inviteFromQuest$);
   return {
     imessage: connectPhone,
     invite: () => {
-      detach(openSettings("people", pageSignal), Reason.DomCallback);
+      detach(invite(pageSignal), Reason.DomCallback);
     },
   };
 }
@@ -822,17 +819,13 @@ function QuestMenu({ counter }: { counter: GetStartedProgress }) {
   // The phone dialog outlives the dropdown that opened it, so its connection
   // code stays with this shared owner.
   const [connectionCodeLoadable, createConnectionCode] = useLoadableSet(
-    createAgentPhoneLinkCode$,
+    openAgentPhoneConnection$,
   );
   const pageSignal = useGet(pageSignal$);
-  const setConnectOpen = useSet(setAgentPhoneConnectDialogOpen$);
   const requestConnectionCode = () => {
     detach(createConnectionCode(pageSignal), Reason.DomCallback);
   };
-  const handoffs = useQuestHandoffs(() => {
-    requestConnectionCode();
-    setConnectOpen(true);
-  });
+  const handoffs = useQuestHandoffs(requestConnectionCode);
 
   if (counter.total === 0) {
     return null;

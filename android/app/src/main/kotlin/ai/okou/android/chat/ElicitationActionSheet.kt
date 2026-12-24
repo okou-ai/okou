@@ -1,13 +1,17 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
@@ -59,34 +63,52 @@ internal fun ElicitationActionSheet(
         actions = {
             OkouFormFooter(
                 statusLabels = elicitationFormStatusLabels,
-                status = { if (!locked) ElicitationStatus(entry) },
+                status = {
+                    if (!locked) elicitationNote(entry)?.let { ConversationActionNote(it) }
+                },
             ) {
                 val skipAll =
                     skipLabel != null &&
                         (validation ?: editor.validate()).let {
                             it.issues.isEmpty() && it.content.isEmpty()
                         }
-                OkouFormActions(
-                    cancelLabel = stringResource(UiR.string.settings_cancel),
-                    confirmLabel =
-                        when {
-                            locked -> submitting
-                            skipAll -> skipLabel
-                            else -> submit
+                Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.xs)) {
+                    // Declining and cancelling answer the request too, so they close the form.
+                    OkouFormActions(
+                        cancelLabel = stringResource(R.string.elicitation_decline_answer),
+                        confirmLabel =
+                            when {
+                                locked -> submitting
+                                skipAll -> skipLabel
+                                else -> submit
+                            },
+                        confirm = {
+                            model.submit(request, labels = questionLabels, skipAll = skipAll)
                         },
-                    confirm = { model.submit(request, labels = questionLabels, skipAll = skipAll) },
-                    cancel = onDismiss,
-                    confirmEnabled = entry.canSend,
-                    cancelEnabled = !locked,
-                    confirmLayoutLabels = listOfNotNull(submit, skipLabel, submitting),
-                    confirmPending = locked,
-                )
+                        cancel = {
+                            onDismiss()
+                            model.decline(request, labels = questionLabels)
+                        },
+                        confirmEnabled = entry.canSend,
+                        cancelEnabled = entry.canSend,
+                        confirmLayoutLabels = listOfNotNull(submit, skipLabel, submitting),
+                        confirmPending = locked,
+                    )
+                    OkouActionButton(
+                        label = stringResource(UiR.string.conversation_action_cancel_request),
+                        onClick = {
+                            onDismiss()
+                            model.cancelRequest(request, questionLabels)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = entry.canSend,
+                        treatment = OkouActionTreatment.Text,
+                    )
+                }
             }
         },
     ) {
-        payload.source?.let { ConversationActionText(it) }
-        payload.toolContext?.let { ConversationActionText(it) }
-        ConversationActionText(payload.message)
+        ElicitationQuestion(payload)
         LaunchedEffect(editor.validationAttempt) {
             if (editor.validationAttempt == 0) return@LaunchedEffect
             val firstInvalid =

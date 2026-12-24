@@ -22,6 +22,7 @@ import {
   sourcesFirstDraft$,
   type SourcesFirstDraft,
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
+import { onboardingPasskeyFinished$ } from "../../signals/onboarding/onboarding-passkey.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ONBOARDING_TEXTAREA_CLASS } from "../onboarding/onboarding-shell.tsx";
@@ -194,6 +195,7 @@ export function OnboardingReadyPage() {
   const { t } = useTranslation();
   const mobile = useMobileOnboarding();
   const flow = useSourcesFirstFlow("ready");
+  const extraStep = useGet(onboardingPasskeyFinished$) ? 1 : 0;
   const editPrompt = useSet(editSourcesFirstStartingPrompt$);
   const catalogLoadable = useLastLoadable(onboardingSourceConnectors$);
   const pageSignal = useGet(pageSignal$);
@@ -237,8 +239,8 @@ export function OnboardingReadyPage() {
 
   return (
     <OnboardingStepLayout
-      currentStep={flow.currentStep}
-      totalSteps={flow.totalSteps}
+      currentStep={flow.currentStep + extraStep}
+      totalSteps={flow.totalSteps + extraStep}
       title={t(($) => {
         return $.onboarding.sourcesFirst.welcome.title;
       })}

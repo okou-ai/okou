@@ -1,5 +1,105 @@
 # Changelog
 
+## [0.284.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.9...runner-rs-v0.284.10) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.9](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.8...runner-rs-v0.284.9) (2026-12-24)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.8](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.7...runner-rs-v0.284.8) (2026-12-23)
+
+
+### Refactoring
+
+* remove expired deployment compatibility ([#59090](https://github.com/okou-ai/okou/issues/59090)) ([732a7f1](https://github.com/okou-ai/okou/commit/732a7f1ef26804d8007be679d50ead27814c14ff))
+* retire the vm6.ai preview domain ([#59067](https://github.com/okou-ai/okou/issues/59067)) ([525723d](https://github.com/okou-ai/okou/commit/525723d518938fcd6b2bdefaa4a9bf374f9f8358))
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.7](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.6...runner-rs-v0.284.7) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.6](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.5...runner-rs-v0.284.6) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.5](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.4...runner-rs-v0.284.5) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.4](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.3...runner-rs-v0.284.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **runner:** recover antigravity inference after an upstream 401 ([#58854](https://github.com/okou-ai/okou/issues/58854)) ([906a2ea](https://github.com/okou-ai/okou/commit/906a2eaa4078624d996757ac4b8013a7c83d7c3b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.2...runner-rs-v0.284.3) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.1...runner-rs-v0.284.2) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.284.0...runner-rs-v0.284.1) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.284.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.3...runner-rs-v0.284.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.283.3](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.2...runner-rs-v0.283.3) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.283.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.1...runner-rs-v0.283.2) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.283.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.283.0...runner-rs-v0.283.1) (2026-12-23)
 
 ### Release Dependencies

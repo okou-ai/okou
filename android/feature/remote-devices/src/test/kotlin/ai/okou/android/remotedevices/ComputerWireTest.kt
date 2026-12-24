@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
+import ai.okou.android.errorResponse
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import java.io.ByteArrayInputStream
@@ -17,11 +18,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class WireFixture(bytes: ByteArray = byteArrayOf()) : ComputerStream {
@@ -118,8 +115,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                     ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                 suspend fun open(status: Int, code: String): ViewerFailure {
                     server.enqueue(
-                        jsonResponse("""{"error":{"code":"$code","message":"Unavailable"}}""")
-                            .setResponseCode(status),
+                        errorResponse(code, "Unavailable", status),
                     )
                     val viewer = ComputerViewerState()
                     viewer.open(ComputerMode.Terminal)
@@ -187,8 +183,7 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                 }
 
                 server.enqueue(
-                    jsonResponse("""{"error":{"code":"FORBIDDEN","message":"Denied"}}""")
-                        .setResponseCode(403),
+                    errorResponse("FORBIDDEN", "Denied", 403),
                 )
                 val rejection = runCatching {
                     access.authorize(host, ComputerMode.Terminal, sessionId)

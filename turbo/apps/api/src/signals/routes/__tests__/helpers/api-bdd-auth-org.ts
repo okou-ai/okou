@@ -621,7 +621,7 @@ export function createAuthOrgBddApi(context: TestContext) {
     async requestUploadOrgLogo(
       actor: LogoUploadActor | null,
       form: FormData,
-      statuses: readonly (200 | 400 | 401 | 403 | 404)[],
+      statuses: readonly (200 | 400 | 401 | 403 | 404 | 500)[],
     ): Promise<RawJsonResponse> {
       const headers: Record<string, string> = {};
       if (actor && isBearerActor(actor)) {

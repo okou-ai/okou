@@ -1,3 +1,5 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import type { ApiOrgRole } from "../../types/auth";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import {
@@ -419,11 +421,19 @@ export const processEmailChannelMessage$ = command(
         .set({ text: "", attachmentIds: [], attachmentNames: [] })
         .where(eq(emailChannelMessages.id, message.id));
       signal.throwIfAborted();
-      requestIO().enqueue({
-        kind: "pick-thread",
-        orgId: link.orgId,
-        chatThreadId: route.chatThreadId,
-      });
+      requestIO().join(
+        set(
+          pickEnqueuedChatThread$,
+          {
+            orgId: link.orgId,
+            chatThreadId: route.chatThreadId,
+          },
+          signal,
+        ),
+      );
+      requestIO().join(
+        set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
+      );
     }
   },
 );

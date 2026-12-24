@@ -142,7 +142,7 @@ the interior, nor by the label, because it sits outside the box. The edge is all
 that is left, and a hairline cannot do it: one device pixel appearing at the rim
 of a filled tile reads as an antialiasing artifact, not as a state. The second is
 a mark laid over artwork that needs a ring to stay legible against whatever is
-behind it, such as an annotation pin or a count badge on a preview. The third is
+behind it, such as a count badge on a preview. The third is
 a ring that marks artwork as the product's own and actionable, such as the
 account avatar's editable ring in `settings-tab.tsx`, which carries no selected
 state because it is never not emphasized. Consumers read it through
@@ -469,17 +469,11 @@ box that cannot hold it, and controls that belong to the same row stop
 expanding at different widths. Controls size against one rule,
 `composer-wide` — `@container composer (width >= 600px)`.
 
-The variant is mobile-first and has no `max-` counterpart: compact is the base
-style and a wider composer adds to it. Where a control simply runs out of room,
-the footer wraps rather than taking a second breakpoint to squeeze it.
-
-`composer-task-inline` — `@container composer (width >= 358px)` — places
-rather than sizes. Below `composer-wide` it lets the footer keep a task and one
-parameter on the action row instead of a row above it, and changes no
-control's size. Its threshold is the action row's fixed width plus the task's
-narrowest useful line, so revisit it when either changes. Anything that
-competes for that row, such as a Project chip, sends the task line above
-regardless of width.
+The variant is mobile-first. Below it the task chip shares the action row
+with Send. The task controls use the space left by the other actions as a
+nested query container (`@container/task`). Shorten parameter labels there
+when needed, keeping full labels accessible and in the menus. A selected
+project or local folder can occupy a separate row.
 
 `@container/composer` sits on the group around the card, not on the card, so
 the surfaces rendered beside it at the same width — the model-scope notice, the
@@ -1344,15 +1338,6 @@ the App token layer until multiple product surfaces need them, then promote to
 `@okouai/ui`.
 Adding a third weight is a token change, not a call-site decision.
 
-`--border-width-annotation-box` (2.5px) sits in the same App layer for the same
-reason: an image annotation is the user's drawing on top of a screenshot, so its
-outline is part of the picture rather than product chrome. It is registered
-despite being read from a `style` prop, because the mark's colour is a genuine
-runtime value — the component composes the colour, the system still owns the
-weight. The numbered pin beside it is chrome laid over artwork, not a drawing,
-so it takes the shared `--border-width-emphasis`. Do not collapse the two: a
-drawing tool's weights must be free to move without touching product chrome.
-
 `white` is not white here. `--color-white` is `hsl(var(--white))`, a
 theme-flipped token that resolves to a near-black in Dark, so a drawing that
 wants real white spells the literal `#ffffff`. Check any white in artwork
@@ -1382,6 +1367,13 @@ Choose the existing layout that owns the page structure. Route setup selects
 Pages rendered inside a shared layout reuse that layout's outer container.
 Independent pages that already own their structure, such as `ExportPage`, keep
 their native root element. A page does not restate the shell it renders inside.
+
+For workspace side panels, `SplitPane` owns the width, resize handle, and
+divider. Use `panelSurfaceClassName` from `@okouai/ui` on the panel root to fill
+the slot and allow the body to shrink. `FullscreenPanel` applies it when docked.
+Use `ThreadPanelHeader` for titles, counts, and actions, or `panelHeaderClassName` for
+a custom toolbar. Keep filters and scrollable content below the header. Live
+browser tabs and chat retain their own controls.
 
 Viewport sizing stays on the existing native roots through
 `box-border h-full max-h-full min-h-full overflow-hidden`. Page roots reserve

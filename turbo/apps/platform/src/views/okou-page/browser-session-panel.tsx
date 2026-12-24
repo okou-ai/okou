@@ -1,7 +1,12 @@
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { ReactNode } from "react";
 import { AppWindow, AppWindowMac, Loader2, Play } from "lucide-react";
-import { Button, cn } from "@okouai/ui";
+import {
+  panelHeaderClassName,
+  panelSurfaceClassName,
+  Button,
+  cn,
+} from "@okouai/ui";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   useLastResolved,
@@ -19,7 +24,7 @@ import {
 } from "../../signals/chat-page/browser-session-block.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { numberFormat$ } from "../../signals/locale-formatters.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Browser, BrowserLoadingStatus } from "../browser/browser.tsx";
 
@@ -45,7 +50,7 @@ function PanelFrame({
     <div
       ref={panelRef}
       data-browser-session-panel
-      className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background"
+      className={cn(panelSurfaceClassName, "overflow-hidden")}
     >
       {children}
     </div>
@@ -136,9 +141,9 @@ function PanelActions({ actions }: { readonly actions: ReactNode }) {
     return null;
   }
   return (
-    <div className="flex h-11 shrink-0 items-center justify-end gap-0.5 px-1.5">
-      {actions}
-    </div>
+    <header className={panelHeaderClassName}>
+      <div className="ml-auto flex items-center gap-1">{actions}</div>
+    </header>
   );
 }
 
@@ -330,7 +335,7 @@ function BrowserSessionPanelContent({
   const keepAliveRef = useSet(signals.keepAliveRef$);
   const [startOperation, start] = useLoadableSet(signals.start$);
   const starting = startOperation.state === "loading";
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
 
   if (
     connection.state === "hasData" &&
@@ -347,7 +352,7 @@ function BrowserSessionPanelContent({
         signals={signals}
         starting={starting}
         onStart={() => {
-          detach(start(pageSignal), Reason.DomCallback);
+          detach(start(viewSignal), Reason.DomCallback);
         }}
         refined={refined}
         actions={actions}

@@ -53,9 +53,7 @@ class ApiTransportAndEndpointsTest {
                 assertEquals("first-jwt", api.realtimeToken())
                 assertEquals("renewed-jwt", api.realtimeToken())
                 repeat(2) {
-                    val request = server.requireRequest()
-                    assertEquals("GET", request.method)
-                    assertEquals("/api/realtime/token", request.path)
+                    val request = server.requireRequest("GET", "/api/realtime/token")
                     assertEquals(0L, request.bodySize)
                     assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
                     assertEquals("Android", request.getHeader("X-Client-Type"))
@@ -71,7 +69,7 @@ class ApiTransportAndEndpointsTest {
             server.start()
             server.enqueue(MockResponse().setBody("""{"token":""}"""))
             server.apiClient(token = "workspace-token").use { api ->
-                failure<ApiFailure.IncompatibleResponse> { api.realtimeToken() }
+                expectFailure<ApiFailure.IncompatibleResponse> { api.realtimeToken() }
             }
         }
     }
@@ -98,7 +96,7 @@ class ApiTransportAndEndpointsTest {
                     fixture.service.updatePersonalInstructions("", saved.version).content,
                 )
                 val conflict =
-                    failure<ApiFailure.Http> {
+                    expectFailure<ApiFailure.Http> {
                         fixture.service.updatePersonalInstructions(
                             "stale overwrite",
                             initial.version,
@@ -107,7 +105,9 @@ class ApiTransportAndEndpointsTest {
                 assertEquals(409, conflict.status)
                 assertEquals("", fixture.saved.content)
                 fixture.responseOwner = "another-user"
-                failure<ApiFailure.IncompatibleResponse> { fixture.service.personalInstructions() }
+                expectFailure<ApiFailure.IncompatibleResponse> {
+                    fixture.service.personalInstructions()
+                }
                 fixture.responseOwner = null
                 val other =
                     CanonicalWorkspaceSession(
@@ -117,7 +117,7 @@ class ApiTransportAndEndpointsTest {
                         appVersion = TEST_APP_VERSION,
                     )
                 try {
-                    failure<ApiFailure.IncompatibleResponse> { other.personalInstructions() }
+                    expectFailure<ApiFailure.IncompatibleResponse> { other.personalInstructions() }
                 } finally {
                     other.close()
                 }
@@ -211,7 +211,7 @@ class ApiTransportAndEndpointsTest {
                     val archive = async {
                         transfers.download(server.url("/archive"), ::readHistoryNdjson)
                     }
-                    val control = failure<ApiFailure.Network> { api.markAllRead() }
+                    val control = expectFailure<ApiFailure.Network> { api.markAllRead() }
                     assertTrue(control.cause is InterruptedIOException)
                     val event =
                         history.await().toHistoryBatch().events.getValue(CHAT_PERSONAL).single()
@@ -238,10 +238,10 @@ class ApiTransportAndEndpointsTest {
             )
             server.start()
             server.apiClient(callTimeout = 1.seconds).use { api ->
-                val error = failure<ApiFailure.UpdateRequired> { api.organization() }
+                val error = expectFailure<ApiFailure.UpdateRequired> { api.organization() }
                 assertNull(error.requirement.minimumSupportedVersion)
                 assertEquals(error.requirement, api.updateRequired.value)
-                failure<ApiFailure.UpdateRequired> { api.organization() }
+                expectFailure<ApiFailure.UpdateRequired> { api.organization() }
                 assertEquals(1, server.requestCount)
             }
         }
@@ -260,12 +260,12 @@ class ApiTransportAndEndpointsTest {
                 SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true).use {
                     transfers ->
                     val history = async {
-                        failure<ApiFailure.Network> {
+                        expectFailure<ApiFailure.Network> {
                             api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))
                         }
                     }
                     val archive = async {
-                        failure<SocketTimeoutException> {
+                        expectFailure<SocketTimeoutException> {
                             transfers.download(server.url("/archive"), ::readHistoryNdjson)
                         }
                     }

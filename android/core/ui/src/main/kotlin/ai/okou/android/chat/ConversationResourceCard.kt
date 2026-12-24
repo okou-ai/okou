@@ -1,9 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
+import ai.okou.android.designsystem.components.content.ChatCardSurface
+import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,12 +19,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -27,17 +33,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private val ConversationResourceCardShape = RoundedCornerShape(16.dp)
-private val ConversationResourceHeaderShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
-private val ConversationResourceCardHeaderMinHeight = 60.dp
 val ConversationResourceCardMediaMaxWidth = 480.dp
 
+/**
+ * A resource in the transcript (a workflow, a mail draft, a browser session), iOS `ChatCardSurface`
+ * on Material's `Card`: `cardFill` and 16 dp corners. The whole card is the button when it opens
+ * something; focus and clicks wait until the destination is interactive.
+ */
 @Composable
 fun ConversationResourceCard(
     modifier: Modifier = Modifier,
@@ -46,14 +52,13 @@ fun ConversationResourceCard(
     headerOnly: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val shape = if (headerOnly) ConversationResourceHeaderShape else ConversationResourceCardShape
+    // A card with more below its heading rounds only the heading's top corners.
+    val shape =
+        if (headerOnly) RoundedCornerShape(topStart = OkouRadius.chat, topEnd = OkouRadius.chat)
+        else ChatCardDefaults.shape
     val interactive = LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
-    Surface(
-        modifier,
-        shape = ConversationResourceCardShape,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
+    ChatCardSurface(modifier) {
         val interaction =
             if (onClick == null) {
                 Modifier.updateFocusOutline(
@@ -79,6 +84,11 @@ fun ConversationResourceCard(
     }
 }
 
+/**
+ * A resource card's heading row, as iOS `ChatCardSummary` lays out `ChatCardHeader`: 16 × 12 dp
+ * inside, at least the 48 dp target, the leading glyph 10 dp from the text, the title and its
+ * detail lines 2 dp apart in the card's detail style, and 12 dp to the trailing chevron.
+ */
 @Composable
 fun ConversationResourceCardHeader(
     leading: @Composable () -> Unit,
@@ -89,30 +99,44 @@ fun ConversationResourceCardHeader(
     Row(
         modifier
             .fillMaxWidth()
-            .heightIn(min = ConversationResourceCardHeaderMinHeight)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .heightIn(min = OkouControl.minimumTarget)
+            .padding(ChatCardDefaults.contentPadding),
+        horizontalArrangement = Arrangement.spacedBy(ChatCardDefaults.glyphGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            content()
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(ChatCardDefaults.detailGap),
+        ) {
+            CompositionLocalProvider(
+                LocalTextStyle provides ChatCardDefaults.detailStyle(),
+                LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant,
+            ) {
+                content()
+            }
         }
         trailing()
     }
 }
 
+/** A resource card's title: iOS `ChatCardHeader`'s Callout medium in the foreground. */
 @Composable
 fun ConversationResourceCardTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    Text(text, style = ChatCardDefaults.titleStyle(), color = MaterialTheme.colorScheme.onSurface)
 }
 
+/**
+ * The trailing disclosure glyph, the shared [OkouRowChevron] (or [icon] for a card that leaves the
+ * app), 12 dp from the text as iOS `ChatCardSummary`'s chevron (the header's 10 dp gap plus 2 dp
+ * here).
+ */
 @Composable
-fun ConversationResourceCardTrailingIcon(@DrawableRes icon: Int, size: Dp = 24.dp) {
-    Icon(
-        painterResource(icon),
-        contentDescription = null,
-        modifier = Modifier.size(size).testTag("resource-card-trailing-icon"),
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+fun ConversationResourceCardTrailingIcon(@DrawableRes icon: Int, size: Dp = OkouIconSize.inline) {
+    OkouRowChevron(
+        Modifier.padding(start = ChatCardDefaults.trailingGap - ChatCardDefaults.glyphGap)
+            .size(size)
+            .testTag("resource-card-trailing-icon"),
+        icon = icon,
     )
 }

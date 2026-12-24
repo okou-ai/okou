@@ -12,6 +12,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -23,15 +24,42 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoalescedReadTest {
+    private inline fun TestScope.runStep(action: () -> Unit) {
+        action()
+        runCurrent()
+    }
+
+    private fun SlotHarness.assertFinished(attempts: Int, finishes: Int = 1) {
+        assertFalse(running)
+        assertEquals(attempts, this.attempts)
+        assertEquals(finishes, this.finishes)
+    }
+
+    private fun SlotHarness.assertRetryOutcome(
+        recovers: Boolean,
+        result: String,
+        errorCode: String,
+    ) {
+        assertFinished(attempts = 2)
+        if (recovers) {
+            assertTrue(failures.isEmpty())
+            assertEquals(listOf(result), results)
+        } else {
+            val (error, denied) = failures.single()
+            assertFalse(denied)
+            assertEquals(errorCode, (error as ApiFailure.Http).code)
+        }
+    }
+
     @Test
     fun isAuthorizationLostFailureMatchesSessionAndAccessDeniedFailuresOnly() {
         assertTrue(ApiFailure.Unauthenticated().isAuthorizationLostFailure())
-        assertTrue(ApiFailure.Http(401, null, null, null).isAuthorizationLostFailure())
-        assertTrue(ApiFailure.Http(403, null, null, null).isAuthorizationLostFailure())
+        assertTrue(httpError(401).isAuthorizationLostFailure())
+        assertTrue(httpError(403).isAuthorizationLostFailure())
         assertTrue(ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")).isAuthorizationLostFailure())
-        assertFalse(ApiFailure.Http(404, null, null, null).isAuthorizationLostFailure())
-        assertFalse(ApiFailure.Http(410, null, null, null).isAuthorizationLostFailure())
-        assertFalse(ApiFailure.Http(500, null, null, null).isAuthorizationLostFailure())
+        assertFalse(httpError(404).isAuthorizationLostFailure())
+        assertFalse(httpError(410).isAuthorizationLostFailure())
+        assertFalse(httpError(500).isAuthorizationLostFailure())
         assertFalse(ApiFailure.Network(ConnectException()).isAuthorizationLostFailure())
         assertFalse(IllegalStateException("boom").isAuthorizationLostFailure())
     }
@@ -45,8 +73,7 @@ class CoalescedReadTest {
         // Two synchronous refresh() calls before initial dispatch coalesce into one read.
         val preDispatch = SlotHarness(scope = this) { "single" }
         preDispatch.refresh()
-        preDispatch.refresh()
-        runCurrent()
+        runStep { preDispatch.refresh() }
         assertFalse(preDispatch.running)
         assertEquals(1, preDispatch.starts)
         assertEquals(1, preDispatch.attempts)
@@ -64,8 +91,7 @@ class CoalescedReadTest {
         slot.refresh()
         assertTrue(slot.running)
 
-        gate.complete("first")
-        runCurrent()
+        runStep { gate.complete("first") }
 
         assertFalse(slot.running)
         assertEquals(2, slot.starts)
@@ -85,8 +111,7 @@ class CoalescedReadTest {
         slot.join()
         slot.join()
 
-        gate.complete("only")
-        runCurrent()
+        runStep { gate.complete("only") }
 
         assertFalse(slot.running)
         assertEquals(1, slot.starts)
@@ -104,8 +129,7 @@ class CoalescedReadTest {
                 if (attempt == 1) firstGate.await() else secondGate.await()
             }
 
-        slot.refresh()
-        runCurrent()
+        runStep { slot.refresh() }
         slot.refresh()
         assertEquals(1, slot.attempts)
         assertEquals(0, slot.finishes)
@@ -118,12 +142,9 @@ class CoalescedReadTest {
         assertEquals(0, slot.finishes)
 
         firstGate.complete("stale")
-        secondGate.complete("replacement")
-        runCurrent()
+        runStep { secondGate.complete("replacement") }
 
-        assertFalse(slot.running)
-        assertEquals(2, slot.attempts)
-        assertEquals(1, slot.finishes)
+        slot.assertFinished(attempts = 2)
         assertEquals(listOf("replacement"), slot.results)
     }
 
@@ -132,8 +153,7 @@ class CoalescedReadTest {
         val gate = CompletableDeferred<String>()
         val slot = SlotHarness(scope = this) { gate.await() }
 
-        slot.refresh()
-        runCurrent()
+        runStep { slot.refresh() }
         slot.refresh()
         slot.cancel()
         slot.cancel()
@@ -141,12 +161,9 @@ class CoalescedReadTest {
         assertFalse(slot.running)
         assertEquals(1, slot.finishes)
 
-        gate.complete("ignored")
-        runCurrent()
+        runStep { gate.complete("ignored") }
 
-        assertFalse(slot.running)
-        assertEquals(1, slot.attempts)
-        assertEquals(1, slot.finishes)
+        slot.assertFinished(attempts = 1)
         assertTrue(slot.results.isEmpty())
 
         // Wrapped cancellation thrown as a non-CancellationException never retries or fails.
@@ -168,10 +185,8 @@ class CoalescedReadTest {
                     throw IOException("Canceled", cancelled)
                 }
             }
-        wrapped.refresh()
-        runCurrent()
-        wrapped.cancel()
-        runCurrent()
+        runStep { wrapped.refresh() }
+        runStep { wrapped.cancel() }
 
         assertFalse(wrapped.running)
         assertEquals(0, wrappedRetryChecks)
@@ -187,15 +202,11 @@ class CoalescedReadTest {
                 if (attempt == 1) firstGate.await() else "ready"
             }
 
+        runStep { slot.refresh() }
         slot.refresh()
-        runCurrent()
-        slot.refresh()
-        firstGate.complete(null)
-        runCurrent()
+        runStep { firstGate.complete(null) }
 
-        assertFalse(slot.running)
-        assertEquals(2, slot.attempts)
-        assertEquals(1, slot.finishes)
+        slot.assertFinished(attempts = 2)
         assertEquals(listOf("ready"), slot.results)
     }
 
@@ -205,53 +216,29 @@ class CoalescedReadTest {
             if (error.isTransientApiFailure() && retries == 0) 250L else null
         }
 
-        // Transient failure retries after configured backoff; a refresh() arriving during backoff
-        // is satisfied by the upcoming retry without firing a duplicate trailing read.
-        val recover =
-            SlotHarness(scope = this, retryDelay = singleRetry, allowFailure = true) { attempt ->
-                if (attempt == 1) throw ApiFailure.Http(503, null, null, null)
-                "fresh-retry"
-            }
-        recover.refresh()
-        runCurrent()
-        assertEquals(1, recover.attempts)
-        assertTrue(recover.running)
-        assertTrue(recover.failures.isEmpty())
-        advanceTimeBy(100L)
-        recover.refresh()
-        advanceTimeBy(150L)
-        runCurrent()
-
-        assertFalse(recover.running)
-        assertEquals(2, recover.attempts)
-        assertEquals(1, recover.finishes)
-        assertTrue(recover.failures.isEmpty())
-        assertEquals(listOf("fresh-retry"), recover.results)
-
-        // Exhausted retry after backoff-time refresh reports terminal onFailure once.
-        val fail =
-            SlotHarness(
-                scope = this,
-                retryDelay = singleRetry,
-                allowFailure = true,
-                failOnSuccess = true,
-            ) { attempt ->
-                throw ApiFailure.Http(503, "RETRY-$attempt", null, null)
-            }
-        fail.refresh()
-        runCurrent()
-        assertEquals(1, fail.attempts)
-        advanceTimeBy(100L)
-        fail.refresh()
-        advanceTimeBy(150L)
-        runCurrent()
-
-        assertFalse(fail.running)
-        assertEquals(2, fail.attempts)
-        assertEquals(1, fail.finishes)
-        assertEquals(1, fail.failures.size)
-        assertFalse(fail.failures.single().second)
-        assertEquals("RETRY-2", (fail.failures.single().first as ApiFailure.Http).code)
+        // A refresh during backoff is satisfied by the retry without an extra trailing read.
+        for (recovers in listOf(true, false)) {
+            val slot =
+                SlotHarness(
+                    scope = this,
+                    retryDelay = singleRetry,
+                    allowFailure = true,
+                    failOnSuccess = !recovers,
+                ) { attempt ->
+                    if (!recovers) throw httpError(503, "RETRY-$attempt")
+                    if (attempt == 1) throw httpError(503)
+                    "fresh-retry"
+                }
+            runStep { slot.refresh() }
+            assertEquals(1, slot.attempts)
+            assertTrue(slot.running)
+            assertTrue(slot.failures.isEmpty())
+            advanceTimeBy(100L)
+            slot.refresh()
+            advanceTimeBy(150L)
+            runCurrent()
+            slot.assertRetryOutcome(recovers, "fresh-retry", "RETRY-2")
+        }
     }
 
     @Test
@@ -275,36 +262,24 @@ class CoalescedReadTest {
                     throw failure
                 }
 
+            runStep { slot.refresh() }
             slot.refresh()
-            runCurrent()
-            slot.refresh()
-            gate.complete(Unit)
-            runCurrent()
+            runStep { gate.complete(Unit) }
 
-            assertFalse(slot.running)
-            assertEquals(1, slot.attempts)
-            assertEquals(1, slot.finishes)
+            slot.assertFinished(attempts = 1)
             assertEquals(expectedSessionCalls, slot.sessionCalls)
             assertEquals(listOf(failure to expectedDenied), slot.failures)
         }
 
-        verifyCase(
-            failure = ApiFailure.Http(403, null, null, null),
-            expectedSessionCalls = 0,
-            expectedDenied = true,
-        )
-        verifyCase(
-            failure = ApiFailure.Http(401, null, null, null),
-            expectedSessionCalls = 1,
-            expectedDenied = true,
-        )
+        verifyCase(httpError(403), expectedSessionCalls = 0, expectedDenied = true)
+        verifyCase(httpError(401), expectedSessionCalls = 1, expectedDenied = true)
         verifyCase(
             failure = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0")),
             expectedSessionCalls = 1,
             expectedDenied = false,
         )
         verifyCase(
-            failure = ApiFailure.Http(404, null, null, null),
+            failure = httpError(404),
             customDenied = { it is ApiFailure.Http && it.status == 404 },
             expectedSessionCalls = 0,
             expectedDenied = true,
@@ -322,10 +297,9 @@ class CoalescedReadTest {
                 allowFailure = true,
                 failOnSuccess = true,
             ) {
-                throw ApiFailure.Http(401, null, null, null)
+                throw httpError(401)
             }
-        session.refresh()
-        runCurrent()
+        runStep { session.refresh() }
         assertFalse(session.running)
         assertEquals(1, session.finishes)
         assertTrue(session.failures.isEmpty())
@@ -343,10 +317,9 @@ class CoalescedReadTest {
                     postCancelTailRan = true
                 },
             ) {
-                throw ApiFailure.Http(403, null, null, null)
+                throw httpError(403)
             }
-        denied.refresh()
-        runCurrent()
+        runStep { denied.refresh() }
         assertFalse(denied.running)
         assertTrue(postCancelTailRan)
         assertEquals(1, denied.finishes)
@@ -354,54 +327,27 @@ class CoalescedReadTest {
 
     @Test
     fun transientFailureSuppressesPrematureOnFailureWhileTrailingRefreshIsQueued() = runTest {
-        // Case 1: trailing refresh recovers -> zero onFailure calls and one onFinish.
-        val recoverGate = CompletableDeferred<Unit>()
-        val recover =
-            SlotHarness(scope = this, retryDelay = NO_RETRY, allowFailure = true) { attempt ->
-                if (attempt == 1) {
-                    recoverGate.await()
-                    throw ApiFailure.Http(500, null, null, null)
+        for (recovers in listOf(true, false)) {
+            val gate = CompletableDeferred<Unit>()
+            val slot =
+                SlotHarness(
+                    scope = this,
+                    retryDelay = NO_RETRY,
+                    allowFailure = true,
+                    failOnSuccess = !recovers,
+                ) { attempt ->
+                    if (attempt == 1) {
+                        gate.await()
+                        if (recovers) throw httpError(500)
+                    }
+                    if (!recovers) throw httpError(500, "E$attempt")
+                    "ok"
                 }
-                "ok"
-            }
-
-        recover.refresh()
-        runCurrent()
-        recover.refresh()
-        recoverGate.complete(Unit)
-        runCurrent()
-
-        assertFalse(recover.running)
-        assertEquals(2, recover.attempts)
-        assertEquals(1, recover.finishes)
-        assertTrue(recover.failures.isEmpty())
-        assertEquals(listOf("ok"), recover.results)
-
-        // Case 2: trailing refresh also fails -> single terminal onFailure.
-        val failGate = CompletableDeferred<Unit>()
-        val fail =
-            SlotHarness(
-                scope = this,
-                retryDelay = NO_RETRY,
-                allowFailure = true,
-                failOnSuccess = true,
-            ) { attempt ->
-                if (attempt == 1) failGate.await()
-                throw ApiFailure.Http(500, "E$attempt", null, null)
-            }
-
-        fail.refresh()
-        runCurrent()
-        fail.refresh()
-        failGate.complete(Unit)
-        runCurrent()
-
-        assertFalse(fail.running)
-        assertEquals(2, fail.attempts)
-        assertEquals(1, fail.finishes)
-        assertEquals(1, fail.failures.size)
-        assertFalse(fail.failures.single().second)
-        assertEquals("E2", (fail.failures.single().first as ApiFailure.Http).code)
+            runStep { slot.refresh() }
+            slot.refresh()
+            runStep { gate.complete(Unit) }
+            slot.assertRetryOutcome(recovers, "ok", "E2")
+        }
     }
 
     @Test
@@ -432,9 +378,7 @@ class CoalescedReadTest {
                 gate.complete("first")
                 testScheduler.runCurrent()
 
-                assertFalse(slot.running)
-                assertEquals(2, slot.attempts)
-                assertEquals(1, slot.finishes)
+                slot.assertFinished(attempts = 2)
                 assertEquals(listOf("first", "second"), slot.results)
                 scope.cancel()
             }
@@ -458,15 +402,13 @@ class CoalescedReadTest {
                         onSessionFailure = { replace() },
                         allowFailure = true,
                     ) { attempt ->
-                        if (attempt == 1) throw ApiFailure.Http(401, null, null, null)
+                        if (attempt == 1) throw httpError(401)
                         "fresh"
                     }
 
                 session.refresh()
                 testScheduler.runCurrent()
-                assertFalse(session.running)
-                assertEquals(2, session.attempts)
-                assertEquals(1, session.finishes)
+                session.assertFinished(attempts = 2)
                 assertTrue(session.failures.isEmpty())
                 assertEquals(listOf("fresh"), session.results)
 
@@ -502,9 +444,7 @@ class CoalescedReadTest {
             slot.refresh()
             testScheduler.runCurrent()
 
-            assertFalse(slot.running)
-            assertEquals(2, slot.attempts)
-            assertEquals(2, slot.finishes)
+            slot.assertFinished(attempts = 2, finishes = 2)
             assertEquals(listOf("run-1", "run-2"), slot.results)
             scope.cancel()
         }
@@ -522,8 +462,7 @@ class CoalescedReadTest {
         val dead = SlotHarness(scope = deadScope, failOnSuccess = true) { "never" }
         dead.refresh()
         dead.join()
-        dead.replace()
-        runCurrent()
+        runStep { dead.replace() }
         assertFalse(dead.running)
         assertEquals(0, dead.starts)
         assertEquals(0, dead.finishes)
@@ -534,11 +473,8 @@ class CoalescedReadTest {
         queued.refresh()
         assertTrue(queued.running)
         queuedScope.cancel()
-        queued.refresh()
-        runCurrent()
-        assertFalse(queued.running)
-        assertEquals(0, queued.attempts)
-        assertEquals(1, queued.finishes)
+        runStep { queued.refresh() }
+        queued.assertFinished(attempts = 0)
 
         // Case 2b: replace() on cancelled scope with active queued job cancels synchronously.
         val replaceDeadScope = queuedScope()
@@ -550,9 +486,7 @@ class CoalescedReadTest {
         assertFalse(replaceDead.running)
         assertEquals(1, replaceDead.finishes)
         runCurrent()
-        assertFalse(replaceDead.running)
-        assertEquals(0, replaceDead.attempts)
-        assertEquals(1, replaceDead.finishes)
+        replaceDead.assertFinished(attempts = 0)
 
         // Case 3: scope.cancel() inside onStart skips read() and fires onFinish once.
         val startScope = queuedScope()
@@ -564,11 +498,8 @@ class CoalescedReadTest {
             ) {
                 "never"
             }
-        start.refresh()
-        runCurrent()
-        assertFalse(start.running)
-        assertEquals(0, start.attempts)
-        assertEquals(1, start.finishes)
+        runStep { start.refresh() }
+        start.assertFinished(attempts = 0)
 
         // Case 4: scope.cancel() inside onSessionFailure skips onFailure and fires onFinish once.
         val sessionScope = queuedScope()
@@ -580,10 +511,9 @@ class CoalescedReadTest {
                 allowFailure = true,
                 failOnSuccess = true,
             ) {
-                throw ApiFailure.Http(401, null, null, null)
+                throw httpError(401)
             }
-        session.refresh()
-        runCurrent()
+        runStep { session.refresh() }
         assertFalse(session.running)
         assertTrue(session.failures.isEmpty())
         assertEquals(1, session.finishes)
@@ -598,22 +528,16 @@ class CoalescedReadTest {
         slot.refresh()
         slot.join()
         slot.replace()
-        assertFalse(slot.running)
-        assertEquals(0, slot.attempts)
-        assertEquals(0, slot.finishes)
+        slot.assertFinished(attempts = 0, finishes = 0)
 
         allowed = true
-        slot.refresh()
-        runCurrent()
+        runStep { slot.refresh() }
         assertEquals(1, slot.attempts)
         slot.refresh()
         allowed = false
-        gate.complete("dropped")
-        runCurrent()
+        runStep { gate.complete("dropped") }
 
-        assertFalse(slot.running)
-        assertEquals(1, slot.attempts)
-        assertEquals(1, slot.finishes)
+        slot.assertFinished(attempts = 1)
         assertTrue(slot.results.isEmpty())
 
         // replace() while active and canRead() == false cancels immediately and drops stale result.
@@ -621,8 +545,7 @@ class CoalescedReadTest {
         var replaceAllowed = true
         val replaceSlot =
             SlotHarness(scope = this, canRead = { replaceAllowed }) { replaceGate.await() }
-        replaceSlot.refresh()
-        runCurrent()
+        runStep { replaceSlot.refresh() }
         replaceSlot.refresh()
         assertTrue(replaceSlot.running)
         replaceAllowed = false
@@ -632,12 +555,9 @@ class CoalescedReadTest {
         assertEquals(1, replaceSlot.finishes)
 
         replaceAllowed = true
-        replaceGate.complete("stale")
-        runCurrent()
+        runStep { replaceGate.complete("stale") }
 
-        assertFalse(replaceSlot.running)
-        assertEquals(1, replaceSlot.attempts)
-        assertEquals(1, replaceSlot.finishes)
+        replaceSlot.assertFinished(attempts = 1)
         assertTrue(replaceSlot.results.isEmpty())
     }
 
@@ -737,25 +657,19 @@ class CoalescedReadTest {
                 if (attempt == 1) gate.await() else "recovered"
             }
 
+        runStep { slot.refresh() }
         slot.refresh()
-        runCurrent()
-        slot.refresh()
-        gate.complete("boom")
-        runCurrent()
+        runStep { gate.complete("boom") }
 
         assertFalse(slot.running)
         assertEquals(false, runningWhenCaught)
-        assertEquals(1, caught.size)
         assertEquals("callback boom", caught.single().message)
         assertEquals(1, slot.attempts)
         assertEquals(1, slot.finishes)
 
-        slot.refresh()
-        runCurrent()
+        runStep { slot.refresh() }
 
-        assertFalse(slot.running)
-        assertEquals(2, slot.attempts)
-        assertEquals(2, slot.finishes)
+        slot.assertFinished(attempts = 2, finishes = 2)
         assertEquals(listOf("recovered"), slot.results)
         scope.cancel()
     }

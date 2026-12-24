@@ -1,4 +1,3 @@
-import { command, computed, state } from "ccstate";
 import type { Element, Root } from "hast";
 import {
   chatEventCompatibilityRole,
@@ -13,24 +12,6 @@ import {
 import type { ChatEventGroup, EnrichedChatEvent } from "./chat-event.ts";
 import { isCancelledRunEvent } from "./chat-run-lifecycle.ts";
 import type { MarkdownCardRef } from "./markdown-card-ref.ts";
-
-const internalRunWorkExpandedKeys$ = state<Set<string>>(new Set());
-
-export const runWorkExpandedKeys$ = computed((get): Set<string> => {
-  return get(internalRunWorkExpandedKeys$);
-});
-
-export const toggleRunWorkExpanded$ = command(({ set }, key: string) => {
-  set(internalRunWorkExpandedKeys$, (prev) => {
-    const next = new Set(prev);
-    if (next.has(key)) {
-      next.delete(key);
-    } else {
-      next.add(key);
-    }
-    return next;
-  });
-});
 
 export interface RunWorkSection {
   readonly key: string;
@@ -176,6 +157,7 @@ function remainingArtifactCards(
 function groupEventsForRunWorkDisplay(
   events: readonly EnrichedChatEvent[],
   sections: ReadonlyMap<string, RunWorkSection>,
+  pageByEvent: ReadonlyMap<string, number> | undefined,
 ): ChatEventGroup[] {
   const groups: ChatEventGroup[] = [];
   let lastGroupHoldsAnchor = false;
@@ -191,13 +173,20 @@ function groupEventsForRunWorkDisplay(
     const forceStandalone =
       isAnchor || (event.runId === undefined && lastGroupHoldsAnchor);
 
-    if (!forceStandalone && last && last.role === role) {
+    // Hidden status events can leave adjacent prompts on different pages.
+    // A page measures the full height of every row that starts on it.
+    if (
+      !forceStandalone &&
+      last?.role === role &&
+      pageByEvent?.get(last.beginEventId) === pageByEvent?.get(event.id)
+    ) {
       last.events.push(event);
       continue;
     }
 
     groups.push({
       beginEventId: event.id,
+      runModel: event.runModel,
       role,
       events: [event],
     });
@@ -435,6 +424,7 @@ function statusRowOwner(
 
 export function buildRunWorkFolding(
   groups: readonly ChatEventGroup[],
+  pageByEvent: ReadonlyMap<string, number> | undefined,
   includesTail = true,
 ): RunWorkFolding {
   const { feedback, recaps } = indexRunMessages(groups);
@@ -489,6 +479,7 @@ export function buildRunWorkFolding(
   const visibleGroups = groupEventsForRunWorkDisplay(
     visibleEvents,
     sectionsByAnchorEventId,
+    pageByEvent,
   );
   markRunActions(visibleGroups, feedback, sectionsByAnchorEventId);
   const tailGroup = attachStatusTail(visibleGroups, tail);

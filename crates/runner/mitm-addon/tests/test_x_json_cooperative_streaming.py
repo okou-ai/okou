@@ -9,7 +9,6 @@ import body_decoding
 import flow_metadata_keys as metadata_keys
 import mitm_addon
 import response_streaming
-import stream_capture
 import usage
 from tests.body_decode_helpers import encode_streaming_fixture_body
 from tests.deferred_callback_helpers import cancel_on_next_loop_turn
@@ -65,7 +64,6 @@ async def test_supported_page_yields_without_publishing_partial_usage(
         await mitm_addon.responseinspection(flow)
         assert await heartbeat == (True, None, [])
         assert metadata_keys.X_JSON_STATE not in flow.metadata
-        assert stream_capture.captured_response_stream_body(flow) is None
         assert response_streaming.streamed_response_size(flow) == len(wire)
         assert response_stream(flow)(b"") == b""
         assert mitm_addon.response(flow) is None
@@ -99,7 +97,7 @@ async def test_supported_page_yields_without_publishing_partial_usage(
 
 def test_parser_step_limits_input_before_malformed_suffix(real_flow):
     flow = make_x_response_flow(real_flow)
-    parser = usage.create_connector_response_parser(flow, buffered_response=False)
+    parser = usage.create_connector_response_parser(flow)
     assert parser is not None
     assert parser.should_continue is not None
     steps = parser.feed_steps(b" " * 4096 + b"!")

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_delete_workflow">删除工作流</string>
+    <string name="workflow_delete_impact">删除“%1$s”会永久移除其附属文件和所有成员为它创建的自动化。聊天和已开始的运行会保留。</string>
+    <string name="workflow_sharing">共享权限</string>
+    <string name="workflow_workspace_viewers">工作区成员可查看</string>
+    <string name="workflow_workspace_editors">工作区成员可编辑</string>
+    <string name="workflow_sharing_note">查看者可以使用工作流。编辑者还可修改说明和文件。</string>
+    <string name="workflow_unshare_note">其他成员将无法再访问此工作流。</string>
+    <string name="workflow_files">附属文件</string>
+    <string name="workflow_upload">添加文件</string>
+    <string name="workflow_edit_file">编辑文件</string>
+    <string name="workflow_file_path">相对路径</string>
+    <string name="workflow_content">文件内容</string>
+    <string name="workflow_file_limit">仅支持 UTF-8 文本，最多 500 个文件，合计不超过 5 MiB。</string>
+    <string name="workflow_file_failed">无法添加此文件。请选择不超过 5 MiB 的 UTF-8 文本文件，或重试。</string>
+    <string name="workflow_invalid_path">请使用相对路径，不能含 .. 或空路径段。根目录的 SKILL.md 为保留文件。</string>
+    <string name="workflow_file_segment_limit">每段路径最多 255 字节。</string>
+    <string name="workflow_file_path_conflict">文件和文件夹不能使用同一路径。</string>
+    <string name="workflow_files_missing">部分文件未加载，请重新打开工作流后再修改。</string>
+    <string name="workflow_delete_file">删除文件</string>
+    <string name="workflow_delete_file_note">从此工作流中永久删除“%1$s”？</string>
+    <string name="workflow_replace_file">替换已有文件？</string>
+    <string name="workflow_replace">替换</string>
+    <string name="workflow_shared_editable">工作区共享 · 可编辑</string>
+    <string name="workflow_edit_unavailable">暂时无法编辑。你的修改已保留。</string>
+</resources>

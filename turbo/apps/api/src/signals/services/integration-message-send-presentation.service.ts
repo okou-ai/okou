@@ -3,13 +3,16 @@ import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
+import { teamsChatThreadRoutes } from "@okouai/db/schema/teams-chat-thread-route";
 import { teamsOrgConnections } from "@okouai/db/runtime/teams-org-connection";
 import { teamsOrgInstallations } from "@okouai/db/schema/teams-org-installation";
 
 import { db$ } from "../external/db";
 import type { TeamsMentionEntity } from "../external/teams-bot-client";
+import { INTEGRATION_DM_SESSION_KEY } from "../../lib/integration-dm-session";
 import { escapeHtml } from "../../lib/telegram-format";
 import { escapeMarkdownFooterLabel } from "../../lib/integration-message-footer";
+import type { DiscordConversationAccess } from "./discord-access.service";
 import { teamsAccountOwnerCondition } from "./teams-workspace-identity.service";
 import {
   integrationMessageSendLabels$,
@@ -17,12 +20,34 @@ import {
   integrationMessageSendFooterText,
 } from "./integration-message-context.service";
 
+export function discordMessageSendFooter(
+  access: Extract<DiscordConversationAccess, { kind: "allowed" }>,
+  labels: Awaited<ReturnType<typeof integrationMessageSendLabels$.read>>,
+) {
+  const { channel, binding } = access;
+  const isSelfDm =
+    channel.type === 1 && channel.recipients?.[0]?.id === binding.discordUserId;
+  const footer = integrationMessageSendFooterText({
+    agentLabel: escapeMarkdownFooterLabel(labels.agentLabel),
+    userLabel:
+      labels.runOwner && !isSelfDm ? `<@${binding.discordUserId}>` : undefined,
+  });
+  return footer ? `-# ${footer}` : undefined;
+}
+
 export const resolveFeishuMessageSendFooter$ = command(
   async (
     { get },
-    args: { readonly installationId: string; readonly format: "text" | "card" },
+    args: {
+      readonly installationId: string;
+      readonly format: "text" | "card";
+      readonly isSelfDm: boolean;
+    },
     signal: AbortSignal,
   ) => {
+    if (args.isSelfDm) {
+      return undefined;
+    }
     const labels = await get(integrationMessageSendLabels$);
     signal.throwIfAborted();
     if (!labels.runOwner) {
@@ -71,7 +96,15 @@ export const resolveFeishuMessageSendFooter$ = command(
 );
 
 export const resolveTeamsMessageSendPresentation$ = command(
-  async ({ get }, tenantId: string, signal: AbortSignal) => {
+  async (
+    { get },
+    target: {
+      readonly installation: { readonly teamsTenantId: string };
+      readonly recipientId?: string;
+      readonly conversationId: string;
+    },
+    signal: AbortSignal,
+  ) => {
     const labels = await get(integrationMessageSendLabels$);
     signal.throwIfAborted();
     const entities: TeamsMentionEntity[] = [];
@@ -83,8 +116,18 @@ export const resolveTeamsMessageSendPresentation$ = command(
         id: teamsOrgConnections.teamsAadObjectId,
         botUserId: teamsOrgConnections.teamsUserId,
         name: teamsOrgConnections.teamsUserDisplayName,
+        dmRouteId: teamsChatThreadRoutes.id,
       })
       .from(teamsOrgConnections)
+      .leftJoin(
+        teamsChatThreadRoutes,
+        and(
+          eq(teamsChatThreadRoutes.connectionId, teamsOrgConnections.id),
+          eq(teamsChatThreadRoutes.userId, labels.runOwner.userId),
+          eq(teamsChatThreadRoutes.conversationId, target.conversationId),
+          eq(teamsChatThreadRoutes.threadId, INTEGRATION_DM_SESSION_KEY),
+        ),
+      )
       .leftJoin(
         teamsOrgInstallations,
         eq(
@@ -95,12 +138,24 @@ export const resolveTeamsMessageSendPresentation$ = command(
       .where(
         and(
           teamsAccountOwnerCondition(labels.runOwner),
-          eq(teamsOrgConnections.teamsTenantId, tenantId),
+          eq(
+            teamsOrgConnections.teamsTenantId,
+            target.installation.teamsTenantId,
+          ),
         ),
       )
       .limit(2);
     signal.throwIfAborted();
     const sender = rows.length === 1 ? rows[0] : undefined;
+    if (
+      sender &&
+      (target.recipientId
+        ? target.recipientId === sender.botUserId ||
+          target.recipientId === sender.id
+        : sender.dmRouteId)
+    ) {
+      return { footerText: undefined, entities };
+    }
     const id = sender?.id ?? sender?.botUserId;
     const name =
       sender?.name?.trim().replace(/\s+/gu, " ") ||

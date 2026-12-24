@@ -13,8 +13,8 @@ from mitmproxy import http
 import billing_body
 import flow_metadata
 import flow_metadata_keys as metadata_keys
+import http_stream
 import matching
-import request_streaming
 from body_limits import REQUEST_BODY_BILLING_INSPECTION_LIMIT
 from logging_utils import log_proxy_entry
 from runtime_url_parsing import runtime_url_path
@@ -31,10 +31,10 @@ from .response_parser import ConnectorResponseParser
 from .x_billing import (
     INCLUDES_OVERFLOW_CATEGORY,
     MAX_UNKNOWN_INCLUDE_CATEGORIES,
-    bucket_needs_body_refinement,
+    BodyRefinementRule,
+    body_refinement_rule,
     classify_bucket,
     include_billing_category,
-    refine_bucket_with_body,
 )
 from .x_resources import resource_event
 from .x_response_inspection import (
@@ -72,7 +72,6 @@ def _strip_request_target_query(request_target: str) -> str:
     return path_or_url
 
 
-_REQUEST_BODY_REFINEMENT_LIMIT = REQUEST_BODY_BILLING_INSPECTION_LIMIT
 _REQUEST_QUERY_HINT_MAX_BYTES = 64 * 1024
 _REQUEST_QUERY_HINT_KEY_MAX_CHARS = 128
 _REQUEST_QUERY_HINT_VALUE_MAX_BYTES = 16 * 1024
@@ -93,6 +92,9 @@ class _RequestUsageContext(NamedTuple):
     method: str
     request_path: str
     endpoint_bucket: str
+
+    def body_rule(self) -> BodyRefinementRule | None:
+        return body_refinement_rule(self.endpoint_bucket, self.method, self.request_path)
 
 
 _REQUEST_IDS_100_HINT_POLICY = _RequestFallbackHintPolicy("ids", 100, None, None)
@@ -344,9 +346,9 @@ def _response_metadata(flow: http.HTTPFlow) -> dict:
     """Read X parser observations for the terminal usage report.
 
     Streamed JSON and bounded zstd inspection both publish finalized JSON state.
-    Only buffered inspection can lose billing input to capture truncation.
+    Only buffered JSON can exceed the wire byte limit.
     Without parser state, leave the body unparsed so the usual request hints
-    and visibility diagnostics apply independently of diagnostic capture.
+    and visibility diagnostics apply.
     """
     result: dict = {"body_parsed": False, "body_truncated": False}
     ndjson_state = flow.metadata.get(metadata_keys.X_NDJSON_STATE)
@@ -367,24 +369,6 @@ def _response_metadata(flow: http.HTTPFlow) -> dict:
     if isinstance(json_state, dict):
         result.update(json_state)
     return result
-
-
-def _request_body_for_billing_refinement(flow: http.HTTPFlow) -> bytes | None:
-    """Select the authoritative request body eligible for billing refinement.
-
-    When present, stream capture is authoritative over ``flow.request.raw_content``:
-    only a complete, non-truncated capture is returned. Raw content is used only
-    when no stream capture exists.
-    """
-    captured = request_streaming.captured_request_stream_body(flow)
-    if captured is not None:
-        if (
-            flow.metadata.get(metadata_keys.REQUEST_STREAM_COMPLETE) is True
-            and not captured.truncated
-        ):
-            return bytes(captured.buffer)
-        return None
-    return flow.request.raw_content
 
 
 def _compute_billable_counts(
@@ -510,12 +494,27 @@ def _compute_billable_counts(
     return counts
 
 
-def needs_request_body_inspection(flow: http.HTTPFlow) -> bool:
-    """Retain bounded request bytes only for X endpoint body-based pricing."""
+def _price_write(rule: BodyRefinementRule, headers: http.Headers, raw: bytes | None) -> str:
+    body = billing_body.decode_request_body_for_billing(raw, headers)
+    return rule.target_bucket if rule.matches_body(body) else rule.source_bucket
+
+
+def create_request_inspection(flow: http.HTTPFlow) -> http_stream.RequestInspection | None:
     context = _request_usage_context(flow)
-    return context is not None and bucket_needs_body_refinement(
-        context.endpoint_bucket, context.method, context.request_path
-    )
+    if context is None or (rule := context.body_rule()) is None:
+        return None
+
+    # A response can arrive before upload completion. Only a complete write
+    # can qualify for a lower price, even if raw_content is populated.
+    flow.metadata[metadata_keys.X_REQUEST_BUCKET] = rule.source_bucket
+    buffer = http_stream.BoundedBuffer(REQUEST_BODY_BILLING_INSPECTION_LIMIT)
+
+    def finish() -> None:
+        flow.metadata[metadata_keys.X_REQUEST_BUCKET] = _price_write(
+            rule, flow.request.headers, buffer.take()
+        )
+
+    return http_stream.RequestInspection(buffer.append, finish)
 
 
 def _request_usage_context(flow: http.HTTPFlow) -> _RequestUsageContext | None:
@@ -545,7 +544,7 @@ def needs_response_buffer_fallback(flow: http.HTTPFlow) -> bool:
 
 
 def create_response_parser(
-    flow: http.HTTPFlow, original_url: str, buffered_response: bool
+    flow: http.HTTPFlow, original_url: str
 ) -> ConnectorResponseParser | None:
     """Compose validated stream observations with the existing X billing policy."""
     original_path = runtime_url_path(original_url)
@@ -565,9 +564,7 @@ def create_response_parser(
                 row=ordinal,
             )
 
-    return create_x_response_parser(
-        flow, is_stream=is_stream, buffered_response=buffered_response, on_row=report_row
-    )
+    return create_x_response_parser(flow, is_stream=is_stream, on_row=report_row)
 
 
 def report_usage(flow: http.HTTPFlow, run_id: str, original_url: str) -> None:
@@ -619,20 +616,10 @@ def _report_usage(
     firewall_name = flow_metadata.firewall_name(flow.metadata)
     permission = response_context.permission
     method = response_context.method
-    request_path = response_context.request_path
     endpoint_bucket = response_context.endpoint_bucket
-    if bucket_needs_body_refinement(endpoint_bucket, method, request_path):
-        request_body = billing_body.decode_request_body_for_billing(
-            _request_body_for_billing_refinement(flow),
-            flow.request.headers,
-            max_raw=_REQUEST_BODY_REFINEMENT_LIMIT,
-            max_decoded=_REQUEST_BODY_REFINEMENT_LIMIT,
-        )
-        endpoint_bucket = refine_bucket_with_body(
-            endpoint_bucket,
-            method,
-            request_path,
-            request_body,
+    if (rule := response_context.body_rule()) is not None:
+        endpoint_bucket = flow.metadata.get(metadata_keys.X_REQUEST_BUCKET) or _price_write(
+            rule, flow.request.headers, flow.request.raw_content
         )
 
     # Rows share the parser's original path. A standalone report has only the URL.

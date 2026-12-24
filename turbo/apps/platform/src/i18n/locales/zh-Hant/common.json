@@ -185,26 +185,6 @@
       "zoomIn": "放大",
       "zoomOut": "縮小"
     },
-    "annotation": {
-      "attach": "新增標註",
-      "draftOnly": "標註只留在草稿裡，傳送前都可以改",
-      "inkLabel": "{{color}}墨跡",
-      "notePlaceholder": "想改哪裡？",
-      "open": "標註",
-      "preparingCopy": "正在產生 {{filename}} 的標註副本",
-      "redo": "重做",
-      "removeMark": "刪除標註",
-      "retryCopy": "重新產生 {{filename}} 的標註副本",
-      "subtitle_other": "{{count}} 處標註",
-      "textPlaceholder": "在這裡輸入",
-      "tools": {
-        "arrow": "箭頭",
-        "box": "方框",
-        "pen": "畫筆",
-        "text": "文字"
-      },
-      "undo": "撤銷"
-    },
     "attachments": {
       "cancelUpload": "取消上傳 {{filename}}",
       "download": "下載 {{filename}}",
@@ -1197,12 +1177,10 @@
       "starting": "正在啟動…"
     },
     "presence": {
-      "agentWorking": "{{assistantName}} 正在工作",
       "handBack": "交還",
       "handBackMessage": "我在瀏覽器裡操作完了，請繼續。",
       "memberInControl": "你正在操作",
-      "takeOver": "接管",
-      "takeOverMessage": "我先接管瀏覽器，在我交還之前請不要操作它。"
+      "takeOver": "接管"
     },
     "reclaimHint_one": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
     "reclaimHint_other": "面板開啟時保留，閒置 {{formattedCount}} 分鐘後回收。",
@@ -1893,7 +1871,7 @@
         "continue": "繼續",
         "filesystemFullDescription": "這次執行無法再儲存檔案。請重試後繼續。",
         "filesystemFullTitle": "這次執行的儲存空間用完了",
-        "fiveHourReset": "5 小時額度於 {{time}} 重置",
+        "fiveHourReset": "5 小時額度將於 {{time}} 重設",
         "googleAccountVerificationDescription": "請使用同一個 Google 帳戶開啟 Antigravity，完成驗證後再試一次。",
         "googleAccountVerificationTitle": "Google 帳戶需要驗證",
         "inputTooLargeDescription": "請縮短訊息內容後重新傳送。",
@@ -1919,7 +1897,7 @@
         "providerServerErrorTitle": "模型服務商暫時出錯",
         "providerStreamTimeoutTitle": "模型回應已逾時",
         "reconnectTitle": "重新連接模型帳戶",
-        "resetsAt": "{{time}} 重置",
+        "resetsAt": "{{time}} 重設",
         "resetUsageRemaining": "重置 · 剩 {{value}} 次",
         "safetyDescription": "這個請求未通過模型的安全檢查。可以換個說法，或選擇其他模型。",
         "safetyTitle": "模型無法處理這個請求",
@@ -1935,7 +1913,7 @@
         "usageDescription": "等用量額度重置後可以繼續，也可以現在換個模型。",
         "usageFallbackTitle": "模型服務商用量已達上限",
         "usageTitle": "{{framework}} 已達用量上限",
-        "weeklyReset": "週額度於 {{time}} 重置"
+        "weeklyReset": "每週額度將於 {{time}} 重設"
       },
       "runCancelled": "執行已暫停，可隨時繼續。"
     },
@@ -1975,6 +1953,54 @@
       "submitted": "已提交檔案，僅本輪可用。",
       "title": "允許讀取 Gmail 附件嗎？",
       "unavailable": "無法取得附件。請核對 Gmail 帳戶、寄件者與檔名，附件總大小不得超過 25 MB。"
+    },
+    "gmailTrigger": {
+      "authorize": "授權並建立",
+      "create": "建立觸發條件",
+      "created": "已建立 Gmail 觸發條件",
+      "followup": "已建立 Gmail 觸發條件，請確認已啟用並繼續。",
+      "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
+    },
+    "holidayTemplates": {
+      "aurora": {
+        "description": "轉動鏡子，讓光線點亮所有燈籠。",
+        "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
+        "title": "極光魔鏡"
+      },
+      "booth": {
+        "description": "為四連拍加上聖誕貼紙，印出復古大頭貼。",
+        "sample": "製作婚禮拍照亭，讓賓客拍完照後給新人留言，再下載印有婚禮日期的照片條。",
+        "title": "聖誕拍照亭"
+      },
+      "cardPrompt": "請幫我客製化這款聖誕設計，先問我想改哪些地方，再開始製作。{{url}}",
+      "cards": "製作賀卡",
+      "fill": "填入範例",
+      "fireworks": {
+        "description": "輕點夜空，讓照片和心願隨煙火綻放。",
+        "sample": "做一個海港跨年倒數，午夜時讓團隊合照和大家的新年願望隨煙火一起出現。",
+        "title": "許願煙火"
+      },
+      "hint": "想把這個網站改成什麼樣子？",
+      "open": "開啟網站",
+      "reference": "參考《{{title}}》製作網站（{{url}}）。",
+      "request": "你的需求",
+      "title": "聖誕創作工廠",
+      "together": {
+        "description": "在雪地留言，和朋友一起點亮聖誕樹。",
+        "sample": "做一個我和妹妹的雪地樂園。兩人一起長按時，點亮我們小時候住過的小屋。",
+        "title": "一起看雪"
+      },
+      "train": {
+        "description": "把照片與心願印在開往 2027 的車票上。",
+        "sample": "改成送給好友的生日專列，每一站展示一年的合照，終點打開一封生日信。",
+        "title": "2026 年的末班車"
+      },
+      "tree": {
+        "description": "把照片掛上樹，寫下聖誕祝福。",
+        "sample": "做一棵家庭回憶樹，掛上十二個月的合照。點開每張照片，都能讀到當月的一段故事。",
+        "title": "星光聖誕樹"
+      },
+      "tryIt": "試玩"
     },
     "homePage": {
       "getStarted": {
@@ -2085,6 +2111,8 @@
       }
     },
     "mail": {
+      "attachmentAccessAction": "授權並繼續",
+      "attachmentsFailed": "無法載入附件。請再試一次或在 Gmail 中開啟郵件。",
       "batch": {
         "bouncedCount_other": "已退信 {{count}} 封",
         "collapseAll": "全部收合",
@@ -2135,6 +2163,9 @@
       "bounceShowLess": "收起",
       "cc": "抄送",
       "closeDetails": "關閉郵件詳情",
+      "connectedAccountNotice": "授權後，{{email}} 會與 Okou 保持連線。",
+      "connectForAttachment": "我還看不到「{{filename}}」的內容。可以授權我從 Gmail 讀取它嗎？",
+      "connectForAttachments": "我還看不到這封郵件有哪些附件。可以授權我到 Gmail 看看嗎？",
       "deleted": "這封草稿已刪除。",
       "deletedEmail": "已刪除的郵件：{{subject}}",
       "details": "郵件詳情",
@@ -2147,6 +2178,7 @@
       "gmailTrashDescription": "每封 Gmail 草稿移至垃圾桶前，Google 都會要求確認。其他選取的草稿將被刪除。",
       "gmailTrashed": "已移至垃圾桶",
       "gmailTrashUnknown": "請前往 Gmail 確認這封草稿是否已移至垃圾桶。請勿重試。",
+      "loadAttachments": "載入附件",
       "loadFailed": "無法載入草稿",
       "loadingDetails": "正在載入郵件詳情",
       "manager": {
@@ -2185,6 +2217,7 @@
         "title": "郵件"
       },
       "needReconnect": "需要重新連線",
+      "noAttachments": "沒有附件",
       "noMessage": "（無正文）",
       "noRecipient": "無收件人",
       "noSubject": "（無主題）",
@@ -2342,13 +2375,13 @@
       "done": {
         "allDone": "全部搞定 — {{time}}",
         "default": "完成",
-        "delivered": "{{time}}交付完成",
+        "delivered": "已交付 — {{time}}",
         "doneAndDusted": "大功告成 — {{time}}",
-        "finished": "{{time}}已完工，隨時待命",
-        "missionComplete": "任務完成，{{time}}",
-        "signedOff": "{{time}}收工",
-        "wrap": "順利收官 — {{time}}",
-        "wrappedUp": "{{time}}已收尾"
+        "finished": "已完成，隨時可以繼續 — {{time}}",
+        "missionComplete": "任務完成 — {{time}}",
+        "signedOff": "收工了 — {{time}}",
+        "wrap": "順利完成 — {{time}}",
+        "wrappedUp": "處理完畢 — {{time}}"
       },
       "duration": {
         "hoursMinutesShort": "{{hours}} 小時 {{minutes}} 分鐘",
@@ -2373,19 +2406,21 @@
       "justNow": "剛剛",
       "keepGoing": "繼續",
       "keepGoingAt": "繼續 · {{timestamp}}",
-      "modelChangedTo": "模型已切換為{{model}}",
+      "modelChangedTo": "已切換至 {{model}}",
+      "modelWorkedFor": "{{model}} 耗時 {{duration}}",
+      "modelWorkingFor": "{{model}} 已執行 {{duration}}",
       "relatedArtifactCount_one": "{{formattedCount}} 個成果",
       "relatedArtifactCount_other": "{{formattedCount}} 個成果",
       "relatedArtifacts": "相關成果",
-      "selectedModelAppliesAfterCurrentRun": "下次執行將使用{{model}}",
+      "selectedModelAppliesAfterCurrentRun": "下次執行將使用 {{model}}",
       "speedChangedTo": "速度已切換至 {{speed}}",
       "thinking": {
         "default": "思考中…"
       },
       "ultrafastModelName": "{{model}} · 極速",
       "viewLogs": "檢視執行日誌",
-      "workedFor": "共工作 {{duration}}",
-      "workingFor": "已工作 {{duration}}"
+      "workedFor": "耗時 {{duration}}",
+      "workingFor": "已執行 {{duration}}"
     },
     "sharing": {
       "accessNote": "只有你能修改權限。",
@@ -3134,7 +3169,7 @@
       "uninstalling": "正在解除安裝…"
     },
     "authorizationWindow": {
-      "description": "身分已驗證。{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "description": "{{connector}} 會在新視窗開啟，登入並完成授權即可。",
       "open": "開啟 {{connector}}",
       "titleConnect": "繼續連接 {{connector}}",
       "titleReconnect": "繼續重新連接 {{connector}}"
@@ -3800,11 +3835,7 @@
         "uninstallTitle": "解除安裝{{provider}}機器人？"
       },
       "lark": {
-        "guideReference": "截圖以飛書後臺為參考。請在 Lark 開發者後臺按這些步驟操作。",
-        "official": {
-          "name": "Okou",
-          "popupBlocked": "請允許彈出視窗以連接 Lark 帳號。"
-        }
+        "guideReference": "截圖以飛書後臺為參考。請在 Lark 開發者後臺按這些步驟操作。"
       },
       "telegram": {
         "loadError": "無法載入 Telegram 設定。",
@@ -4474,12 +4505,12 @@
         "industry": "選擇你的領域",
         "ready": "你的第一個任務",
         "skills": "匯入你的技能",
-        "sources": "連線你的工作"
+        "sources": "連接常用工具"
       },
       "experience": {
-        "copy": "直接使用 Okou 開始，或連接你已有的 Codex、Claude Code 訂閱。",
-        "no": "使用 Okou 開始",
-        "noCopy": "讓 Okou 幫你開始第一個任務。",
+        "copy": "你可以直接使用 Okou，也可以連接現有的 Codex 或 Claude Code 訂閱。",
+        "no": "直接使用 Okou",
+        "noCopy": "讓 Okou 幫你完成第一個任務。",
         "title": "你想怎樣開始使用 Okou？",
         "trust": "連接訂閱後，任務會使用該訂閱的額度，而非 Okou 點數。可以稍後連接，原訂閱的用量限制仍然適用。"
       },
@@ -4541,7 +4572,7 @@
         }
       },
       "industry": {
-        "copy": "告訴我們你從事什麼工作，Okou 會推薦一件適合你先嘗試的任務。",
+        "copy": "告訴我們你平常做哪些工作，Okou 會依你的工作內容推薦第一個任務。",
         "title": "你主要做哪類工作？"
       },
       "mobile": {
@@ -4554,14 +4585,14 @@
         "industryCopy": "我們會推薦適合你的第一個任務。",
         "industryTitle": "選擇你的工作領域",
         "instructions": "操作說明",
-        "newCopy": "協助你開始第一個任務。",
-        "newTitle": "從 Okou 開始",
+        "newCopy": "讓 Okou 幫你完成第一個任務。",
+        "newTitle": "直接使用 Okou",
         "pasteIntoProvider": "貼到 {{provider}} 並傳送。",
         "permissionsLabel": "權限與隱私",
         "planCopy": "用現有訂閱執行任務。",
         "promptTitle": "你想完成什麼？",
         "readyTitle": "開始你的第一個任務",
-        "skillsCopy": "在 {{provider}} 中有儲存的技能？可以從電腦匯入，也可以稍後再做。",
+        "skillsCopy": "你可以從電腦匯入儲存在 {{provider}} 裡的技能，也可以稍後再匯入。",
         "skillsTitle": "匯入你的技能",
         "sourcesCopy": "先連接一個工具，也可以略過，稍後再連接。",
         "startTask": "開始任務"
@@ -4725,10 +4756,21 @@
         "title": "選擇結果格式（選填）",
         "tooLong": "請縮短任務內容，以選擇其他產出形式。"
       },
+      "passkey": {
+        "added": "已新增通行密鑰",
+        "addedCopy": "下次需要驗證身分時，就可以使用通行密鑰了。",
+        "copy": "管理員要求你在授予存取權等敏感操作前驗證身分。你可以設定通行密鑰，日後用 Face ID、指紋或裝置 PIN 碼驗證。",
+        "error": "無法設定通行密鑰。請再試一次或選擇「稍後再說」。",
+        "later": "稍後再說",
+        "mobileCopy": "管理員要求你在敏感操作前驗證身分。設定通行密鑰後，你可以用 Face ID、指紋或 PIN 碼驗證。",
+        "privacy": "你的生物辨識資料只會保留在裝置上。",
+        "setup": "設定通行密鑰",
+        "title": "使用通行密鑰驗證身分"
+      },
       "prompt": {
         "characterCount": "{{current}} / {{max}} 個字元（含輸出指示）",
         "connectorsDescription": "連接應用程式，讓 Okou 更了解你的工作。",
-        "connectorsTitle": "連接你的工作工具",
+        "connectorsTitle": "連接常用工具",
         "fileTooLarge": "{{filename}} 超過 10 MB 上限。貼上的文字仍保留在提示詞中。",
         "intro": "連接應用程式，讓成果更符合需求，並選擇輸出格式。",
         "tooLong": "請縮短提示詞或取消選取輸出格式後繼續。輸出指示也會計入字元數上限。",
@@ -4737,20 +4779,20 @@
       },
       "skills": {
         "copied": "已複製",
-        "copy": "如果你在 {{provider}} 中儲存過技能，可以匯入，讓 Okou 沿用你的工作方式。也可以略過，稍後再匯入。",
+        "copy": "將儲存在 {{provider}} 裡的技能匯入 Okou，就能沿用你熟悉的工作方式。你也可以先略過這個步驟，之後再匯入。",
         "copyError": "無法複製提示詞。",
         "copyPrompt": "複製提示詞",
         "guide": {
           "claudeCode": {
             "openApp": "開啟 Claude 應用程式，切換到 {{control}} 分頁",
             "openAppNote": "Code 在你的電腦上執行，所以能讀取你的技能資料夾。",
-            "stayLocal": "讓工作階段保持在 {{control}}",
-            "stayLocalNote": "Chat 和雲端工作階段看不到你電腦上的檔案。"
+            "stayLocal": "確認工作階段已設為 {{control}}",
+            "stayLocalNote": "使用 Chat 或雲端工作階段時，Claude 無法讀取你電腦上的檔案。"
           },
           "codex": {
-            "keepOpen": "保持開啟，直到技能出現在下方",
+            "keepOpen": "下方顯示匯入的技能前，請勿關閉 Codex",
             "openApp": "開啟 Codex 應用程式，點選 {{control}}",
-            "openAppNote": "請使用你電腦上的應用程式，這樣它才能讀取你的技能資料夾。"
+            "openAppNote": "請使用 Codex 桌面版，才能讀取電腦上的技能資料夾。"
           },
           "controls": {
             "codeTab": "Code",
@@ -4770,20 +4812,20 @@
           }
         },
         "hideFullPrompt": "收合完整提示詞",
-        "importedCopy": "已匯入為 Okou 工作流。",
-        "importedCount_other": "已匯入 {{count}} 個 · 繼續等待",
+        "importedCopy": "已儲存為 Okou 工作流。",
+        "importedCount_other": "已匯入 {{count}} 個技能 · 等待後續匯入",
         "importedLabel": "已匯入的技能",
-        "importedTitle": "工作流已匯入 Okou",
+        "importedTitle": "技能已匯入 Okou",
         "loadingResults": "正在載入已匯入的技能…",
-        "preparing": "正在開啟匯入會話…",
-        "promptCopy": "它會讀取你本機上的技能，並寫入 Okou。",
+        "preparing": "正在準備匯入…",
+        "promptCopy": "執行後，應用程式會讀取電腦上的技能並匯入 Okou。",
         "promptLabel": "技能匯入提示詞",
-        "promptTitle": "在{{provider}}中執行",
+        "promptTitle": "在 {{provider}} 中執行這段提示詞",
         "resultsError": "無法載入已匯入的技能。",
         "showFullPrompt": "查看完整提示詞",
-        "startError": "無法開啟匯入會話。",
-        "title": "把你已有的技能匯入 Okou",
-        "waiting": "匯入的技能會在到達後顯示在這裡。"
+        "startError": "無法開始匯入。",
+        "title": "將現有技能匯入 Okou",
+        "waiting": "匯入的技能會逐一顯示在這裡。"
       },
       "slack": {
         "add": "新增到 Slack",
@@ -4798,16 +4840,16 @@
         "otherTelegram": "Telegram"
       },
       "sources": {
-        "copy": "連接一個日常工具，讓第一個任務貼近你的實際工作；也可以略過，稍後再連接。",
+        "copy": "連接一項常用工具，Okou 就能依你的工作內容推薦第一個任務。你也可以先略過這個步驟，之後再連接。",
         "permissions": "Okou 會用少量資訊推薦你的第一個任務。開啟建議後，同一份資訊還可用來產生一張「為你推薦」卡片。你決定 Okou 能存取什麼、授權多久。",
         "securityLink": "瞭解 Okou 如何保護你的資料",
         "skipDialog": {
-          "connect": "繼續連接",
-          "description": "你現在就可以開始一個任務。需要 Okou 使用郵件、文件或資料時，再連接相應工具。",
-          "skip": "仍然略過",
-          "title": "先不連接工具，繼續開始？"
+          "connect": "返回選擇工具",
+          "description": "即使還沒連接工具，也能開始任務。等需要 Okou 處理電子郵件、文件或其他資料時，再連接相關工具。",
+          "skip": "暫時略過",
+          "title": "要先略過工具連接，直接開始嗎？"
         },
-        "title": "連接一個工作工具"
+        "title": "連接常用工具"
       },
       "startingPrompt": {
         "exact": {
@@ -5151,6 +5193,34 @@
       }
     }
   },
+  "projectGit": {
+    "clean": "無變更",
+    "cleanHint": "這個資料夾裡的變更會顯示在這裡。",
+    "closePreview": "關閉預覽",
+    "count": "{{n}} 個檔案",
+    "diff": "Diff",
+    "empty": "沒有文字變更",
+    "emptyFile": "空白檔案",
+    "failed": "無法讀取變更",
+    "failedHint": "請關閉面板後重新開啟。",
+    "file": "檔案",
+    "folderHint": "這個專案沒有可用的關聯資料夾。",
+    "largeHint": "請在電腦上查看變更。",
+    "noCommits": "尚無提交",
+    "noPreview": "檔案無法使用、過大或為二進位檔案",
+    "notRepository": "非 Git 目錄",
+    "offline": "電腦未連線或無權存取",
+    "offlineHint": "請重新連線電腦或檢查資料夾存取權限。",
+    "repositoryHint": "請選擇 Git 儲存庫中的資料夾。",
+    "resize": "調整變更檔案清單高度",
+    "review": "查看 {{name}} 的變更",
+    "staged": "已暫存",
+    "title": "{{name}} · 專案變更",
+    "tooLarge": "變更過多，無法預覽",
+    "unstaged": "未暫存",
+    "unsupported": "請更新 Okou Node 以查看變更",
+    "untracked": "未追蹤"
+  },
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除資料夾",
@@ -5472,7 +5542,7 @@
         "limitReached": "額度已用盡",
         "lowUsage": "訂閱用量：剩餘額度低於 20%",
         "modelWeeklyLimit": "{{model}} 每週額度",
-        "resetTimeUnavailable": "重置時間不可用",
+        "resetTimeUnavailable": "暫時無法取得重設時間",
         "updated": "更新於 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
@@ -5684,19 +5754,25 @@
         "codexGroup": "你的 ChatGPT 方案",
         "codexPlans": "Plus、Pro 或 Business",
         "codexTitle": "ChatGPT (Codex)",
+        "columns": {
+          "account": "帳號",
+          "plan": "方案",
+          "remaining": "剩餘額度",
+          "resets": "重設次數"
+        },
         "connect": "連接",
         "connectAccount": "連接帳號",
         "creditsBalance": "{{value}} {{provider}} 積分",
         "creditsLabel": "{{provider}} 積分",
         "creditsUnlimited": "無上限",
-        "disconnectAccount": "斷開帳號連線",
-        "disconnectDescription": "這會把帳號從 Okou 中移除，但不會取消你在該服務商處的訂閱。",
-        "disconnecting": "正在斷開…",
-        "disconnectTitle": "斷開{{account}}？",
+        "disconnectAccount": "中斷帳號連線",
+        "disconnectDescription": "中斷連線後，Okou 會移除這個帳號。你向服務商訂閱的方案不會取消。",
+        "disconnecting": "正在中斷連線…",
+        "disconnectTitle": "要中斷與 {{account}} 的連線嗎？",
         "loadError": "無法載入你的帳號。",
         "loadingAccounts": "正在載入帳號…",
         "managePlans": "管理方案",
-        "noAccounts": "還沒有連線任何帳號。",
+        "noAccounts": "尚未連結任何帳號。",
         "ownPlan": "使用你自己的方案",
         "reconnectAccount": "重新連線",
         "status": {
@@ -5704,8 +5780,8 @@
           "fiveHour": "5 小時",
           "fiveHourShort": "5h",
           "left": "剩餘 {{percent}}",
-          "modelWeekly": "{{model}} 每週",
-          "stale": "需處理",
+          "modelWeekly": "{{model}} 每週額度",
+          "stale": "需要重新連線",
           "week": "本週",
           "weekShort": "週"
         },
@@ -5745,14 +5821,14 @@
         "ultrafastUsage": "會消耗更多 Codex 額度。"
       },
       "reset": {
-        "confirmDescription": "消耗一次 Codex 重置額度，重置當前的用量週期。你還有{{remaining}}。",
-        "progress": "正在重置…",
-        "remaining_one": "還剩 {{value}} 次重置",
-        "remaining_other": "還剩 {{value}} 次重置",
-        "remainingUnavailable": "剩餘重置次數不可用",
-        "remainingUnknown": "重置 —",
-        "remainingWithExpiry_other": "還剩 {{value}} 次重置 · {{expiry}}過期",
-        "title": "重置 Codex 用量？"
+        "confirmDescription": "這會重設目前各週期的用量，並扣除一次 Codex 重設額度。{{remaining}}。",
+        "progress": "正在重設…",
+        "remaining_one": "還可重設 {{value}} 次",
+        "remaining_other": "還可重設 {{value}} 次",
+        "remainingUnavailable": "無法取得剩餘重設次數",
+        "remainingUnknown": "重設次數 —",
+        "remainingWithExpiry_other": "還可重設 {{value}} 次 · {{expiry}}到期",
+        "title": "要重設 Codex 用量嗎？"
       },
       "toasts": {
         "accountDisconnected": "帳號已斷開連線",
@@ -5768,19 +5844,25 @@
         "inHoursMinutes": "{{hours}} 小時 {{minutes}} 分鐘後",
         "inLessThanMinute": "1 分鐘內",
         "inMinutes": "{{minutes}} 分鐘後",
-        "resetsAt": "{{date}}重置",
-        "resetsRaw": "{{value}}重置",
-        "resetsRelative": "{{relative}}重置",
-        "resetTimePassed": "重置時間已過",
-        "resetTimePassedTitle": "重置時間已過"
+        "resetsAt": "將於 {{date}} 重設",
+        "resetsRaw": "重設時間為 {{value}}",
+        "resetsRelative": "{{relative}}重設",
+        "resetTimePassed": "已過重設時間",
+        "resetTimePassedTitle": "已過重設時間"
       }
     },
     "paidTools": {
       "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
       "imageModel": {
+        "flux": "產品攝影、材質細節與商業視覺",
+        "gptImage": "複雜構圖、精細排版與指令還原",
         "label": "模型",
-        "saveError": "圖片模型沒有儲存成功。"
+        "nanoBanana": "日常創作、多圖參考與局部修改",
+        "qwen": "中文文字、海報與圖文設計",
+        "recraft": "生成可編輯的 SVG 圖示和向量插畫",
+        "saveError": "圖片模型沒有儲存成功。",
+        "seedream": "寫實人像、自然光影與生活攝影"
       },
       "loadError": "無法載入你的工具設定。",
       "loading": "正在載入你的工具設定…",
@@ -5834,12 +5916,6 @@
         "sectionTitle": "聊天"
       },
       "debug": {
-        "capture": {
-          "disabled": "已關閉",
-          "enabled_one": "已對接下來 {{count}} 次執行啟用",
-          "enabled_other": "已對接下來 {{count}} 次執行啟用",
-          "title": "抓取網路請求內容"
-        },
         "indexedDb": {
           "countExplanation": "計數使用只讀事務，不會讀取記錄內容。",
           "description": "檢視本機 IndexedDB 聊天快取中的記錄數量。",
@@ -6131,7 +6207,7 @@
         "computerDescription": "適用於工作區內的所有電腦，包括共用電腦。縮短上限後，現有授權的剩餘時間也會受限。",
         "computerLimit": "電腦最長授權時間",
         "computerUpgradeDescription": "統一設定工作區內所有電腦的授權時間上限，包括共用電腦。",
-        "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 10 分鐘，成員需要重新驗證身分。",
+        "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 60 分鐘，成員需要重新驗證身分。",
         "limitFailed": "無法儲存電腦授權時間上限。",
         "noLimit": "不限制",
         "sectionTitle": "安全性",
@@ -6148,6 +6224,9 @@
         "invitationSent": "邀請已傳送至{{email}}",
         "invitationUnavailable": "此邀請已失效。",
         "left": "你已退出該工作區",
+        "logoDecodeFailed": "無法解析圖片，請檢查圖片是否損毀。",
+        "logoRejected": "圖片上傳失敗，請更換圖片後再試。",
+        "logoUnsupportedType": "不支援此圖片格式，請使用 PNG、JPEG、GIF 或 WebP。",
         "memberRemoved": "已移除{{email}}",
         "membershipRequestAccepted": "已透過加入申請",
         "membershipRequestRejected": "已拒絕加入申請",
@@ -6585,8 +6664,11 @@
         "addMessageTitle": "新增 Gmail 自動化",
         "allInboundMessages": "所有收到的郵件",
         "anyMessageRule": "當收到任意 Gmail 郵件時",
+        "authorize": "授權並繼續",
         "conditionField": "條件 {{number}} 的欄位",
         "conditionOperator": "條件 {{number}} 的運算子",
+        "confirmMailbox": "使用這個信箱啟用",
+        "connect": "我還看不到這個信箱裡的郵件。授權後，我就能幫你留意符合條件的郵件了。信箱會與 Okou 保持連線。",
         "editLabel": "編輯標籤",
         "editMatch": "編輯匹配條件",
         "enterValue": "輸入一個值",
@@ -6604,6 +6686,7 @@
         "labelNotFound": "目前綁定的 Gmail 帳戶中找不到此標籤，請檢查標籤名稱和帳戶。",
         "labelPlaceholder": "客服",
         "labelSummary": "標籤{{label}}",
+        "mailbox": "你想讓我留意哪個信箱？",
         "messageMatchesRule": "當 Gmail 郵件匹配{{summary}}時",
         "newMessageDescription": "由匹配的郵件觸發此工作流。",
         "newMessageTitle": "Gmail 新郵件",
@@ -6613,6 +6696,7 @@
           "doesNotContain": "不包含",
           "is": "等於"
         },
+        "reconnect": "請重新授權這個 Gmail 信箱，我才能繼續留意符合條件的郵件。",
         "removeCondition": "移除條件 {{number}}",
         "saveLabel": "儲存標籤",
         "saveMatch": "儲存匹配條件",
@@ -6623,6 +6707,7 @@
           "doesNotContainAny": "{{field}}不包含{{value}}中的任何一項",
           "threadId": "會話 ID 為{{value}}"
         },
+        "unavailable": "我暫時無法查看這個信箱，請檢查 Gmail 連線後再試。",
         "updateLabelAria": "更新 Gmail 標籤自動化",
         "updateMessageAria": "更新 Gmail 新郵件自動化"
       },
@@ -6912,7 +6997,7 @@
     },
     "skillImport": {
       "action": "匯入技能",
-      "description": "在你的技能所在的地方執行這段提示詞。每個技能都會成為一個私人工作流程。",
+      "description": "在儲存技能的應用程式中執行這段提示詞。每個技能都會在 Okou 中儲存為一個私有工作流。",
       "emptyAction": "從 Claude Code 或 Codex 匯入",
       "providerLabel": "匯入來源",
       "source": {
@@ -6920,7 +7005,7 @@
         "codex": "匯入自 Codex"
       },
       "title": "匯入你的技能",
-      "viewWorkflows": "查看工作流程"
+      "viewWorkflows": "查看工作流"
     },
     "workspace": {
       "copyDescription": "在此工作區建立你自己的私有工作流程。只會複製你自己的自動化。",

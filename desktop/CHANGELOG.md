@@ -1,5 +1,126 @@
 # Changelog
 
+## [1.51.0](https://github.com/okou-ai/okou/compare/desktop-v1.50.4...desktop-v1.51.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** open remote terminals and desktops inline in computers ([#59123](https://github.com/okou-ai/okou/issues/59123)) ([198fecb](https://github.com/okou-ai/okou/commit/198fecb9b3addf0747344660df51dcb8ad380570))
+
+
+### Performance Improvements
+
+* **desktop:** refresh the computer directory and live status only on demand ([#59120](https://github.com/okou-ai/okou/issues/59120)) ([4a8670e](https://github.com/okou-ai/okou/commit/4a8670edda18feb58444c6418aea9da5e698a707))
+
+## [1.50.4](https://github.com/okou-ai/okou/compare/desktop-v1.50.3...desktop-v1.50.4) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.50.3](https://github.com/okou-ai/okou/compare/desktop-v1.50.2...desktop-v1.50.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **okou-node:** check login guidance in the signed launch agent smoke test ([#58994](https://github.com/okou-ai/okou/issues/58994)) ([ca2ef15](https://github.com/okou-ai/okou/commit/ca2ef15944705b2484eccf371f3c9db4be19c7a1))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.50.2](https://github.com/okou-ai/okou/compare/desktop-v1.50.1...desktop-v1.50.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **browser:** confirm chrome clicks across scrolling and navigation ([#58981](https://github.com/okou-ai/okou/issues/58981)) ([6381b2d](https://github.com/okou-ai/okou/commit/6381b2d6e86e553f23fb7d33603bab16dd2ee7e6))
+* **desktop:** show shared and owned dashboards without reverification ([#58920](https://github.com/okou-ai/okou/issues/58920)) ([461cffe](https://github.com/okou-ai/okou/commit/461cffe8987ce74237eea5bc129d8fd0ba4a7ef9))
+
+### Release Dependencies
+
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.50.1](https://github.com/okou-ai/okou/compare/desktop-v1.50.0...desktop-v1.50.1) (2026-12-23)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.50.0](https://github.com/okou-ai/okou/compare/desktop-v1.49.0...desktop-v1.50.0) (2026-12-23)
+
+
+### Features
+
+* **core:** enable the okou chrome extension beta for staff by default ([#58916](https://github.com/okou-ai/okou/issues/58916)) ([3f6357c](https://github.com/okou-ai/okou/commit/3f6357ce560bc8d0a68815787b473fe1a8bcefdb))
+* support both remote device kind formats across clients ([#58877](https://github.com/okou-ai/okou/issues/58877)) ([dd2aafc](https://github.com/okou-ai/okou/commit/dd2aafc0a6287cf153965e2fda3db78d192781a4))
+
+## [1.49.0](https://github.com/okou-ai/okou/compare/desktop-v1.48.0...desktop-v1.49.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
+## [1.48.0](https://github.com/okou-ai/okou/compare/desktop-v1.47.0...desktop-v1.48.0) (2026-12-23)
+
+
+### Features
+
+* **node:** guide desktop and cli users from installation to first connection ([#58831](https://github.com/okou-ai/okou/issues/58831)) ([21cae42](https://github.com/okou-ai/okou/commit/21cae42691c4c88b4cec3d8f6dee9c489cc8c847))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.47.0](https://github.com/okou-ai/okou/compare/desktop-v1.46.2...desktop-v1.47.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+* **desktop:** show a live dashboard and an overview in computers ([#58847](https://github.com/okou-ai/okou/issues/58847)) ([7964e42](https://github.com/okou-ai/okou/commit/7964e420b4bfa4cf586646d1e3fd10003ac2f9df))
+
+
+### Bug Fixes
+
+* **desktop:** connect bundled and Web Store Chrome extensions to the same host ([#58837](https://github.com/okou-ai/okou/issues/58837)) ([24928ec](https://github.com/okou-ai/okou/commit/24928ec9f5b6c4b3f06a39daba4a535b5ea0a89e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
+## [1.46.2](https://github.com/okou-ai/okou/compare/desktop-v1.46.1...desktop-v1.46.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **desktop:** retry transient dmg attach failures during symbol verification ([#58836](https://github.com/okou-ai/okou/issues/58836)) ([0ebba16](https://github.com/okou-ai/okou/commit/0ebba16a9ada6020dc632156de4225b62a8d5c5e))
+
+## [1.46.1](https://github.com/okou-ai/okou/compare/desktop-v1.46.0...desktop-v1.46.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **desktop:** preserve native arrow flags for remote mac shortcuts ([#58810](https://github.com/okou-ai/okou/issues/58810)) ([4f05479](https://github.com/okou-ai/okou/commit/4f054799c98e210816805d89f3dbcbef1d56885d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.46.0](https://github.com/okou-ai/okou/compare/desktop-v1.45.0...desktop-v1.46.0) (2026-12-23)
+
+
+### Features
+
+* **desktop:** switch system shortcuts between this mac and remote ([#58812](https://github.com/okou-ai/okou/issues/58812)) ([1071370](https://github.com/okou-ai/okou/commit/10713704722ccb4747f154d0161f0f6708222d56))
+
+
+### Bug Fixes
+
+* **desktop:** match command shortcuts to visible tab order ([#58798](https://github.com/okou-ai/okou/issues/58798)) ([a4f2602](https://github.com/okou-ai/okou/commit/a4f2602738ce7e5b65d418aac99dcd1ac0f3fbbc))
+
 ## [1.45.0](https://github.com/okou-ai/okou/compare/desktop-v1.44.1...desktop-v1.45.0) (2026-12-22)
 
 

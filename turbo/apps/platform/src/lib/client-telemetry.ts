@@ -67,6 +67,8 @@ interface HttpRequestTelemetry {
   readonly method: HttpMethod;
   readonly route: string;
   readonly response_status_code?: number;
+  readonly client_request_id?: string;
+  readonly retry_of?: string;
 }
 
 interface AcquisitionEventSendTelemetry {
@@ -148,6 +150,12 @@ function operationName(operation: ClientTelemetryOperation): string {
 function operationAttributes(
   operation: ClientTelemetryOperation,
 ): ClientTelemetryAttributes {
+  if (operation.event_name === "http.request" && operation.client_request_id) {
+    return {
+      "okou.client.request_id": operation.client_request_id,
+      ...(operation.retry_of && { "okou.client.retry_of": operation.retry_of }),
+    };
+  }
   if (operation.event_name === "acquisition.event.send") {
     return {
       "okou.acquisition.event.tag": operation.tag,

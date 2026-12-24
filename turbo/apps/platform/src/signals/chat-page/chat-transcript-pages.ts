@@ -285,6 +285,21 @@ export function createTranscriptWindow(
     const groups = get(groups$);
     return groups.length < MIN_VIRTUAL_GROUPS ? null : transcriptPages(groups);
   });
+  // Reuse the page lookup even for a folded event with no mounted row.
+  const groupForEvent$ = command(({ get }, eventId: string) => {
+    const index = get(index$);
+    const page = index?.pages[index.pageByEvent.get(eventId) ?? -1];
+    if (index && !page) {
+      return undefined;
+    }
+    const groups = get(groups$);
+    const candidates = page ? groups.slice(page.start, page.end) : groups;
+    return candidates.find((group) => {
+      return group.events.some((event) => {
+        return event.id === eventId;
+      });
+    });
+  });
   const coverage$ = state<PageCoverage | null>(null);
   const range$ = computed((get) => {
     return pageRange(get(index$), get(position$), get(coverage$));
@@ -330,31 +345,38 @@ export function createTranscriptWindow(
     set(coverage$, { ...coverage, [side]: coverage[side] + 1 });
     return true;
   });
-  return { index$, range$, hasLaterReply$, fillViewport$, measurements };
+  return {
+    index$,
+    groupForEvent$,
+    range$,
+    hasLaterReply$,
+    fillViewport$,
+    measurements,
+  };
 }
 
-// The browser normally absorbs changes in the height above a reader. On
-// engines without scroll anchoring, preserve only the page's layout shift.
-// Document coordinates let any intervening wheel or touch motion stand.
+// WebKit can shift a retained message even when it supports overflow-anchor.
+// Measure the shift that remains after the browser lays out the new pages.
 function anchorInPageWindow(
   container: HTMLElement | null,
   position: ThreadScrollPosition | null,
 ) {
-  if (
-    !position ||
-    !container ||
-    globalThis.CSS?.supports?.("overflow-anchor", "auto")
-  ) {
+  if (!container) {
     return null;
   }
   const viewport = container.closest<HTMLElement>("[data-scroll-container]");
-  const anchor = Array.from(
+  const anchors = Array.from(
     container.querySelectorAll<HTMLElement>(
       "[data-chat-scroll-anchor-event-id]",
     ),
-  ).find((node) => {
-    return node.dataset.chatScrollAnchorEventId === position.targetEventId;
-  });
+  );
+  // At the bottom there is no saved reading position. Keep the last message
+  // in place if the first retained bubble loses its stacked spacing.
+  const anchor = position
+    ? anchors.find((node) => {
+        return node.dataset.chatScrollAnchorEventId === position.targetEventId;
+      })
+    : anchors.at(-1);
   if (!viewport || !anchor || !viewport.clientHeight) {
     return null;
   }
@@ -364,15 +386,15 @@ function anchorInPageWindow(
     );
   };
   const offset = viewportOffset();
-  const top = viewport.scrollTop;
-  return (sameTask: boolean) => {
+  return (current: ThreadScrollPosition | null) => {
     if (!viewport.contains(anchor) || !viewport.clientHeight) {
       return;
     }
-    // During publication even a temporary reduction of scrollHeight can
-    // clamp scrollTop. Across frames, preserve intervening reader movement.
-    const delta =
-      viewportOffset() - offset + (sameTask ? 0 : viewport.scrollTop - top);
+    // A deferred commit can change scrollTop through anchoring or clamping.
+    // Only a newer reading position records movement by the reader.
+    const target =
+      current && current !== position ? current.viewportOffsetTop : offset;
+    const delta = viewportOffset() - target;
     if (Math.abs(delta) >= 1) {
       viewport.scrollTop += delta;
     }
@@ -468,8 +490,9 @@ export function createTranscriptPages(
     await Promise.resolve();
     signal.throwIfAborted();
     for (let frame = 0; frame <= 2; frame++) {
+      const current = get(position$);
       if (
-        get(position$)?.targetEventId !== position?.targetEventId ||
+        current?.targetEventId !== position?.targetEventId ||
         get(measurements.container$) !== container
       ) {
         return;
@@ -478,7 +501,7 @@ export function createTranscriptPages(
         container.querySelector<HTMLElement>("[data-transcript-page]")?.dataset
           .transcriptPage === first
       ) {
-        restore(frame === 0);
+        restore(current);
         return;
       }
       if (frame < 2) {

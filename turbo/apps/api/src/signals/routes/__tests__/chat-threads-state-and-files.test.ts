@@ -45,7 +45,6 @@ import {
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now, nowDate } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -71,7 +70,10 @@ import {
 } from "./helpers/chat-events-fixture";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
 import { publicRunOwner } from "./helpers/public-run-owner";
-import { countPublishedTo } from "./helpers/realtime-publications";
+import {
+  countPublishedTo,
+  publishedChannelMessages,
+} from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const SESSION_HEADERS = Object.freeze({
@@ -214,7 +216,6 @@ async function launchChatRun(
     }),
     [201],
   );
-  await flushApiTasksForTest();
   const events = await listProjectedEvents(actor, sent.body.threadId);
   const launched = events.find((event) => {
     return (
@@ -437,7 +438,6 @@ describe("conversation history deletion", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
 
       const beforeDeletion = await runs.readThreadRunOutcome(
         actor,
@@ -459,7 +459,6 @@ describe("conversation history deletion", () => {
         [200],
       );
       expect(deletionResponse.status).toBe(200);
-      await flushApiTasksForTest();
 
       const replayResponse = await accept(
         webhookCompleteClient.complete({
@@ -469,7 +468,6 @@ describe("conversation history deletion", () => {
         [200],
       );
       expect(replayResponse.status).toBe(200);
-      await flushApiTasksForTest();
     },
   );
 });
@@ -542,7 +540,6 @@ describe("public selection of a retired model for webhook automation", () => {
       const parsedWebhook = webhookResponseSchema.parse(webhookResponse.body);
       expect(parsedWebhook).toStrictEqual({ success: true, duplicate: false });
 
-      await flushApiTasksForTest();
       const [threadEvents, metadata, feed] = await Promise.all([
         listProjectedEvents(actor, threadId),
         accept(
@@ -669,7 +666,6 @@ describe("chat messages and visible validation", () => {
     expect(firstSend.status).toBe(201);
     const threadId = firstSend.body.threadId;
     expect(threadId).toBeTruthy();
-    await flushApiTasksForTest();
 
     const [draft, events] = await Promise.all([
       accept(
@@ -740,7 +736,6 @@ describe("chat messages and visible validation", () => {
       ),
     ]);
     const threadId = firstSend.body.threadId;
-    await flushApiTasksForTest();
 
     const [retrySend, crossThreadReuse, unknownInterrupt] = await Promise.all([
       accept(
@@ -787,7 +782,6 @@ describe("chat messages and visible validation", () => {
     expect(unknownInterrupt.body.error.message).toBe(
       "Only active chat runs can be interrupted",
     );
-    await flushApiTasksForTest();
 
     const [firstThreadEvents, secondThreadEvents] = await Promise.all([
       listProjectedEvents(member, threadId),
@@ -816,7 +810,6 @@ describe("chat messages and visible validation", () => {
       [201],
     );
     const threadId = sent.body.threadId;
-    await flushApiTasksForTest();
 
     const initialEvents = await listProjectedEvents(member, threadId);
     const rejectedInput = initialEvents.find((event) => {
@@ -882,7 +875,6 @@ describe("chat messages and visible validation", () => {
       [201],
     );
     expect(secondRecall.status).toBe(201);
-    await flushApiTasksForTest();
 
     const afterRecalls = await listProjectedEvents(member, threadId);
     const revokers = afterRecalls.filter((event) => {
@@ -908,7 +900,6 @@ describe("chat indicator realtime signal", () => {
       }
       const userOrgChannel = `user-org:${actor.userId}:${actor.orgId}`;
 
-      await flushApiTasksForTest();
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
 
@@ -929,6 +920,9 @@ describe("chat indicator realtime signal", () => {
       };
       const sessionId = `claude-session-${launched.runId}`;
 
+      expect(
+        publishedChannelMessages(context.mocks, "chatRunFinished"),
+      ).toStrictEqual([]);
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
 
@@ -957,7 +951,6 @@ describe("chat indicator realtime signal", () => {
         [200],
       );
       expect(outputCallback.status).toBe(200);
-      await flushApiTasksForTest();
 
       expect(
         countPublishedTo(context.mocks, {
@@ -972,6 +965,9 @@ describe("chat indicator realtime signal", () => {
         }),
       ).toBe(0);
 
+      expect(
+        publishedChannelMessages(context.mocks, "chatRunFinished"),
+      ).toStrictEqual([]);
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
 
@@ -988,7 +984,6 @@ describe("chat indicator realtime signal", () => {
         [200],
       );
       expect(terminalCallback.status).toBe(200);
-      await flushApiTasksForTest();
 
       expect(
         countPublishedTo(context.mocks, {
@@ -996,6 +991,11 @@ describe("chat indicator realtime signal", () => {
           topic: "chatIndicatorsChanged",
         }),
       ).toBe(1);
+      expect(
+        publishedChannelMessages(context.mocks, "chatRunFinished"),
+      ).toStrictEqual([
+        { channel: userOrgChannel, payload: { threadId: launched.threadId } },
+      ]);
       const completedRun = await runs.readThreadRunOutcome(
         actor,
         launched.threadId,

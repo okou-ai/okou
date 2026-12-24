@@ -16,26 +16,31 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.OkouDebug).toBe("_debug");
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
-    expect(FeatureSwitchKey.IosComposerComputers).toBe("iosComposerComputers");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
+    expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
   });
 });
 
 describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.ChromeWebStoreOAuth,
+    FeatureSwitchKey.OkouChromeExtension,
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
+    FeatureSwitchKey.ProjectGitStatus,
+    FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
+    FeatureSwitchKey.ChatReplyModelAvatar,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
     FeatureSwitchKey.ForYouReflection,
+    FeatureSwitchKey.KeepPanelOnNavigation,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
-    FeatureSwitchKey.TemplateUsage,
+    FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.HolidayTemplates,
     FeatureSwitchKey.ComposerWebsiteCategories,
-    FeatureSwitchKey.IosComposerComputers,
     FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
@@ -53,18 +58,7 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it.each([
-    [FeatureSwitchKey.OkouChromeExtension, "okouChromeExtension"],
-  ] as const)("requires opt-in for %s even for staff", (key, name) => {
-    const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
-    expect(key).toBe(name);
-    expect(isFeatureEnabled(key, {})).toBe(false);
-    expect(isFeatureEnabled(key, { orgId })).toBe(false);
-    const overrides = filterFeatureSwitchOverrides({ [key]: true });
-    expect(isFeatureEnabled(key, { orgId, overrides })).toBe(true);
-  });
-
-  it("keeps session restore opt-in even for staff", () => {
+  it("keeps SessionRestore opt-in even for staff", () => {
     const key = FeatureSwitchKey.SessionRestore;
     const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
@@ -75,17 +69,10 @@ describe("isFeatureEnabled", () => {
     );
   });
 
-  it("offers iOS computer mentions independently of the Add menu", () => {
-    const key = FeatureSwitchKey.IosComputerMentions;
-    expect(isFeatureEnabled(key, {})).toBe(true);
-    expect(isFeatureEnabled(FeatureSwitchKey.IosComposerComputers, {})).toBe(
-      false,
-    );
-    expect(isFeatureEnabled(key, { overrides: { [key]: false } })).toBe(false);
-  });
-
-  it("enables artifact timing for everyone and honors overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
+  it.each([
+    FeatureSwitchKey.ArtifactThreePointTiming,
+    FeatureSwitchKey.TemplateUsage,
+  ])("enables %s for everyone and honors overrides", (key) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
     for (const identity of [
       {},
@@ -309,10 +296,16 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
-    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.IosComposerComputers].rolloutStage).toBe(
+    expect(metadata[FeatureSwitchKey.OkouChromeExtension].rolloutStage).toBe(
       "beta",
     );
+    expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+      "beta",
+    );
+    expect(metadata[FeatureSwitchKey.ChatReplyModelAvatar].rolloutStage).toBe(
+      "beta",
+    );
+    expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.MarkdownHtmlPreview].rolloutStage).toBe(
       "released",
     );

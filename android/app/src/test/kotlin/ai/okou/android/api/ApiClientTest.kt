@@ -1,6 +1,7 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.OrganizationRole
+import ai.okou.android.releaseLatches
 import ai.okou.android.requireRequest
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
@@ -64,12 +65,11 @@ class ApiClientTest {
             if (auth != null) assertEquals(auth, it.getHeader("Authorization"))
         }
 
-    private fun assertJsonBody(request: RecordedRequest, expected: String) {
+    private fun assertJsonBody(request: RecordedRequest, expected: String) =
         assertEquals(
             Json.parseToJsonElement(expected),
             Json.parseToJsonElement(request.body.readUtf8()),
         )
-    }
 
     private suspend fun ApiClient.writePost() = markAllRead()
 
@@ -152,18 +152,18 @@ class ApiClientTest {
             }
         client(provider).use { api ->
             enqueue(status(401), status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(401, expectFailure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(2, server.requestCount)
             assertEquals(listOf("initial"), renewals)
 
             nextRenewal = null
             enqueue(status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(401, expectFailure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(3, server.requestCount)
 
             nextRenewal = "initial"
             enqueue(status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(401, expectFailure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(4, server.requestCount)
             assertEquals(listOf("initial", "initial", "initial"), renewals)
         }
@@ -204,16 +204,18 @@ class ApiClientTest {
             .use { api ->
                 SignedTransferClient(callTimeout = 5.seconds, allowLoopbackCleartext = true).use {
                     transfers ->
-                    val update = async { failure<ApiFailure.UpdateRequired> { api.organization() } }
+                    val update = async {
+                        expectFailure<ApiFailure.UpdateRequired> { api.organization() }
+                    }
                     val transfer = async {
-                        failure<SignedTransferHttpException> {
+                        expectFailure<SignedTransferHttpException> {
                             transfers.download(server.url("/signed"), 32)
                         }
                     }
                     assertNull(update.await().requirement.minimumSupportedVersion)
                     assertEquals(RequiredUpdate(null), api.updateRequired.value)
                     assertEquals(503, transfer.await().status)
-                    failure<ApiFailure.UpdateRequired> { api.indicators() }
+                    expectFailure<ApiFailure.UpdateRequired> { api.indicators() }
                     assertEquals(2, server.requestCount)
                 }
             }
@@ -228,7 +230,7 @@ class ApiClientTest {
             release.await()
             response(organization)
         }
-        try {
+        releaseLatches(release) {
             client().use { api ->
                 val request = async { api.organization() }
                 received.await()
@@ -236,8 +238,6 @@ class ApiClientTest {
                 assertTrue(request.isCancelled)
                 release.countDown()
             }
-        } finally {
-            release.countDown()
         }
     }
 
@@ -247,11 +247,12 @@ class ApiClientTest {
             destination.start()
             enqueue(status(302).setHeader("Location", destination.url("/capture")))
             client().use { api ->
-                assertEquals(302, failure<ApiFailure.Http> { api.organization() }.status)
+                assertEquals(302, expectFailure<ApiFailure.Http> { api.organization() }.status)
             }
             assertEquals(0, destination.requestCount)
         }
-        client { null }.use { api -> failure<ApiFailure.Unauthenticated> { api.organization() } }
+        client { null }
+            .use { api -> expectFailure<ApiFailure.Unauthenticated> { api.organization() } }
         assertEquals(1, server.requestCount)
     }
 
@@ -290,14 +291,17 @@ class ApiClientTest {
                     .setResponseCode(426),
             )
             assertEquals(OrganizationRole.ADMIN, api.organization().role)
-            assertEquals("FIXTURE_ERROR", failure<ApiFailure.Http> { api.organization() }.code)
-            val rejected = failure<ApiFailure.Http> { api.organization() }
+            assertEquals(
+                "FIXTURE_ERROR",
+                expectFailure<ApiFailure.Http> { api.organization() }.code,
+            )
+            val rejected = expectFailure<ApiFailure.Http> { api.organization() }
             assertEquals(500, rejected.status)
             assertNull(rejected.code)
-            assertEquals(502, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(502, expectFailure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(
                 "0.2.0",
-                failure<ApiFailure.UpdateRequired> { api.organization() }
+                expectFailure<ApiFailure.UpdateRequired> { api.organization() }
                     .requirement
                     .minimumSupportedVersion,
             )
@@ -309,7 +313,7 @@ class ApiClientTest {
     fun lostWriteResponseRemainsUncertainAndIsNotReplayed() = runTest {
         enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         client().use { api ->
-            failure<ApiFailure.Network> { api.writePost() }
+            expectFailure<ApiFailure.Network> { api.writePost() }
             assertEquals(1, server.requestCount)
             assertEquals("POST", server.requireRequest().method)
         }
@@ -328,16 +332,14 @@ class ApiClientTest {
                 response("invalid", 426)
             }
         }
-        try {
+        releaseLatches(release) {
             client().use { api ->
                 val first = async { runCatching { api.organization() } }
                 received.await()
-                failure<ApiFailure.UpdateRequired> { api.indicators() }
+                expectFailure<ApiFailure.UpdateRequired> { api.indicators() }
                 release.countDown()
                 assertTrue(first.await().exceptionOrNull() is ApiFailure.UpdateRequired)
             }
-        } finally {
-            release.countDown()
         }
     }
 
@@ -346,7 +348,7 @@ class ApiClientTest {
         val privateValue = "fixture-private-response-value"
         enqueue(response(organization.replace("admin", privateValue)))
         client().use { api ->
-            val error = failure<ApiFailure.IncompatibleResponse> { api.organization() }
+            val error = expectFailure<ApiFailure.IncompatibleResponse> { api.organization() }
             assertFalse(error.stackTraceToString().contains(privateValue))
         }
     }
@@ -358,15 +360,6 @@ class ApiClientTest {
         const val shareVisibility =
             """{"id":"share-1","audience":"private","revision":null,"organization":{"id":"org_one","name":"Workspace"}}"""
     }
-}
-
-internal suspend inline fun <reified T : Throwable> failure(block: suspend () -> Unit): T {
-    try {
-        block()
-    } catch (error: Throwable) {
-        if (error is T) return error else throw error
-    }
-    throw AssertionError("Expected ${T::class.simpleName}")
 }
 
 private fun gzipResponse(body: String): MockResponse {

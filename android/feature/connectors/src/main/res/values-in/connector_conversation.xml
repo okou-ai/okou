@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_connector_member_approval">Setujui akun konektor</string>
+    <string name="chat_connector_member_scope">Persetujuan berlaku untuk akun ini di semua chat dalam ruang kerja ini.</string>
+    <string name="chat_connector_permission_count">Izin yang diminta: %1$d</string>
+    <string name="chat_connector_review">Tinjau</string>
+    <string name="chat_connector_currently_allowed">Saat ini diizinkan</string>
+    <string name="chat_connector_currently_denied">Saat ini ditolak</string>
+    <string name="chat_connector_apply_failed">Permintaan tidak dapat disimpan.</string>
+    <string name="chat_connector_saved">Permintaan disimpan</string>
+    <string name="chat_connector_saving">Menyimpan permintaan…</string>
+    <string name="chat_connector_already_allowed">Sudah diizinkan</string>
+    <string name="chat_connector_already_denied">Sudah ditolak</string>
+    <string name="chat_connector_grant_expires">Akses berakhir pada %1$s</string>
+    <string name="approval_permissions_requested">Izin yang diminta</string>
+    <string name="approval_connector_permissions">Izin %1$s</string>
+    <string name="approval_permission_request">Permintaan izin</string>
+    <string name="approval_service">Layanan</string>
+    <string name="approval_permission">Izin</string>
+    <string name="approval_endpoint">Endpoint</string>
+    <string name="approval_member">Anggota</string>
+</resources>

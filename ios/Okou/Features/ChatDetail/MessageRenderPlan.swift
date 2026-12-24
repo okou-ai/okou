@@ -38,6 +38,7 @@ struct MessageRenderPlan: Sendable {
     case permission(ChatPermissionAction)
     case permissionBatch(ChatPermissionBatchAction)
     case unavailablePermission
+    case gmailAttachment(ChatGmailAttachmentRequest)
     case mailDraft(String)
     case mailDraftBatch(ChatMailDraftBatchAction)
     case computerAuthorization(ChatComputerAuthorizationAction)
@@ -59,14 +60,14 @@ struct MessageRenderPlan: Sendable {
       case .group(let children, _):
         children.allSatisfy(\.hasStableHeight)
       case .markdown(_, let stableHeight): stableHeight
-      case .result:
-        // Artifact cards reserve the preview and information sizes before loading metadata.
-        true
+      case .result(let card):
+        // Gallery height follows the selected preview's intrinsic aspect ratio.
+        card.gallery == nil
       case .table:
         // Only tables without attachments or local times are lifted out of Markdown.
         true
       case .connector, .permission, .permissionBatch, .unavailablePermission, .mailDraft,
-        .mailDraftBatch,
+        .mailDraftBatch, .gmailAttachment,
         .computerAuthorization, .browserSession,
         .browserUserAction, .elicitation, .bankingAction, .walletAction, .subscriptionReset,
         .planUpgrade,
@@ -84,7 +85,8 @@ struct MessageRenderPlan: Sendable {
       switch self {
       case .markdown(let content, true) where content.characters.prefix(4_097).count <= 4_096:
         .markdown(content)
-      case .result(let card) where card.stack == nil: .artifact(card.resource, label: card.label)
+      case .result(let card) where card.stack == nil && card.gallery == nil:
+        .artifact(card.resource, label: card.label)
       case .table(let table): .table(table)
       default: nil
       }
@@ -109,9 +111,13 @@ struct MessageRenderPlan: Sendable {
       resources = []
     }
     if let action = context.action {
+      let attachment = action.attachmentEventID.flatMap {
+        ChatGmailAttachmentRequest(source: source, threadID: action.threadID, eventID: $0)
+      }
       let units = MessageActionBody.blocks(
         content, webURL: context.webURL, threadID: action.threadID,
-        permissionMember: context.permissionMember, isStreaming: action.isStreaming
+        permissionMember: context.permissionMember, isStreaming: action.isStreaming,
+        gmailAttachment: attachment
       ).compactMap { block -> Unit? in
         switch block {
         case .markdown(let fragment):
@@ -121,6 +127,7 @@ struct MessageRenderPlan: Sendable {
         case .permission(let action): return .permission(action)
         case .permissionBatch(let action): return .permissionBatch(action)
         case .unavailablePermission: return .unavailablePermission
+        case .gmailAttachment(let request): return .gmailAttachment(request)
         case .mailDraft(let id): return .mailDraft(id)
         case .mailDraftBatch(let action): return .mailDraftBatch(action)
         case .computerAuthorization(let action): return .computerAuthorization(action)
@@ -153,6 +160,7 @@ struct MessageRenderPlan: Sendable {
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
+      inlineMedia: context.action?.mediaGalleryEnabled == true,
       markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)

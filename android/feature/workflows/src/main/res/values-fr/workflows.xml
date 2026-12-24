@@ -3,7 +3,7 @@
     <string name="workflow_add_automation">Ajouter une automatisation</string>
     <string name="workflow_automations">Automatisations</string>
     <string name="workflow_last_run">Dernière exécution · %1$s</string>
-    <string name="workflow_view_rule">Voir la règle</string>
+    <string name="workflow_view_rule">Voir l’automatisation</string>
     <string name="workflow_run_now">Exécuter</string>
     <string name="workflow_queueing">Ajout à la file d’attente</string>
     <string name="workflow_queued">Ajouté à la file d’attente</string>
@@ -13,8 +13,8 @@
     <string name="workflow_calendar_id">ID du calendrier</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Exécution du chat terminée</string>
-    <string name="workflow_connect_provider">Connectez %1$s pour activer cette règle.</string>
-    <string name="workflow_create_uncertain">La création n’a pas pu être confirmée. Fermez l’éditeur et vérifiez les règles avant de réessayer.</string>
+    <string name="workflow_connect_provider">Connectez %1$s pour activer cette automatisation.</string>
+    <string name="workflow_create_uncertain">La création n’a pas pu être confirmée. Fermez l’éditeur et vérifiez vos automatisations avant de réessayer.</string>
     <string name="workflow_daily">Tous les jours</string>
     <string name="workflow_daily_schedule">Tous les jours à %1$s</string>
     <string name="workflow_edit_automation">Modifier l’automatisation</string>
@@ -48,7 +48,7 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Instructions</string>
     <string name="workflow_instructions_heading">Instructions du workflow</string>
-    <string name="workflow_rules_load_failed">Impossible de charger les règles de déclenchement.</string>
+    <string name="workflow_rules_load_failed">Impossible de charger les automatisations.</string>
     <string name="workflow_mail_from_contains">L’expéditeur contient %1$s</string>
     <string name="workflow_mail_field_body">Corps</string>
     <string name="workflow_mail_field_cc">Cc</string>
@@ -77,7 +77,7 @@
     <string name="workflow_name">Nom d’affichage</string>
     <string name="workflow_name_required">Saisissez un nom d’affichage.</string>
     <string name="workflow_field_too_long">Utilisez %1$s caractères au maximum.</string>
-    <string name="workflow_connect_to_save">Connectez %1$s pour enregistrer cette règle.</string>
+    <string name="workflow_connect_to_save">Connectez %1$s pour enregistrer cette automatisation.</string>
     <string name="workflow_needs_connection">Connexion requise</string>
     <string name="workflow_new">Nouveau</string>
     <string name="workflow_next_run">Prochaine exécution · %1$s</string>
@@ -91,15 +91,16 @@
     <string name="workflow_pause">Mettre en pause</string>
     <string name="workflow_paused">Automatisations en pause</string>
     <string name="workflow_purpose">Objectif</string>
-    <string name="workflow_resume_provider">Connectez %1$s pour reprendre cette règle.</string>
+    <string name="workflow_resume_provider">Connectez %1$s pour reprendre cette automatisation.</string>
     <string name="workflow_refresh_failed">Impossible d’actualiser. Les dernières données chargées sont affichées.</string>
     <string name="workflow_rule_paused">En pause</string>
-    <string name="workflow_rule_stays_paused">La règle reste en pause jusqu’à son activation.</string>
+    <string name="workflow_rule_stays_paused">L’automatisation reste en pause jusqu’à son activation.</string>
     <string name="workflow_rule_timezone">Fuseau horaire · %1$s</string>
     <string name="workflow_schedule">Planification</string>
     <string name="workflow_scope_filter">Filtrer par portée du workflow</string>
     <string name="workflow_select">Sélectionnez un workflow pour afficher ses détails</string>
     <string name="workflow_shadowed">Un workflow privé utilise cette commande.</string>
+    <string name="workflow_command_unavailable">Commande indisponible</string>
     <string name="workflow_shared">Partagés</string>
     <string name="workflow_shared_manageable">Partagé dans l’espace · Gestion autorisée</string>
     <string name="workflow_shared_usable">Partagé dans l’espace · Utilisation autorisée</string>
@@ -108,12 +109,12 @@
     <string name="workflow_time">Heure</string>
     <string name="workflow_transcript">Transcription de Google Meet disponible</string>
     <string name="workflow_trigger">Déclencheur</string>
-    <string name="workflow_trigger_rules">Règles de déclenchement</string>
+    <string name="workflow_trigger_rules">Vos automatisations</string>
     <string name="workflow_unavailable">Workflow indisponible</string>
     <string name="workflow_use_in_chat">Utiliser dans le chat</string>
     <string name="workflow_view_connection">Voir les connexions</string>
     <string name="workflow_webhook">Webhook reçu</string>
-    <string name="workflow_rule_id">ID de la règle</string>
+    <string name="workflow_rule_id">ID de l’automatisation</string>
     <string name="workflow_weekday_schedule">En semaine à %1$s</string>
     <string name="workflow_weekdays">En semaine</string>
     <plurals name="workflow_enabled_count">
@@ -121,8 +122,8 @@
         <item quantity="many">%d automatisations actives</item>
         <item quantity="other">%d automatisations actives</item>
     </plurals>
-    <string name="workflow_rule_change_failed">Impossible de modifier cette règle.</string>
-    <string name="workflow_rule_network_failed">Impossible de modifier cette règle. Vérifiez votre connexion et réessayez.</string>
+    <string name="workflow_rule_change_failed">Impossible de modifier cette automatisation.</string>
+    <string name="workflow_rule_network_failed">Impossible de modifier cette automatisation. Vérifiez votre connexion et réessayez.</string>
     <string name="workflow_write_conflict">Ce workflow a changé pendant l’enregistrement. Vos modifications sont conservées.</string>
     <string name="workflow_catalog_refresh_failed">Impossible d’actualiser le répertoire des workflows. Les workflows chargés restent affichés.</string>
     <string name="workflow_rule_checking">Vérification du résultat…</string>

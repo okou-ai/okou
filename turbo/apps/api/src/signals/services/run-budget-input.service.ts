@@ -58,9 +58,41 @@ export const persistRunBudgetInput$ = command(
     },
     signal: AbortSignal,
   ): Promise<boolean> => {
-    const db = set(writeDb$);
+    return await set(
+      persistRunReminder$,
+      {
+        candidate: args.candidate,
+        eventId: runTimeBudgetEventIdForRun(args.candidate.runId),
+        message:
+          args.budget.kind === "time"
+            ? RUN_TIME_BUDGET_MESSAGE
+            : RUN_CREDIT_BUDGET_MESSAGE,
+        createdAt: args.createdAt,
+        startedBefore:
+          args.budget.kind === "time" ? args.budget.startedBefore : undefined,
+      },
+      signal,
+    );
+  },
+);
 
-    const eventId = runTimeBudgetEventIdForRun(args.candidate.runId);
+// input.budget is the existing wire type for a server-authored whisper scoped
+// to one Run. Unlike a queued prompt it can never launch a successor Run.
+export const persistRunReminder$ = command(
+  async (
+    { set },
+    args: {
+      readonly candidate: RunBudgetCandidate;
+      readonly eventId: string;
+      readonly message: string;
+      readonly createdAt: Date;
+      readonly startedBefore?: Date;
+      readonly includePending?: boolean;
+    },
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const db = set(writeDb$);
+    const { eventId } = args;
     // Keep the existing run lock and running recheck inside the append's input.
     // A terminal winner excludes the input before any sequence is reserved.
     const eligibleRun = exists(
@@ -74,10 +106,12 @@ export const persistRunBudgetInput$ = command(
         .where(
           and(
             eq(activeAgentRuns.runId, args.candidate.runId),
-            eq(activeAgentRuns.status, "running"),
+            args.includePending
+              ? inArray(activeAgentRuns.status, ["pending", "running"])
+              : eq(activeAgentRuns.status, "running"),
             eq(activeAgentRuns.chatThreadId, args.candidate.chatThreadId),
-            args.budget.kind === "time"
-              ? lte(activeAgentRuns.startedAt, args.budget.startedBefore)
+            args.startedBefore
+              ? lte(activeAgentRuns.startedAt, args.startedBefore)
               : undefined,
             isNotNull(activeAgentRuns.triggerSource),
             // Avoid reserving another sequence number on subsequent charges.
@@ -98,12 +132,7 @@ export const persistRunBudgetInput$ = command(
       eventType: "input.budget",
       runId: null,
       payload: {
-        userMessage: createUserMessageDocument({
-          text:
-            args.budget.kind === "time"
-              ? RUN_TIME_BUDGET_MESSAGE
-              : RUN_CREDIT_BUDGET_MESSAGE,
-        }),
+        userMessage: createUserMessageDocument({ text: args.message }),
       },
       contextType: "agent_run",
       contextId: args.candidate.runId,

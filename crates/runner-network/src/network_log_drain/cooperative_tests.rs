@@ -130,6 +130,7 @@ async fn close_for_upload_keeps_ready_row_when_drain_ends() {
         let path = dir.path().join("network.jsonl");
         let manager = NetworkLogManager::new();
         let session = manager.register_source_ip("10.200.0.2", path.clone()).await;
+        session.begin_dns_readiness();
         let row = json!({"type": "dns", "host": "terminal.test"});
         let (mut writer, reader) = UnixStream::pair().unwrap();
         let mut input = format!("{row}\n").into_bytes();
@@ -166,6 +167,11 @@ async fn close_for_upload_keeps_ready_row_when_drain_ends() {
         .expect("terminal drain must complete the network-log close");
 
         assert_eq!(observation.drain_status("dns"), "acknowledged");
+        assert_eq!(observation.dns_readiness.unwrap().query_count, 0);
+        assert_eq!(
+            observation.dns_readiness_status(),
+            if invalid_utf8 { "partial" } else { "complete" }
+        );
         assert!(!observation.writer_failed());
         match (invalid_utf8, outcome) {
             (

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.38.12](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.11...runner-executor-v0.38.12) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
+## [0.38.11](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.10...runner-executor-v0.38.11) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+## [0.38.10](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.9...runner-executor-v0.38.10) (2026-12-23)
+
+
+### Bug Fixes
+
+* **runner:** recover antigravity inference after an upstream 401 ([#58854](https://github.com/okou-ai/okou/issues/58854)) ([906a2ea](https://github.com/okou-ai/okou/commit/906a2eaa4078624d996757ac4b8013a7c83d7c3b))
+
+## [0.38.9](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.8...runner-executor-v0.38.9) (2026-12-23)
+
 ## [0.38.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.7...runner-executor-v0.38.8) (2026-12-22)
 
 ## [0.38.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.38.6...runner-executor-v0.38.7) (2026-12-22)

@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">Cloud Browser ऐक्सेस की अनुमति नहीं दी जा सकी।</string>
     <string name="conversation_browser_allowed">Cloud Browser का ऐक्सेस दिया गया</string>
     <string name="conversation_browser_session_title">क्लाउड ब्राउज़र</string>
-    <string name="conversation_browser_session_live">लाइव</string>
     <string name="conversation_browser_session_stopped">बंद</string>
     <string name="conversation_browser_session_authorization">अनुमति आवश्यक है</string>
     <string name="conversation_browser_session_read_failed">ब्राउज़र की जानकारी लोड नहीं हो सकी।</string>
     <string name="conversation_browser_session_loading">ब्राउज़र की जानकारी लोड हो रही है…</string>
     <string name="browser_input_title">ब्राउज़र में जानकारी भरने का अनुरोध</string>
-    <string name="browser_input_enter">जानकारी भरें</string>
     <string name="browser_input_apply">जानकारी लागू करें</string>
     <string name="browser_input_expired">ब्राउज़र में जानकारी भरने के इस अनुरोध की समय-सीमा खत्म हो गई है।</string>
     <string name="browser_input_write_failed">अनुरोध अपडेट नहीं हो सका। फिर कोशिश करें।</string>
@@ -45,4 +43,8 @@
     <string name="browser_input_choose_date">तारीख चुनें</string>
     <string name="browser_input_choose_time">समय चुनें</string>
     <string name="browser_input_picker_confirm">चुनें</string>
+    <string name="browser_input_website">वेबसाइट</string>
+    <string name="browser_input_private_note">मान सीधे ब्राउज़र फ़ॉर्म में भरे जाते हैं और चैट में कभी नहीं भेजे जाते।</string>
+    <string name="browser_input_requested">माँगी गई जानकारी</string>
+    <string name="conversation_browser_session_open">लाइव · व्यूअर खोलें</string>
 </resources>

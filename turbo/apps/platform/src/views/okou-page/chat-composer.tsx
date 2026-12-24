@@ -1,8 +1,10 @@
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import { AmbientPreview } from "./ambient-preview.tsx";
 import { useGoogleDrivePickerMenuItem } from "./google-drive-picker-menu.tsx";
 
+import { BuiltinTemplateError } from "./builtin-template-error.tsx";
 import { useBuiltinTemplateCatalog } from "./use-builtin-template-catalog.ts";
 import type { BuiltinTemplateCatalog } from "../../signals/external/builtin-template-catalog.ts";
 
@@ -18,7 +20,6 @@ import { MAX_VOICE_MESSAGE_SAMPLES } from "../../signals/external/voice-draft-st
 import type { VoiceLevelSample } from "../../signals/voice-io/voice-draft-capture.ts";
 import { VOICE_DRAFT_PCM_SAMPLE_RATE } from "../../signals/voice-io/voice-draft-pcm.ts";
 import {
-  startComposerSubmission,
   useComposerActions,
   useComposerPrimaryAction,
   type ComposerActions,
@@ -28,6 +29,8 @@ import {
   type ComposerAddMenuGroup,
 } from "./composer-add-menu.tsx";
 
+import type { HomeExploreKind } from "../../signals/okou-page/composer-home.ts";
+import type { ComposerTask } from "../../signals/okou-page/composer-task-chips.ts";
 import { ComposerTaskControls } from "./composer-create.tsx";
 import { ComposerTools } from "./composer-tools.tsx";
 import { useComposerCapabilities } from "./composer-capabilities.ts";
@@ -38,10 +41,7 @@ import { useCustomTemplateRecommendations } from "./use-custom-template-recommen
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
-import type {
-  GenerationTemplateRequest,
-  UserMessageDocument,
-} from "@okouai/api-contracts/contracts/chat-threads";
+import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
 
 import type { UserTemplateKind } from "@okouai/api-contracts/contracts/user-templates";
 import type { BuiltinPresentationTemplateItem as PresentationTemplateItem } from "@okouai/api-contracts/contracts/builtin-templates";
@@ -101,12 +101,10 @@ import type {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../i18n/index.ts";
-import { MAX_ATTACHMENT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import {
   COMPOSER_VOICE_INPUT_ARIA_KEY_SHORTCUTS,
   COMPOSER_VOICE_INPUT_SHORTCUT,
 } from "../../lib/composer-voice-input-shortcut.ts";
-import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
 
 import {
   updateUserModelPreference$,
@@ -132,8 +130,6 @@ import {
 
 import type { ComposerTemplateAttachment } from "../../signals/okou-page/tiptap-workflow-composer.ts";
 import { shouldUseUserMessage } from "../../signals/okou-page/user-message-document-codec.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
-import { pastedTextFile$ } from "../../signals/pasted-text.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { sendMode$ } from "../../signals/send-mode.ts";
 import { openSkillImportDialog$ } from "../../signals/skill-import/skill-import-dialog.ts";
@@ -158,6 +154,7 @@ import {
 import type { ComposerPasteEvent } from "./composer-input-types.ts";
 import { ComposerNoticeTray } from "./composer-notice-tray.tsx";
 import {
+  TEMPLATE_PAGE_FILL,
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
@@ -186,7 +183,6 @@ import {
 } from "./composer-template-catalog.ts";
 
 import { CustomTemplatePreviewSlot } from "./custom-template-preview-slot.tsx";
-import { ImageAnnotationEditor } from "./image-annotation-editor.tsx";
 import { useComposerPaidToolNotice } from "./paid-tool-notice.tsx";
 import { ComputerUseDownloadDialog } from "./computer-use-download-dialog.tsx";
 import {
@@ -352,7 +348,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
     useLastResolved(signals.queue.pendingEvents$) ??
     ([] satisfies readonly ComposerPendingEvent[]);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (pendingEvents.length === 0) {
     return null;
   }
@@ -384,7 +380,7 @@ function PendingItemsStrip({ signals }: { signals: ComposerSignals }) {
             }
             onRemove={() => {
               detach(
-                removeAutomationEvent(item.id, pageSignal),
+                removeAutomationEvent(item.id, viewSignal),
                 Reason.DomCallback,
               );
             }}
@@ -1611,11 +1607,9 @@ function TemplateDetailThemeList({
  */
 export function TemplateImportCard({
   signals,
-  onImported,
   kind = "presentation",
 }: {
   signals: ComposerSignals;
-  onImported: () => void;
   kind?: UserTemplateKind;
 }) {
   const { t } = useTranslation();
@@ -1668,7 +1662,6 @@ export function TemplateImportCard({
         if (!file) {
           return;
         }
-        onImported();
         detach(
           importTemplate({ signals, file }, rootSignal),
           Reason.DomCallback,
@@ -1745,7 +1738,7 @@ function usePresentationTemplatePanels() {
   ].filter((panel) => {
     return panel.value === "all" || panel.items.length > 0;
   });
-  return { isLoading, panels };
+  return { isLoading, catalogReady: catalog !== null, panels };
 }
 
 export function ComposerPresentationRecommendations({
@@ -1763,17 +1756,18 @@ export function ComposerPresentationRecommendations({
   ).filter((template) => {
     return matchesTemplateQuery(query, template.title);
   });
-  const { isLoading, panels } = usePresentationTemplatePanels();
+  const { isLoading, catalogReady, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
   return (
     <div
-      className="flex min-w-0 flex-col"
+      className={cn("flex min-w-0 flex-col", page && TEMPLATE_PAGE_FILL)}
       role="group"
       aria-label={label}
       aria-busy={isLoading || undefined}
     >
+      <BuiltinTemplateError />
       <TemplateCategoryFilter
         page={page}
         label={t(($) => {
@@ -1791,12 +1785,15 @@ export function ComposerPresentationRecommendations({
             <TabsContent
               key={panel.value}
               value={panel.value}
-              className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
+              className={cn(
+                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+                page && TEMPLATE_PAGE_FILL,
+              )}
             >
               <TemplateCategoryBody page={page}>
                 <TemplateSearchResults
                   page={page}
-                  isLoading={isLoading}
+                  catalogReady={catalogReady}
                   count={items.length + (all ? custom.length : 0)}
                 >
                   <PresentationRail
@@ -1841,22 +1838,13 @@ function PresentationRail({
   const previewOpen = useGet(signals.template.templatePreviewOpen$);
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
-  const setMode = useSet(signals.create.setMode$);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
         // Importing answers no search, so a search sets it aside.
         ...(searching
           ? []
-          : [
-              <TemplateImportCard
-                key="import"
-                signals={signals}
-                onImported={() => {
-                  setMode(null);
-                }}
-              />,
-            ]),
+          : [<TemplateImportCard key="import" signals={signals} />]),
         ...custom.map((template) => {
           return (
             <TemplateSuggestionCard
@@ -2007,7 +1995,7 @@ function BuiltInTemplatePreviewDialog({
   const confirmImagePreview = useSet(
     signals.template.confirmImageTemplatePreview$,
   );
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const showcase = previewItem && ambientShowcase(previewItem);
   return (
     <Dialog
@@ -2185,7 +2173,7 @@ function MountedComposerTemplatePreviewSlot({
   const confirmTemplatePreview = useSet(
     signals.template.confirmTemplatePreviewSelection$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   const select = (value: GenerationTemplateRequest) => {
     // The dialog restores focus after its exit animation, later than insertion.
@@ -2193,7 +2181,7 @@ function MountedComposerTemplatePreviewSlot({
       confirmTemplatePreview(
         value,
         selectedComposerTemplateAttachment(value, builtinCatalog),
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -2259,7 +2247,7 @@ function MicButton({ signals }: { signals: ComposerSignals }) {
   const [operation, runVoice] = useLoadableSet(signals.voice.run$);
   const starting = operation.state === "loading";
 
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const draftLoading = voiceDraftStatus === undefined;
 
   if (!available) {
@@ -2685,7 +2673,7 @@ function VoiceDraftFooter({
   const status = operation.state === "loading" ? "transcribing" : draftStatus;
 
   const voiceLevelSamples = useGet(signals.voice.voiceLevelSamples$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
 
   if (status === undefined || status === "idle") {
     return children;
@@ -2786,7 +2774,7 @@ function useComposerAddMenuGroups(
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
   const groups = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <>
       <ComposerAddMenu
@@ -2795,7 +2783,7 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
         onOpen={() => {
           // Load Drive accounts and Google SDKs once the menu can show them,
           // so the item click can still open authorization.
-          detach(openPicker(pageSignal), Reason.DomCallback);
+          detach(openPicker(viewSignal), Reason.DomCallback);
         }}
       />
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
@@ -2813,66 +2801,28 @@ function toRestorableAttachments(
     contentType: string;
     size: number;
   }[],
-  userMessage: UserMessageDocument | undefined,
 ): RestorableAttachment[] {
-  const filePartById = new Map(
-    (userMessage?.parts ?? []).flatMap((part) => {
-      return part.type === "file" ? [[part.fileId, part] as const] : [];
-    }),
+  return attachments.filter(
+    (attachment): attachment is typeof attachment & { readonly id: string } => {
+      return attachment.id !== null;
+    },
   );
-  return attachments
-    .filter(
-      (
-        attachment,
-      ): attachment is typeof attachment & { readonly id: string } => {
-        return attachment.id !== null;
-      },
-    )
-    .map((attachment) => {
-      const part = filePartById.get(attachment.id);
-      return {
-        id: attachment.id,
-        url: attachment.url,
-        filename: attachment.filename,
-        contentType: attachment.contentType,
-        size: attachment.size,
-        ...(part?.annotatedFileId
-          ? { annotatedFileId: part.annotatedFileId }
-          : {}),
-        ...(part?.annotations ? { annotations: part.annotations } : {}),
-      };
-    });
 }
 
-function restoreChatClipboardPayload({
-  event,
-  insertPromptMarkdown,
-  insertUserMessage,
-  restoreAttachments,
-  onDraftChange,
-}: {
-  event: ComposerPasteEvent;
-  insertPromptMarkdown: (value: string) => void;
-  insertUserMessage: (value: UserMessageDocument) => void;
-  restoreAttachments: (attachments: RestorableAttachment[]) => void;
-  onDraftChange: (() => void) | undefined;
-}): boolean {
+function chatClipboardPayload(event: ComposerPasteEvent) {
   if (!event.clipboardData) {
-    return false;
+    return;
   }
   const payload = readChatMessageFromClipboard(event.clipboardData);
   if (!payload) {
-    return false;
+    return;
   }
   const userMessage = shouldUseUserMessage(payload.userMessage)
     ? payload.userMessage
     : undefined;
-  const persistedAttachments = toRestorableAttachments(
-    payload.attachments,
-    userMessage,
-  );
+  const persistedAttachments = toRestorableAttachments(payload.attachments);
   if (!userMessage && persistedAttachments.length === 0) {
-    return false;
+    return;
   }
 
   event.preventDefault();
@@ -2888,26 +2838,18 @@ function restoreChatClipboardPayload({
       part.type === "template"
     );
   });
-  if (userMessage && hasInsertableUserMessagePart) {
-    insertUserMessage(userMessage);
-  } else if (payload.text) {
-    insertPromptMarkdown(payload.text);
-  }
-  if (persistedAttachments.length > 0) {
-    // Restoration owns persistence once availability and annotated copies have
-    // settled. Do not race it with a save of the temporary placeholders.
-    restoreAttachments(persistedAttachments);
-  } else {
-    onDraftChange?.();
-  }
-  return true;
+  return {
+    userMessage: hasInsertableUserMessagePart ? userMessage : undefined,
+    text: payload.text,
+    attachments: persistedAttachments,
+  };
 }
 
 function useComposerDraftChange(signals: ComposerSignals): () => void {
   const saveDraft = useSet(signals.draft.save$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return () => {
-    detach(saveDraft(pageSignal), Reason.DomCallback);
+    detach(saveDraft(viewSignal), Reason.DomCallback);
   };
 }
 
@@ -2915,7 +2857,7 @@ function useComposerTemplateSelection(
   signals: ComposerSignals,
 ): ComposerTemplateSelection {
   const selectTemplateAndSave = useSet(signals.template.selectTemplateAndSave$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { catalog: builtinCatalog } = useBuiltinTemplateCatalog();
   return {
     onChange(value) {
@@ -2925,34 +2867,11 @@ function useComposerTemplateSelection(
         selectTemplateAndSave(
           value,
           selectedComposerTemplateAttachment(value, builtinCatalog),
-          pageSignal,
+          viewSignal,
         ),
         Reason.DomCallback,
       );
     },
-  };
-}
-
-function useComposerFileUpload(
-  signals: ComposerSignals,
-): (file: File) => boolean {
-  const uploadAttachment = useSet(signals.draft.uploadAttachment$);
-  const rootSignal = useGet(rootSignal$);
-  const { t } = useTranslation();
-  return (file) => {
-    if (file.size > MAX_ATTACHMENT_UPLOAD_BYTES) {
-      toast.error(
-        t(
-          ($) => {
-            return $.chat.attachments.fileTooLarge;
-          },
-          { filename: file.name },
-        ),
-      );
-      return false;
-    }
-    detach(uploadAttachment(file, rootSignal), Reason.DomCallback);
-    return true;
   };
 }
 
@@ -3023,60 +2942,32 @@ function ComposerInputSlot({
   minimumHeightClassName: string;
 }) {
   const notifyDraftChanged = useComposerDraftChange(signals);
-  const restoreAttachments = useSet(signals.draft.restorePastedAttachments$);
-  const pageSignal = useGet(pageSignal$);
+  const pasteMessage = useSet(signals.draft.pasteMessage$);
+  const transferFiles = useSet(signals.draft.transferFiles$);
+  const viewSignal = useViewSignal();
   const focusEditor = useSet(signals.editor.focus$);
-  const insertPromptMarkdown = useSet(signals.editor.insertPromptMarkdown$);
-  const insertUserMessage = useSet(signals.editor.insertUserMessage$);
-  const pastedTextFile = useSet(pastedTextFile$);
-  const uploadFile = useComposerFileUpload(signals);
   const handlePaste = (event: ComposerPasteEvent) => {
-    if (
-      restoreChatClipboardPayload({
-        event,
-        insertPromptMarkdown,
-        insertUserMessage,
-        restoreAttachments: (attachments) => {
-          detach(
-            restoreAttachments(attachments, pageSignal),
-            Reason.DomCallback,
-          );
-        },
-        onDraftChange: notifyDraftChanged,
-      })
-    ) {
+    const payload = chatClipboardPayload(event);
+    if (payload) {
+      detach(pasteMessage(payload, viewSignal), Reason.DomCallback);
       return;
     }
-    const clipboardData = event.clipboardData;
-    if (!clipboardData) {
+    const clipboard = event.clipboardData;
+    if (!clipboard) {
       return;
     }
-    const { files, skippedFolders } = readComposerTransfer(clipboardData);
-    const plainText =
-      clipboardData.getData("text/plain") || clipboardData.getData("text");
-    if (!files.length && !skippedFolders) {
-      const textFile = pastedTextFile(plainText, false);
-      if (textFile && uploadFile(textFile)) {
-        // The attachment owns this paste; leave the editor and its selection intact.
-        event.preventDefault();
-        notifyDraftChanged();
-      }
+    const { files, skippedFolders } = readComposerTransfer(clipboard);
+    if (skippedFolders && !files.length) {
+      event.preventDefault();
       return;
     }
-    // Consume folder-only pastes too, so the editor cannot insert a local path.
-    event.preventDefault();
-    if (!files.length) {
-      return;
+    const text = clipboard.getData("text/plain") || clipboard.getData("text");
+    const transfer = transferFiles({ kind: "paste", files, text }, viewSignal);
+    if (transfer || files.length) {
+      event.preventDefault();
     }
-    if (plainText) {
-      insertPromptMarkdown(plainText);
-    }
-    let uploaded = false;
-    for (const file of files) {
-      uploaded = uploadFile(file) || uploaded;
-    }
-    if (uploaded || plainText) {
-      notifyDraftChanged();
+    if (transfer) {
+      detach(transfer, Reason.DomCallback);
     }
   };
 
@@ -3172,23 +3063,11 @@ function ComposerSendControl({
 }) {
   const action = useComposerPrimaryAction(signals, actions);
   const activatePrimaryAction = actions.submit;
-  const ensurePushSubscription = useSet(ensurePushSubscription$);
   const rootSignal = useGet(rootSignal$);
   const activate = () => {
-    if (action === "stop") {
+    if (action !== "disabled") {
       detach(activatePrimaryAction(action, rootSignal), Reason.DomCallback);
-      return;
     }
-    startComposerSubmission(
-      {
-        action,
-        activate: (signal) => {
-          return activatePrimaryAction(action, signal);
-        },
-        ensurePushSubscription,
-      },
-      rootSignal,
-    );
   };
   return <ComposerSendButton action={action} onActivate={activate} />;
 }
@@ -3233,7 +3112,7 @@ function ComposerModelConfigurationWarning({
 }) {
   const { t } = useTranslation();
   const configureSelectedModel = useSet(signals.model.configureSelectedModel$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   if (selection === null || oauthAvailable) {
     return null;
   }
@@ -3247,7 +3126,7 @@ function ComposerModelConfigurationWarning({
           return $.chat.composer.configureModel;
         }),
         onAction: () => {
-          detach(configureSelectedModel(pageSignal), Reason.DomCallback);
+          detach(configureSelectedModel(viewSignal), Reason.DomCallback);
         },
       }}
     />
@@ -3292,6 +3171,7 @@ function ComposerModelPickerControls({
   return (
     <>
       <ComposerModelPanel
+        model={signals.model}
         value={value}
         onChange={onChange}
         placeholder={t(($) => {
@@ -3337,7 +3217,7 @@ function ComposerModelPickerSlot({
   const selectedModelOauthAvailable =
     useLastResolved(signals.model.selectedModelOauthAvailable$) ?? true;
   const setModelSelection = useSet(signals.model.setModelSelection$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const models = useLastResolved(userModels$);
   const value =
     modelSelection.state === "hasData"
@@ -3345,7 +3225,7 @@ function ComposerModelPickerSlot({
       : (lastModelSelection ?? null);
   const modelPickerLoading = modelSelection.state === "loading";
   const onModelPickerChange = (selection: ModelProviderSelection | null) => {
-    detach(setModelSelection(selection, pageSignal), Reason.DomCallback);
+    detach(setModelSelection(selection, viewSignal), Reason.DomCallback);
   };
   // Auto offers a choice only once a personal subscription adds models.
   const autoOnly =
@@ -3503,7 +3383,7 @@ function ComposerTemporaryModelNotice({
   const [updateLoadable, updatePreference] = useLoadableSet(
     updateUserModelPreference$,
   );
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const defaultSelection = resolveDefaultModelSelection(models);
   const selectionServiceTier = runServiceTier(selection);
   const defaultServiceTier = runServiceTier(defaultSelection);
@@ -3559,7 +3439,7 @@ function ComposerTemporaryModelNotice({
                 },
               }),
         },
-        pageSignal,
+        viewSignal,
       ),
       Reason.DomCallback,
     );
@@ -3586,8 +3466,8 @@ function ComposerTemporaryModelNotice({
 function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
   const setFileInput = useSet(signals.draft.setComposerFileInput$);
-  const uploadFile = useComposerFileUpload(signals);
-  const notifyDraftChanged = useComposerDraftChange(signals);
+  const transferFiles = useSet(signals.draft.transferFiles$);
+  const viewSignal = useViewSignal();
 
   return (
     <input
@@ -3600,14 +3480,14 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
       multiple
       onChange={(event) => {
         const files = event.target.files;
-        let uploaded = false;
         if (files) {
-          for (const file of files) {
-            uploaded = uploadFile(file) || uploaded;
-          }
-        }
-        if (uploaded) {
-          notifyDraftChanged();
+          detach(
+            transferFiles(
+              { kind: "select", files: Array.from(files) },
+              viewSignal,
+            ),
+            Reason.DomCallback,
+          );
         }
         event.target.value = "";
       }}
@@ -3619,7 +3499,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
   const voicePlayer = useGet(signals.draft.voicePlayer$);
   const voiceClipIds = useGet(signals.draft.voiceClipIds$);
   const clearVoiceClips = useSet(signals.draft.clearVoiceClips$);
-  const notifyDraftChanged = useComposerDraftChange(signals);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
 
   if (!voicePlayer) {
@@ -3643,8 +3523,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
             <IconTooltipButton
               type="button"
               onClick={() => {
-                clearVoiceClips();
-                notifyDraftChanged();
+                detach(clearVoiceClips(viewSignal), Reason.DomCallback);
               }}
               className={ATTACHMENT_REMOVE_BADGE_CLASS}
               aria-label={t(($) => {
@@ -3663,7 +3542,7 @@ function ComposerVoiceDraft({ signals }: { signals: ComposerSignals }) {
 function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   const attachments = useGet(signals.draft.attachments$);
   const removeAttachment = useSet(signals.draft.removeAttachment$);
-  const notifyDraftChanged = useComposerDraftChange(signals);
+  const viewSignal = useViewSignal();
 
   if (attachments.length === 0) {
     return null;
@@ -3671,10 +3550,8 @@ function ComposerAttachments({ signals }: { signals: ComposerSignals }) {
   return (
     <AttachmentChips
       attachments={attachments}
-      previewHost={signals}
       onRemove={(attachment) => {
-        removeAttachment(attachment);
-        notifyDraftChanged();
+        detach(removeAttachment(attachment, viewSignal), Reason.DomCallback);
       }}
     />
   );
@@ -3695,59 +3572,66 @@ function ComposerComputerDialog({ signals }: { signals: ComposerSignals }) {
 function ComposerIdleControls({
   signals,
   actions,
-  imageOptions,
+  task,
 }: {
   signals: ComposerSignals;
   actions: ComposerActions;
-  imageOptions: boolean;
+  task: ComposerTask | HomeExploreKind | null;
 }) {
   const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
-  const task = (
-    <ComposerTaskControls signals={signals} imageOptions={imageOptions}>
-      <ComposerTools signals={signals} />
-    </ComposerTaskControls>
-  );
+  const switches = useLastResolved(featureSwitches$);
+  const imageOptions =
+    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
   return (
-    <>
-      <div className="contents text-muted-foreground composer-wide:flex composer-wide:min-w-0 composer-wide:items-center composer-wide:gap-1.5">
-        {/* Keep the image controls and Add together on phones. On wide
-            composers the task follows the other icons and project as usual. */}
-        <div
-          className={
-            imageOptions
-              ? "flex min-w-0 flex-1 items-center gap-1 @max-[22rem]/composer:gap-0 composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerAddMenuSlot signals={signals} />
-          {imageOptions && task}
-        </div>
-        <ComposerTemplatePreviewSlot signals={signals} />
-
-        <ComposerComputerDialog signals={signals} />
-        <div
-          className={
-            imageOptions
-              ? "order-first flex min-w-0 basis-full items-center gap-1 empty:hidden composer-wide:contents"
-              : "contents"
-          }
-        >
-          <ComposerProjectRow project={active} signals={signals} />
-        </div>
-        {!imageOptions && task}
-      </div>
+    <div className="contents composer-wide:flex composer-wide:min-w-0 composer-wide:flex-1 composer-wide:items-center composer-wide:gap-1.5">
       <div
         className={cn(
-          "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
-          imageOptions && "@max-[22rem]/composer:gap-0",
+          "text-muted-foreground",
+          task
+            ? "flex min-w-0 items-center composer-wide:contents"
+            : "contents",
         )}
       >
-        <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
-        <MicButton signals={signals} />
-        <ComposerSendControl signals={signals} actions={actions} />
+        <ComposerAddMenuSlot signals={signals} />
+        <ComposerTemplatePreviewSlot signals={signals} />
+        <ComposerComputerDialog signals={signals} />
+        <ComposerProjectRow
+          project={active}
+          signals={signals}
+          compact={task !== null}
+        />
       </div>
-    </>
+      {/* Wrap Add and Project together before the model picker can crowd the
+          task controls. Keep the tag and Send in one flex item on phones. */}
+      <div
+        className={
+          task
+            ? "flex flex-auto items-center composer-wide:contents"
+            : "contents"
+        }
+      >
+        {task && (
+          <ComposerTaskControls
+            task={task}
+            signals={signals}
+            imageOptions={imageOptions}
+          >
+            <ComposerTools signals={signals} />
+          </ComposerTaskControls>
+        )}
+        <div
+          className={cn(
+            "ml-auto flex shrink-0 items-center gap-1 composer-wide:gap-2",
+            task && "@max-[22rem]/composer:gap-0",
+          )}
+        >
+          <ComposerModelPickerSlot signals={signals} iconOnly={imageMode} />
+          <MicButton signals={signals} />
+          <ComposerSendControl signals={signals} actions={actions} />
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -3758,10 +3642,9 @@ function ComposerFooter({
   signals: ComposerSignals;
   actions: ComposerActions;
 }) {
-  const imageMode = useGet(signals.create.mode$) === "image";
-  const switches = useLastResolved(featureSwitches$);
-  const imageOptions =
-    imageMode && !!switches?.[FeatureSwitchKey.ComposerImageCategories];
+  const selectedTask = useGet(signals.taskChips.task$);
+  const homeTask = useGet(signals.taskChips.home.task$);
+  const task = homeTask ?? selectedTask;
   const { t } = useTranslation();
   const voiceDraftLoadable = useLastLoadable(signals.voice.state$);
   const voiceDraft =
@@ -3787,14 +3670,12 @@ function ComposerFooter({
   return (
     <div
       className={cn(
-        // The Image controls share a line with Add and shrink to icons before
-        // the other actions would wrap. Projects keep a separate line.
         "flex shrink-0 flex-wrap items-center gap-1 composer-wide:gap-2",
         // The tray sits 12px from the card on three sides: the card's 24px
         // radius minus the tray's 12px keeps both corners concentric.
         activeVoiceDraftStatus
           ? "p-3"
-          : imageOptions
+          : task
             ? "gap-0 px-2 pb-4 pt-1 composer-wide:gap-2 composer-wide:px-4"
             : "px-4 pb-4 pt-1",
       )}
@@ -3816,11 +3697,7 @@ function ComposerFooter({
             : voiceDraft?.message
         }
       >
-        <ComposerIdleControls
-          signals={signals}
-          actions={actions}
-          imageOptions={imageOptions}
-        />
+        <ComposerIdleControls signals={signals} actions={actions} task={task} />
       </VoiceDraftFooter>
     </div>
   );
@@ -3877,8 +3754,8 @@ function ComposerCard({
   const hasTemplateAttachment = useGet(signals.template.hasTemplateAttachment$);
   const dragOver = useGet(signals.draft.dragOver$);
   const setDragOver = useSet(signals.draft.setDragOver$);
-  const uploadFile = useComposerFileUpload(signals);
-  const notifyDraftChanged = useComposerDraftChange(signals);
+  const transferFiles = useSet(signals.draft.transferFiles$);
+  const viewSignal = useViewSignal();
   const layoutHeightClassNames = composerLayoutHeightClassNames(
     signals.editor,
     hasTemplateAttachment,
@@ -3902,15 +3779,11 @@ function ComposerCard({
           return;
         }
         event.preventDefault();
-        setDragOver(false);
         const { files } = readComposerTransfer(event.dataTransfer);
-        let uploaded = false;
-        for (const file of files) {
-          uploaded = uploadFile(file) || uploaded;
-        }
-        if (uploaded) {
-          notifyDraftChanged();
-        }
+        detach(
+          transferFiles({ kind: "drop", files }, viewSignal),
+          Reason.DomCallback,
+        );
       }}
       onDragOver={(event) => {
         if (!containsFiles(event.dataTransfer)) {
@@ -3979,7 +3852,6 @@ export function ChatComposer({
         {showPendingItems && <PendingItemsStrip signals={signals} />}
 
         <ComposerCard signals={signals} layout={layout} />
-        <ImageAnnotationEditor signals={signals.imageAnnotation} />
       </div>
     </>
   );

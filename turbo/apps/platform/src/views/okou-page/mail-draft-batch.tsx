@@ -7,6 +7,8 @@ import type {
 } from "@okouai/api-contracts/contracts/mail";
 import type { MailReviewDraft } from "@okouai/api-contracts/validators/mail";
 import {
+  panelHeaderClassName,
+  panelSurfaceClassName,
   Button,
   buttonVariants,
   Checkbox,
@@ -46,7 +48,7 @@ import type {
   MailConfirmation,
   MailResult,
 } from "../../signals/chat-page/thread-mail.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { MailFilters, MailResultText } from "./mail-list-controls.tsx";
 import { MailDraftStatusBadge } from "./mail-draft-card.tsx";
@@ -85,7 +87,8 @@ export function MailDraftBatchPanel({
   const reviewStatuses = useGet(signals.reviewStatuses$);
   const rows = useLastLoadable(signals.rows$);
   const [confirmation, confirm] = useLoadableSet(signals.confirm$);
-  const confirming = confirmation.state === "loading";
+  const running = useGet(signals.running$);
+  const confirming = running || confirmation.state === "loading";
   const { t } = useTranslation();
   const title =
     stored.state === "hasData" && stored.data
@@ -126,13 +129,11 @@ export function MailDraftBatchPanel({
       data-chat-thread-container-id={signals.threadId}
       data-mail-draft-batch-panel={signals.href}
       tabIndex={-1}
-      className="flex h-full w-full min-h-0 flex-col bg-background outline-none"
+      className={cn(panelSurfaceClassName, "outline-none")}
     >
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-3">
+      <header className={panelHeaderClassName}>
         <Mail size={18} className="shrink-0 text-muted-foreground" />
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {title}
-        </h1>
+        <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{title}</h1>
         {onClose && showCloseButton ? (
           <Button
             type="button"
@@ -691,7 +692,7 @@ function MailDraftBatchEmailActions({
   const pending = useGet(signals.pending$);
   const prepare = useSet(signals.prepareRow$);
   const refresh = useSet(row.signals.reloadDraft$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const { draft, unknown, discarded, sent, discardable, ready } = state;
   const detail = useLoadable(row.signals.draft$);
   const providerUrl =
@@ -852,7 +853,6 @@ function MailDraftBatchEmailDetails({
   if (draft?.detailAvailable && draft.accessStatus !== "reconnect") {
     return (
       <MailDraftDetails
-        close={undefined}
         compactHeader={<BatchMessageHeader draft={draft} />}
         draft={draft}
         signals={row.signals}
@@ -1011,7 +1011,7 @@ function MailDraftBatchFooter({
   const pending = useGet(signals.pending$);
   const result = useGet(signals.result$);
   const prepare = useSet(signals.prepare$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const count = selected.state === "hasData" ? selected.data.length : null;
   const google =
     useGoogleRemediation() &&
@@ -1244,7 +1244,7 @@ function MailDraftBatchConfirmation({
   const { t } = useTranslation();
   const pending = useGet(signals.pending$);
   const cancel = useSet(signals.cancel$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const busy = confirming;
   const sending = pending?.action === "send";
   const quantity = pending?.mails.length ?? 0;

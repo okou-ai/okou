@@ -21,7 +21,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { API_TEST_CONNECTOR_ENTRIES } from "../../../test-fixtures/connector-catalog";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { runnersRoutes } from "../runners";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
@@ -370,7 +369,6 @@ describe("Runner execution and builtin firewalls", () => {
           );
         });
         expect(completeResponse.status).toBe(200);
-        await flushApiTasksForTest();
 
         const third = await dispatchChatRun({
           actor,
@@ -394,7 +392,7 @@ describe("Runner execution and builtin firewalls", () => {
 
         const held = holdDownloadSigning(context);
         const cancelledClientEventId = randomUUID();
-        const followUpSend = await owner.run(() => {
+        const sending = owner.run(() => {
           return fixture.chat.requestSendEvent(
             actor,
             {
@@ -405,7 +403,6 @@ describe("Runner execution and builtin firewalls", () => {
             [201],
           );
         });
-        expect(followUpSend.status).toBe(201);
 
         await held.waitForPending();
 
@@ -433,7 +430,8 @@ describe("Runner execution and builtin firewalls", () => {
         expect(cancelResponse.status).toBe(200);
 
         held.release();
-        await flushApiTasksForTest();
+        const followUpSend = await sending;
+        expect(followUpSend.status).toBe(201);
 
         expect(
           runsApi.receivedDispatches(runnerGroup).some((dispatch) => {
@@ -492,7 +490,6 @@ describe("Runner execution and builtin firewalls", () => {
           );
         });
         expect(waitingSend.status).toBe(201);
-        await flushApiTasksForTest();
 
         const recallSend = await owner.run(() => {
           return fixture.chat.requestSendEvent(
@@ -506,7 +503,6 @@ describe("Runner execution and builtin firewalls", () => {
           );
         });
         expect(recallSend.status).toBe(201);
-        await flushApiTasksForTest();
 
         await owner.run(() => {
           return completePublicClaudeRun(

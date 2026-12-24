@@ -11,7 +11,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -161,7 +160,6 @@ async function deliverWebhookMessage(message: Record<string, unknown>) {
     }),
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 function mockSupergroupMembership(args: {
@@ -276,7 +274,6 @@ async function requestConnectLink(id: number): Promise<URL> {
     }),
     [200],
   );
-  await flushApiTasksForTest();
   const markup = sent[0]?.body.reply_markup;
   const keyboard = isRecord(markup) ? markup.inline_keyboard : null;
   const row: unknown = Array.isArray(keyboard) ? keyboard[0] : null;
@@ -329,7 +326,6 @@ describe("POST /api/integrations/telegram/link", () => {
     const id = telegramUserId();
 
     const response = await accept(linkWithLoginWidget(member, id), [200]);
-    await flushApiTasksForTest();
     const official = await listOfficialBot(member);
 
     expect(response.body).toStrictEqual({
@@ -360,7 +356,6 @@ describe("POST /api/integrations/telegram/link", () => {
     const id = telegramUserId();
 
     const response = await accept(linkWithLoginWidget(member, id), [200]);
-    await flushApiTasksForTest();
     const official = await listOfficialBot(member);
 
     expect(response.body).toStrictEqual({
@@ -402,7 +397,6 @@ describe("POST /api/integrations/telegram/link", () => {
       }),
       [200],
     );
-    await flushApiTasksForTest();
 
     expect(response.body).toStrictEqual({
       botUsername: "official_okou_bot",
@@ -442,14 +436,13 @@ describe("POST /api/integrations/telegram/link", () => {
     );
   });
 
-  it("integrations-telegram-009 refuses a Telegram user linked by another organization", async () => {
+  it("integrations-telegram-009 keeps the original organization link until the Telegram user disconnects", async () => {
     officialBot();
     serveTelegramMessages();
     const member = await onboardedMember();
     const otherMember = await onboardedMember();
     const id = telegramUserId();
     await accept(linkWithLoginWidget(otherMember, id), [200]);
-    await flushApiTasksForTest();
 
     const response = await accept(linkWithLoginWidget(member, id), [409]);
 
@@ -457,8 +450,24 @@ describe("POST /api/integrations/telegram/link", () => {
       error: {
         code: "CONFLICT",
         message:
-          "This Telegram account is already connected to another Okou organization through the official Telegram bot @official_okou_bot. Disconnect it before connecting a different account.",
+          "This Telegram account is already connected to another Okou organization. To switch, send /disconnect in a private chat with the official Telegram bot @official_okou_bot, then try again.",
       },
+    });
+    await expect(listOfficialBot(otherMember)).resolves.toMatchObject({
+      connectedUser: { telegramUserId: String(id) },
+    });
+
+    await deliverWebhookMessage({
+      message_id: 1,
+      date: Math.floor(now() / 1000),
+      chat: { id, type: "private" },
+      from: { id, is_bot: false, first_name: "Test" },
+      text: "/disconnect",
+      entities: [{ type: "bot_command", offset: 0, length: 11 }],
+    });
+    await accept(linkWithLoginWidget(member, id), [200]);
+    await expect(listOfficialBot(member)).resolves.toMatchObject({
+      connectedUser: { telegramUserId: String(id) },
     });
   });
 
@@ -499,7 +508,6 @@ describe("POST /api/integrations/telegram/link", () => {
     });
     await accept(linkWithLoginWidget(first, telegramUserId()), [200]);
     await accept(linkWithLoginWidget(second, telegramUserId()), [200]);
-    await flushApiTasksForTest();
     signIn(first);
 
     await accept(
@@ -686,7 +694,6 @@ describe("GET /api/integrations/telegram/download-file", () => {
     const imageBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 5, 6, 7, 8]);
 
     await accept(linkWithLoginWidget(member, tgUserId), [200]);
-    await flushApiTasksForTest();
     await deliverWebhookMessage({
       message_id: 101,
       date: Math.floor(now() / 1000),
@@ -774,7 +781,6 @@ describe("GET /api/integrations/telegram/download-file", () => {
     });
 
     await accept(linkWithLoginWidget(member, firstId), [200]);
-    await flushApiTasksForTest();
     await deliverWebhookMessage({
       message_id: 201,
       date: Math.floor(now() / 1000),
@@ -799,7 +805,6 @@ describe("GET /api/integrations/telegram/download-file", () => {
       [204],
     );
     await accept(linkWithLoginWidget(member, secondId), [200]);
-    await flushApiTasksForTest();
 
     context.mocks.telegram.getFile.mockClear();
     server.use(
@@ -842,7 +847,6 @@ describe("GET /api/integrations/telegram/download-file", () => {
     const chatId = -1_001_000_000_000 - randomInt(1, 999_999);
 
     await accept(linkWithLoginWidget(member, tgUserId), [200]);
-    await flushApiTasksForTest();
     await deliverWebhookMessage({
       message_id: 301,
       date: Math.floor(now() / 1000),
@@ -887,7 +891,6 @@ describe("GET /api/integrations/telegram/download-file", () => {
     const chatId = -1_001_000_000_000 - randomInt(1, 999_999);
 
     await accept(linkWithLoginWidget(member, tgUserId), [200]);
-    await flushApiTasksForTest();
     await deliverWebhookMessage({
       message_id: 401,
       date: Math.floor(now() / 1000),

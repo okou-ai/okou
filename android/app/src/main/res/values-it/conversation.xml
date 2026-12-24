@@ -2,24 +2,20 @@
 <resources>
     <string name="conversation_queue_count">Coda (%1$d)</string>
     <string name="conversation_queue_empty">Nessun elemento in coda</string>
-    <string name="conversation_run_queued">In attesa di avvio</string>
-    <string name="conversation_welcome">Su cosa vuoi lavorare?</string>
-    <string name="conversation_welcome_detail">Di’ a Okou cosa vuoi fare.</string>
+    <string name="conversation_run_queued">In coda…</string>
     <string name="conversation_jump_latest">Vai all’ultimo messaggio</string>
     <string name="conversation_new_reply">Nuova risposta</string>
     <string name="conversation_view_progress">Mostra avanzamento</string>
-    <string name="conversation_processing">Elaborazione…</string>
+    <string name="conversation_processing">Sto pensando…</string>
     <string name="conversation_reply_summary">Riepilogo della risposta</string>
     <string name="conversation_turn_continued">Prosegue nel turno successivo</string>
     <string name="conversation_replying">Risposta in corso…</string>
     <string name="conversation_turn_done">Completato</string>
-    <string name="conversation_work_ongoing">Al lavoro</string>
     <string name="conversation_work_elapsed">Al lavoro da %1$s</string>
     <string name="conversation_work_total">Ha lavorato per %1$s</string>
     <string name="conversation_work_seconds">%1$d s</string>
     <string name="conversation_work_minutes">%1$d min</string>
     <string name="conversation_work_hours">%1$d h</string>
-    <string name="conversation_work_minutes_seconds">%1$d min %2$d s</string>
     <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d passaggio</item>
@@ -49,7 +45,8 @@
         <item quantity="other">%d messaggi corrispondenti</item>
     </plurals>
     <string name="conversation_link_unavailable">Questo link alla conversazione non è disponibile</string>
-    <string name="chat_model_save_failed">Impossibile confermare la modifica del modello per questa chat.</string>
+    <string name="chat_model_save_failed">Impossibile salvare la modifica del modello per questa chat.</string>
+    <string name="chat_model_save_unconfirmed">Impossibile confermare la modifica del modello per questa chat.</string>
     <string name="conversation_feedback_suggestion">Suggerimento</string>
     <string name="conversation_feedback_email_draft">una bozza di email</string>
     <string name="conversation_feedback_sent_email">un’e-mail inviata</string>
@@ -95,4 +92,50 @@
     <string name="response_feedback_submit">Invia feedback</string>
     <string name="response_feedback_load_failed">Impossibile caricare il feedback.</string>
     <string name="response_feedback_save_failed">Impossibile salvare il feedback.</string>
+    <string-array name="conversation_taglines">
+        <item>Bentornato.</item>
+        <item>Qual è la prossima mossa?</item>
+        <item>È bello vederti.</item>
+        <item>Cos’hai in mente?</item>
+        <item>Pronto a partire?</item>
+        <item>Pronto a creare qualcosa?</item>
+        <item>Su cosa stiamo lavorando?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Bentornato, %1$s.</item>
+        <item>Qual è la prossima mossa, %1$s?</item>
+        <item>È bello vederti, %1$s.</item>
+        <item>Cos’hai in mente, %1$s?</item>
+        <item>Un’altra vittoria oggi, %1$s?</item>
+        <item>Pronto a creare, %1$s?</item>
+        <item>%1$s è entrato nella chat.</item>
+        <item>Ti ho tenuto il posto, %1$s.</item>
+        <item>Facciamo in modo che oggi conti, %1$s.</item>
+        <item>Il caffè è pronto, %1$s.</item>
+        <item>Sapevo che saresti tornato, %1$s.</item>
+        <item>Cosa bolle in pentola, %1$s?</item>
+        <item>Nuove idee oggi, %1$s?</item>
+        <item>Puntualissimo, %1$s.</item>
+        <item>Su cosa stiamo lavorando, %1$s?</item>
+        <item>Il solito, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Concluso il %1$s</item>
+        <item>Tutto fatto: %1$s</item>
+        <item>Consegnato il %1$s</item>
+        <item>Terminato il %1$s, al tuo servizio</item>
+        <item>Ecco fatto — %1$s</item>
+        <item>Missione completata, %1$s</item>
+        <item>Chiuso il %1$s</item>
+        <item>Fatto e finito — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Esecuzione in pausa: riprendi quando vuoi.</string>
+    <string name="conversation_reply_more">Altre azioni sulla risposta</string>
+    <string name="conversation_delivery_retry">Controlla e riprova</string>
+    <string name="conversation_stop_unconfirmed">L’interruzione non è stata confermata.</string>
+    <string name="conversation_stop_check">Controlla stato</string>
+    <string name="conversation_stop_again">Interrompi di nuovo</string>
+    <string name="conversation_load_failed">Impossibile caricare la chat</string>
+    <string name="conversation_load_failed_detail">Controlla la connessione e riprova. La tua bozza è ancora qui.</string>
+    <string name="conversation_share_chat">Condividi chat</string>
 </resources>

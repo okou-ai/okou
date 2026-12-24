@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">%1$s के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_unnamed_hint">मूल वर्कस्पेस के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_role_hint">वर्कस्पेस की पिछली भूमिका बदलने के लिए एक भूमिका चुनें।</string>
-    <string name="artifact_workspace_legacy_hint">वर्कस्पेस की पिछली भूमिका में बदलाव करने की अनुमति हो सकती है।</string>
     <string name="artifact_private_from_public_viewer_hint">सिर्फ़ आप और आमंत्रित लोग यह लिंक खोल सकते हैं। आमंत्रित संपादक फिर से बदलाव कर सकेंगे।</string>
     <string name="artifact_public_first_hint">शुरुआत में इस लिंक से सभी लोग सिर्फ़ देख सकते हैं, आमंत्रित संपादक भी। संपादक चुनने से पहले सेव करें।</string>
     <string name="artifact_workspace_role">वर्कस्पेस की भूमिका</string>
@@ -197,4 +196,10 @@
     <string name="artifact_table_sorted_ascending">आरोही क्रम में क्रमबद्ध</string>
     <string name="artifact_table_sorted_descending">अवरोही क्रम में क्रमबद्ध</string>
     <string name="artifact_table_not_sorted">क्रमबद्ध नहीं</string>
+    <string name="artifact_details">जानकारी</string>
+    <string name="artifact_details_kind">प्रकार</string>
+    <string name="artifact_details_created">बनाया गया</string>
+    <string name="artifact_details_access">ऐक्सेस</string>
+    <string name="artifact_details_source">मूल बातचीत</string>
+    <string name="artifact_website_no_cover">इस वेबसाइट के लिए कोई झलक उपलब्ध नहीं है</string>
 </resources>

@@ -4,71 +4,105 @@ import SwiftUI
 
 @MainActor
 final class ComputersModel: ObservableObject {
-  @Published private(set) var computers: [RemoteComputer] = []
-  @Published private(set) var presence: [String: ComputerPresence] = [:]
-  @Published private(set) var loading = false
-  @Published private(set) var error: String?
-  @Published private(set) var viewer: ViewerWindow?
-  @Published var selection: String?
-  @Published var revision = UUID()
-  private var localHost: String?
+  @Published private(set) var inventory = ComputerInventory()
+  @Published private(set) var viewer: ViewerSession?
+  @Published var fullScreen = false
+  weak var window: NSWindow?
+  private var recent: [String: [String]] = [:]
+  @Published private(set) var revision = UUID()
+  @Published var visible = false {
+    didSet {
+      guard visible != oldValue else { return }
+      if visible { start() } else { stop() }
+    }
+  }
+
+  private weak var desktop: DesktopModel?
+  private var updates: ComputerUpdates?
+
+  func mount(_ model: DesktopModel) {
+    desktop = model
+    start()
+  }
+
+  func unmount() {
+    disconnect()
+    desktop = nil
+    stop()
+  }
 
   func reset() {
-    viewer?.close()
-    viewer = nil
+    stop()
+    disconnect()
+    recent.removeAll()
     revision = UUID()
-    computers = []
-    presence = [:]
-    selection = nil
-    error = nil
-    localHost = nil
-    loading = false
+    inventory = ComputerInventory()
   }
 
-  func refresh(_ client: ComputerClient, host: String?) async {
-    let started = revision
-    if let host { localHost = host }
-    loading = true
-    defer { if revision == started { loading = false } }
-    do {
-      let list = try await client.computers(excluding: localHost)
-      guard revision == started, !Task.isCancelled else { return }
-      error = nil
-      computers = list
-      if !list.contains(where: { $0.id == selection }) {
-        selection = list.first(where: { !$0.shared })?.id ?? list.first?.id
-      }
-      presence = presence.filter { id, _ in list.contains { $0.connection.id == id } }
-      // Limit simultaneous presence checks for accounts with many computers.
-      await withTaskGroup(of: (String, ComputerPresence?).self) { group in
-        var remaining = list.filter { !$0.shared }.makeIterator()
-        func checkNext() {
-          guard !Task.isCancelled, let computer = remaining.next() else { return }
-          group.addTask { (computer.connection.id, try? await client.presence(computer)) }
-        }
-        for _ in 0..<4 { checkNext() }
-        for await (id, state) in group {
-          guard revision == started, !Task.isCancelled else { return }
-          presence[id] = state
-          checkNext()
-        }
-      }
-    } catch {
-      guard !Task.isCancelled, revision == started else { return }
-      self.error = "Couldn’t load computers. Check your connection and try again."
+  func refresh() {
+    revision = UUID()
+    guard visible, let desktop, let client = desktop.computerClient else { return }
+    inventory.start(client, excluding: desktop.runtime.hostId)
+  }
+
+  private func start() {
+    guard visible, updates == nil, let desktop, let client = desktop.computerClient,
+      let identity = desktop.lastSessionIdentity, let org = identity.organizationId
+    else { return }
+    inventory.start(client, excluding: desktop.runtime.hostId)
+    updates = ComputerUpdates(
+      user: identity.userId, org: org, client: client, inventory: inventory)
+  }
+
+  private func stop() {
+    updates?.stop()
+    updates = nil
+    inventory.stop()
+  }
+
+  func checkConnection(_ selected: RemoteComputer?) {
+    guard let viewer else { return }
+    let supported = viewer.mode == .desktop ? selected?.supportsDesktop : selected?.supportsTerminal
+    if selected?.id != viewer.computer.id
+      || selected?.connection.id != viewer.computer.connection.id
+      || supported != true
+    {
+      disconnect()
     }
   }
 
-  func open(_ computer: RemoteComputer, client: ComputerClient, control: Bool) {
-    if let viewer, viewer.session.computer.connection.id == computer.connection.id {
-      viewer.showWindow(nil)
-      return
+  func open(_ computer: RemoteComputer, client: ComputerClient, mode: ViewerSession.Mode) {
+    guard computer.reachable(inventory.presence[computer.connection.id]),
+      mode == .desktop ? computer.supportsDesktop : computer.supportsTerminal
+    else { return }
+    if viewer?.mode == mode, viewer?.computer.connection.id == computer.connection.id { return }
+    disconnect()
+    window?.makeFirstResponder(nil)
+    let session = ViewerSession(
+      computer: computer, client: client, mode: mode, recent: recent[computer.connection.id] ?? [])
+    viewer = session
+    window?.acceptsMouseMovedEvents = true
+    window?.isMovableByWindowBackground = false
+    window?.collectionBehavior = [.fullScreenPrimary]
+    session.start()
+  }
+
+  func toggleFullScreen() {
+    window?.toggleFullScreen(nil)
+  }
+
+  func disconnect() {
+    guard let viewer else { return }
+    viewer.stop()
+    if viewer.mode == .terminal { recent[viewer.computer.connection.id] = viewer.recent }
+    self.viewer = nil
+    window?.acceptsMouseMovedEvents = false
+    window?.isMovableByWindowBackground = true
+    if window?.styleMask.contains(.fullScreen) == true {
+      toggleFullScreen()
+    } else {
+      window?.collectionBehavior = [.fullScreenNone]
     }
-    viewer?.close()
-    let window = ViewerWindow(computer: computer, client: client, control: control)
-    window.onClose = { [weak self] in self?.viewer = nil }
-    viewer = window
-    window.showWindow(nil)
   }
 }
 
@@ -76,218 +110,337 @@ struct ComputersView: View {
   @ObservedObject var model: DesktopModel
   @ObservedObject var directory: ComputersModel
   @State private var query = ""
-  @State private var showingShortcuts = false
-
-  private var shown: [RemoteComputer] {
-    directory.computers.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-  }
+  @State private var visibleRows: Set<String> = []
+  private var inventory: ComputerInventory { directory.inventory }
+  @State private var filter: ComputerDirectory.Filter = .all
+  @State private var collapsed: Set<Bool> = []
 
   var body: some View {
+    // Filtering must never retarget an active terminal or desktop.
+    let all = ComputerDirectory(inventory.computers, presence: inventory.presence, query: "")
+    let selected = all.selected(inventory.selection)
     HStack(spacing: 0) {
-      sidebar
-      Divider()
+      if !directory.fullScreen {
+        sidebar(selected: selected)
+        Divider()
+      }
       Group {
-        if let computer = shown.first(where: { $0.id == directory.selection }) ?? shown.first {
-          details(computer)
-        } else if directory.loading {
+        if let selected, let client = model.computerClient {
+          ComputerDetail(
+            directory: directory, computer: selected, client: client,
+            status: all.status(of: selected), refresh: refresh
+          )
+          .id(selected.connection.id)
+        } else if inventory.loading {
           ProgressView("Finding computers…")
-        } else if directory.error != nil {
-          Button("Try again") { directory.revision = UUID() }
-        } else if query.isEmpty {
-          ContentUnavailableView(
-            "No other computers", systemImage: "desktopcomputer",
-            description: Text("Sign in to Okou Desktop on another Mac and go online."))
+        } else if inventory.failed {
+          Button("Try again", action: refresh)
         } else {
-          ContentUnavailableView.search(text: query)
+          ContentUnavailableView {
+            Label("No other computers", systemImage: "desktopcomputer")
+          } description: {
+            Text("Sign in to Okou Desktop on another Mac and go online.")
+          } actions: {
+            Button("Refresh", action: refresh)
+          }
         }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(.background)
     }
-    .task(id: directory.revision) {
-      while !Task.isCancelled, let client = model.computerClient {
-        await directory.refresh(client, host: model.runtime.hostId)
-        do { try await Task.sleep(for: .seconds(45)) } catch { return }
-      }
+    .onAppear {
+      updateDisplay()
+      directory.mount(model)
     }
-    .onChange(of: model.runtime.hostId) { directory.revision = UUID() }
+    .onDisappear { directory.unmount() }
+    .onChange(of: model.runtime.hostId) { refresh() }
+    .onChange(of: selected) { directory.checkConnection(selected) }
+    .onChange(of: query) {
+      collapsed.removeAll()
+      updateDisplay()
+    }
+    .onChange(of: filter) {
+      collapsed.removeAll()
+      updateDisplay()
+    }
+    .onChange(of: visibleRows) { updateDisplay() }
   }
 
-  private var sidebar: some View {
-    VStack(spacing: 12) {
-      HStack {
-        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        TextField("Search", text: $query).textFieldStyle(.plain)
-        Button {
-          directory.revision = UUID()
+  private func refresh() { directory.refresh() }
+
+  private func updateDisplay() {
+    inventory.display(query: query, filter: filter, rows: visibleRows)
+  }
+
+  private func sidebar(selected: RemoteComputer?) -> some View {
+    let list = ComputerDirectory(inventory.computers, presence: inventory.presence, query: query)
+    let items = list.matching(filter)
+    return VStack(spacing: 12) {
+      HStack(spacing: 8) {
+        HStack {
+          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+          TextField("Find computers", text: $query).textFieldStyle(.plain)
+          if !query.isEmpty {
+            Button("Clear search", systemImage: "xmark.circle.fill") { query = "" }
+              .labelStyle(.iconOnly).buttonStyle(.borderless)
+          }
+        }
+        .padding(8)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).stroke(.quaternary) }
+        Menu {
+          Picker("Status", selection: $filter) {
+            ForEach(ComputerDirectory.Filter.allCases, id: \.self) { item in
+              Text(item == .all ? "All" : item.rawValue).tag(item)
+            }
+          }.pickerStyle(.inline).labelsHidden()
         } label: {
-          Image(systemName: "arrow.clockwise")
-        }.buttonStyle(.borderless).help("Refresh computers")
+          Label(
+            "Filter computers",
+            systemImage: filter == .all
+              ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
+        }.labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden)
+          .fixedSize().help(filter == .all ? "Filter computers" : filter.rawValue)
       }
-      .padding(8)
-      .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-      if let error = directory.error {
-        Text(error).font(.callout).foregroundStyle(.secondary)
+      if inventory.failed {
+        Text("Couldn’t load computers. Check your connection and try again.").font(.callout)
+          .foregroundStyle(.secondary)
       }
       ScrollView {
-        VStack(alignment: .leading, spacing: 5) {
-          rows(shared: false)
-          rows(shared: true)
+        VStack(alignment: .leading, spacing: 3) {
+          if items.isEmpty && (!query.isEmpty || filter != .all) {
+            if inventory.loading {
+              ProgressView("Checking computers…").controlSize(.small)
+            } else {
+              Text("No matching computers").foregroundStyle(.secondary)
+              Button("Clear filters") {
+                query = ""
+                filter = .all
+              }
+            }
+          }
+          ForEach([false, true], id: \.self) { shared in
+            let members = items.filter { $0.shared == shared }
+            if !members.isEmpty {
+              groupHeader(shared: shared, count: members.count)
+              if !collapsed.contains(shared) {
+                ForEach(members) { computer in
+                  row(
+                    computer, active: selected?.id == computer.id, status: list.status(of: computer)
+                  )
+                }
+              }
+            }
+          }
         }
       }
-      Divider()
-      Button {
-        model.setWindowMode(.status)
-      } label: {
-        HStack(spacing: 12) {
-          computerIcon(name: model.deviceName, mac: true)
-          VStack(alignment: .leading, spacing: 4) {
-            Text(model.deviceName).fontWeight(.medium).lineLimit(1)
-            Text("This Mac · \(model.statusLabel)").font(.caption).foregroundStyle(.secondary)
-          }
-          Spacer()
-        }.padding(8).contentShape(Rectangle())
-      }.buttonStyle(.plain).help("Show this Mac’s status")
     }
-    .padding(.horizontal, 14).padding(.top, 20).padding(.bottom, 10).frame(width: 244)
+    .padding(.horizontal, 12).padding(.top, 20).frame(width: 244)
   }
 
-  @ViewBuilder private func rows(shared: Bool) -> some View {
-    let computers = shown.filter { $0.shared == shared }
-    if !computers.isEmpty {
-      Text(shared ? "Shared with me" : "My computers")
-        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-        .padding(.leading, 8).padding(.top, 12).padding(.bottom, 4)
-      ForEach(computers) { computer in
-        let selected =
-          shown.contains(where: { $0.id == directory.selection })
-          ? computer.id == directory.selection : computer.id == shown.first?.id
-        Button {
-          directory.selection = computer.id
-        } label: {
-          HStack(spacing: 12) {
-            computerIcon(name: computer.name, mac: computer.isMac)
-            VStack(alignment: .leading, spacing: 4) {
-              Text(computer.name).fontWeight(.medium).lineLimit(1)
-              status(computer)
-            }
-            Spacer(minLength: 0)
-          }
-          .padding(10).contentShape(Rectangle())
-          .background(.primary.opacity(selected ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+  private func groupHeader(shared: Bool, count: Int) -> some View {
+    Button {
+      if !collapsed.insert(shared).inserted { collapsed.remove(shared) }
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: collapsed.contains(shared) ? "chevron.right" : "chevron.down")
+          .font(.caption2).frame(width: 10)
+        Text(shared ? "Shared with me" : "My computers")
+        Spacer()
+        Text(count, format: .number)
       }
-    }
+      .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+      .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 6).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      .accessibilityValue(collapsed.contains(shared) ? "Collapsed" : "Expanded")
   }
 
-  private func computerIcon(name: String, mac: Bool) -> some View {
+  private func row(_ computer: RemoteComputer, active: Bool, status: ComputerDirectory.Filter)
+    -> some View
+  {
+    Button {
+      guard !active else { return }
+      directory.disconnect()
+      inventory.selection = computer.id
+    } label: {
+      HStack(spacing: 12) {
+        ComputerIcon(computer: computer, size: 25).frame(width: 36)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(computer.name).fontWeight(.medium).lineLimit(1).help(computer.name)
+          ComputerStatus(status: status, loading: inventory.loading)
+        }
+        Spacer(minLength: 0)
+      }
+      .padding(10).contentShape(Rectangle())
+      .background(.primary.opacity(active ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
+    }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+      .onGeometryChange(for: Bool.self) { row in
+        row.bounds(of: .scrollView)?.intersects(CGRect(origin: .zero, size: row.size)) == true
+      } action: { inView in
+        if inView { visibleRows.insert(computer.id) } else { visibleRows.remove(computer.id) }
+      }
+      .onDisappear { visibleRows.remove(computer.id) }
+  }
+}
+
+private struct ComputerIcon: View {
+  let computer: RemoteComputer
+  let size: CGFloat
+
+  var body: some View {
+    let name = computer.name
     let symbol =
       name.localizedCaseInsensitiveContains("book")
       ? "laptopcomputer"
-      : (mac && name.localizedCaseInsensitiveContains("mini") ? "macmini" : "desktopcomputer")
-    return Image(systemName: symbol).font(.system(size: 24)).symbolRenderingMode(.hierarchical)
-      .frame(width: 36).foregroundStyle(.secondary)
+      : (computer.isMac && name.localizedCaseInsensitiveContains("mini")
+        ? "macmini"
+        : (computer.isMac ? "desktopcomputer" : "server.rack"))
+    Image(systemName: symbol).font(.system(size: size)).symbolRenderingMode(.hierarchical)
+      .foregroundStyle(.secondary).accessibilityHidden(true)
   }
+}
 
-  private func status(_ computer: RemoteComputer) -> some View {
-    let presence = directory.presence[computer.connection.id]
-    let connected =
-      directory.viewer?.session.computer.id == computer.id
-      && directory.viewer?.session.input?.hasVideo == true
-    let label =
-      connected
-      ? "Connected"
-      : computer.shared
-        ? "Shared"
-        : presence?.status == .online
-          ? "Online"
-          : presence?.status == .offline
-            ? "Offline"
-            : directory.loading ? "Checking…" : "Unknown"
-    return HStack(spacing: 5) {
-      Circle().fill(connected || presence?.status == .online ? Color.green : Color.secondary)
-        .frame(width: 7, height: 7)
-      Text(label)
+private struct ComputerStatus: View {
+  let status: ComputerDirectory.Filter
+  let loading: Bool
+
+  var body: some View {
+    HStack(spacing: 5) {
+      if status == .shared {
+        Image(systemName: "person.2")
+      } else {
+        Circle().fill(status == .online ? Color.green : .secondary).frame(width: 7, height: 7)
+      }
+      Text(status == .unknown && loading ? "Checking…" : status.rawValue)
     }.foregroundStyle(.secondary).font(.caption)
   }
+}
 
-  private func details(_ computer: RemoteComputer) -> some View {
-    let presence = directory.presence[computer.connection.id]
-    let canView = computer.supportsDesktop && computer.reachable(presence)
-    let viewer =
-      directory.viewer?.session.computer.connection.id == computer.connection.id
-      ? directory.viewer : nil
-    return VStack(alignment: .leading, spacing: 20) {
-      HStack(spacing: 10) {
-        VStack(alignment: .leading, spacing: 6) {
-          Text(computer.name).font(.title.bold()).lineLimit(1).help(computer.name)
-          HStack(spacing: 6) {
-            status(computer)
-            if let system = presence?.osVersion {
-              Text("·  \(system)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-          }
-        }
-        Spacer()
-        if let viewer {
-          Button("Show window") { viewer.showWindow(nil) }.buttonStyle(.borderedProminent)
-        } else {
-          Button {
-            open(computer, control: false)
-          } label: {
-            Label("View only", systemImage: "eye")
-          }.disabled(!canView)
-          Button {
-            open(computer, control: true)
-          } label: {
-            Label("Take control", systemImage: "cursorarrow")
-          }.disabled(!canView).buttonStyle(.borderedProminent)
-        }
-      }.controlSize(.large)
-      ZStack {
-        RoundedRectangle(cornerRadius: 14).fill(.quaternary)
-        if let viewer, viewer.session.input?.hasVideo == true {
-          VideoPreview(session: viewer.session).clipShape(RoundedRectangle(cornerRadius: 14))
-            .onTapGesture { viewer.showWindow(nil) }
-        } else {
-          VStack(spacing: 14) {
-            Image(systemName: "display").font(.system(size: 56, weight: .light)).foregroundStyle(
-              .secondary)
-            if let viewer {
-              Text(viewer.session.error ?? "Connecting…")
-            } else if canView {
-              Button("Preview screen") { open(computer, control: false) }
-                .buttonStyle(.link).help("Connect in view-only mode")
-            } else if !computer.supportsDesktop {
-              Text("Remote Desktop isn’t available on this computer.")
-            } else if directory.loading {
-              ProgressView().controlSize(.small)
-            } else {
-              Text(
-                presence?.status == .offline
-                  ? "This computer is offline." : "Can’t check this computer’s status.")
-              Button("Refresh") { directory.revision = UUID() }
-            }
-          }.foregroundStyle(.secondary).padding()
-        }
+private struct ComputerDetail: View {
+  @ObservedObject var directory: ComputersModel
+  let computer: RemoteComputer
+  let client: ComputerClient
+  let status: ComputerDirectory.Filter
+  let refresh: () -> Void
+  @State private var showInfo = false
+  @State private var connectShared = false
+  @State private var system: String?
+  @State private var hostname: String?
+
+  private var inventory: ComputerInventory { directory.inventory }
+  private var presence: ComputerPresence? { inventory.presence[computer.connection.id] }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      if !directory.fullScreen {
+        header
+        HStack(spacing: 24) {
+          tab("Dashboard", symbol: "square.grid.2x2", mode: nil)
+          if computer.supportsTerminal { tab("Terminal", symbol: "terminal", mode: .terminal) }
+          if computer.supportsDesktop { tab("Desktop", symbol: "display", mode: .desktop) }
+          Spacer()
+        }.overlay(alignment: .bottom) { Divider() }.padding(.horizontal, 24)
       }
-      HStack {
-        Button {
-          showingShortcuts.toggle()
-        } label: {
-          Label("System shortcuts", systemImage: "keyboard")
-        }.popover(isPresented: $showingShortcuts) { ShortcutSettings() }
-        Spacer()
-        if let url = computer.terminalURL(platform: model.configuration.platformUrl) {
-          Link(destination: url) { Label("Terminal ↗", systemImage: "terminal") }
-            .disabled(!computer.reachable(presence)).help("Open Terminal in your browser")
-        }
-      }.buttonStyle(.borderless)
-    }.padding(28)
+      if let viewer = directory.viewer, viewer.computer.connection.id == computer.connection.id {
+        ViewerView(session: viewer, directory: directory).id(ObjectIdentifier(viewer))
+      } else {
+        dashboard.frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
   }
 
-  private func open(_ computer: RemoteComputer, control: Bool) {
-    guard let client = model.computerClient else { return }
-    directory.open(computer, client: client, control: control)
+  private var header: some View {
+    HStack(spacing: 16) {
+      ComputerIcon(computer: computer, size: 42).frame(width: 60)
+      VStack(alignment: .leading, spacing: 6) {
+        Text(computer.name).font(.title.bold()).lineLimit(1).help(computer.name)
+        HStack(spacing: 6) {
+          ComputerStatus(status: status, loading: inventory.loading)
+          if let os = system ?? presence?.osVersion, !os.isEmpty { Text("·  \(os)") }
+          if let hostname, hostname != computer.name { Text("·  \(hostname)") }
+        }.font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+      Spacer()
+      Button("Refresh computers", systemImage: "arrow.clockwise", action: refresh)
+        .help("Refresh computers")
+      Button("Computer information", systemImage: "info.circle") { showInfo.toggle() }
+        .help("Computer information")
+        .popover(isPresented: $showInfo) {
+          VStack(alignment: .leading, spacing: 10) {
+            Text(computer.name).font(.headline)
+            Text(computer.shared ? "Shared with me" : "My computers").foregroundStyle(.secondary)
+            if let os = system ?? presence?.osVersion { LabeledContent("System", value: os) }
+            if let hostname { LabeledContent("Host", value: hostname) }
+            Divider()
+            capability("Resource monitoring", available: computer.supportsResources)
+            capability("Terminal", available: computer.supportsTerminal)
+            capability("Desktop", available: computer.supportsDesktop)
+          }.padding().frame(width: 290).textSelection(.enabled)
+        }
+    }
+    .buttonStyle(.borderless).labelStyle(.iconOnly)
+    .padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 14)
+  }
+
+  private func capability(_ label: String, available: Bool) -> some View {
+    LabeledContent(label, value: available ? "Supported" : "Unavailable")
+  }
+
+  private func tab(_ title: String, symbol: String, mode: ViewerSession.Mode?) -> some View {
+    let active = directory.viewer?.mode == mode
+    return Button {
+      if let mode {
+        directory.open(computer, client: client, mode: mode)
+      } else {
+        directory.disconnect()
+      }
+    } label: {
+      Label(title, systemImage: symbol)
+        .fontWeight(active ? .semibold : .regular).foregroundStyle(active ? .primary : .secondary)
+        .padding(.horizontal, 4).frame(height: 42).contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+          if active { Capsule().frame(height: 2) }
+        }
+    }
+    .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+    .disabled(mode != nil && !computer.reachable(presence))
+  }
+
+  @ViewBuilder private var dashboard: some View {
+    if !computer.reachable(presence) {
+      if inventory.loading && presence == nil {
+        ProgressView("Checking status…")
+      } else {
+        ContentUnavailableView {
+          Label(
+            status == .offline ? "This computer is offline" : "Status unavailable",
+            systemImage: "wifi.slash")
+        } description: {
+          Text("Make sure Okou is online on this computer, then refresh the list.")
+        } actions: {
+          Button("Refresh", action: refresh)
+        }
+      }
+    } else if !computer.supportsResources {
+      ContentUnavailableView(
+        "Resource data unavailable", systemImage: "waveform.path.ecg",
+        description: Text("This computer doesn’t support resource monitoring."))
+    } else if computer.shared && !connectShared {
+      ContentUnavailableView {
+        Label("Shared computer", systemImage: "person.2")
+      } description: {
+        Text("Connect to check access and view live resources.")
+      } actions: {
+        Button("Connect") { connectShared = true }.buttonStyle(.borderedProminent)
+      }
+    } else {
+      ComputerDashboard(
+        computer: computer, client: client, visible: directory.visible,
+        revision: directory.revision
+      ) { sample in
+        system = sample.os
+        hostname = sample.host
+      }
+    }
   }
 }

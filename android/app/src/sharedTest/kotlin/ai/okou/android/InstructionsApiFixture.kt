@@ -61,20 +61,13 @@ class InstructionsApiFixture : Closeable {
                             return MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
                         }
                     }
-                    if (denied)
-                        return jsonResponse(
-                                """{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""",
-                            )
-                            .setResponseCode(403)
+                    if (denied) return errorResponse("FORBIDDEN", "Unavailable", 403)
                     if (request.method == "PUT") {
                         beforeSave()
                         synchronized(lock) {
                             val input = request.jsonBody()
                             if (input["ifVersion"]?.jsonPrimitive?.content != saved.version)
-                                return jsonResponse(
-                                        """{"error":{"code":"CONFLICT","message":"Changed"}}""",
-                                    )
-                                    .setResponseCode(409)
+                                return errorResponse("CONFLICT", "Changed", 409)
                             val content = input.getValue("content").jsonPrimitive.content
                             if (rejectSave || content.contains('\u0000'))
                                 return MockResponse().setResponseCode(400)

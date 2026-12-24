@@ -1,5 +1,5 @@
 import { WorksChannelCardContent } from "./components/works-channel-card-content.tsx";
-import { useGet, useLastLoadable, useSet } from "ccstate-react";
+import { useLastLoadable, useSet } from "ccstate-react";
 import { Settings, Mail, Link2 } from "lucide-react";
 import { Button, surfaceVariants } from "@okouai/ui";
 import {
@@ -20,7 +20,7 @@ import {
   emailLinkStatus$,
   setEmailConnectDialogOpen$,
 } from "../../signals/okou-page/email.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { EmailConnectDialog } from "./email-connect-dialog.tsx";
 import { EmailMark } from "./components/email-mark.tsx";
@@ -30,7 +30,7 @@ export function EmailCard() {
   const status = useLastLoadable(emailLinkStatus$);
   const setConnectOpen = useSet(setEmailConnectDialogOpen$);
   const addEmail = useSet(addEmailConnection$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const emails = status.state === "hasData" ? status.data.emails : [];
   const email = emails[0];
   const address =

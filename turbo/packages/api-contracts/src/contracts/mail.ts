@@ -26,6 +26,7 @@ import type {
 } from "../validators/mail";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { connectorAccountMutationIntentSchema } from "./connector-accounts";
 
 export {
   mailProviderSchema,
@@ -84,8 +85,8 @@ const gmailMailDraftSchema = mailDraftBaseSchema.extend({
   gmailThreadId: string(),
   gmailMessageId: string(),
   sentGmailMessageId: string().optional(),
-  // These describe Gmail parts only. They are never download targets or
-  // inline image sources, and Google does not report their byte sizes.
+  // MCP metadata is descriptive only. Revalidate any selection against
+  // the Gmail REST message before returning bytes or reporting a size.
   gmailAttachmentMetadata: array(
     object({
       id: string().optional(),
@@ -229,6 +230,37 @@ const sendMailDraftsResponseSchema = object({
   results: array(sendMailDraftBatchItemSchema),
 });
 
+const reviewedAttachmentRequest = object({
+  messageId: string().min(1),
+  authorizedConnectionId: uuid().optional(),
+}).strict();
+
+const reviewedAttachmentFile = object({
+  filename: string().min(1),
+  partId: string().optional(),
+}).strict();
+
+export type ReviewedAttachmentFile = zInfer<typeof reviewedAttachmentFile>;
+
+const gmailAttachmentConnection = object({
+  email: string(),
+  account: connectorAccountMutationIntentSchema,
+});
+export type GmailAttachmentConnection = zInfer<
+  typeof gmailAttachmentConnection
+>;
+
+const reviewedAttachmentErrors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema.extend({
+    connection: gmailAttachmentConnection.optional(),
+  }),
+  503: apiErrorSchema,
+};
+
 export const mailContract = c.router({
   listThreadMail: {
     method: "GET",
@@ -271,6 +303,33 @@ export const mailContract = c.router({
       409: apiErrorSchema,
     },
     summary: "Get an email draft by ID",
+  },
+  listReviewedGmailAttachments: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-attachments",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedAttachmentRequest,
+    responses: {
+      200: object({ attachments: array(mailAttachmentSchema) }),
+      ...reviewedAttachmentErrors,
+    },
+    summary: "List attachments on request for the displayed Gmail message",
+  },
+  getReviewedGmailAttachment: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/gmail-attachments/content",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedAttachmentRequest.extend({ file: reviewedAttachmentFile }),
+    responses: {
+      200: c.otherResponse({
+        contentType: "application/octet-stream",
+        body: c.type<Blob>(),
+      }),
+      ...reviewedAttachmentErrors,
+    },
+    summary: "Read one attachment from the displayed Gmail message",
   },
   getAttachment: {
     method: "GET",

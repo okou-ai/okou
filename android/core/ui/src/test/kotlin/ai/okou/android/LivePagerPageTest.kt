@@ -35,7 +35,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -47,16 +46,11 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-class LivePagerPageTest {
-    @get:Rule val compose = createComposeRule()
+class LivePagerPageTest : CoreUiContentFixture() {
 
     private fun renderLivePager(
         pager: PagerState,
@@ -65,24 +59,22 @@ class LivePagerPageTest {
         onSettlement: (PagerSettlement) -> Unit = {},
         setup: @Composable () -> Unit = {},
         pageContent: @Composable (Int) -> Unit,
-    ) {
-        compose.setContent {
-            MaterialTheme {
-                val settlement = rememberPagerSettlement(pager)
-                onSettlement(settlement)
-                setup()
-                HorizontalPager(
-                    state = pager,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.size(width, height).testTag("test_pager"),
-                ) { page ->
-                    LivePagerPage(
-                        active = page == settlement.settledPage,
-                        settled = settlement.isSettled,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        pageContent(page)
-                    }
+    ) = compose.setContent {
+        MaterialTheme {
+            val settlement = rememberPagerSettlement(pager)
+            onSettlement(settlement)
+            setup()
+            HorizontalPager(
+                state = pager,
+                beyondViewportPageCount = 1,
+                modifier = Modifier.size(width, height).testTag("test_pager"),
+            ) { page ->
+                LivePagerPage(
+                    active = page == settlement.settledPage,
+                    settled = settlement.isSettled,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    pageContent(page)
                 }
             }
         }

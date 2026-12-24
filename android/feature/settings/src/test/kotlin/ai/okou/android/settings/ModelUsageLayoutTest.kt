@@ -7,7 +7,6 @@ import ai.okou.android.push.NotificationPostResult
 import ai.okou.android.push.PushDiagnosticEvent
 import ai.okou.android.push.PushDiagnosticSnapshot
 import ai.okou.android.push.PushRegistrationOutcome
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
@@ -21,10 +20,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -35,17 +31,10 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-class ModelUsageLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ModelUsageLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun emptyRangeShowsEmDashAndHidesModelSection() {
@@ -57,40 +46,35 @@ class ModelUsageLayoutTest {
                     buckets = emptyList(),
                 ),
         )
-        compose.onNodeWithText("Total tokens", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("—", useUnmergedTree = true).assertIsDisplayed()
-        compose
-            .onNodeWithText("No subscription token usage in this time range.")
-            .assertIsDisplayed()
-        compose.onNodeWithText("By model").assertDoesNotExist()
+        text("Total tokens", useUnmergedTree = true).assertIsDisplayed()
+        text("—", useUnmergedTree = true).assertIsDisplayed()
+        text("No subscription token usage in this time range.").assertIsDisplayed()
+        text("By model").assertDoesNotExist()
     }
 
     @Test
     fun emptySeriesWithPositiveTotalsShowsEmptyStateInsteadOfBarlessChart() {
         renderUsage(sampleUsage().copy(models = emptyList()))
-        compose
-            .onNodeWithText("No subscription token usage in this time range.")
-            .assertIsDisplayed()
-        compose.onNodeWithContentDescription("Today: 125K tokens").assertDoesNotExist()
-        compose.onNodeWithText("By model").assertDoesNotExist()
+        text("No subscription token usage in this time range.").assertIsDisplayed()
+        desc("Today: 125K tokens").assertDoesNotExist()
+        text("By model").assertDoesNotExist()
     }
 
     @Test
     fun tapChartInspectsEmptyIntervalAndTogglesClosed() {
         renderUsage(sampleUsage())
-        val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
+        val chart = desc("Today: 125K tokens").performScrollTo()
         // Center of 3 buckets selects the middle zero-usage bucket ("10:00").
         chart.performTouchInput { click(center) }
-        compose.onNodeWithText("10:00").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("No usage in this interval.").performScrollTo().assertIsDisplayed()
+        text("10:00").performScrollTo().assertIsDisplayed()
+        text("No usage in this interval.").performScrollTo().assertIsDisplayed()
 
         // Tapping the same bucket again toggles the detail strip closed.
-        compose
-            .onNodeWithContentDescription("Today: 125K tokens. 10:00: 0 tokens")
-            .performScrollTo()
-            .performTouchInput { click(center) }
-        compose.onNodeWithText("No usage in this interval.").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Today: 125K tokens").assertIsDisplayed()
+        desc("Today: 125K tokens. 10:00: 0 tokens").performScrollTo().performTouchInput {
+            click(center)
+        }
+        text("No usage in this interval.").assertDoesNotExist()
+        desc("Today: 125K tokens").assertIsDisplayed()
     }
 
     @Test
@@ -100,10 +84,10 @@ class ModelUsageLayoutTest {
         renderUsage(sampleUsage(modelLabel = longModel), fontScale = 2f, widthDp = 320)
         // Open the inline bucket detail strip for the first non-zero bucket (09:00) so stacked
         // detail strip rows are also verified at 320dp + 200% font scale.
-        val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
+        val chart = desc("Today: 125K tokens").performScrollTo()
         chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
         chart.performKeyInput { pressKey(Key.DirectionRight) }
-        compose.onNodeWithText("09:00").performScrollTo().assertIsDisplayed()
+        text("09:00").performScrollTo().assertIsDisplayed()
 
         compose.assertNoVisualOverflow("Total tokens", "Cache hit rate", "09:00", longModel)
     }
@@ -118,7 +102,6 @@ class ModelUsageLayoutTest {
                 workspaceName = "Acme",
                 state =
                     ModelUsageState(
-                        selectedRange = ModelUsageRange.Today,
                         timezone = "UTC",
                         data = SettingsRead(usage),
                     ),
@@ -223,9 +206,9 @@ class ModelUsageLayoutTest {
                 }
             }
         }
-        compose.onNodeWithText("Google Play services").assertExists()
-        compose.onNodeWithText("App notifications").assertExists()
-        compose.onNodeWithText("Chat runs channel").assertExists()
+        text("Google Play services").assertExists()
+        text("App notifications").assertExists()
+        text("Chat runs channel").assertExists()
         compose.onAllNodesWithText("Checking…").assertCountEquals(3)
         compose.onAllNodesWithText("No record").assertCountEquals(2)
         compose.runOnIdle {
@@ -242,11 +225,11 @@ class ModelUsageLayoutTest {
                         ),
                 )
         }
-        compose.onNodeWithText("Unavailable").assertExists()
-        compose.onNodeWithText("Off").assertExists()
-        compose.onNodeWithText("Not created").assertExists()
-        compose.onNodeWithText("Registered").assertExists()
-        compose.onNodeWithText("Skipped while workspace was in the foreground").assertExists()
+        text("Unavailable").assertExists()
+        text("Off").assertExists()
+        text("Not created").assertExists()
+        text("Registered").assertExists()
+        text("Skipped while workspace was in the foreground").assertExists()
         compose.runOnIdle {
             device.value = DevicePushStatus(true, true, R.string.settings_notifications_on)
         }
@@ -264,7 +247,7 @@ class ModelUsageLayoutTest {
                         registration = PushDiagnosticEvent(1_765_000_000_000L, outcome),
                     )
             }
-            compose.onNodeWithText(label).assertExists()
+            text(label).assertExists()
         }
         val receiptLabels =
             listOf(
@@ -279,7 +262,7 @@ class ModelUsageLayoutTest {
                         receipt = PushDiagnosticEvent(1_765_000_000_000L, outcome),
                     )
             }
-            compose.onNodeWithText(label).assertExists()
+            text(label).assertExists()
         }
     }
 
@@ -316,12 +299,9 @@ class ModelUsageLayoutTest {
             "Skipped while workspace was in the foreground",
             checkExactText = true,
         )
-        compose.onNodeWithText("App notifications", useUnmergedTree = true).performScrollTo()
-        val label =
-            compose
-                .onNodeWithText("App notifications", useUnmergedTree = true)
-                .getUnclippedBoundsInRoot()
-        val value = compose.onNodeWithText("Off", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        text("App notifications", useUnmergedTree = true).performScrollTo()
+        val label = text("App notifications", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val value = text("Off", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(value.top >= label.bottom)
         assertEquals(label.left, value.left)
     }
@@ -348,7 +328,7 @@ class ModelUsageLayoutTest {
                 }
             }
         }
-        val row = compose.onNodeWithText("futureFeature")
+        val row = text("futureFeature")
         row.assertIsOff().performClick()
         row.assertIsOn().assertIsNotEnabled()
         compose.runOnIdle { state.value = state.value.copy(pending = null) }

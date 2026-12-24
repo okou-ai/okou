@@ -6,21 +6,20 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.okouFoldTurn
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -125,8 +123,7 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
     val isReconnect = state.connectionId != null
     val actionLabel =
         when {
-            isReconnect && state.proactiveReconnect -> UiR.string.okou_action_reconnect
-            isReconnect -> R.string.connector_reauthorize
+            isReconnect -> UiR.string.okou_action_reconnect
             state.addingAccount -> R.string.connector_add
             else -> R.string.connector_connect
         }
@@ -374,17 +371,11 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
         }
         when {
             step is CustomConnectorAuthorizationStep.Browser || browserReceipt ->
-                Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
+                SettingsSheetDescription(stringResource(R.string.connector_return_browser))
             isOAuth ->
-                Text(
-                    stringResource(R.string.connector_authorize_browser),
-                    style = connectorBodyType(),
-                )
+                SettingsSheetDescription(stringResource(R.string.connector_authorize_browser))
             connector.fields.isEmpty() ->
-                Text(
-                    stringResource(R.string.connector_authorize_no_auth),
-                    style = connectorBodyType(),
-                )
+                SettingsSheetDescription(stringResource(R.string.connector_authorize_no_auth))
             else -> {
                 val configuredSet =
                     remember(state.configuredFieldKeys) { state.configuredFieldKeys.toSet() }
@@ -461,7 +452,7 @@ private fun BasicAuthHelperSection(
                     painter = painterResource(UiR.drawable.okou_ic_chevron_right),
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(16.dp).rotate(if (expanded) 90f else 0f),
+                    modifier = Modifier.size(16.dp).okouFoldTurn(expanded),
                 )
                 Text(
                     text = stringResource(R.string.connector_basic_auth_toggle),
@@ -471,17 +462,7 @@ private fun BasicAuthHelperSection(
             }
         }
         if (expanded) {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(12.dp),
-                        )
-                        .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            ConnectorFieldGroup {
                 Text(
                     text = stringResource(R.string.connector_basic_auth_description),
                     style = connectorFeedbackType(),

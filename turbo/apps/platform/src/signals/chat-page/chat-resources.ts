@@ -1,5 +1,5 @@
 import { command, computed, state, type Computed } from "ccstate";
-import type { ArtifactCatalogViewSignals } from "../artifacts-page/create-artifact-catalog-signals.ts";
+import type { createThreadResourceCatalog } from "../artifacts-page/create-artifact-catalog-signals.ts";
 import { artifactDetailPreview } from "../artifacts-page/artifact-catalog-preview.ts";
 import { authenticatedWebFile } from "../../lib/message-url.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
@@ -11,16 +11,15 @@ import {
   hostedSiteUrlChanges$,
 } from "../hosted-site-url-changes.ts";
 import type { ChatRelationSignals } from "./chat-relations.ts";
-import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
 
 export const copyChatResourceArtifact$ = command(
   async (
     { get, set },
-    catalog: ArtifactCatalogViewSignals,
+    catalog: ReturnType<typeof createThreadResourceCatalog>,
     artifactId: string,
     signal: AbortSignal,
   ) => {
-    set(catalog.selectArtifact$, artifactId);
+    set(catalog.copyId$, artifactId);
     const detailRequest = get(catalog.selectedArtifactDetail$);
     const detail = await detailRequest;
     signal.throwIfAborted();
@@ -68,41 +67,12 @@ export const copyChatResourceArtifact$ = command(
   },
 );
 
-function createChatResourcePanelSignals(
-  reloadCatalog$: ArtifactCatalogViewSignals["reload$"],
-) {
-  // A header popover like Emails: a press opens it, an outside press, focus
-  // leaving or Escape closes it. Each thread visit builds a new panel graph,
-  // so every visit starts closed.
-  const open$ = state(false);
-  return {
-    open$: computed((get) => {
-      return get(open$);
-    }),
-    setOpen$: command(
-      ({ set }, open: boolean, galleryRefreshFailed: boolean) => {
-        if (open && galleryRefreshFailed) {
-          set(reloadCatalog$);
-        }
-        set(open$, open);
-      },
-    ),
-  };
-}
-
 export function createChatResourceSignals(
-  catalog: ArtifactCatalogViewSignals,
+  catalog: ReturnType<typeof createThreadResourceCatalog>,
   initialEventsReady$: Computed<boolean>,
   relations: Pick<ChatRelationSignals, "origin$" | "chats" | "closeMessages$">,
-  gallery: Pick<ThreadSidebarSignals, "artifactCatalog" | "target$">,
 ) {
-  const panel = createChatResourcePanelSignals(catalog.reload$);
-  // Opening resources can retry a failed read from the already-open gallery.
-  const openGalleryCatalog$ = computed((get) => {
-    return get(gallery.target$)?.type === "artifacts"
-      ? get(gallery.artifactCatalog.catalog$)
-      : null;
-  });
+  const open$ = state(false);
   const content$ = computed(async (get) => {
     if (!get(initialEventsReady$)) {
       return null;
@@ -155,8 +125,12 @@ export function createChatResourceSignals(
     content$,
     ready$,
     catalog,
-    openGalleryCatalog$,
-    ...panel,
+    open$: computed((get) => {
+      return get(open$);
+    }),
+    setOpen$: command(({ set }, open: boolean) => {
+      set(open$, open);
+    }),
   };
 }
 

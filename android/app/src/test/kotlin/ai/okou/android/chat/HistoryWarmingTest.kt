@@ -2,19 +2,27 @@
 
 package ai.okou.android.chat
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.SuspendGate
 import ai.okou.android.TestRealtimeService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.HistoryCatchUpRequest
 import ai.okou.android.api.generated.HistorySnapshot
+import ai.okou.android.auth.WorkspaceRealtime
+import ai.okou.android.auth.workspaceChats
+import ai.okou.android.completeOnExit
 import ai.okou.android.drainScopeJobs
+import ai.okou.android.errorResponse
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.replyEventWire
+import ai.okou.android.runStep
+import ai.okou.android.withTestMain
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -24,20 +32,15 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -46,20 +49,12 @@ import kotlinx.serialization.json.long
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class HistoryWarmingTest {
-    @get:Rule val temporary = TemporaryFolder()
+class HistoryWarmingTest : AppFilesFixture() {
 
     private val ReadyChatListModel.warmingRev: Long
-        get() = model.warming.state.value.revision
+        get() = warming.state.value.revision
 
     private fun ReadyChatListModel.openLease(workspaceId: String = api.identity.workspaceId) =
         cache.open(api.identity.copy(workspaceId = workspaceId)) { true }
@@ -69,17 +64,15 @@ class HistoryWarmingTest {
         return openLease()
     }
 
-    private fun ReadyChatListModel.invalidate(threads: Set<String> = setOf(CHAT_IN_PROJECT)) {
-        realtime.invalidate(ChatChanges(messageThreads = threads))
-        advance(1_000)
+    private fun ReadyChatListModel.resumeWarming() {
+        warming.foreground(false)
+        warming.foreground(true)
+        runCurrent()
     }
 
-    private suspend fun ReadyChatListModel.warm(
-        threads: Set<String> = setOf(CHAT_IN_PROJECT),
-        phase: ChatReadPhase = ChatReadPhase.Ready,
-    ) {
+    private suspend fun ReadyChatListModel.warm(phase: ChatReadPhase = ChatReadPhase.Ready) {
         val revision = warmingRev
-        invalidate(threads)
+        resumeWarming()
         awaitWarming(revision, phase)
     }
 
@@ -148,7 +141,7 @@ class HistoryWarmingTest {
     private fun seqId(seq: Long) = "aaaaaaaa-aaaa-4aaa-8aaa-${seq.toString().padStart(12, '0')}"
 
     private fun event(seq: Long, text: String = "Warmed $seq") =
-        historyEventWire(seqId(seq), seq, CHAT_IN_PROJECT, payload = """{"content":"$text"}""")
+        replyEventWire(seqId(seq), seq, text, thread = CHAT_IN_PROJECT)
 
     private fun batch(seq: Long, text: String = "Warmed $seq") =
         jsonResponse(
@@ -202,8 +195,7 @@ class HistoryWarmingTest {
         ) {
             recoverSnapshots(55, threads)
             val revision = warmingRev
-            realtime.invalidate(ChatChanges(messageThreads = threads.toSet()))
-            scope.advanceTimeBy(1_000)
+            resumeWarming()
             val running = setOf(started.receive(), started.receive())
             runCurrent()
             assertTrue(started.tryReceive().isFailure)
@@ -223,7 +215,7 @@ class HistoryWarmingTest {
             withGate(recoveringThreads.size) { gate ->
                 recoverSnapshots(55) { null.also { gate.hold() } }
                 val revision = warmingRev
-                invalidate(recoveringThreads.toSet())
+                resumeWarming()
                 gate.awaitEntered()
                 refreshSelectedHistory()
                 gate.open()
@@ -232,7 +224,7 @@ class HistoryWarmingTest {
                     if (id == recoveringThreads.first()) MockResponse().setResponseCode(503)
                     else null
                 }
-                warm(recoveringThreads.toSet(), ChatReadPhase.Failed)
+                warm(ChatReadPhase.Failed)
                 assertEquals(503, (errors.single() as ApiFailure.Http).status)
                 assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
                 val lease = reopenLease()
@@ -250,10 +242,10 @@ class HistoryWarmingTest {
                 withGate(recoveringThreads.size) { gate ->
                     recoverSnapshots(55) { null.also { gate.hold() } }
                     val revision = warmingRev
-                    invalidate(recoveringThreads.toSet())
+                    resumeWarming()
                     gate.awaitEntered()
-                    model.updates.foreground(false)
-                    assertEquals(ChatReadPhase.Idle, model.warming.state.value.phase)
+                    updates.foreground(false)
+                    assertEquals(ChatReadPhase.Idle, warming.state.value.phase)
                     if (retireAuthorization) {
                         allowed.set(false)
                         owners.clear()
@@ -264,8 +256,7 @@ class HistoryWarmingTest {
                                 """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}""",
                             )
                         }
-                        model.updates.foreground(true)
-                        runCurrent()
+                        runStep { updates.foreground(true) }
                     }
                     gate.open()
                     gate.awaitAnswered()
@@ -296,38 +287,35 @@ class HistoryWarmingTest {
             owners.clear()
             cache.close()
             val dispatcher = StandardTestDispatcher(scope.testScheduler)
-            val reopened =
-                ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
-            try {
-                val freshHistory =
-                    ConversationHistoryModel(
-                        api.service,
-                        reopened.open(api.identity) { true },
-                        scope.backgroundScope,
-                        { true },
-                        {},
-                        {},
-                        dispatcher,
-                    )
-                try {
-                    api.historyRows = { MockResponse().setResponseCode(503) }
-                    freshHistory.open(thread)
-                    val shown =
-                        freshHistory.uiState.first {
-                            it.phase == HistoryPhase.Failed && it.source == ChatListSource.Cache
-                        }
-                    assertTrue(
-                        shown.transcript!!.messages.any { row ->
-                            row.blocks.any { it.text == text }
-                        },
-                    )
-                    assertEquals(0, api.readRequests.get())
-                } finally {
-                    freshHistory.close()
+            ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
+                .useCache { reopened ->
+                    val freshHistory =
+                        ConversationHistoryModel(
+                            api.service,
+                            reopened.open(api.identity) { true },
+                            scope.backgroundScope,
+                            { true },
+                            {},
+                            {},
+                            dispatcher,
+                        )
+                    try {
+                        api.historyRows = { MockResponse().setResponseCode(503) }
+                        freshHistory.open(thread)
+                        val shown =
+                            freshHistory.uiState.first {
+                                it.phase == HistoryPhase.Failed && it.source == ChatListSource.Cache
+                            }
+                        assertTrue(
+                            shown.transcript!!.messages.any { row ->
+                                row.blocks.any { it.text == text }
+                            },
+                        )
+                        assertEquals(0, api.readRequests.get())
+                    } finally {
+                        freshHistory.close()
+                    }
                 }
-            } finally {
-                withContext(NonCancellable) { reopened.close() }
-            }
         }
 
     @Test
@@ -342,15 +330,12 @@ class HistoryWarmingTest {
     }
 
     private fun checkSelectionDuringDenial(newer: PushResult) {
-        val started = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
+        val requestGate = SuspendGate()
         val foreground = CompletableDeferred<Unit>()
         val pushBatchReady = CompletableDeferred<Unit>()
-        val pushStarted = CompletableDeferred<Unit>()
-        val releasePush = CompletableDeferred<Unit>()
+        val pushGate = SuspendGate()
         suspend fun holdPush() {
-            pushStarted.complete(Unit)
-            releasePush.await()
+            pushGate.hold()
         }
         withModel(
             historyService = { upstream ->
@@ -370,7 +355,7 @@ class HistoryWarmingTest {
                     override suspend fun historyCatchUp(
                         cursors: Map<String, HistoryCursor>,
                     ): HistoryBatch {
-                        if (started.isCompleted && newer == PushResult.EmptyTail) {
+                        if (requestGate.started.isCompleted && newer == PushResult.EmptyTail) {
                             holdPush()
                             return HistoryBatch(mapOf(CHAT_IN_PROJECT to emptyList()), emptyList())
                         }
@@ -380,18 +365,17 @@ class HistoryWarmingTest {
                                 CHAT_IN_PROJECT in batch.notFoundThreads &&
                                 pushBatchReady.complete(Unit)
                         )
-                            started.await()
+                            requestGate.started.await()
                         return batch
                     }
 
                     override suspend fun historySnapshot(threadId: String): HistorySnapshot {
                         if (threadId != CHAT_IN_PROJECT) return upstream.historySnapshot(threadId)
-                        if (started.isCompleted && newer == PushResult.Rebuild) {
+                        if (requestGate.started.isCompleted && newer == PushResult.Rebuild) {
                             holdPush()
                             return upstream.historySnapshot(threadId)
                         }
-                        started.complete(Unit)
-                        release.await()
+                        requestGate.hold()
                         throw ApiFailure.Http(403, null, null, null)
                     }
 
@@ -411,25 +395,24 @@ class HistoryWarmingTest {
             val rebuilding =
                 if (newer == PushResult.Rebuild)
                     scope
-                        .async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                        .async { warming.warmThread(CHAT_IN_PROJECT) }
                         .also { pushBatchReady.await() }
                 else null
             val revision = warmingRev
-            realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
-            scope.advanceTimeBy(1_000)
-            try {
-                started.await()
+            resumeWarming()
+            completeOnExit(pushGate.release, requestGate.release, foreground) {
+                requestGate.started.await()
                 val push =
                     if (newer == PushResult.EmptyTail)
-                        scope.async { model.warming.warmThread(CHAT_IN_PROJECT) }
+                        scope.async { warming.warmThread(CHAT_IN_PROJECT) }
                     else rebuilding
-                if (push != null) pushStarted.await()
+                if (push != null) pushGate.started.await()
                 history.open(thread(CHAT_IN_PROJECT))
                 val cached = history.uiState.first { it.transcript != null }
-                releasePush.complete(Unit)
+                pushGate.release.complete(Unit)
                 push?.await()
-                release.complete(Unit)
-                model.warming.state.first { it.revision > revision }
+                requestGate.release.complete(Unit)
+                warming.state.first { it.revision > revision }
                 if (push == null) {
                     assertEquals(HistoryPhase.Missing, history.uiState.value.phase)
                     assertNull(history.uiState.value.transcript)
@@ -437,10 +420,6 @@ class HistoryWarmingTest {
                     assertSame(cached.transcript, history.uiState.value.transcript)
                     assertEquals(37L, reopenLease().historySeq(CHAT_IN_PROJECT))
                 }
-            } finally {
-                releasePush.complete(Unit)
-                release.complete(Unit)
-                foreground.complete(Unit)
             }
         }
     }
@@ -461,7 +440,7 @@ class HistoryWarmingTest {
                 api.historySnapshot = ::holdResponse
             } else api.historyCatchUp = { holdResponse() }
             val revision = warmingRev
-            invalidate()
+            resumeWarming()
             gate.awaitEntered()
             api.historyRows = { request ->
                 if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
@@ -550,13 +529,11 @@ class HistoryWarmingTest {
                 if (release.isCompleted) statusResponse(403) else null
             }
             val revision = warmingRev
-            model.warming.invalidate()
-            try {
+            resumeWarming()
+            completeOnExit(release) {
                 batchReady.await()
-                model.warming.warmThread(CHAT_IN_PROJECT)
+                warming.warmThread(CHAT_IN_PROJECT)
                 assertWarmedAndAnchorSaved()
-            } finally {
-                release.complete(Unit)
             }
             awaitWarming(revision)
         }
@@ -582,13 +559,11 @@ class HistoryWarmingTest {
                     statusResponse(404)
                 else rows(request)
             }
-            val push = scope.async { model.warming.warmThread(CHAT_IN_PROJECT) }
-            try {
+            val push = scope.async { warming.warmThread(CHAT_IN_PROJECT) }
+            completeOnExit(release) {
                 pageReady.await()
                 warm()
                 assertWarmedAndAnchorSaved()
-            } finally {
-                release.complete(Unit)
             }
             push.await()
         }
@@ -607,10 +582,7 @@ class HistoryWarmingTest {
         warm()
         expectedCursor = 55L
         api.historySnapshot = {
-            jsonResponse(
-                    """{"error":{"code":"CHAT_THREAD_NOT_FOUND","message":"Missing thread"}}""",
-                )
-                .setResponseCode(404)
+            errorResponse("CHAT_THREAD_NOT_FOUND", "Missing thread", 404)
         }
         warm()
         assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
@@ -636,7 +608,7 @@ class HistoryWarmingTest {
                 batch(43)
             }
             warm()
-            assertNull(model.warming.state.value.failure)
+            assertNull(warming.state.value.failure)
         }
 
     @Test
@@ -658,30 +630,27 @@ class HistoryWarmingTest {
                     }
                 }
                 val revision = warmingRev
-                invalidate()
+                resumeWarming()
                 firstGate.awaitEntered()
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }
-                model.updates.foreground(false)
-                model.updates.foreground(true)
-                runCurrent()
+                updates.foreground(false)
+                runStep { updates.foreground(true) }
                 awaitWarming(revision)
                 firstGate.open()
                 firstGate.awaitAnswered()
-                model.updates.foreground(false)
+                updates.foreground(false)
                 allowed.set(false)
-                model.updates.foreground(true)
-                runCurrent()
+                runStep { updates.foreground(true) }
                 assertEquals(2, calls.get())
 
-                model.updates.foreground(false)
+                updates.foreground(false)
                 allowed.set(true)
-                model.updates.foreground(true)
-                invalidate()
+                updates.foreground(true)
+                runCurrent()
                 retiredGate.awaitEntered()
                 allowed.set(false)
-                owners.clear()
-                runCurrent()
+                runStep { owners.clear() }
                 retiredGate.open()
                 retiredGate.awaitAnswered()
                 assertEquals(3, calls.get())
@@ -732,47 +701,35 @@ class HistoryWarmingTest {
     }
 
     @Test
-    fun burstsShareOneDeadlineAndDemandDuringAHeldBatchGetsOneTrailingCatchUp() = withModel {
+    fun eachForegroundEntryWarmsOnceEvenWhenMessagesArriveDuringTheBatch() = withModel {
         val calls = AtomicInteger()
-        api.historyCatchUp = {
-            calls.incrementAndGet()
-            batch(41)
-        }
-        var revision = warmingRev
-        repeat(20) {
-            realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT)))
-            runCurrent()
-        }
-        advance(999)
-        assertEquals(0, calls.get())
-        advance(1)
-        awaitWarming(revision)
-        assertEquals(1, calls.get())
-        revision = warmingRev
+        val revision = warmingRev
         withGate { gate ->
-            api.historyCatchUp = { request ->
-                if (calls.incrementAndGet() == 2) {
-                    gate.hold()
-                    batch(52)
-                } else {
-                    assertEquals(mapOf(CHAT_IN_PROJECT to 52L), cursors(request))
-                    batch(63)
-                }
+            api.historyCatchUp = {
+                calls.incrementAndGet()
+                gate.hold()
+                batch(41)
             }
-            invalidate()
+            updates.foreground(false)
+            updates.foreground(true)
+            runCurrent()
             gate.awaitEntered()
-            repeat(50) { realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT))) }
+            updates.foreground(true)
+            repeat(3) { realtime.invalidate(ChatChanges(messageThreads = setOf(CHAT_IN_PROJECT))) }
             runCurrent()
             gate.open()
             awaitWarming(revision)
-            revision = warmingRev
-            assertEquals(2, calls.get())
-            advance(999)
-            assertEquals(2, calls.get())
-            advance(1)
-            awaitWarming(revision)
-            assertEquals(3, calls.get())
         }
+        api.historyCatchUp = { request ->
+            calls.incrementAndGet()
+            assertEquals(mapOf(CHAT_IN_PROJECT to 41L), cursors(request))
+            batch(52)
+        }
+        val afterResume = warmingRev
+        updates.foreground(false)
+        updates.foreground(true)
+        awaitWarming(afterResume)
+        assertEquals(2, calls.get())
     }
 
     @Test
@@ -798,23 +755,21 @@ class HistoryWarmingTest {
 
     @Test
     fun reopeningAfterAccessReturnsShowsWarmedHistoryEvenIfRefreshFails() = withModel {
-        model.updates.foreground(false)
-        runCurrent()
+        runStep { updates.foreground(false) }
         val project = thread(CHAT_IN_PROJECT)
         val rows = api.historyRows
         workspaceCache.saveReadingAnchor(project.id, ConversationAnchor(CHAT_EVENT, 18f))
         api.historyRows = { statusResponse(403) }
         openAndAwait(project.id, HistoryPhase.Missing)
         api.historyRows = rows
-        openAndAwait(CHAT_PERSONAL)
-        runCurrent()
+        runStep { openAndAwait(CHAT_PERSONAL) }
         assertNull(workspaceCache.loadHistory(project.id))
         assertNull(workspaceCache.loadReadingAnchor(project.id))
         api.historyCatchUp = { request ->
             assertEquals(mapOf(project.id to 0L), cursors(request))
             batch(55, "Restored reply")
         }
-        model.warming.warmThread(project.id)
+        warming.warmThread(project.id)
         assertEquals(55L, workspaceCache.historySeq(project.id))
         val requested = CompletableDeferred<Pair<Long, ConversationUiState>>()
         api.historyRows = { request ->
@@ -836,8 +791,7 @@ class HistoryWarmingTest {
 
     @Test
     fun warmThreadCatchesUpBackgroundThreadSkipsSelectedAndEvictsMissingSnapshot() = withModel {
-        model.updates.foreground(false)
-        runCurrent()
+        runStep { updates.foreground(false) }
         var catchUpCalls = 0
         api.historyCatchUp = { request ->
             catchUpCalls++
@@ -845,10 +799,10 @@ class HistoryWarmingTest {
             batch(48, "Push warmed")
         }
         // Selected thread (CHAT_PERSONAL) must be skipped without hitting historyCatchUp.
-        model.warming.warmThread(CHAT_PERSONAL)
+        warming.warmThread(CHAT_PERSONAL)
         assertEquals(0, catchUpCalls)
         // Non-selected thread catches up into Room cache even while foreground == false.
-        model.warming.warmThread(CHAT_IN_PROJECT)
+        warming.warmThread(CHAT_IN_PROJECT)
         assertEquals(1, catchUpCalls)
         // Next warmThread reads cursor 48L from Room; if catch-up reports notFoundThreads and
         // snapshot sync returns 404, stale warmed history is cleared cleanly.
@@ -859,8 +813,7 @@ class HistoryWarmingTest {
             secondCursors = cursors(request)
             notFoundCatchUp(request)
         }
-        model.warming.warmThread(CHAT_IN_PROJECT)
-        runCurrent()
+        runStep { warming.warmThread(CHAT_IN_PROJECT) }
         assertEquals(mapOf(CHAT_IN_PROJECT to 48L), secondCursors)
         assertNull(reopenLease().loadHistory(CHAT_IN_PROJECT))
     }
@@ -932,7 +885,10 @@ internal class ReadyChatListModel(
     val scope: TestScope,
     val api: ChatListApiFixture,
     val model: ChatListModel,
+    val history: ConversationHistoryModel,
+    val warming: ChatHistoryWarming,
     val realtime: TestRealtimeService,
+    val updates: ChatUpdatesModel,
     val owners: ViewModelStore,
     val cache: ChatCacheStore,
     val workspaceCache: ChatCacheStore.Lease,
@@ -940,15 +896,9 @@ internal class ReadyChatListModel(
     val errors: MutableList<Exception>,
     val allowed: AtomicBoolean,
 ) {
-    val history: ConversationHistoryModel
-        get() = model.history
-
     fun runCurrent() = scope.runCurrent()
 
-    fun advance(ms: Long) {
-        scope.advanceTimeBy(ms)
-        scope.runCurrent()
-    }
+    inline fun runStep(action: () -> Unit) = scope.runStep(action)
 
     fun thread(id: String) = model.uiState.value.threads.single { it.id == id }
 
@@ -961,7 +911,7 @@ internal class ReadyChatListModel(
     }
 
     suspend fun awaitWarming(afterRevision: Long, phase: ChatReadPhase = ChatReadPhase.Ready) =
-        model.warming.state.first { it.revision > afterRevision && it.phase == phase }
+        warming.state.first { it.revision > afterRevision && it.phase == phase }
 }
 
 internal fun withReadyChatListModel(
@@ -975,109 +925,122 @@ internal fun withReadyChatListModel(
     block: suspend ReadyChatListModel.() -> Unit,
 ) = runTest {
     val dispatcher = StandardTestDispatcher(testScheduler)
-    Dispatchers.setMain(dispatcher)
-    var scopeJob: Job? = null
-    try {
-        val cache =
-            ChatCacheStore(
+    withTestMain(dispatcher) {
+        val jobs = mutableListOf<Job>()
+        ChatCacheStore(
                 ApplicationProvider.getApplicationContext(),
                 directory,
                 dispatcher,
             )
-        try {
-            try {
-                ChatListApiFixture().use { api ->
-                    prepare(api)
-                    val owners = ViewModelStore()
-                    try {
-                        val errors = mutableListOf<Exception>()
-                        val allowed = AtomicBoolean(true)
-                        val realtime = TestRealtimeService()
-                        val lease = owners.openChatCache(cache, api.identity, allowed::get)
-                        val model =
-                            ChatListModel(
+            .useCache { cache ->
+                try {
+                    ChatListApiFixture().use { api ->
+                        prepare(api)
+                        val owners = ViewModelStore()
+                        try {
+                            val errors = mutableListOf<Exception>()
+                            val allowed = AtomicBoolean(true)
+                            val realtime = TestRealtimeService()
+                            val onFailure: (Exception) -> Unit = onError ?: { errors += it }
+                            val lease = owners.openChatCache(cache, api.identity, allowed::get)
+                            val (model, history) =
+                                owners.workspaceChats(
                                     api.service,
-                                    historyService = historyService(api.service),
-                                    warmingService = warmingService(api.service),
-                                    cache = lease,
-                                    projectCache = lease,
-                                    historyCache = lease,
-                                    warmingCache = lease,
+                                    historyService(api.service),
+                                    lease,
                                     api.identity,
                                     allowed::get,
-                                    onError ?: { errors += it },
+                                    onFailure,
                                     dispatcher,
-                                    realtime,
                                     { testScheduler.currentTime },
                                 )
-                                .also {
-                                    owners.put("chats", it)
-                                    scopeJob = it.viewModelScope.coroutineContext[Job]
+                            jobs += model.viewModelScope.coroutineContext.job
+                            jobs += history.viewModelScope.coroutineContext.job
+                            val warming =
+                                owners.openHistoryWarming(
+                                    warmingService(api.service),
+                                    lease,
+                                    model,
+                                    history,
+                                    allowed::get,
+                                    onFailure,
+                                    dispatcher,
+                                )
+                            jobs += warming.viewModelScope.coroutineContext.job
+                            val workspace = WorkspaceRealtime()
+                            owners.put("realtime", workspace)
+                            jobs += workspace.viewModelScope.coroutineContext.job
+                            val updates =
+                                workspace.attach(
+                                    realtime,
+                                    model,
+                                    history,
+                                    warming,
+                                    allowed::get,
+                                    onFailure,
+                                    onDraftChanged = {},
+                                    onNotificationsMayBeRead = {},
+                                )
+                            suspend fun awaitListReady(projects: Boolean = false) =
+                                model.uiState.first {
+                                    it.listPhase == ChatReadPhase.Ready &&
+                                        it.indicatorsPhase == ChatReadPhase.Ready &&
+                                        (!projects || it.projectsPhase == ChatReadPhase.Ready)
                                 }
-                        suspend fun awaitListReady(projects: Boolean = false) =
-                            model.uiState.first {
-                                it.listPhase == ChatReadPhase.Ready &&
-                                    it.indicatorsPhase == ChatReadPhase.Ready &&
-                                    (!projects || it.projectsPhase == ChatReadPhase.Ready)
+                            suspend fun awaitHistoryReady(detail: Boolean = false) =
+                                history.uiState.first {
+                                    it.phase == HistoryPhase.Ready &&
+                                        (!detail || it.detailPhase == ChatReadPhase.Ready)
+                                }
+                            fun openPersonal() =
+                                history.open(
+                                    model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
+                                )
+                            if (refreshMetadata) {
+                                runStep { updates.foreground(true) }
+                                awaitListReady()
+                                model.refreshMetadata()
+                                awaitListReady(projects = true)
+                                openPersonal()
+                                awaitHistoryReady(detail = true)
+                                warming.state.first { it.phase == ChatReadPhase.Ready }
+                                runCurrent()
+                            } else {
+                                model.refresh()
+                                awaitListReady()
+                                openPersonal()
+                                awaitHistoryReady()
+                                runStep { updates.foreground(true) }
+                                warming.state.first { it.phase == ChatReadPhase.Ready }
+                                awaitListReady()
+                                runStep { awaitHistoryReady() }
                             }
-                        suspend fun awaitHistoryReady(detail: Boolean = false) =
-                            model.history.uiState.first {
-                                it.phase == HistoryPhase.Ready &&
-                                    (!detail || it.detailPhase == ChatReadPhase.Ready)
+                            ReadyChatListModel(
+                                    this,
+                                    api,
+                                    model,
+                                    history,
+                                    warming,
+                                    realtime,
+                                    updates,
+                                    owners,
+                                    cache,
+                                    lease,
+                                    directory,
+                                    errors,
+                                    allowed,
+                                )
+                                .block()
+                            if (!expectFailure && onError == null) {
+                                assertTrue(errors.toString(), errors.isEmpty())
                             }
-                        fun openPersonal() =
-                            model.history.open(
-                                model.uiState.value.threads.single { it.id == CHAT_PERSONAL },
-                            )
-                        if (refreshMetadata) {
-                            model.updates.foreground(true)
-                            runCurrent()
-                            awaitListReady()
-                            model.refreshMetadata()
-                            awaitListReady(projects = true)
-                            openPersonal()
-                            awaitHistoryReady(detail = true)
-                            model.warming.state.first { it.phase == ChatReadPhase.Ready }
-                            runCurrent()
-                        } else {
-                            model.refresh()
-                            awaitListReady()
-                            openPersonal()
-                            awaitHistoryReady()
-                            model.updates.foreground(true)
-                            runCurrent()
-                            model.warming.state.first { it.phase == ChatReadPhase.Ready }
-                            awaitListReady()
-                            awaitHistoryReady()
-                            runCurrent()
+                        } finally {
+                            owners.clear()
                         }
-                        ReadyChatListModel(
-                                this,
-                                api,
-                                model,
-                                realtime,
-                                owners,
-                                cache,
-                                lease,
-                                directory,
-                                errors,
-                                allowed,
-                            )
-                            .block()
-                        if (!expectFailure && onError == null) {
-                            assertTrue(errors.toString(), errors.isEmpty())
-                        }
-                    } finally {
-                        owners.clear()
                     }
+                } finally {
+                    drainScopeJobs(jobs)
                 }
-            } finally {
-                drainScopeJobs(listOfNotNull(scopeJob))
             }
-        } finally {
-            withContext(NonCancellable) { cache.close() }
-        }
-    } finally {
-        Dispatchers.resetMain()
     }
 }

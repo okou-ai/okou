@@ -10,18 +10,14 @@ import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.HistoryCheckpoint
-import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.projectHistory
+import ai.okou.android.chat.projectEvents
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Looper
 import android.text.format.DateFormat
-import android.view.inputmethod.InputConnection
 import android.webkit.WebView
-import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,8 +26,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -45,6 +42,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -52,11 +50,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
@@ -77,17 +74,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
     @Test
     fun restoredSearchPreviewCanCloseWhileWaitingForTheWorkspace() {
@@ -104,28 +96,29 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         }
         val close = desc("Close artifact preview")
         close.assertIsDisplayed().assertIsEnabled()
-        tag("artifact_image_toolbar").assertHeightIsEqualTo(64.dp)
-        val scope = tag("artifact_preview_scope_title")
+        val toolbar = tag("artifact_image_toolbar")
+        val scope = tag("artifact_preview_title")
+        toolbar.assertHeightIsEqualTo(64.dp)
         scope.assertTextEquals("Search results")
         val backTouch = close.fetchSemanticsNode().touchBoundsInRoot
         val minimumAction = with(compose.density) { 48.dp.roundToPx() }
         assertTrue(backTouch.width >= minimumAction && backTouch.height >= minimumAction)
-        val originalScope = scope.bounds()
-        advance(ContentReadFeedbackDelayMillis + 48)
+        val originalScope = scope.getUnclippedBoundsInRoot()
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         tag("artifact_preview_loading").assertIsDisplayed()
         tag("artifact_catalog").assertDoesNotExist()
         compose.runWithManualClock {
             compose.runOnIdle { Snapshot.withMutableSnapshot { selected = "replacement-artifact" } }
             advanceFrame()
             tag("artifact_preview_loading").assertDoesNotExist()
-            advance(ContentReadFeedbackDelayMillis + 48)
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
             tag("artifact_preview_loading").assertIsDisplayed()
         }
         compose.runOnIdle { recovering = true }
         text("Retry workspace").assertIsDisplayed()
         tag("artifact_preview_loading").assertDoesNotExist()
         scope.assertTextEquals("Search results")
-        assertEquals(originalScope, scope.bounds())
+        assertEquals(originalScope, scope.getUnclippedBoundsInRoot())
         close.performClick()
         compose.runOnIdle { assertTrue(closed) }
     }
@@ -239,13 +232,11 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                         loading.assertIsDisplayed()
                         back.assertIsFocused()
 
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
+                        waitMainIdle {
                             fixture.requestedSiteGrants.isNotEmpty()
                         }
                         grantResponse.countDown()
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
+                        waitMainIdle {
                             owner.observePreview(fixture.slides.id).value?.content is
                                 ArtifactContent.HostedPresentation
                         }
@@ -291,7 +282,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         loading.assertIsDisplayed()
 
         compose.runOnIdle { failed = true }
-        text("Workspace recovery").assertIsDisplayed()
+        assertDisplayed("Workspace recovery")
         loading.assertDoesNotExist()
         back.performClick()
         compose.runOnIdle { assertTrue(closed) }
@@ -319,7 +310,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         loading.assertIsDisplayed()
 
         compose.runOnIdle { failed = true }
-        text("Workspace recovery").assertIsDisplayed()
+        assertDisplayed("Workspace recovery")
         loading.assertDoesNotExist()
         use.assertIsNotEnabled()
         back.performClick()
@@ -344,7 +335,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         tag("artifact_preview_loading").assertIsDisplayed()
 
         compose.runOnIdle { failed = true }
-        assertEquals(1, compose.onAllNodesWithText("Workspace recovery").fetchSemanticsNodes().size)
+        assertEquals(1, nodeCount(hasText("Workspace recovery")))
         tag("artifact_preview_loading").assertDoesNotExist()
 
         listOf(
@@ -356,7 +347,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 tag(tabTag).performScrollTo().performClick()
                 assertEquals(
                     1,
-                    compose.onAllNodesWithText("Workspace recovery").fetchSemanticsNodes().size,
+                    nodeCount(hasText("Workspace recovery")),
                 )
             }
     }
@@ -384,14 +375,12 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 .assertTextContains(clock)
         }
         fun prompt(id: String, sequence: Long, parts: String, day: LocalDate) =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = id,
-                    seq = sequence,
-                    type = "input.prompt",
-                    payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
-                    createdAt = day.atTime(12, 0).atZone(zone).toInstant().toString(),
-                ),
+            testHistoryEvent(
+                id = id,
+                seq = sequence,
+                type = "input.prompt",
+                payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
+                createdAt = day.atTime(12, 0).atZone(zone).toInstant().toString(),
             )
         val file =
             """{"type":"file","fileId":"42","filenameSnapshot":"Launch Checklist.txt","contentType":"text/plain"}"""
@@ -418,8 +407,8 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         var closed = false
         setSearchContent { ConversationFind(visit) { closed = true } }
         waitSearchText("Today")
-        text("Only searches loaded messages").assertDoesNotExist()
-        text("Attachment").assertIsDisplayed()
+        assertMissing("Only searches loaded messages")
+        assertDisplayed("Attachment")
         val barBounds = tag("conversation_find_bar").bounds()
         assertEquals(16.dp, barBounds.left)
         assertEquals(400.dp - 16.dp, barBounds.right)
@@ -430,7 +419,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         val backBounds = desc("Back").bounds()
         assertTrue(backBounds.left >= barBounds.left && backBounds.right <= queryBounds.left)
         val turnRow = node(hasText("Review the draft") and hasClickAction()).assertIsDisplayed()
-        val turn = text("Review the draft", useUnmergedTree = true).assertIsDisplayed()
+        val turn = unmergedText("Review the draft").assertIsDisplayed()
         val heading = text("Today").bounds()
         assertEquals(16.dp, heading.left)
         assertEquals(heading.left, turnRow.bounds().left)
@@ -439,31 +428,29 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
 
         query.performTextReplacement("draft Launch")
         waitSearchText("No matching messages")
-        text("Only searches loaded messages").assertDoesNotExist()
+        assertMissing("Only searches loaded messages")
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
         query.performTextReplacement("  LAUNCH  ")
         waitSearchNode(hasFindMatchCount(4))
-        assertDisplayed(text("Today"), text("Yesterday"))
+        assertDisplayed("Today", "Yesterday")
         assertOlderRows()
         compose.onAllNodes(hasText("Launch Checklist.txt"))[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
-        desc("Back").performClick()
+        clickBack()
         assertTrue(closed)
     }
 
     @Test
     fun findKeepsTheTurnListUntilImeCommitAndRestoresFocusOnClear() {
         val prompt =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = "77777777-7777-4777-8777-777777777777",
-                    seq = 36,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
-                ),
+            testHistoryEvent(
+                id = "77777777-7777-4777-8777-777777777777",
+                seq = 36,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]}}""",
             )
-        val visit = findVisit(listOf(prompt, HistoryEvent.decode(historyEventWire())))
+        val visit = findVisit(listOf(prompt, testHistoryEvent()))
         val ime = TestImeController()
         setSearchContent(ime) { ConversationFind(visit) {} }
         val query = tag("conversation_find_query").assertIsFocused()
@@ -471,11 +458,11 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         compose.waitUntil(5_000) { ime.connection != null }
         ime.runConnection { setComposingText("Native", 1) }
         query.assertTextContains("Native").assertIsFocused()
-        text("Hello").assertIsDisplayed()
+        assertDisplayed("Hello")
 
         ime.runConnection { commitText("Native history", 1) }
         waitSearchNode(hasFindMatchCount(1))
-        text("Native history reply").assertIsDisplayed()
+        assertDisplayed("Native history reply")
         desc("Clear search")
             .assertWidthIsEqualTo(40.dp)
             .assertHeightIsEqualTo(40.dp)
@@ -487,30 +474,14 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
     }
 
     @Test
-    fun revokedFavoriteLosesItsTitleWhileSearchTextIsStillComposing() {
+    fun revokedFavoriteLosesItsTitleWhileSearchTextIsStillComposing(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             fixture.favoriteIds = setOf(fixture.checklist.id, fixture.summary.id)
             fixture.install()
             val model = artifactOwner(api)
             val ime = TestImeController()
-            setSearchContent(ime) {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Artifacts,
-                    artifacts = model,
-                    listWidth = null,
-                    onClose = {},
-                )
-            }
-            tag("artifact_type_filter").performClick()
-            text("Favorites").performClick()
-            waitSearchText(fixture.checklist.title)
-            val query = tag("chat_search_query")
-            query.performTouchInput { click() }.assertIsFocused()
-            compose.waitUntil(5_000) { ime.connection != null }
-            ime.runConnection { setComposingText("bu", 1) }
-            query.assertTextContains("bu").assertIsFocused()
-            text(fixture.checklist.title).assertIsDisplayed()
+            val query = ime.composeArtifactQuery(model, "Favorites", fixture.checklist.title, "bu")
 
             fixture.removedCatalogIds = setOf(fixture.checklist.id)
             compose.runOnIdle {
@@ -523,24 +494,21 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
             text(fixture.summary.title).assertIsDisplayed()
             query.assertTextContains("bu").assertIsFocused()
         }
-    }
 
     @Test
     fun artifactsShowCommittedResultsWhileTheImeOffersSuggestionsForTheSameText() {
         ChatListApiFixture().use { api ->
             val fixture = ArtifactApiFixture(api)
             val committed = "Product launch"
-            val searchStarted = CountDownLatch(1)
-            val finishSearch = CountDownLatch(1)
+            val searchGate = LatchGate()
             fixture.beforeCatalog = { request ->
                 if (request.requestUrl?.queryParameter("keyword") == committed) {
-                    searchStarted.countDown()
-                    finishSearch.await()
+                    searchGate.hold()
                 }
             }
             fixture.install()
             compose.withViewModelStore { store ->
-                releaseLatches(finishSearch) {
+                releaseLatches(searchGate.release) {
                     val model = compose.runOnUiThread {
                         store.own(
                             "artifacts",
@@ -550,24 +518,8 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                         )
                     }
                     val ime = TestImeController()
-                    setSearchContent(ime) {
-                        WorkspaceHubStandalone(
-                            initialType = WorkspaceSearchType.Artifacts,
-                            artifacts = model,
-                            listWidth = null,
-                            onClose = {},
-                        )
-                    }
-
-                    tag("artifact_type_filter").performClick()
-                    text("Files").performClick()
-                    waitSearchText(fixture.checklist.title)
-                    val query = tag("chat_search_query")
-                    query.performTouchInput { click() }.assertIsFocused()
-                    compose.waitUntil(5_000) { ime.connection != null }
-                    ime.runConnection { setComposingText("Product", 1) }
-                    query.assertTextContains("Product").assertIsFocused()
-                    text(fixture.checklist.title).assertIsDisplayed()
+                    val query =
+                        ime.composeArtifactQuery(model, "Files", fixture.checklist.title, "Product")
                     assertNull(
                         model
                             .observeCatalog(ArtifactQuery(ArtifactFilter.Files, "Product"))
@@ -583,9 +535,9 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                     compose.waitUntil(5_000) { search.value.reading != null }
                     compose.waitForIdle()
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
-                    compose.waitUntil(5_000) { searchStarted.count == 0L }
+                    compose.waitUntil(5_000) { searchGate.started.count == 0L }
                     ime.runConnection { setComposingRegion(0, committed.length) }
-                    finishSearch.countDown()
+                    searchGate.release.countDown()
                     waitSearchText(fixture.summary.title)
                     text(fixture.checklist.title).assertDoesNotExist()
                     assertTrue(fixture.catalogQueries.contains("file" to committed))
@@ -634,47 +586,53 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 val title = openedTitle(fixture)
                 tag("chat_search_query").performTextReplacement(title)
                 val artifact = hasTestTag("artifact_row") and hasText(title)
-                waitExists(artifact)
+                compose.waitUntilExactlyOneExists(artifact, 10_000)
                 node(artifact).performClick()
                 val expand = hasContentDescription(expandDescription)
                 awaitInitialOpen(expand)
                 val back = desc("Back to artifacts")
                 back.assertIsDisplayed()
-                val startingBack = back.bounds()
-                val scope = tag("artifact_preview_scope_title")
-                scope.assertTextEquals("Files")
-                val startingScope = scope.bounds()
+                val startingBack = back.getUnclippedBoundsInRoot()
+                val scope = tag("artifact_preview_title")
+                scope.assertTextEquals(title)
+                val startingScope = scope.getUnclippedBoundsInRoot()
                 tag("artifact_type_filter").performClick()
-                node(hasText("All") and hasAnyAncestor(isPopup())).performClick()
+                compose.onNode(hasText("All") and hasAnyAncestor(isPopup())).performClick()
                 tag("chat_search_query").performTextReplacement("checklist")
-                waitExists(hasTestTag("artifact_row") and hasText(fixture.checklist.title))
+                compose.waitUntilExactlyOneExists(
+                    hasTestTag("artifact_row") and hasText(fixture.checklist.title),
+                    10_000,
+                )
                 restoration.emulateSavedInstanceStateRestore()
 
+                // Until the file is read again, the bar names the list it was opened from.
                 scope.assertTextEquals("Files")
-                assertEquals(startingScope, scope.bounds())
-                assertEquals(startingBack, back.bounds())
+                val restoredScope = scope.getUnclippedBoundsInRoot()
+                assertEquals(startingScope.left, restoredScope.left)
+                assertEquals(startingScope.top, restoredScope.top)
+                assertEquals(startingBack, back.getUnclippedBoundsInRoot())
                 node(expand).assertDoesNotExist()
-                advance(ContentReadFeedbackDelayMillis + 48)
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
                 tag(skeletonTag).assertWidthIsEqualTo(260.dp).assertHeightIsEqualTo(skeletonHeight)
                 tag("artifact_preview_loading").assertDoesNotExist()
-                back.focus().assertIsFocused()
+                back.requestAndAssertFocus()
                 compose.runOnIdle { model = scoped }
                 awaitScopedReady()
                 back.assertIsFocused()
-                scope.assertTextEquals("Files")
-                assertEquals(startingScope, scope.bounds())
-                assertEquals(startingBack, back.bounds())
+                scope.assertTextEquals(title)
+                assertEquals(startingScope, scope.getUnclippedBoundsInRoot())
+                assertEquals(startingBack, back.getUnclippedBoundsInRoot())
                 node(expand).assertIsDisplayed()
 
                 restoration.emulateSavedInstanceStateRestore()
                 back.performClick()
                 tag("artifact_type_filter")
                     .assert(
-                        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Files"),
+                        stateDesc("Files"),
                     )
                 tag("chat_search_query").assertTextEquals(title)
                 compose.runOnIdle { model = scoped }
-                waitExists(artifact)
+                compose.waitUntilExactlyOneExists(artifact, 10_000)
                 node(artifact).assertIsFocused()
             }
         }
@@ -688,7 +646,7 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
         skeletonHeight: Dp,
         installGate: (ChatListApiFixture, ArtifactApiFixture, CountDownLatch) -> Unit,
         awaitReady: () -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = createFixture(api).apply { install() }
             val gate = CountDownLatch(1)
@@ -723,11 +681,10 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
                 }
             }
         }
-    }
 
     private fun awaitVideoPlayReady() {
         waitDesc("Play")
-        tag("artifact_video_play_overlay", useUnmergedTree = true).assertIsDisplayed()
+        unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
     }
 
     @Composable
@@ -774,6 +731,27 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
 
     private fun waitSearchText(value: String) = waitSearchNode(hasText(value))
 
+    private fun TestImeController.composeArtifactQuery(
+        model: ArtifactCatalogModel,
+        filter: String,
+        title: String,
+        input: String,
+    ): SemanticsNodeInteraction {
+        setSearchContent(this) {
+            WorkspaceHubStandalone(initialType = WorkspaceSearchType.Artifacts, artifacts = model)
+        }
+        tag("artifact_type_filter").performClick()
+        text(filter).performClick()
+        waitSearchText(title)
+        val query = tag("chat_search_query")
+        query.performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { connection != null }
+        runConnection { setComposingText(input, 1) }
+        query.assertTextContains(input).assertIsFocused()
+        text(title).assertIsDisplayed()
+        return query
+    }
+
     private fun setSearchContent(ime: TestImeController? = null, content: @Composable () -> Unit) =
         compose.setOkouContent {
             if (ime != null) InterceptPlatformTextInput(ime.interceptor, content) else content()
@@ -782,17 +760,15 @@ internal class ColdStartArtifactPreviewTest : ComposeRuleFixture {
     private fun findVisit(rows: List<HistoryEvent>): ConversationFindVisit {
         val latest = rows.last()
         return ConversationFindVisit(
-            projectHistory(
-                HistoryCheckpoint(latest.threadId, rows, HistoryCursor(latest.id, latest.seqId)),
-            ),
+            projectEvents(rows, threadId = latest.threadId),
             rows,
             artifactCards = false,
             restoreActionsFocus = false,
         )
     }
 
-    private fun TestImeController.runConnection(action: InputConnection.() -> Boolean) =
-        compose.runOnIdle {
-            assertTrue(checkNotNull(connection).action())
-        }
+    private fun SemanticsNodeInteraction.requestAndAssertFocus() {
+        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        assertIsFocused()
+    }
 }

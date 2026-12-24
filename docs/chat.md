@@ -94,11 +94,11 @@ Organization-wide events such as queue changes use `org:<orgId>`.
 
 ### Session Output Streaming
 
-Sandbox runs can publish assistant text deltas through the session-output
-webhook on a separate
-`run-output:<userId>:<orgId>:<runId>` Ably channel. Thinking is excluded;
-assistant text follows the provider output. Pi runtime admission follows the
-route policy.
+The Guest sends assistant text deltas to its Runner over RPC. The Runner
+publishes them to the `run-output:<userId>:<orgId>:<runId>` Ably channel
+using the API's run-scoped grant. Hidden runs receive no grant. The stream
+includes the provider's assistant text and excludes thinking. Pi runtime
+admission follows the route policy.
 A visible chat panel subscribes while it has a pending or running run; queued
 runs do not subscribe. Run changes and page cancellation reset that subscription.
 Each tab shares its authenticated Ably connection for session output and
@@ -116,9 +116,8 @@ semantics. Refreshing after missing chunk zero waits for the normal durable
 output. Deltas are never written to the database, IndexedDB, or an event log.
 When a persisted `output.*` or terminal `run.*` (`run.completed`, `run.failed`,
 `run.cancelled`) event arrives, the client clears the thread's preview so an
-abandoned preview cannot take the place of newer replies. The API publishes
-deltas through the shared Ably REST client; publication does not depend on
-frontend subscriptions.
+abandoned preview cannot take the place of newer replies. The Runner publishes
+deltas through Ably's REST API even when no frontend is subscribed.
 
 ### Review Checklist
 

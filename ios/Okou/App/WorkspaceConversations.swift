@@ -10,11 +10,9 @@ final class WorkspaceConversations {
   private let limit: Int
   private let lifecycleTasks: LifecycleTasks
   private let markdown: MessageMarkdownCache
-  private let historyWarmingSleep: @Sendable (Duration) async throws -> Void
   private let threads: @MainActor () -> [ChatThread]
   private let isProtected: @MainActor (String) -> Bool
   private let canWarm: @MainActor () -> Bool
-  private let generation: @MainActor () -> UUID?
   private let handle: @MainActor (Error) -> Void
   private var conversations: [String: ConversationStore] = [:]
   private var lastUse: [String: UInt64] = [:]
@@ -22,32 +20,27 @@ final class WorkspaceConversations {
   private var pruneTask: Task<Void, Never>?
   private var pruneAgain = false
   private var warmingTask: Task<Void, Never>?
-  private var warmAgain = false
   private var closed = false
 
   init(
     sync: ChatSync, limit: Int, lifecycleTasks: LifecycleTasks, markdown: MessageMarkdownCache,
-    sleep: @escaping @Sendable (Duration) async throws -> Void,
     threads: @escaping @MainActor () -> [ChatThread],
     isProtected: @escaping @MainActor (String) -> Bool,
-    canWarm: @escaping @MainActor () -> Bool, generation: @escaping @MainActor () -> UUID?,
+    canWarm: @escaping @MainActor () -> Bool,
     didFail: @escaping @MainActor (Error) -> Void
   ) {
     self.sync = sync
     self.limit = limit
     self.lifecycleTasks = lifecycleTasks
     self.markdown = markdown
-    historyWarmingSleep = sleep
     self.threads = threads
     self.isProtected = isProtected
     self.canWarm = canWarm
-    self.generation = generation
     handle = didFail
   }
 
   var values: [ConversationStore] { Array(conversations.values) }
   subscript(_ id: String) -> ConversationStore? { conversations[id] }
-  var needsWarming: Bool { warmAgain }
 
   func retain(_ id: String, create: () -> ConversationStore) -> ConversationStore {
     clock &+= 1
@@ -63,52 +56,37 @@ final class WorkspaceConversations {
     conversations.removeValue(forKey: id)?.close(discardingDraft: true)
   }
 
-  func noteHistoryChange() { warmAgain = true }
-
   func suspendWarming() {
-    if let warmingTask, !warmingTask.isCancelled { warmAgain = true }
     warmingTask?.cancel()
     warmingTask = nil
   }
 
   func requestHistoryWarming() {
-    guard !closed, canWarm() else { return }
-    warmAgain = true
-    guard warmingTask == nil else { return }
-    let generation = generation()
-    warmingTask = Task(priority: .utility) { [weak self] in
-      guard let self else { return }
-      defer {
-        if self.generation() == generation { warmingTask = nil }
+    // Keep the task until backgrounding so each foreground visit gets one batch.
+    guard !closed, canWarm(), warmingTask == nil else { return }
+    let task = Task(priority: .utility) { [weak self] in
+      guard let self, !closed, canWarm(), !Task.isCancelled else { return }
+      let recent = threads().sorted {
+        $0.sortAt == $1.sortAt ? $0.id > $1.id : $0.sortAt > $1.sortAt
+      }.prefix(100)
+      let candidates = Set(
+        recent.map(\.id) + threads().filter { $0.indicator != nil }.map(\.id))
+      let ids = candidates.filter { conversations[$0] == nil }.sorted()
+      do {
+        try await sync.warmHistories(threadIDs: ids)
+      } catch is CancellationError {
+        return
+      } catch {
+        guard !closed, !Task.isCancelled else { return }
+        handle(error)
+        Logger(subsystem: "ai.okou.ios", category: "ChatCache")
+          .error(
+            "event=chat.history.warm.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
+          )
       }
-      repeat {
-        // Coalesce startup, indicator updates and bursts of realtime messages.
-        do { try await historyWarmingSleep(.seconds(1)) } catch { return }
-        guard !closed, canWarm(), !Task.isCancelled,
-          self.generation() == generation
-        else { return }
-        warmAgain = false
-        let recent = threads().sorted {
-          $0.sortAt == $1.sortAt ? $0.id > $1.id : $0.sortAt > $1.sortAt
-        }.prefix(100)
-        let candidates = Set(
-          recent.map(\.id) + threads().filter { $0.indicator != nil }.map(\.id))
-        let ids = candidates.filter { conversations[$0] == nil }.sorted()
-        do {
-          try await sync.warmHistories(threadIDs: ids)
-        } catch is CancellationError {
-          return
-        } catch {
-          guard !closed, !Task.isCancelled else { return }
-          handle(error)
-          Logger(subsystem: "ai.okou.ios", category: "ChatCache")
-            .error(
-              "event=chat.history.warm.failed error_domain=\((error as NSError).domain, privacy: .public) error_code=\((error as NSError).code) error=\(error.localizedDescription, privacy: .private)"
-            )
-        }
-      } while warmAgain && !closed && canWarm() && !Task.isCancelled
     }
-    if let warmingTask { lifecycleTasks.track(warmingTask) }
+    warmingTask = task
+    lifecycleTasks.track(task)
   }
 
   func requestPrune() {
@@ -146,7 +124,6 @@ final class WorkspaceConversations {
 
   func reduceMemory() async {
     warmingTask?.cancel()
-    warmAgain = false
     markdown.clear()
     for conversation in conversations.values {
       conversation.measurements.clear()

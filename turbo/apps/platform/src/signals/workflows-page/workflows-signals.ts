@@ -1,3 +1,10 @@
+import {
+  newGmailTrigger,
+  enableGmailTrigger,
+  gmailEnableTarget$,
+  selectGmailEnable$,
+  type GmailSelection,
+} from "./gmail-trigger.ts";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state } from "ccstate";
 import { GMAIL_LABEL_NOT_FOUND_ERROR_CODE } from "@okouai/api-contracts/validators/workflows";
@@ -201,10 +208,6 @@ export const currentWorkflowId$ = computed((get): string | null => {
   return typeof workflowId === "string" ? workflowId : null;
 });
 
-const internalWorkflowDetailActiveTab$ =
-  state<WorkflowDetailTab>("automations");
-
-const internalSelectedFilePath$ = state<string | null>(null);
 const internalWorkflowActionDialog$ = state<WorkflowDetailActionDialog>(null);
 const internalWorkflowDemoteConfirmOpen$ = state<boolean>(false);
 const internalWorkflowFileDraft$ = state<WorkflowDetailFileDraft | null>(null);
@@ -437,8 +440,12 @@ export const resetWorkflowMetadataForm$ = command(({ set }) => {
 });
 
 export const resetWorkflowDetailUiState$ = command(({ set }) => {
-  set(internalWorkflowDetailActiveTab$, "automations");
-  set(internalSelectedFilePath$, null);
+  set(selectGmailEnable$, null);
+  set(internalWorkflowDemoteConfirmOpen$, false);
+  set(internalWorkflowAutomationPickerOpen$, false);
+  set(internalWorkflowAutomationPickerCategory$, "schedule");
+  set(internalWorkflowWebhookUpgradeDialogSource$, null);
+  set(internalRevealWebhookSecretAutomationId$, null);
   set(internalWorkflowActionDialog$, null);
   set(internalWorkflowFileDraft$, null);
   set(internalWorkflowFileEditorRevision$, 0);
@@ -461,26 +468,16 @@ export const setWorkflowRecapStepsExpanded$ = command(
 );
 
 export const workflowDetailActiveTab$ = computed((get) => {
-  const route = get(activeRoute$);
-  if (isWorkflowDetailRouteKey(route)) {
-    return workflowDetailTabFromRoute(route);
-  }
-  return get(internalWorkflowDetailActiveTab$);
+  return workflowDetailTabFromRoute(get(activeRoute$));
 });
 
 export const setWorkflowDetailActiveTab$ = command(
   ({ get, set }, tab: WorkflowDetailTab) => {
-    set(internalWorkflowDetailActiveTab$, tab);
     const workflowId = get(currentWorkflowId$);
     if (!workflowId) {
       return;
     }
-    set(
-      replacePathSilently$,
-      WORKFLOW_DETAIL_TAB_ROUTES[tab],
-      { workflowId },
-      new URLSearchParams(),
-    );
+    set(replacePathSilently$, WORKFLOW_DETAIL_TAB_ROUTES[tab], { workflowId });
   },
 );
 
@@ -577,6 +574,21 @@ export const setWorkflowWebhookUpgradeDialogOpen$ = command(
   },
 );
 
+export const chooseWorkflowAutomation$ = command(
+  (
+    { set },
+    kind: Exclude<WorkflowAutomationCreateDialog, null>,
+    webhookTierEligible: boolean,
+  ) => {
+    set(setWorkflowAutomationPickerOpen$, false);
+    if (kind === "webhook" && !webhookTierEligible) {
+      set(setWorkflowWebhookUpgradeDialogOpen$, true);
+      return;
+    }
+    set(setWorkflowAutomationCreateDialog$, kind);
+  },
+);
+
 export const upgradeForWorkflowWebhooks$ = command(
   async ({ set }, signal: AbortSignal): Promise<void> => {
     set(internalWorkflowWebhookUpgradeDialogSource$, null);
@@ -608,10 +620,7 @@ export const patchAutomationFormDraft$ = command(
 
 /** The supplementary file selected in the detail viewer, or null. */
 export const selectedWorkflowFilePath$ = computed((get) => {
-  return (
-    get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM) ??
-    get(internalSelectedFilePath$)
-  );
+  return get(searchParams$).get(WORKFLOW_DETAIL_FILE_PARAM);
 });
 
 const internalWorkflowFileInput$ = state<HTMLInputElement | null>(null);
@@ -645,8 +654,6 @@ export const scrollTargetedWorkflowAutomationIntoViewRef$ = onRef(
 
 export const setSelectedWorkflowFilePath$ = command(
   ({ get, set }, path: string | null) => {
-    set(internalSelectedFilePath$, path);
-    set(internalWorkflowDetailActiveTab$, "instructions");
     const workflowId = get(currentWorkflowId$);
     if (!workflowId) {
       return;
@@ -808,16 +815,28 @@ export const createWorkflowAutomation$ = command(
     { get, set },
     workflowId: string,
     body: WorkflowAutomationFormRequest,
+    selection: GmailSelection | undefined,
     signal: AbortSignal,
   ) => {
     const dialog = get(internalWorkflowAutomationCreateDialog$);
     const client = get(apiClient$)(workflowAutomationsContract);
     const eventType = body.kind === "event" ? body.eventType : undefined;
+    const query = selection
+      ? await set(newGmailTrigger.authorize$, selection, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (
+      query === null ||
+      (selection && get(internalWorkflowAutomationCreateDialog$) !== dialog)
+    ) {
+      return;
+    }
     const gmailLabel = eventType === "gmail-label-applied";
     const googleForms = eventType === "google-forms-response-submitted";
     const result = await accept(
       client.create({
         params: { workflowId },
+        query,
         body,
         fetchOptions: { signal },
       }),
@@ -996,13 +1015,28 @@ export const saveWorkflowAutomation$ = command(
 export const setWorkflowAutomationEnabled$ = command(
   async (
     { get, set },
-    input: { automationId: string; enabled: boolean },
+    input: {
+      automationId: string;
+      enabled: boolean;
+      selection?: GmailSelection;
+    },
     signal: AbortSignal,
   ) => {
     const client = get(apiClient$)(workflowAutomationsContract);
+    const query = input.selection
+      ? await set(enableGmailTrigger.authorize$, input.selection, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (
+      query === null ||
+      (input.selection && get(gmailEnableTarget$) !== input.automationId)
+    ) {
+      return;
+    }
     const request = input.enabled
       ? client.enable({
           params: { id: input.automationId },
+          query,
           fetchOptions: { signal },
         })
       : client.disable({
@@ -1020,6 +1054,9 @@ export const setWorkflowAutomationEnabled$ = command(
         return;
       }
       throw new Error(result.body.error.message);
+    }
+    if (input.selection && get(gmailEnableTarget$) === input.automationId) {
+      set(selectGmailEnable$, null);
     }
     set(reloadWorkflows$);
   },

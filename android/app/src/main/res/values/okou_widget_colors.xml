@@ -12,4 +12,6 @@
     <color name="okou_widget_on_primary_container">#653E00</color>
     <color name="okou_widget_secondary_container">#FCDEBC</color>
     <color name="okou_widget_on_secondary_container">#57432B</color>
+    <!-- The brand's own amber, in light, dark and Dynamic Color alike. -->
+    <color name="okou_widget_brand">#FFA500</color>
 </resources>

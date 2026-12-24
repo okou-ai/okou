@@ -1,10 +1,12 @@
 import { core, json, record, string, toJSONSchema, ZodType } from "zod";
 import { isNoBody } from "../contracts/trpc-contract";
 import { iosRouteBindings } from "../runtime-api-schema/ios-routes";
+import type { RuntimeApiRouteLike } from "../runtime-api-schema/routes";
 import {
   buildRuntimeApiSchemaDocument,
   type JsonObject,
   type JsonValue,
+  type RuntimeApiRouteSnapshot,
   type RuntimeSchemaSnapshot,
 } from "../runtime-api-schema/schema";
 
@@ -35,7 +37,7 @@ const nestedRules = new Set([
 ]);
 const alternatives = new Set(["oneOf", "anyOf", "prefixItems"]);
 
-/** Intern nested input shapes so shared documents and UUID patterns ship only once. */
+/** Share nested input shapes within one API root so its indices stay local. */
 class RequestRules {
   readonly entries: string[] = [];
   private readonly ids = new Map<string, number>();
@@ -127,28 +129,56 @@ function lines(values: readonly string[]): string {
     .join(",\n")}\n  ]`;
 }
 
-/** Build the native test manifest from the same request schemas as the iOS HTTP API. */
-export function renderIosFixtureRoutes(): string {
+function renderGroup(
+  routes: RuntimeApiRouteSnapshot[],
+  sources: ReadonlyMap<string, RuntimeApiRouteLike>,
+): string {
   const rules = new RequestRules();
-  const document = buildRuntimeApiSchemaDocument("", iosRouteBindings);
-  const operations = document.routes.map(({ id, path, method, request }) => {
-    const binding = iosRouteBindings.find((entry) => {
-      return entry.id === id;
-    });
-    if (!binding) throw new Error(`Missing iOS route binding for ${id}`);
+  routes.sort((a, b) => {
+    if (a.path === b.path) return a.method.localeCompare(b.method);
+    return a.path < b.path ? -1 : 1;
+  });
+  const operations = routes.map(({ id, path, method, request }) => {
+    const source = sources.get(id);
+    if (!source) throw new Error(`Missing iOS route binding for ${id}`);
     return JSON.stringify({
       method,
       path,
-      pathParams: rules.snapshot(request.pathParams, binding.route.pathParams),
-      query: rules.snapshot(request.query, binding.route.query),
+      pathParams: rules.snapshot(request.pathParams, source.pathParams),
+      query: rules.snapshot(request.query, source.query),
       body:
         request.body?.kind === "opaque"
           ? undefined
-          : rules.snapshot(request.body, binding.route.body),
-      ...(request.body?.kind === "opaque" && !isNoBody(binding.route.body)
+          : rules.snapshot(request.body, source.body),
+      ...(request.body?.kind === "opaque" && !isNoBody(source.body)
         ? { binary: true }
         : {}),
     });
   });
-  return `{\n  "operations": ${lines(operations)},\n  "rules": ${lines(rules.entries)}\n}\n`;
+  return `{\n  "operations": ${lines(operations)},\n  "rules": ${lines(rules.entries)}\n}`;
+}
+
+/** Keep changes under /api/<root> from renumbering unrelated fixture rules. */
+export function renderIosFixtureRoutes(bindings = iosRouteBindings): string {
+  const document = buildRuntimeApiSchemaDocument("", bindings);
+  const sources = new Map<string, RuntimeApiRouteLike>();
+  for (const { id, route } of bindings) sources.set(id, route);
+  const groups = new Map<string, RuntimeApiRouteSnapshot[]>();
+  for (const route of document.routes) {
+    const root = route.path.split("/")[2];
+    if (!route.path.startsWith("/api/") || !root) {
+      throw new Error(`Expected an iOS API route under /api/: ${route.path}`);
+    }
+    const group = groups.get(root);
+    if (group) group.push(route);
+    else groups.set(root, [route]);
+  }
+  const sections = [...groups]
+    .sort(([a], [b]) => {
+      return a.localeCompare(b);
+    })
+    .map(([, routes]) => {
+      return renderGroup(routes, sources);
+    });
+  return `[\n${sections.join(",\n")}\n]\n`;
 }

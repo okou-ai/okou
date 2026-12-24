@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.api.expectFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -9,10 +10,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 internal class DesktopWireTest {
+    private val activeSize = byteArrayOf(1, 64, 0, -76)
+    private val header = "OKS2".encodeToByteArray() + activeSize + byteArrayOf(1, 0)
+
     @Test
     fun screenSharingConsentHasItsOwnDeadlineAfterCodecSelection() = runTest {
         suspend fun negotiate(helloMillis: Long = 0, consentMillis: Long = 0): DisplaySpec {
-            val wire = WireFixture("OKS2".encodeToByteArray() + byteArrayOf(1, 64, 0, -76, 1, 0))
+            val wire = WireFixture(header)
             val host =
                 object : ComputerStream by wire {
                     override suspend fun read(size: Int): ByteArray {
@@ -46,48 +50,15 @@ internal class DesktopWireTest {
         assertEquals(1, acks)
         assertTrue(runCatching { WireFixture(prefix + display).negotiateDesktop(Avc) }.isFailure)
         val invalid = WireFixture(byteArrayOf(2, 1, 0, 0, 1))
-        assertTrue(
-            runCatching { invalid.readDesktopPacket(false) {} }.exceptionOrNull()
-                is SessionException,
-        )
+        expectFailure<SessionException> { invalid.readDesktopPacket(false) {} }
     }
 
     @Test
     fun displayUpdatesRequireNegotiationAndAListedTarget() = runTest {
-        val header = "OKS2".encodeToByteArray() + byteArrayOf(1, 64, 0, -76, 1, 0)
+        val target = byteArrayOf(0, 0, 0, 2)
+        val display = target + byteArrayOf(7, -128, 4, 56, 1)
         val catalog =
-            byteArrayOf(
-                4,
-                0,
-                0,
-                0,
-                25,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                2,
-                1,
-                64,
-                0,
-                -76,
-                0,
-                0,
-                0,
-                2,
-                7,
-                -128,
-                4,
-                56,
-                1,
-            )
+            byteArrayOf(4, 0, 0, 0, 25, 0, 0, 0, 1) + ByteArray(4) + target + activeSize + display
         val stream = WireFixture(header + catalog)
         stream.negotiateDesktop(Avc, displaySwitch = true)
         assertArrayEquals(byteArrayOf(41, 0, 0, 0, 0), stream.sent)

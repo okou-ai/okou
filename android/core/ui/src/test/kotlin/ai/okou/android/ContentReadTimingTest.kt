@@ -10,6 +10,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -17,8 +18,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextRange
@@ -37,34 +38,17 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class ContentReadTimingTest {
-    @get:Rule val compose = createComposeRule()
+class ContentReadTimingTest : CoreUiContentFixture() {
 
     @Test
     fun shortPreparationStaysQuietAndEndingPreparationClearsTheSkeleton() {
         val preparing = mutableStateOf(true)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            if (rememberPreparationSkeleton(preparing.value)) {
-                Box(Modifier.size(24.dp).testTag("skeleton"))
-            }
-        }
-        val skeleton = compose.onNodeWithTag("skeleton")
+        val skeleton = setSkeletonContent { rememberPreparationSkeleton(preparing.value) }
         compose.mainClock.advanceTimeBy(224)
         skeleton.assertDoesNotExist()
 
@@ -84,12 +68,10 @@ class ContentReadTimingTest {
     fun replacingTheScopeRestartsPendingSyncFeedback() {
         val thread = mutableStateOf("first")
         val delayMillis = mutableStateOf<Long?>(200L)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            val syncing = key(thread.value) { rememberContentReadFeedbackAfter(delayMillis.value) }
-            if (syncing) Box(Modifier.size(24.dp).testTag("syncing"))
-        }
-        val syncing = compose.onNodeWithTag("syncing")
+        val syncing =
+            setSkeletonContent("syncing") {
+                key(thread.value) { rememberContentReadFeedbackAfter(delayMillis.value) }
+            }
         compose.mainClock.advanceTimeBy(112)
 
         updateRead { thread.value = "second" }
@@ -110,27 +92,17 @@ class ContentReadTimingTest {
         val clock = TestTimeSource()
         val start = mutableStateOf<TimeMark?>(clock.markNow())
         clock += ContentReadFeedbackDelayMillis.milliseconds
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            if (rememberContentReadSkeleton(start.value)) {
-                Box(Modifier.size(24.dp).testTag("skeleton"))
-            }
-        }
-        val skeleton = compose.onNodeWithTag("skeleton")
+        val skeleton = setSkeletonContent { rememberContentReadSkeleton(start.value) }
         skeleton.assertExists()
         updateRead { start.value = clock.markNow() }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(320)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(320)
         updateRead { start.value = null }
         skeleton.assertDoesNotExist()
         val partial = clock.markNow()
         clock += 160.milliseconds
         updateRead { start.value = partial }
         compose.mainClock.advanceTimeBy(48)
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(100)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(100)
     }
 
     @Test
@@ -139,19 +111,13 @@ class ContentReadTimingTest {
         val startedAt = mutableStateOf<TimeMark?>(clock.markNow())
         val destination = mutableStateOf("first")
         val pending = mutableStateOf(true)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            if (
-                pending.value &&
-                    key(destination.value) {
-                        rememberContentPresentationSkeleton(startedAt.value, readScope = Unit)
-                    }
-            ) {
-                Box(Modifier.size(24.dp).testTag("skeleton"))
-            }
+        val skeleton = setSkeletonContent {
+            pending.value &&
+                key(destination.value) {
+                    rememberContentPresentationSkeleton(startedAt.value, readScope = Unit)
+                }
         }
 
-        val skeleton = compose.onNodeWithTag("skeleton")
         compose.mainClock.advanceTimeBy(144)
         skeleton.assertDoesNotExist()
 
@@ -169,9 +135,7 @@ class ContentReadTimingTest {
             pending.value = true
             startedAt.value = clock.markNow()
         }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(304)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(304)
 
         updateRead {
             destination.value = "second"
@@ -185,25 +149,17 @@ class ContentReadTimingTest {
         val start = TestTimeSource().markNow()
         val preparing = mutableStateOf(true)
         val readScope = mutableStateOf<Any?>(null)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
+        val skeleton = setSkeletonContent {
             val scope = readScope.value
-            if (
-                rememberContentPresentationSkeleton(
-                    start.takeIf { scope != null },
-                    preparing = preparing.value,
-                    readScope = scope,
-                )
-            ) {
-                Box(Modifier.size(24.dp).testTag("skeleton"))
-            }
+            rememberContentPresentationSkeleton(
+                start.takeIf { scope != null },
+                preparing = preparing.value,
+                readScope = scope,
+            )
         }
 
-        val skeleton = compose.onNodeWithTag("skeleton")
         compose.mainClock.advanceTimeBy(128)
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(192)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(192)
 
         updateRead { preparing.value = false }
         skeleton.assertExists()
@@ -214,9 +170,7 @@ class ContentReadTimingTest {
         skeleton.assertDoesNotExist()
 
         updateRead { readScope.value = Any() }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(304)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(304)
 
         // Both rounds have the same start time, so the scope must reset visible feedback.
         updateRead { readScope.value = Any() }
@@ -238,20 +192,12 @@ class ContentReadTimingTest {
         val second = markContentReadStart()
         assertTrue(first !== second)
         val startedAt = mutableStateOf<TimeMark?>(first)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            if (rememberContentReadSkeleton(startedAt.value)) {
-                Box(Modifier.size(24.dp).testTag("skeleton"))
-            }
-        }
-        val skeleton = compose.onNodeWithTag("skeleton")
+        val skeleton = setSkeletonContent { rememberContentReadSkeleton(startedAt.value) }
         compose.mainClock.advanceTimeBy(304)
         skeleton.assertExists()
 
         updateRead { startedAt.value = second }
-        skeleton.assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(304)
-        skeleton.assertExists()
+        skeleton.assertAppearsAfter(304)
     }
 
     @Test
@@ -259,6 +205,11 @@ class ContentReadTimingTest {
         var fakeNow = Instant.fromEpochSeconds(1_000L)
         val expiry = Instant.fromEpochSeconds(1_090L)
         val observed = mutableListOf<Instant>()
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds.seconds
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
         compose.setContent {
             val current = rememberExpiryClock(listOf(expiry), now = { fakeNow })
             if (observed.lastOrNull() != current) observed += current
@@ -267,32 +218,22 @@ class ContentReadTimingTest {
         assertEquals(listOf(Instant.fromEpochSeconds(1_000L)), observed)
 
         // First wake is capped at 1 minute (60s < 90s remaining).
-        fakeNow += 59.seconds
-        compose.mainClock.advanceTimeBy(59_000L)
-        compose.waitForIdle()
+        advanceClock(59)
         assertEquals(1, observed.size)
 
-        fakeNow += 1.seconds
-        compose.mainClock.advanceTimeBy(1_000L)
-        compose.waitForIdle()
+        advanceClock(1)
         assertEquals(Instant.fromEpochSeconds(1_060L), observed.last())
 
         // Second wake uses the exact remaining 30s to expiry.
-        fakeNow += 29.seconds
-        compose.mainClock.advanceTimeBy(29_000L)
-        compose.waitForIdle()
+        advanceClock(29)
         assertEquals(Instant.fromEpochSeconds(1_060L), observed.last())
 
-        fakeNow += 1.seconds
-        compose.mainClock.advanceTimeBy(1_000L)
-        compose.waitForIdle()
+        advanceClock(1)
         assertEquals(Instant.fromEpochSeconds(1_090L), observed.last())
 
         // Once all expiries have elapsed, the clock stops ticking.
         val countAtExpiry = observed.size
-        fakeNow += 120.seconds
-        compose.mainClock.advanceTimeBy(120_000L)
-        compose.waitForIdle()
+        advanceClock(120)
         assertEquals(countAtExpiry, observed.size)
     }
 
@@ -302,6 +243,15 @@ class ContentReadTimingTest {
         var fakeNow = Instant.fromEpochSeconds(2_000L)
         val expiry = Instant.fromEpochSeconds(2_500L)
         var latest: Instant? = null
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds.seconds
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        fun setLifecycle(state: Lifecycle.State) {
+            compose.runOnIdle { owner.registry.currentState = state }
+            compose.waitForIdle()
+        }
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
@@ -311,31 +261,23 @@ class ContentReadTimingTest {
         compose.waitForIdle()
         assertEquals(Instant.fromEpochSeconds(2_000L), latest)
 
-        fakeNow += 90.seconds
-        compose.mainClock.advanceTimeBy(90_000L)
-        compose.waitForIdle()
+        advanceClock(90)
         assertEquals(Instant.fromEpochSeconds(2_000L), latest)
 
         // STARTED remains paused so off-screen/background destinations do not tick.
-        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
-        fakeNow += 60.seconds
-        compose.mainClock.advanceTimeBy(60_000L)
-        compose.waitForIdle()
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(60)
         assertEquals(Instant.fromEpochSeconds(2_000L), latest)
 
-        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
-        compose.waitForIdle()
+        setLifecycle(Lifecycle.State.RESUMED)
         assertEquals(Instant.fromEpochSeconds(2_150L), latest)
 
         // Dropping back to STARTED pauses ticking until RESUMED again.
-        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.STARTED }
-        fakeNow += 120.seconds
-        compose.mainClock.advanceTimeBy(120_000L)
-        compose.waitForIdle()
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(120)
         assertEquals(Instant.fromEpochSeconds(2_150L), latest)
 
-        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
-        compose.waitForIdle()
+        setLifecycle(Lifecycle.State.RESUMED)
         assertEquals(Instant.fromEpochSeconds(2_270L), latest)
     }
 
@@ -386,6 +328,21 @@ class ContentReadTimingTest {
         compose.onNodeWithText("Custom/Unknown").assertIsDisplayed()
     }
 
+    private fun SemanticsNodeInteraction.assertAppearsAfter(millis: Long) {
+        assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(millis)
+        assertExists()
+    }
+
+    private fun setSkeletonContent(
+        tag: String = "skeleton",
+        visible: @Composable () -> Boolean,
+    ): SemanticsNodeInteraction {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { if (visible()) Box(Modifier.size(24.dp).testTag(tag)) }
+        return compose.onNodeWithTag(tag)
+    }
+
     private fun updateRead(change: () -> Unit) {
         // Publish the snapshot before advancing the clock with auto-advance disabled.
         compose.runOnIdle { Snapshot.withMutableSnapshot(change) }
@@ -402,16 +359,11 @@ class ContentReadTimingTest {
 
 class ContentReadFreshnessTest {
     @Test
-    fun cachedContentBecomesStaleAfterTenMinutes() {
+    fun cachedContentBecomesStaleAfterTenMinutesOrBackwardWallClockJump() {
         val confirmedAt = 1_000_000L
         assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt))
         assertFalse(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_000L))
         assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt + 600_001L))
-    }
-
-    @Test
-    fun cachedContentTreatsBackwardWallClockJumpsAsStale() {
-        val confirmedAt = 1_000_000L
         assertTrue(contentReadCacheIsStale(confirmedAt, confirmedAt - 1L))
         assertTrue(contentReadCacheIsStale(confirmedAt, 0L))
     }
@@ -548,30 +500,24 @@ class ContentReadFreshnessTest {
     @Test
     fun showFeedbackVisualsRequiresIndefiniteDurationAndPreservesVisualsIdentity() = runTest {
         val snackbar = SnackbarHostState()
+        fun visuals(message: String, duration: SnackbarDuration) =
+            object : SnackbarVisuals {
+                override val message = message
+                override val actionLabel: String? = null
+                override val withDismissAction = false
+                override val duration = duration
+            }
         for (invalidDuration in listOf(SnackbarDuration.Short, SnackbarDuration.Long)) {
-            val invalid =
-                object : SnackbarVisuals {
-                    override val message = "Transient notice"
-                    override val actionLabel: String? = null
-                    override val withDismissAction = false
-                    override val duration = invalidDuration
-                }
             var threw = false
             try {
-                snackbar.showFeedbackVisuals(invalid)
+                snackbar.showFeedbackVisuals(visuals("Transient notice", invalidDuration))
             } catch (_: IllegalArgumentException) {
                 threw = true
             }
             assertTrue("Expected showFeedbackVisuals to reject $invalidDuration", threw)
         }
 
-        val indefinite =
-            object : SnackbarVisuals {
-                override val message = "Managed notice"
-                override val actionLabel: String? = null
-                override val withDismissAction = false
-                override val duration = SnackbarDuration.Indefinite
-            }
+        val indefinite = visuals("Managed notice", SnackbarDuration.Indefinite)
         val shown = async { snackbar.showFeedbackVisuals(indefinite) }
         runCurrent()
         assertSame(indefinite, snackbar.currentSnackbarData?.visuals)

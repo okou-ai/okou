@@ -71,6 +71,61 @@ public enum ChatArtifactReference {
     return nil
   }
 
+  /// Only use the same policy-checked delivery routes as the Web client. Presigned
+  /// storage URLs must retain their exact path encoding, query and signature.
+  static func galleryImageURL(
+    _ url: URL, contentType: String?, webURL: URL, size: ChatArtifacts.ThumbnailSize
+  ) -> URL {
+    guard size != .standard, url.scheme == "https", url.user == nil, url.password == nil,
+      url.port == nil || url.port == 443, let host = url.host?.lowercased(),
+      var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      !parts.percentEncodedPath.hasPrefix("/cdn-cgi/image/")
+    else { return url }
+    let type = contentType?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces)
+      .lowercased()
+    let supported = [
+      "image/avif", "image/gif", "image/heic", "image/jpeg", "image/png",
+      "image/svg+xml", "image/webp"
+    ]
+    if let type, !type.isEmpty, type != "application/octet-stream" {
+      guard supported.contains(type) else { return url }
+    } else if !["avif", "gif", "heic", "jpeg", "jpg", "png", "svg", "webp"].contains(
+      url.pathExtension.lowercased())
+    {
+      return url
+    }
+    let width = size == .galleryStrip ? 128 : 1080
+    let height = size == .galleryStrip ? 128 : 2048
+    let delivery = ["a.okou.io", "files.sites.vm7.io"].contains(host)
+    if delivery,
+      parts.percentEncodedPath.wholeMatch(
+        of: #/\/(?:[a-z0-9]{10}|[a-f0-9]{24})\.[a-z0-9]{1,12}/#) != nil
+    {
+      guard parts.queryItems?.contains(where: { $0.name == "thumbnail" }) != true else {
+        return url
+      }
+      let options = "thumbnail=1&width=\(width)&height=\(height)&fit=scale-down&quality=85"
+      parts.percentEncodedQuery = [parts.percentEncodedQuery, options].compactMap { $0 }
+        .joined(separator: "&")
+      return parts.url ?? url
+    }
+    let transform =
+      "/cdn-cgi/image/width=\(width),height=\(height),fit=scale-down,format=auto,quality=85,metadata=none"
+    if host.hasSuffix(".r2.cloudflarestorage.com"),
+      parts.queryItems?.contains(where: { $0.name == "X-Amz-Signature" }) == true
+    {
+      let origin = isProduction(webURL) ? "https://a.okou.io" : "https://cdn.vm7.io"
+      return URL(string: origin + transform + "/" + url.absoluteString) ?? url
+    }
+    guard
+      delivery
+        || ["cdn.vm0.io", "cdn.okou.io", "cdn.vm7.io", "static.vm0.io", "static.okou.io"]
+          .contains(host)
+    else { return url }
+    parts.percentEncodedPath = transform + parts.percentEncodedPath
+    return parts.url ?? url
+  }
+
   private static func normalizedLegacyURL(_ url: URL, webURL: URL) -> URL? {
     let segments = url.path(percentEncoded: true).split(separator: "/").map(String.init)
     let user = segments[1]
@@ -95,7 +150,7 @@ public enum ChatArtifactReference {
   }
 
   private static func isPreviewPlatform(_ host: String) -> Bool {
-    (host.hasSuffix(".vm6.ai") || host.hasSuffix(".vm7.ai"))
+    host.hasSuffix(".vm7.ai")
       && host.range(of: #"(^|-)(platform|app|www|api)\."#, options: .regularExpression) != nil
   }
 

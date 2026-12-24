@@ -1077,7 +1077,6 @@ async def test_connector_auth_on_previously_disconnected_server_selects_request_
 ):
     reg_path = _write_github_firewall_registry(
         tmp_path,
-        sandbox_fields={"captureNetworkBodies": True},
     )
     content_length = str(STREAM_BUFFER_LIMIT + 1) if phase == "headers" else "4"
     flow = real_flow(
@@ -1134,7 +1133,7 @@ async def test_platform_mcp_connector_auth_on_disconnected_server_selects_reques
     monkeypatch,
 ):
     connector_id = "550e8400-e29b-41d4-a716-446655440000"
-    api_origin = "https://preview-api.vm6.ai"
+    api_origin = "https://preview-api.test"
     reg_path = _write_registry(
         tmp_path,
         client_ip="10.200.0.1",
@@ -1160,12 +1159,12 @@ async def test_platform_mcp_connector_auth_on_disconnected_server_selects_reques
     flow = real_flow(
         with_response=False,
         host="104.21.16.1",
-        sni="preview-api.vm6.ai",
+        sni="preview-api.test",
         method="POST",
         path="/mcp",
         request_body=body,
         request_headers=headers(
-            ("Host", "preview-api.vm6.ai"),
+            ("Host", "preview-api.test"),
             ("Content-Length", str(len(body))),
             ("X-Okou-Connector-Intent", connector_id),
         ),
@@ -1188,8 +1187,8 @@ async def test_platform_mcp_connector_auth_on_disconnected_server_selects_reques
 
     auth_fetch.assert_awaited_once()
     assert flow.response is None
-    assert flow.request.host == "preview-api.vm6.ai"
-    assert flow.request.headers["Host"] == "preview-api.vm6.ai"
+    assert flow.request.host == "preview-api.test"
+    assert flow.request.headers["Host"] == "preview-api.test"
     assert flow.request.headers["x-vercel-protection-bypass"] == "preview-secret"
     assert flow.request.headers["Authorization"] == "Bearer mcp-token"
     assert dead_server.address == ("104.21.16.1", 443)

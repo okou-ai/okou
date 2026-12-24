@@ -30,37 +30,30 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
-
     @Test
     fun standardPushAndPopSlideFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
         render()
         pageNode(0).assertIsDisplayed()
-
         fun measurePushTravel(widthDp: Float): Pair<Float, Float> {
             val initialLeft = pageLeft(0)
             return withManualClock {
                 navigateAndAwait(0, 1)
                 val initialEnterOffset = pageLeft(1) - initialLeft
-                compose.mainClock.advanceTimeBy(48)
+                compose.mainClock.advanceTimeBy(MidSlideMillis)
                 val exitingParallax = initialLeft - pageLeft(0, unmerged = true)
                 val frame = capturePixels()
-                val underlayPixel = frame.sample(0.02f)
-                assertTrue(
-                    "Expected dimmed red underlay during push, saw $underlayPixel",
-                    underlayPixel.red in 0.8f..0.99f && underlayPixel.blue < 0.05f,
-                )
+                assertDimmedRed(frame.sample(0.02f), 0.8f..0.99f)
                 assertEquals(Color.Blue, frame.sample(0.95f))
                 assertTrue(
                     "Expected underlay parallax within 25% of ${widthDp}dp, " +
                         "saw ${exitingParallax}dp",
                     exitingParallax in (widthDp * 0.05f)..(widthDp * 0.255f),
                 )
-                compose.mainClock.advanceTimeBy(300)
+                compose.mainClock.advanceTimeBy(WholeSlideMillis)
                 pageNode(1).assertIsDisplayed()
                 initialEnterOffset to exitingParallax
             }
         }
-
         fun measurePopParallax(widthDp: Float): Float {
             // Symmetric standard pop slides opaque page 1 right while returning page 0 from -25%
             // to 0.
@@ -73,7 +66,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                         "saw ${initialUnderlayOffset}dp",
                     initialUnderlayOffset in (widthDp * 0.15f)..(widthDp * 0.255f),
                 )
-                compose.mainClock.advanceTimeBy(48)
+                compose.mainClock.advanceTimeBy(MidSlideMillis)
                 val exitingTopOffset = pageLeft(1, unmerged = true) - settledLeft
                 val returningUnderlayShift = settledLeft - pageLeft(0)
                 assertTrue(
@@ -89,27 +82,21 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                         returningUnderlayShift < initialUnderlayOffset,
                 )
                 val frame = capturePixels()
-                assertTrue(
-                    "Expected dimmed red underlay at left edge during pop",
-                    frame.sample(0.02f).red in 0.8f..0.99f,
-                )
+                assertDimmedRed(frame.sample(0.02f), 0.8f..0.99f)
                 assertEquals(Color.Blue, frame.sample(0.95f))
-                compose.mainClock.advanceTimeBy(300)
+                compose.mainClock.advanceTimeBy(WholeSlideMillis)
                 assertEquals(settledLeft, pageLeft(0), 0.5f)
                 returningUnderlayShift
             }
         }
-
         val (narrowEnter, narrowPushParallax) = measurePushTravel(300f)
         assertTrue(
             "Expected full-width push start near 300dp, saw ${narrowEnter}dp",
             narrowEnter in 220f..301f,
         )
         val narrowPopParallax = measurePopParallax(300f)
-
         compose.runOnIdle { containerWidth = 400.dp }
         pageNode(0).assertIsDisplayed()
-
         val (wideEnter, widePushParallax) = measurePushTravel(400f)
         assertTrue(
             "Expected wider container to scale full-width push travel (400dp vs 300dp), " +
@@ -133,7 +120,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     fun predictiveBackSlidesFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
         renderOnPage1()
         val narrowInitial = pageLeft(1)
-
         drag(progress = 0.2f, edge = NavigationEvent.EDGE_LEFT)
         val narrowUnderlayAt02 = pageLeft(0, unmerged = true)
         assertEquals(60f, narrowInitial - narrowUnderlayAt02, 2f)
@@ -149,18 +135,12 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             narrowUnderlayAt05 > narrowUnderlayAt02 + 15f,
         )
         val narrowFrame = capturePixels()
-        val narrowUnderlay = narrowFrame.sample(0.02f)
-        assertTrue(
-            "Expected 6% scrim on red underlay at 0.5 progress, saw $narrowUnderlay",
-            narrowUnderlay.red in 0.88f..0.97f && narrowUnderlay.blue < 0.05f,
-        )
+        assertDimmedRed(narrowFrame.sample(0.02f), 0.88f..0.97f)
         assertEquals(Color.Blue, narrowFrame.sample(0.75f))
         cancelBack()
-
         compose.runOnIdle { containerWidth = 400.dp }
         compose.waitForIdle()
         val wideInitial = pageLeft(1)
-
         drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
         assertEquals(200f, pageLeft(1) - wideInitial, 2f)
         assertEquals(50f, wideInitial - pageLeft(0, unmerged = true), 2f)
@@ -171,7 +151,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     fun predictiveBackFromRightEdgeSlidesLeftWithMirroredUnderlayParallax() {
         renderOnPage1()
         val initial = pageUnclipped(1)
-
         drag(progress = 0.2f, edge = NavigationEvent.EDGE_RIGHT)
         val underlayAt02 = pageLeft(0, unmerged = true)
         assertEquals(60f, underlayAt02 - initial.left.value, 2f)
@@ -188,14 +167,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         )
         val frame = capturePixels()
         assertEquals(Color.Blue, frame.sample(0.25f))
-        val rightEdge = frame.sample(0.98f)
-        assertTrue(
-            "Expected dimmed red underlay on right edge during EDGE_RIGHT drag, saw $rightEdge",
-            rightEdge.red in 0.88f..0.97f && rightEdge.blue < 0.05f,
-        )
-
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        assertDimmedRed(frame.sample(0.98f), 0.88f..0.97f)
+        completeBack()
         assertEquals(initial, pageUnclipped(0))
         assertEquals(Color.Red, capturePixels().sample())
     }
@@ -206,10 +179,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         render()
         pageNode(0).assertIsDisplayed()
         val initialLeft = pageLeft(0)
-
         withManualClock {
             navigateAndAwait(0, 1)
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
             val pushTopLeft = pageLeft(1)
             val pushUnderlayLeft = pageLeft(0, unmerged = true)
             assertTrue(
@@ -220,11 +192,10 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 "Expected RTL underlay to parallax right of $initialLeft, saw $pushUnderlayLeft",
                 pushUnderlayLeft > initialLeft + 10f,
             )
-            compose.mainClock.advanceTimeBy(300)
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
             assertEquals(initialLeft, pageLeft(1), 0.5f)
-
             navigateAndAwait(0)
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
             val popTopLeft = pageLeft(1, unmerged = true)
             val popUnderlayLeft = pageLeft(0)
             assertTrue(
@@ -236,10 +207,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                     "25%, saw $popUnderlayLeft",
                 (popUnderlayLeft - initialLeft) in 5f..75.5f,
             )
-            compose.mainClock.advanceTimeBy(300)
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
             assertEquals(initialLeft, pageLeft(0), 0.5f)
         }
-
         // Physical predictive-back swipe edges still drive opposite underlay parallax directions
         // in RTL (EDGE_LEFT moves right from -25%, EDGE_RIGHT moves left from +25%).
         backStack = listOf(0, 1)
@@ -247,7 +217,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
         assertEquals(37.5f, initialLeft - pageLeft(0, unmerged = true), 2f)
         cancelBack()
-
         drag(progress = 0.5f, edge = NavigationEvent.EDGE_RIGHT)
         assertEquals(37.5f, pageLeft(0, unmerged = true) - initialLeft, 2f)
         cancelBack()
@@ -257,7 +226,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     fun edgeFreeBackWithProgressSkipsPredictiveDragAndRunsStandardPop() {
         renderOnPage1()
         val initial = pageUnclipped(1)
-
         withManualClock {
             applyOnIdle { startBackDrag(0.5f, NavigationEvent.EDGE_NONE) }
             compose.drawFrames(3)
@@ -266,10 +234,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             val holdFrame = capturePixels()
             assertEquals(Color.Blue, holdFrame.sample(0.02f))
             assertEquals(Color.Blue, holdFrame.sample())
-
             applyOnIdle { backInput.backCompleted() }
             advanceUntilExists(pageTag(0))
-            compose.mainClock.advanceTimeBy(32)
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
             val exitingLeft = pageUnclipped(1, unmerged = true).left
             val returningLeft = pageUnclipped(0).left
             assertTrue(
@@ -282,12 +249,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                     "25%, saw $returningLeft",
                 (initial.left - returningLeft).value in 5f..75.5f,
             )
-            val leftEdge = capturePixels().sample(0.02f)
-            assertTrue(
-                "Expected dimmed red underlay at left edge during standard pop, saw $leftEdge",
-                leftEdge.red in 0.75f..0.99f && leftEdge.blue < 0.05f,
-            )
-            compose.mainClock.advanceTimeBy(300)
+            assertDimmedRed(capturePixels().sample(0.02f))
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
             pageNode(0).assertIsDisplayed()
             pageNode(1, unmerged = true).assertDoesNotExist()
         }
@@ -296,7 +259,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     @Test
     fun leadingEdgeShadowDarkensAdjacentUnderlayDuringDragAndClearsAtRest() {
         renderOnPage1()
-
         drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
         val draggedFrame = capturePixels()
         val midY = draggedFrame.height / 2
@@ -307,9 +269,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 "(far=$farUnderlay, adjacent=$adjacentShadow)",
             adjacentShadow.red < farUnderlay.red - 0.02f && adjacentShadow.blue < 0.05f,
         )
-
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        completeBack()
         assertEquals(Color.Red, capturePixels().sample())
     }
 
@@ -329,52 +289,36 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 }
             }
         }
-        compose.onNodeWithTag("stack-dir-page-0").assertIsDisplayed()
+        fun node(page: Int, unmerged: Boolean = false) =
+            compose.onNodeWithTag("stack-dir-page-$page", useUnmergedTree = unmerged)
+        fun leftOf(page: Int, unmerged: Boolean = false) =
+            node(page, unmerged).getUnclippedBoundsInRoot().left.value
+        node(0).assertIsDisplayed()
         assertEquals(WorkspacePageDirection.Push, resolveStackDirection(listOf(0), listOf(0, 1)))
         assertEquals(WorkspacePageDirection.Pop, resolveStackDirection(listOf(0, 1), listOf(0)))
         assertEquals(null, resolveStackDirection(listOf(0), listOf(2)))
-
-        val initialLeft =
-            compose.onNodeWithTag("stack-dir-page-0").getUnclippedBoundsInRoot().left.value
+        val initialLeft = leftOf(0)
         withManualClock {
             // Prefix Push [0] -> [0, 1] animates from right on top of page 0.
             applyOnIdle { stack = listOf(0, 1) }
             advanceUntilExists("stack-dir-page-1")
-            compose.mainClock.advanceTimeBy(48)
-            assertTrue(
-                compose.onNodeWithTag("stack-dir-page-1").getUnclippedBoundsInRoot().left.value >
-                    initialLeft + 20f,
-            )
-            compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("stack-dir-page-0", useUnmergedTree = true).assertDoesNotExist()
-
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
+            assertTrue(leftOf(1) > initialLeft + 20f)
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
+            node(0, unmerged = true).assertDoesNotExist()
             // Prefix Pop [0, 1] -> [0] slides page 1 right over parallaxed page 0.
             applyOnIdle { stack = listOf(0) }
             advanceUntilExists("stack-dir-page-0")
-            compose.mainClock.advanceTimeBy(48)
-            assertTrue(
-                compose
-                    .onNodeWithTag("stack-dir-page-1", useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-                    .left
-                    .value > initialLeft + 20f,
-            )
-            assertTrue(
-                compose.onNodeWithTag("stack-dir-page-0").getUnclippedBoundsInRoot().left.value <
-                    initialLeft,
-            )
-            compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("stack-dir-page-1", useUnmergedTree = true).assertDoesNotExist()
-
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
+            assertTrue(leftOf(1, unmerged = true) > initialLeft + 20f)
+            assertTrue(leftOf(0) < initialLeft)
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
+            node(1, unmerged = true).assertDoesNotExist()
             // Non-prefix replacement [0] -> [2] resolves to null and snaps directly to rest.
             applyOnIdle { stack = listOf(2) }
             advanceUntilExists("stack-dir-page-2")
-            assertEquals(
-                initialLeft,
-                compose.onNodeWithTag("stack-dir-page-2").getUnclippedBoundsInRoot().left.value,
-                0.5f,
-            )
-            compose.onNodeWithTag("stack-dir-page-0", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals(initialLeft, leftOf(2), 0.5f)
+            node(0, unmerged = true).assertDoesNotExist()
         }
     }
 
@@ -382,7 +326,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     fun standardPopKeepsSlideOverGeometryWhenHostRecomposesMidTransition() {
         renderStack(0, 1)
         val settledLeft = pageLeft(1)
-
         withManualClock {
             navigateAndAwait(0)
             compose.mainClock.advanceTimeBy(16)
@@ -390,7 +333,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             // isPop flag flips to false on recomposition, so slide-over direction and z-order must
             // stay locked to the active pop rather than inverting into a full-width enter.
             applyOnIdle { hostTick++ }
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
             val exitingTopOffset = pageLeft(1, unmerged = true) - settledLeft
             val returningUnderlayShift = settledLeft - pageLeft(0)
             assertTrue(
@@ -404,14 +347,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 returningUnderlayShift in 1f..75.5f,
             )
             val frame = capturePixels()
-            val leftUnderlay = frame.sample(0.02f)
-            assertTrue(
-                "Expected dimmed red underlay at left edge after host recomposition, " +
-                    "saw $leftUnderlay",
-                leftUnderlay.red in 0.8f..0.99f && leftUnderlay.blue < 0.05f,
-            )
+            assertDimmedRed(frame.sample(0.02f), 0.8f..0.99f)
             assertEquals(Color.Blue, frame.sample(0.95f))
-            compose.mainClock.advanceTimeBy(300)
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
             assertEquals(settledLeft, pageLeft(0), 0.5f)
             assertEquals(Color.Red, capturePixels().sample())
         }
@@ -420,29 +358,13 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     @Test
     fun popInterruptingNonPrefixPopSuppressesSupersededUnderlay() {
         renderStack(1, 2)
-
         withManualClock {
             // Non-prefix pop [1, 2] -> [0, 1] places departing page 2 above returning page 1.
             navigateAndAwait(0, 1)
-            compose.mainClock.advanceTimeBy(48)
-
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
             // Interrupt with prefix pop [0, 1] -> [0]; page 0 sits below page 1 while superseded
             // page 2 stays suppressed instead of painting over page 1 and page 0.
-            navigateAndAwait(0)
-            compose.mainClock.advanceTimeBy(64)
-            val midFrame = capturePixels()
-            val leftMid = midFrame.sample(0.35f)
-            assertTrue(
-                "Expected red page 0 under exiting blue page 1 without green page 2 ghost, " +
-                    "saw $leftMid",
-                leftMid.red > 0.75f && leftMid.green < 0.05f && leftMid.blue < 0.05f,
-            )
-            assertEquals(Color.Blue, midFrame.sample(0.95f))
-
-            compose.mainClock.advanceTimeBy(256)
-            val endFrame = capturePixels()
-            assertEquals(Color.Red, endFrame.sample())
-            assertEquals(Color.Red, endFrame.sample(0.95f))
+            assertPopSuppressesSupersededPage2()
         }
     }
 
@@ -469,8 +391,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 }
             }
         }
-        compose.onNodeWithTag("shared-page-0").assertIsDisplayed()
-
+        fun node(page: Int, unmerged: Boolean = false) =
+            compose.onNodeWithTag("shared-page-$page", useUnmergedTree = unmerged)
+        node(0).assertIsDisplayed()
         withManualClock {
             // Rapidly advance 0 -> 1 -> 2 -> 3 without letting AnimatedContent settle so page 0
             // (superseded) and page 2 (actively exiting to 3) share the same SaveableStateHolder
@@ -480,51 +403,36 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             applyOnIdle { stack = listOf(0, 1, 2) }
             compose.mainClock.advanceTimeBy(32)
             applyOnIdle { stack = listOf(0, 1, 2, 3) }
-            compose.mainClock.advanceTimeBy(48)
-            compose.onNodeWithTag("shared-page-3").assertIsDisplayed()
-            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertExists()
-            compose.onNodeWithTag("shared-page-0", useUnmergedTree = true).assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("shared-page-3").assertIsDisplayed()
-            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertDoesNotExist()
-
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
+            node(3).assertIsDisplayed()
+            node(2, unmerged = true).assertExists()
+            node(0, unmerged = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
+            node(3).assertIsDisplayed()
+            node(2, unmerged = true).assertDoesNotExist()
             // Return to settled page 2, then snap directly from 2 -> 0 (null transition) while
             // both routes share the same SaveableStateHolder key.
             applyOnIdle { stack = listOf(0, 1, 2) }
-            compose.mainClock.advanceTimeBy(300)
-            compose.onNodeWithTag("shared-page-2").assertIsDisplayed()
-
+            compose.mainClock.advanceTimeBy(WholeSlideMillis)
+            node(2).assertIsDisplayed()
             applyOnIdle { stack = listOf(0) }
-            compose.mainClock.advanceTimeBy(48)
-            compose.onNodeWithTag("shared-page-0").assertIsDisplayed()
-            compose.onNodeWithTag("shared-page-2", useUnmergedTree = true).assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(MidSlideMillis)
+            node(0).assertIsDisplayed()
+            node(2, unmerged = true).assertDoesNotExist()
         }
     }
 
     @Test
     fun secondPopDuringPredictiveCommitSuppressesInterruptedTopPage() {
         renderStack(0, 1, 2)
-
         withManualClock {
             applyOnIdle { startBackDrag(0.5f) }
             compose.drawFrames(3)
             applyOnIdle { backInput.backCompleted() }
             compose.drawFrame()
-
             // Trigger a second pop before page 2 finishes its predictive commit; page 2 uses
             // ExitTransition.None and must not snap back to x = 0 over page 1 and page 0.
-            navigateAndAwait(0)
-            compose.mainClock.advanceTimeBy(64)
-            val midFrame = capturePixels()
-            val leftMid = midFrame.sample(0.35f)
-            assertTrue(
-                "Expected red page 0 without green predictive page 2 snapping back, saw $leftMid",
-                leftMid.red > 0.75f && leftMid.green < 0.05f && leftMid.blue < 0.05f,
-            )
-            assertEquals(Color.Blue, midFrame.sample(0.95f))
-
-            compose.mainClock.advanceTimeBy(256)
-            assertEquals(Color.Red, capturePixels().sample())
+            assertPopSuppressesSupersededPage2()
         }
     }
 
@@ -532,7 +440,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     fun reducedMotionDuringPredictiveDragClearsStaleSlideOffset() {
         renderOnPage1()
         val initial = pageUnclipped(1)
-
         val dragEdges = listOf(NavigationEvent.EDGE_LEFT to 1f, NavigationEvent.EDGE_RIGHT to -1f)
         for ((edge, expectedSign) in dragEdges) {
             drag(progress = 0.6f, edge = edge)
@@ -542,59 +449,30 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                 pageLeft(1),
                 2f,
             )
-
             applyOnIdle { scale.floatValue = 0f }
             compose.waitForIdle()
-
-            val page1 = pageNode(1)
-            val resetUnclippedLeft = page1.getUnclippedBoundsInRoot().left
-            val resetBoundsLeft =
-                with(compose.density) { page1.fetchSemanticsNode().boundsInRoot.left.toDp() }
-            assertEquals(
-                "Expected unclipped left to return to ${initial.left} after edge=$edge reduced " +
-                    "motion",
-                initial.left.value,
-                resetUnclippedLeft.value,
-                0.5f,
-            )
-            assertEquals(
-                "Expected unclipped left to match boundsInRoot left after edge=$edge reduced " +
-                    "motion",
-                resetBoundsLeft.value,
-                resetUnclippedLeft.value,
-                0.5f,
-            )
+            assertLeftMatchesBounds(1, expectedLeft = initial.left)
             val frame = capturePixels()
             assertEquals(Color.Blue, frame.sample(0.1f))
             assertEquals(Color.Blue, frame.sample())
-
-            applyOnIdle { backInput.backCancelled() }
-            compose.waitForIdle()
+            cancelBack()
             applyOnIdle { scale.floatValue = 1f }
             compose.waitForIdle()
-            assertEquals(
-                "Expected restored motion after edge=$edge abort to keep page 1 at " +
-                    "${initial.left}",
-                initial.left.value,
-                pageLeft(1),
-                0.5f,
-            )
+            assertEquals(initial.left.value, pageLeft(1), 0.5f)
             assertEquals(Color.Blue, capturePixels().sample())
         }
     }
 
-    private fun pageLeft(page: Int, unmerged: Boolean = false) =
-        pageUnclipped(page, unmerged).left.value
-
-    private fun navigateAndAwait(vararg pages: Int) {
-        applyStack(*pages)
-        advanceUntilExists(pageTag(pages.last()))
-    }
-
-    private fun renderStack(vararg pages: Int) {
-        backStack = pages.toList()
-        render()
-        pageNode(pages.last()).assertIsDisplayed()
+    private fun assertPopSuppressesSupersededPage2() {
+        navigateAndAwait(0)
+        compose.mainClock.advanceTimeBy(MidSlideMillis)
+        val midFrame = capturePixels()
+        assertDimmedRed(midFrame.sample(0.35f), 0.75f..1.0f, maxGreen = 0.05f)
+        assertEquals(Color.Blue, midFrame.sample(0.95f))
+        compose.mainClock.advanceTimeBy(WholeSlideMillis)
+        val endFrame = capturePixels()
+        assertEquals(Color.Red, endFrame.sample())
+        assertEquals(Color.Red, endFrame.sample(0.95f))
     }
 
     private fun progressBack(progress: Float, edge: Int) {

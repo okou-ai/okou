@@ -1,37 +1,52 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.generated.SendRequestVariant1UserMessage
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1 as MessageText
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant10 as Feedback
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant10NoteItemVariant1 as NoteText
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant13 as ArtifactReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant14 as FileReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant15 as SkillReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant17 as ComputerReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant2 as ChatReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3 as TemplateReference
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant4 as ProjectReference
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 
 internal data class WorkflowToken(val range: TextRange, val query: String)
 
-internal data class ComposerDraftText(val text: String, val selection: TextRange)
-
 private val fuzzyParts = Regex("[0-9]+|[^0-9]")
 
-internal fun TextFieldState.activeWorkflowToken(): WorkflowToken? =
-    activeWorkflowToken(text, selection)
+internal fun TextFieldState.activeWorkflowToken(
+    mentions: List<ComposerInlineMention>,
+): WorkflowToken? = activeWorkflowToken(text, selection, mentions)
 
-internal fun activeWorkflowToken(text: CharSequence, selection: TextRange): WorkflowToken? {
-    if (!selection.collapsed) return null
+internal fun activeWorkflowToken(
+    text: CharSequence,
+    selection: TextRange,
+    mentions: List<ComposerInlineMention> = emptyList(),
+): WorkflowToken? {
+    val plain = plainQueryRange(text, selection, mentions) ?: return null
     val cursor = selection.start
     var start = cursor
-    while (start > 0) {
+    while (start > plain.start) {
         val codePoint = Character.codePointBefore(text, start)
         if (!codePoint.isWorkflowCharacter()) break
         start -= Character.charCount(codePoint)
     }
     val slash = start - 1
-    if (text.getOrNull(slash) != '/' || slash > 0 && !text[slash - 1].isWhitespace()) return null
+    if (!plain.hasQueryTrigger(text, slash, '/')) return null
     var end = cursor
-    while (end < text.length) {
+    while (end < plain.end) {
         val codePoint = Character.codePointAt(text, end)
         if (!codePoint.isWorkflowCharacter()) break
         end += Character.charCount(codePoint)
     }
-    val after = text.getOrNull(end)
-    if (after == '/' || after == '.') return null
+    if (end < plain.end && (text[end] == '/' || text[end] == '.')) return null
     return WorkflowToken(TextRange(slash, end), text.subSequence(start, cursor).toString())
 }
 
@@ -47,21 +62,41 @@ private fun Int.isWorkflowCharacter(): Boolean =
             else -> false
         }
 
-internal fun insertWorkflow(
-    text: String,
-    selection: TextRange,
-    name: String,
-    token: WorkflowToken?,
-): ComposerDraftText {
-    val range = token?.range ?: TextRange(selection.max)
-    val prefix = text.substring(0, range.min)
-    val suffix = text.substring(range.max)
-    val separator = if (token == null && prefix.lastOrNull()?.isWhitespace() == false) " " else ""
-    val padding = if (suffix.firstOrNull()?.isWhitespace() == true) "" else " "
-    val command = "$separator/$name$padding"
-    val cursor = prefix.length + command.length + if (suffix.startsWith(' ')) 1 else 0
-    return ComposerDraftText(prefix + command + suffix, TextRange(cursor))
+internal fun WorkflowRepository.accepted(message: SendRequestVariant1UserMessage) =
+    recordUse(sentWorkflowNames(message))
+
+// The display prompt includes quoted passages and labels such as /skill. Keep each
+// inline reference as a non-whitespace boundary so adjacent text cannot start a command.
+internal fun sentWorkflowNames(message: SendRequestVariant1UserMessage): Set<String> {
+    val single = message.parts.singleOrNull()
+    if (single is MessageText) return sentWorkflowNames(single.text)
+    val text = buildString {
+        for (part in message.parts) {
+            when (part) {
+                is MessageText -> append(part.text)
+                is Feedback -> {
+                    append('\n')
+                    for (item in part.note) {
+                        if (item is NoteText) append(item.text) else append('\uFFFC')
+                    }
+                    append('\n')
+                }
+                is ChatReference -> if (part.runId == null) append('\uFFFC')
+                is TemplateReference,
+                is ProjectReference,
+                is ArtifactReference,
+                is FileReference,
+                is SkillReference,
+                is ComputerReference -> append('\uFFFC')
+                else -> Unit
+            }
+        }
+    }
+    return sentWorkflowNames(text)
 }
+
+// Search can match display names and purposes. Sent commands must match workflowNameSchema.
+private val workflowNamePattern = Regex("[a-z0-9][a-z0-9-]{0,62}[a-z0-9]")
 
 internal fun sentWorkflowNames(text: String): Set<String> {
     if ('/' !in text) return emptySet()
@@ -69,7 +104,10 @@ internal fun sentWorkflowNames(text: String): Set<String> {
         var start = 0
         for (end in 0..text.length) {
             if (end < text.length && !text[end].isWhitespace()) continue
-            if (end > start + 1 && text[start] == '/') add(text.substring(start + 1, end))
+            if (end > start + 1 && text[start] == '/') {
+                val name = text.substring(start + 1, end)
+                if (workflowNamePattern.matches(name)) add(name)
+            }
             start = end + 1
         }
     }

@@ -4,11 +4,56 @@ import OkouCore
 
 /// The normal responder chain handles typing. Only the two explicitly routed
 /// system combinations need to be handled before macOS consumes them.
-final class RemoteSurface: VideoSurface {
+final class RemoteSurface: NSView {
+  let video = VideoSurface(frame: .zero)
+  var viewport = DesktopViewport() { didSet { needsLayout = true } }
+  var panning = false
+  private var lastPoint: CGPoint?
+
+  override init(frame: NSRect) {
+    super.init(frame: frame)
+    wantsLayer = true
+    layer?.masksToBounds = true
+    addSubview(video)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
+  var mapping: DesktopViewport.Layout? {
+    guard let format = input?.format, !bounds.isEmpty else { return nil }
+    return viewport.layout(
+      in: bounds.size, pixels: CGSize(width: format.width, height: format.height),
+      backing: window?.backingScaleFactor ?? 1)
+  }
+
+  override func layout() {
+    super.layout()
+    video.frame = mapping?.frame ?? bounds
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    super.hitTest(point) == nil ? nil : self
+  }
+
+  override func magnify(with event: NSEvent) {
+    guard buttons == 0, let mapping else { return }
+    session?.viewport.set(
+      .zoom(mapping.factor * (1 + event.magnification)), in: mapping,
+      anchor: convert(event.locationInWindow, from: nil))
+  }
+
+  func zoom(_ scale: DesktopViewport.Scale) {
+    guard let mapping else { return }
+    session?.viewport.set(scale, in: mapping)
+  }
+
+  private var canPan: Bool { input?.controlling != true || panning }
+
   weak var session: ViewerSession?
   private var input: ComputerInput? { session?.input }
-  private var sendTab = false
-  private var sendSpace = false
+  private var capturing = false
+  private var shortcuts = ViewerShortcutRouting(target: .local, sendTab: false, sendSpace: false)
   private var tap: CFMachPort?
   private var keys: [UInt16: UInt32] = [:]
   private var modifiers: Set<UInt32> = []
@@ -18,7 +63,7 @@ final class RemoteSurface: VideoSurface {
   override var acceptsFirstResponder: Bool { true }
   private var focused: Bool {
     NSApp.isActive && window?.isKeyWindow == true && window?.firstResponder === self
-      && window?.attachedSheet == nil && input?.controlling == true
+      && window?.attachedSheet == nil && input?.controlling == true && !panning
   }
 
   override func viewDidMoveToWindow() {
@@ -52,19 +97,22 @@ final class RemoteSurface: VideoSurface {
     modifiers.removeAll()
     keys.removeAll()
     buttons = 0
+    lastPoint = nil
     remainder = .zero
   }
 
-  func updateCapture(controlling: Bool, tab: Bool, space: Bool) {
-    if !controlling || tab != sendTab || space != sendSpace { suspend() }
-    sendTab = tab
-    sendSpace = space
-    if controlling { focus() }
+  func updateCapture(controlling: Bool, hand: Bool, shortcuts: ViewerShortcutRouting) {
+    guard capturing != controlling || hand != panning || shortcuts != self.shortcuts else { return }
+    suspend()
+    capturing = controlling
+    panning = hand
+    self.shortcuts = shortcuts
+    if !(window?.firstResponder is NSTextView) { focus() }
   }
 
   private func installTap() {
     guard focused, tap == nil else { return }
-    guard sendTab || sendSpace else {
+    guard shortcuts.requiresCapture else {
       Task { [weak self] in self?.session?.captureUnavailable = false }
       return
     }
@@ -105,15 +153,15 @@ final class RemoteSurface: VideoSurface {
       session?.captureUnavailable = true
       return false
     }
-    guard let shortcut = ViewerShortcut(keyCode: code),
-      shortcut == .switchApp ? sendTab : sendSpace
-    else { return false }
+    guard let shortcut = shortcuts.shortcut(for: code) else { return false }
     if type == .keyUp {
       guard keys[code] == shortcut.rawValue else { return false }
       keyUp(code)
       return true
     }
-    guard type == .keyDown, flags.contains(.maskCommand),
+    // Let AppKit handle new shortcuts while it tracks a menu. Always finish a held key above.
+    guard type == .keyDown, RunLoop.current.currentMode != .eventTracking,
+      flags.contains(.maskCommand),
       flags.intersection([.maskAlternate, .maskControl]).isEmpty,
       shortcut == .switchApp || !flags.contains(.maskShift)
     else { return false }
@@ -143,6 +191,24 @@ final class RemoteSurface: VideoSurface {
   }
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if window?.firstResponder === self, event.type == .keyDown,
+      event.modifierFlags.contains(.command),
+      event.modifierFlags.intersection([.control, .option]).isEmpty,
+      let mapping, input?.hasVideo == true
+    {
+      switch event.charactersIgnoringModifiers {
+      case "0": zoom(.fit)
+      case "1": zoom(.actual)
+      case "=", "+": zoom(.zoom(mapping.factor + 0.25))
+      case "-": zoom(.zoom(mapping.factor - 0.25))
+      default: return forwardShortcut(event)
+      }
+      return true
+    }
+    return forwardShortcut(event)
+  }
+
+  private func forwardShortcut(_ event: NSEvent) -> Bool {
     guard focused, event.type == .keyDown, event.modifierFlags.contains(.command),
       ![12, 13, 46, 48, 49].contains(event.keyCode)
     else { return super.performKeyEquivalent(with: event) }
@@ -150,11 +216,12 @@ final class RemoteSurface: VideoSurface {
   }
 
   override func keyDown(with event: NSEvent) {
-    guard focused else { return }
     if event.keyCode == 53 {
+      session?.hand = false
       input?.control(false)
       return
     }
+    guard focused else { return }
     if event.modifierFlags.contains(.command), [12, 13, 46, 48, 49].contains(event.keyCode) {
       return
     }
@@ -195,16 +262,8 @@ final class RemoteSurface: VideoSurface {
   }
 
   private func location(_ event: NSEvent) -> (Int, Int)? {
-    guard focused, let format = input?.format else { return nil }
-    let point = convert(event.locationInWindow, from: nil)
-    let width = CGFloat(format.width)
-    let height = CGFloat(format.height)
-    let scale = min(bounds.width / width, bounds.height / height)
-    guard scale > 0 else { return nil }
-    let x = (point.x - bounds.midX) / scale + width / 2
-    let y = (bounds.midY - point.y) / scale + height / 2
-    guard buttons != 0 || (x >= 0 && y >= 0 && x < width && y < height) else { return nil }
-    return (max(0, min(format.width - 1, Int(x))), max(0, min(format.height - 1, Int(y))))
+    guard focused else { return nil }
+    return mapping?.hostPoint(convert(event.locationInWindow, from: nil), dragging: buttons != 0)
   }
 
   private func pointer(_ event: NSEvent, button: UInt8 = 0, down: Bool = false) {
@@ -220,9 +279,30 @@ final class RemoteSurface: VideoSurface {
   }
 
   override func mouseMoved(with event: NSEvent) { pointer(event) }
-  override func mouseDown(with event: NSEvent) { pointer(event, button: 1, down: true) }
-  override func mouseUp(with event: NSEvent) { pointer(event, button: 1) }
-  override func mouseDragged(with event: NSEvent) { pointer(event) }
+  override func mouseDown(with event: NSEvent) {
+    if canPan {
+      focus()
+      lastPoint = event.locationInWindow
+    } else {
+      pointer(event, button: 1, down: true)
+    }
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    lastPoint = nil
+    if buttons & 1 != 0 { pointer(event, button: 1) }
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    if canPan, let previous = lastPoint, let mapping {
+      let next = event.locationInWindow
+      lastPoint = next
+      session?.viewport.move(dx: next.x - previous.x, dy: next.y - previous.y, in: mapping)
+    } else if buttons & 1 != 0 {
+      pointer(event)
+    }
+  }
+
   override func rightMouseDown(with event: NSEvent) { pointer(event, button: 4, down: true) }
   override func rightMouseUp(with event: NSEvent) { pointer(event, button: 4) }
   override func rightMouseDragged(with event: NSEvent) { pointer(event) }
@@ -231,6 +311,10 @@ final class RemoteSurface: VideoSurface {
   override func otherMouseDragged(with event: NSEvent) { pointer(event) }
 
   override func scrollWheel(with event: NSEvent) {
+    if canPan, let mapping {
+      session?.viewport.move(dx: event.scrollingDeltaX, dy: -event.scrollingDeltaY, in: mapping)
+      return
+    }
     guard buttons == 0, let (x, y) = location(event) else { return }
     let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 16
     let dx = remainder.width - event.scrollingDeltaX * scale

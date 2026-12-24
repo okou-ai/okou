@@ -14,7 +14,6 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import java.io.File
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,21 +29,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class OkouApplicationTest {
-    @get:Rule val temporary = TemporaryFolder()
+class OkouApplicationTest : AppFilesFixture() {
 
     private val app
         get() = ApplicationProvider.getApplicationContext<TestOkouApplication>()
@@ -62,14 +54,12 @@ class OkouApplicationTest {
     }
 
     @Test
-    fun fileProvidersIsolateCacheDirectoriesAcrossTestsFirst() {
+    fun fileProvidersIsolateCacheDirectoriesAcrossTestsFirst() =
         verifyManifestFileProviders("first")
-    }
 
     @Test
-    fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() {
+    fun fileProvidersIsolateCacheDirectoriesAcrossTestsSecond() =
         verifyManifestFileProviders("second")
-    }
 
     @Test
     fun deleteZipExtractDirsRemovesDirectoriesOnApplicationScope() = runTest {
@@ -169,7 +159,7 @@ class OkouApplicationTest {
                 assertTrue(result.toString(), result is SuccessResult)
             }
             repeat(3) {
-                val request = checkNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+                val request = server.requireRequest()
                 assertNull(request.getHeader("Authorization"))
                 assertNull(request.getHeader("Cookie"))
                 assertFalse(

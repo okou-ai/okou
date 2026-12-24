@@ -2,24 +2,20 @@
 <resources>
     <string name="conversation_queue_count">Warteschlange (%1$d)</string>
     <string name="conversation_queue_empty">Keine Einträge in der Warteschlange</string>
-    <string name="conversation_run_queued">Wartet auf den Start</string>
-    <string name="conversation_welcome">Was möchtest du heute erledigen?</string>
-    <string name="conversation_welcome_detail">Sag Okou, was du tun möchtest.</string>
+    <string name="conversation_run_queued">In der Warteschlange…</string>
     <string name="conversation_jump_latest">Zur neuesten Nachricht</string>
     <string name="conversation_new_reply">Neue Antwort</string>
     <string name="conversation_view_progress">Fortschritt ansehen</string>
-    <string name="conversation_processing">In Bearbeitung…</string>
+    <string name="conversation_processing">Denkt nach…</string>
     <string name="conversation_reply_summary">Antwortübersicht</string>
     <string name="conversation_turn_continued">In der nächsten Runde fortgesetzt</string>
     <string name="conversation_replying">Antwort wird erstellt …</string>
     <string name="conversation_turn_done">Abgeschlossen</string>
-    <string name="conversation_work_ongoing">In Arbeit</string>
     <string name="conversation_work_elapsed">Seit %1$s aktiv</string>
     <string name="conversation_work_total">%1$s gearbeitet</string>
     <string name="conversation_work_seconds">%1$d s</string>
     <string name="conversation_work_minutes">%1$d min</string>
     <string name="conversation_work_hours">%1$d h</string>
-    <string name="conversation_work_minutes_seconds">%1$d min %2$d s</string>
     <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d Schritt</item>
@@ -47,7 +43,8 @@
         <item quantity="other">%d passende Nachrichten</item>
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
-    <string name="chat_model_save_failed">Die Modelländerung für diesen Chat konnte nicht bestätigt werden.</string>
+    <string name="chat_model_save_failed">Die Modelländerung für diesen Chat konnte nicht gespeichert werden.</string>
+    <string name="chat_model_save_unconfirmed">Die Modelländerung für diesen Chat konnte nicht bestätigt werden.</string>
     <string name="conversation_feedback_suggestion">Vorschlag</string>
     <string name="conversation_feedback_email_draft">einem E-Mail-Entwurf</string>
     <string name="conversation_feedback_sent_email">einer gesendeten E-Mail</string>
@@ -89,4 +86,50 @@
     <string name="response_feedback_submit">Feedback senden</string>
     <string name="response_feedback_load_failed">Feedback konnte nicht geladen werden.</string>
     <string name="response_feedback_save_failed">Feedback konnte nicht gespeichert werden.</string>
+    <string-array name="conversation_taglines">
+        <item>Willkommen zurück.</item>
+        <item>Was steht an?</item>
+        <item>Schön, dich zu sehen.</item>
+        <item>Was beschäftigt dich?</item>
+        <item>Bereit loszulegen?</item>
+        <item>Bereit, etwas aufzubauen?</item>
+        <item>Woran arbeiten wir?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>Willkommen zurück, %1$s.</item>
+        <item>Was ist der nächste Schritt, %1$s?</item>
+        <item>Schön, dich zu sehen, %1$s.</item>
+        <item>Was beschäftigt dich, %1$s?</item>
+        <item>Ein weiterer Erfolg heute, %1$s?</item>
+        <item>Bereit, etwas aufzubauen, %1$s?</item>
+        <item>%1$s hat den Chat betreten.</item>
+        <item>Dein Platz ist reserviert, %1$s.</item>
+        <item>Machen wir das Beste aus dem Tag, %1$s.</item>
+        <item>Der Kaffee ist bereit, %1$s.</item>
+        <item>Ich wusste, dass du zurückkommst, %1$s.</item>
+        <item>Was steht an, %1$s?</item>
+        <item>Heute neue Ideen, %1$s?</item>
+        <item>Pünktlich, %1$s.</item>
+        <item>Woran arbeiten wir, %1$s?</item>
+        <item>Das Übliche, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>Abgeschlossen am %1$s</item>
+        <item>Alles erledigt – %1$s</item>
+        <item>Geliefert am %1$s</item>
+        <item>Fertiggestellt am %1$s, stets zu Diensten</item>
+        <item>Abgeschlossen – %1$s</item>
+        <item>Mission abgeschlossen, %1$s</item>
+        <item>Feierabend am %1$s</item>
+        <item>Erledigt und abgehakt – %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">Ausführung angehalten – du kannst jederzeit fortfahren.</string>
+    <string name="conversation_reply_more">Weitere Antwortaktionen</string>
+    <string name="conversation_delivery_retry">Prüfen und erneut versuchen</string>
+    <string name="conversation_stop_unconfirmed">Das Stoppen wurde nicht bestätigt.</string>
+    <string name="conversation_stop_check">Status prüfen</string>
+    <string name="conversation_stop_again">Erneut stoppen</string>
+    <string name="conversation_load_failed">Chat kann nicht geladen werden</string>
+    <string name="conversation_load_failed_detail">Prüfe deine Verbindung und versuche es erneut. Dein Entwurf bleibt erhalten.</string>
+    <string name="conversation_share_chat">Chat teilen</string>
 </resources>

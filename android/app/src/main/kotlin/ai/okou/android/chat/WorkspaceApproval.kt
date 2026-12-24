@@ -5,27 +5,24 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.content.ChatCardDefaults
+import ai.okou.android.designsystem.components.content.ChatCardHeader
+import ai.okou.android.designsystem.components.content.ChatCardSurface
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
 
 private val persistentChoices =
@@ -101,15 +98,39 @@ internal fun McpElicitationPayload.workspaceApproval(
 private const val GmailPolicyMessage =
     "This agent needs your permission to read content from outside its approved list based on your organization's policy. Do you want to allow this?"
 
+/** A connector's request to act for the member: who asks and for what, over every answer to it. */
 @Composable
-internal fun WorkspaceApprovalSummary(payload: McpElicitationPayload, approval: WorkspaceApproval) {
-    if (payload.source == GmailMcp) {
-        GmailApprovalSummary(payload, approval)
-    } else {
-        ConversationActionText(approval.context)
-        ConversationActionText(payload.message)
-        approval.field.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-        approval.field.description?.let { ConversationActionText(it) }
+internal fun WorkspaceApprovalCard(
+    payload: McpElicitationPayload,
+    approval: WorkspaceApproval,
+    state: ElicitationCardState,
+    showInput: Boolean,
+    enabled: Boolean,
+    note: ActionStatusNote?,
+    modifier: Modifier,
+    choose: (McpElicitationOption) -> Unit,
+) {
+    ChatCardSurface(
+        modifier.fillMaxWidth().conversationFrame().testTag("elicitation-action-card"),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(ChatCardDefaults.contentPadding),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+        ) {
+            if (payload.source == GmailMcp) GmailApprovalSummary(payload, approval)
+            else
+                ChatCardHeader(
+                    payload.title ?: stringResource(R.string.elicitation_answer),
+                    UiR.drawable.okou_ic_description,
+                ) {
+                    Text(approval.context)
+                    Text(payload.message)
+                    approval.field.title?.let { Text(it) }
+                    approval.field.description?.let { Text(it) }
+                }
+            if (note != null) ConversationActionNote(note)
+            if (showInput) WorkspaceApprovalButtons(approval, state, enabled, choose)
+        }
     }
 }
 
@@ -119,40 +140,20 @@ private fun GmailApprovalSummary(payload: McpElicitationPayload, approval: Works
     val known = parts.size == 4 && parts.first() == GmailMcp
     val account = if (known) parts[3] else approval.context
     val tool = if (known) parts[1] else null
-    val titleStyle = MaterialTheme.typography.titleMedium
-    val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
-    val supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(
-            painterResource(UiR.drawable.okou_ic_mail),
-            contentDescription = null,
-            modifier = Modifier.height(lineHeight).wrapContentHeight().size(18.dp),
-            tint = supportingColor,
+    ChatCardHeader(
+        gmailHeading(tool, approval.field.title)
+            ?: approval.field.title
+            ?: stringResource(R.string.elicitation_gmail_review_request),
+        UiR.drawable.okou_ic_mail,
+        Modifier.semantics { heading() },
+    ) {
+        Text("${stringResource(MailR.string.mail_review_gmail)} · $account")
+        Text(
+            if (payload.message.replace('’', '\'') == GmailPolicyMessage)
+                stringResource(R.string.elicitation_gmail_policy_reason)
+            else payload.message,
         )
-        Column {
-            Text(
-                gmailHeading(tool, approval.field.title)
-                    ?: approval.field.title
-                    ?: stringResource(R.string.elicitation_gmail_review_request),
-                modifier = Modifier.semantics { heading() },
-                style = titleStyle,
-            )
-            Text(
-                "${stringResource(MailR.string.mail_review_gmail)} · $account",
-                modifier = Modifier.padding(top = 2.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = supportingColor,
-            )
-            Text(
-                if (payload.message.replace('’', '\'') == GmailPolicyMessage)
-                    stringResource(R.string.elicitation_gmail_policy_reason)
-                else payload.message,
-                modifier = Modifier.padding(top = 8.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = supportingColor,
-            )
-            approval.field.description?.let { ConversationActionText(it) }
-        }
+        approval.field.description?.let { Text(it) }
     }
 }
 
@@ -169,14 +170,14 @@ private fun gmailHeading(tool: String?, prompt: String?): String? {
 }
 
 @Composable
-internal fun WorkspaceApprovalButtons(
+private fun WorkspaceApprovalButtons(
     approval: WorkspaceApproval,
     state: ElicitationCardState,
     enabled: Boolean,
     choose: (McpElicitationOption) -> Unit,
 ) {
     val submitting = stringResource(UiR.string.okou_action_submitting)
-    ConversationActionButtons {
+    Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
         for (option in approval.choices) {
             val pending =
                 state.pendingAction == ElicitationPendingAction.Submit &&

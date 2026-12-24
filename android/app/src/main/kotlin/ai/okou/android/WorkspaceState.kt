@@ -23,10 +23,11 @@ import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationCodeReading
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindVisit
+import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
-import ai.okou.android.chat.ConversationShareVisit
+import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
@@ -157,6 +158,7 @@ internal data class WorkspaceModels(
     val debugRunLinksEnabled: Boolean,
     val htmlPreviewEnabled: Boolean,
     val chatFormsEnabled: Boolean,
+    val mediaGalleryEnabled: Boolean = false,
     val actionOrgId: String?,
     val actionUserId: String?,
     val workspaceName: String?,
@@ -167,10 +169,13 @@ internal data class WorkspaceModels(
 ) {
     val chats: ChatListModel? = dependencies.chats
     val cachedStartupChats: ChatListModel? = dependencies.cachedStartupChats
+    val history: ConversationHistoryModel? = dependencies.history
+    val authorizedHistory = history.takeIf { chats != null }
     val composer: ChatComposerModel? = dependencies.composer
     val controls: RunControlsModel? = dependencies.controls
     val projectExpansion: ProjectExpansionModel? = dependencies.projectExpansion
     val recovery: AssistantRecoveryModel? = dependencies.recovery
+    val sharing: ConversationSharingModel? = dependencies.sharing
     val artifacts: ArtifactCatalogModel? = dependencies.artifacts
     val chatArtifacts: ArtifactCatalogModel? = dependencies.chatArtifacts
     val workspaceSearch: WorkspaceSearchModel? = dependencies.workspaceSearch
@@ -193,9 +198,7 @@ internal class WorkspacePlatform(
     var strings: WorkspaceActionStrings,
     var dismissHostOverlays: () -> Unit,
     var cancelNotificationRouting: () -> Unit,
-) {
-    var activeShare: ConversationShareVisit? = null
-}
+)
 
 @Stable
 internal class WorkspaceChatScopedState {
@@ -434,7 +437,7 @@ internal class WorkspaceState(
 
     var models by mutableStateOf(initialModels)
     var attachmentPicker by mutableStateOf<ChatAttachmentPicker?>(null)
-    var updateToolbarAction by mutableStateOf<UpdateToolbarContent?>(null)
+    var updateAvailable by mutableStateOf(false)
     var codeReading by mutableStateOf(initialCodeReading)
     var listWidth by mutableStateOf<Int?>(null)
     var windowWidthDp by mutableIntStateOf(0)
@@ -747,7 +750,7 @@ internal class WorkspaceState(
 internal fun rememberWorkspaceState(
     models: WorkspaceModels,
     attachmentPicker: ChatAttachmentPicker?,
-    updateToolbarAction: UpdateToolbarContent?,
+    updateAvailable: Boolean,
     initialTarget: WorkspaceTarget,
     sessionStage: SessionStage,
     hasPendingNotification: Boolean,
@@ -905,7 +908,7 @@ internal fun rememberWorkspaceState(
     // of these snapshot properties back here, preventing self-invalidation loops.
     state.models = models
     state.attachmentPicker = attachmentPicker
-    state.updateToolbarAction = updateToolbarAction
+    state.updateAvailable = updateAvailable
     state.codeReading = codeReading
     state.listWidth = listWidth
     state.windowWidthDp = window.width
@@ -1131,7 +1134,7 @@ internal data class WorkspaceFrameSnapshot(
     val dismissedComposerOptions: List<String>,
     val attachmentPicker: ChatAttachmentPicker?,
     val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?,
-    val updateToolbarAction: UpdateToolbarContent?,
+    val updateAvailable: Boolean,
     val workflowPositions: List<LazyListState>,
     val workflowReturnFocus: DirectoryReturnFocus,
     val connectorReturnFocus: DirectoryReturnFocus,
@@ -1197,7 +1200,7 @@ internal fun snapshotWorkspaceFrame(
         dismissedComposerOptions = state.dismissedComposerOptions,
         attachmentPicker = state.attachmentPicker,
         openComposerAttachment = state.openComposerAttachment,
-        updateToolbarAction = state.updateToolbarAction,
+        updateAvailable = state.updateAvailable,
         workflowPositions = state.chrome.workflowPositions,
         workflowReturnFocus = state.chrome.workflowReturnFocus,
         connectorReturnFocus = state.chrome.connectorReturnFocus,

@@ -7,15 +7,22 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
-import ai.okou.android.SettingsRadioRow
+import ai.okou.android.SettingsDivider
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSheet
+import ai.okou.android.SettingsSheetDescription
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.currentSettingsSheetBodyHeight
+import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
+import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.normalizedRenameName
 import ai.okou.android.okouFormFooterAllowance
@@ -29,8 +36,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
@@ -50,17 +59,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
+import okhttp3.HttpUrl
 
 @Composable
 fun ConnectorRenameSheet(
@@ -139,8 +149,9 @@ fun ConnectorRenameSheet(
             draft.input,
             stringResource(R.string.connector_account_name),
             retainedSelection = { editor.focusedSelection },
-            retainSelection = { editor.focusedSelection = it },
-            // Keeping the field editable during save retains its IME session.
+            retainSelection = {
+                editor.focusedSelection = it
+            }, // Keeping the field editable during save retains its IME session.
             readOnly = !canModify && !saving,
             message = message,
             hasError = message != null,
@@ -249,12 +260,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
             when {
                 account?.status == ConnectorAccountStatus.UpdatePermissions ->
                     R.string.connector_update_permissions
-                account?.status == ConnectorAccountStatus.SetupIncomplete ||
-                    account?.status == ConnectorAccountStatus.SetupUnavailable ->
-                    UiR.string.okou_action_reconnect
-                account != null && !account.status.needsAttention ->
-                    UiR.string.okou_action_reconnect
-                account != null || reauthorizing -> R.string.connector_reauthorize
+                account != null || reauthorizing -> UiR.string.okou_action_reconnect
                 addingAccount -> R.string.connector_add
                 else -> R.string.connector_connect
             }
@@ -314,7 +320,6 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
             }
         }
     }
-
     val context = LocalContext.current
     val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
     val browserOpened = action?.browserOpened == true
@@ -324,82 +329,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
     val openStrava = { attemptId: String ->
         model.openStravaNative(attemptId) { stravaNativeAuthorizer.launch(context, it) }
     }
-    val currentGoogleStep by
-        rememberUpdatedState(action?.authorization as? ConnectorAuthorization.GoogleNative)
-    val googleNativeLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-            result ->
-            val activeStep = currentGoogleStep ?: return@rememberLauncherForActivityResult
-            when (
-                val outcome =
-                    googleNativeAuthorizer.parseResolutionResult(
-                        context,
-                        result.resultCode,
-                        result.data,
-                    )
-            ) {
-                is GoogleNativeAuthOutcome.Authorized ->
-                    model.completeGoogleNativeAuthorization(
-                        activeStep.attemptId,
-                        outcome.serverAuthCode,
-                    )
-                GoogleNativeAuthOutcome.Cancelled ->
-                    model.cancelGoogleNativeAuthorization(activeStep.attemptId)
-                GoogleNativeAuthOutcome.FallbackToBrowser,
-                is GoogleNativeAuthOutcome.NeedsResolution ->
-                    model.fallbackNativeToBrowser(activeStep.attemptId)
-            }
-        }
-    if (step is ConnectorAuthorization.Browser) {
-        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
-            if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
-        }
-    }
+    ConnectorOAuthLaunch(model, action, step)
     if (step is ConnectorAuthorization.StravaNative) {
         LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
             if (canContinue && !browserOpened && action?.problem == null) {
                 openStrava(step.attemptId)
-            }
-        }
-    }
-    if (step is ConnectorAuthorization.GoogleNative) {
-        LaunchedWhenInteractive(step.attemptId, canContinue) {
-            if (
-                canContinue &&
-                    action?.problem == null &&
-                    model.beginGoogleNativeAuthorization(step.attemptId)
-            ) {
-                val outcome =
-                    try {
-                        googleNativeAuthorizer.authorize(context, step)
-                    } catch (error: CancellationException) {
-                        model.resetGoogleNativeLaunch(step.attemptId)
-                        throw error
-                    }
-                when (outcome) {
-                    is GoogleNativeAuthOutcome.Authorized ->
-                        model.completeGoogleNativeAuthorization(
-                            step.attemptId,
-                            outcome.serverAuthCode,
-                        )
-                    is GoogleNativeAuthOutcome.NeedsResolution -> {
-                        try {
-                            googleNativeLauncher.launch(
-                                IntentSenderRequest.Builder(outcome.intentSender).build(),
-                            )
-                        } catch (_: IntentSender.SendIntentException) {
-                            model.fallbackNativeToBrowser(step.attemptId)
-                        } catch (_: ActivityNotFoundException) {
-                            model.fallbackNativeToBrowser(step.attemptId)
-                        } catch (_: SecurityException) {
-                            model.fallbackNativeToBrowser(step.attemptId)
-                        }
-                    }
-                    GoogleNativeAuthOutcome.Cancelled ->
-                        model.cancelGoogleNativeAuthorization(step.attemptId)
-                    GoogleNativeAuthOutcome.FallbackToBrowser ->
-                        model.fallbackNativeToBrowser(step.attemptId)
-                }
             }
         }
     }
@@ -500,6 +434,10 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     method.startOptions.all { !it.required || !options[it.id].isNullOrBlank() }
             else -> canContinue
         }
+    var helpProblem by
+        remember(service, account?.id, method?.id, step, idle) {
+            mutableStateOf<ConnectorProblem?>(null)
+        }
     val usesFooterStatus = externalCodeSessionId == null && submitLabel != null
     return ConnectorSheetSpec(
         title = title,
@@ -520,7 +458,7 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     if (usesFooterStatus) connectorAuthorizationStatusLabels else emptyList(),
                 modifier = Modifier.testTag("connector-authorization-actions"),
                 status = {
-                    val problem = action?.problem
+                    val problem = action?.problem ?: helpProblem
                     if (usesFooterStatus && idle && problem != null) {
                         ConnectorAuthorizationFeedback(
                             problem,
@@ -649,14 +587,14 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                 step is ConnectorAuthorization.StravaNative ||
                 browserReceipt
         )
-            Text(stringResource(R.string.connector_return_browser), style = connectorBodyType())
+            SettingsSheetDescription(stringResource(R.string.connector_return_browser))
         if (deviceCode != null) {
-            Text(stringResource(R.string.connector_device_code), style = connectorBodyType())
-            SelectionContainer {
+            SettingsSheetDescription(stringResource(R.string.connector_device_code))
+            SelectionContainer(Modifier.padding(horizontal = OkouListDefaults.RowEdge)) {
                 Text(
                     deviceCode,
                     style =
-                        MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Monospace),
+                        MaterialTheme.typography.titleLarge.copy(fontFamily = OkouMonoFontFamily),
                 )
             }
         }
@@ -679,17 +617,12 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                     }
                 } else {
                     if (methods.size > 1) {
-                        Column(Modifier.fillMaxWidth().selectableGroup()) {
-                            for (item in methods) {
-                                SettingsRadioRow(
-                                    item.label,
-                                    selected = item.id == method.id,
-                                    enabled = canModify,
-                                    supportingText = null,
-                                ) {
-                                    selectedId = item.id
-                                }
-                            }
+                        ConnectorChoices(
+                            methods.map { it.id to it.label },
+                            selected = method.id,
+                            enabled = canModify,
+                        ) {
+                            selectedId = it
                         }
                     }
                     ConnectorMethodFields(
@@ -698,7 +631,11 @@ internal fun rememberBuiltinConnectorAuthorizationSheetSpec(
                         fields,
                         options,
                         onChooseOption = { id, value -> chosenOptions[id] = value },
-                        googleSecurityWarning = detail.data?.googleSecurityWarning == true,
+                        openGuide = { url ->
+                            helpProblem =
+                                if (openWebLink(context, url)) null
+                                else ConnectorProblem.BrowserUnavailable
+                        },
                     )
                 }
             is ConnectorAuthorization.External,
@@ -775,7 +712,7 @@ private fun ConnectorExternalCodeForm(
                 stringResource(connectorActionProblemMessage(problem))
             else -> null
         }
-    Text(stringResource(R.string.connector_external_instructions), style = connectorBodyType())
+    SettingsSheetDescription(stringResource(R.string.connector_external_instructions))
     OkouActionButton(
         stringResource(R.string.connector_open_provider),
         openProvider,
@@ -802,52 +739,62 @@ private fun ConnectorMethodFields(
     fields: Map<String, TextFieldState>,
     options: Map<String, String>,
     onChooseOption: (String, String) -> Unit,
-    googleSecurityWarning: Boolean,
+    openGuide: (HttpUrl) -> Unit,
 ) {
-    val description = method.description
-    if (!description.isNullOrBlank()) Text(description, style = connectorFeedbackType())
-    when (method.grantKind) {
-        ConnectorAuthGrantKind.Manual ->
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                for (field in method.manualFields) {
-                    key(field.id) {
-                        ConnectorInput(
-                            field.label,
-                            fields.getValue(field.id),
-                            readOnly = !enabled,
-                            secret = field.inputType == ConnectorManualFieldInputType.Password,
-                            placeholder = field.placeholder,
+    val manual = method.grantKind == ConnectorAuthGrantKind.Manual
+    val hasFields = manual && method.manualFields.isNotEmpty()
+    if (hasFields) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            for (field in method.manualFields) {
+                key(field.id) {
+                    val hint =
+                        stringResource(
+                            if (field.required) R.string.connector_field_required
+                            else R.string.connector_field_optional,
                         )
+                    val example = field.placeholder
+                    val reveal = remember { BringIntoViewRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    if (focused) {
+                        // The IME can leave the caret visible but clip the field at the pinned
+                        // footer.
+                        LaunchedEffect(currentSettingsSheetBodyHeight()) { reveal.bringIntoView() }
                     }
+                    ConnectorInput(
+                        field.label,
+                        fields.getValue(field.id),
+                        readOnly = !enabled,
+                        modifier =
+                            Modifier.bringIntoViewRequester(reveal).onFocusChanged {
+                                focused = it.hasFocus
+                            },
+                        secret = field.inputType == ConnectorManualFieldInputType.Password,
+                        placeholder =
+                            if (example.isNullOrBlank()) hint
+                            else stringResource(UiR.string.okou_metadata, hint, example),
+                    )
                 }
             }
+        }
+    }
+    val description = method.description
+    if (!description.isNullOrBlank()) {
+        key(method.id) { ConnectorSetupInstructions(description, hasFields, openGuide) }
+    }
+    when (method.grantKind) {
+        ConnectorAuthGrantKind.Manual -> Unit
         ConnectorAuthGrantKind.None ->
-            Text(
-                stringResource(R.string.connector_authorize_no_auth),
-                style = connectorBodyType(),
-            )
+            SettingsSheetDescription(stringResource(R.string.connector_authorize_no_auth))
         else -> {
-            Text(
-                stringResource(R.string.connector_authorize_browser),
-                style = connectorBodyType(),
-            )
-            if (googleSecurityWarning) {
-                Text(
-                    stringResource(R.string.connector_google_warning),
-                    style = connectorFeedbackType(),
-                )
-            }
+            SettingsSheetDescription(stringResource(R.string.connector_authorize_browser))
             for (option in method.startOptions) {
-                Column(Modifier.fillMaxWidth().selectableGroup()) {
-                    Text(option.label, style = connectorFeedbackType())
-                    for (choice in option.options) {
-                        SettingsRadioRow(
-                            choice.label,
-                            selected = options[option.id] == choice.value,
-                            enabled = enabled,
-                            supportingText = null,
-                            onClick = { onChooseOption(option.id, choice.value) },
-                        )
+                SettingsSection(option.label) {
+                    ConnectorChoices(
+                        option.options.map { it.value to it.label },
+                        selected = options[option.id],
+                        enabled = enabled,
+                    ) {
+                        onChooseOption(option.id, it)
                     }
                 }
             }
@@ -855,14 +802,32 @@ private fun ConnectorMethodFields(
     }
 }
 
+/** One choice of several, as iOS lists it: a card of rows, the chosen one with a checkmark. */
+@Composable
+private fun ConnectorChoices(
+    choices: List<Pair<String, String>>,
+    selected: String?,
+    enabled: Boolean,
+    choose: (String) -> Unit,
+) {
+    Column(Modifier.selectableGroup()) {
+        SettingsGroup {
+            choices.forEachIndexed { index, (value, label) ->
+                if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
+                OkouCheckRow(
+                    label,
+                    selected = value == selected,
+                    onClick = { choose(value) },
+                    enabled = enabled,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ConnectorAuthorizationAccount(label: String?) {
-    if (label != null)
-        Text(
-            label,
-            style = connectorFeedbackType(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    if (label != null) SettingsSheetDescription(label)
 }
 
 @Composable
@@ -908,5 +873,91 @@ internal fun ConnectorInput(
             supportingReferences = supportingReferences,
             isError = isError,
         )
+    }
+}
+
+/** Provider UI shared with inline approvals that already collected the account decision. */
+@Composable
+fun ConnectorOAuthLaunch(
+    model: ConnectorModel,
+    action: ConnectorAction?,
+    step: ConnectorAuthorization? = action?.authorization,
+) {
+    val context = LocalContext.current
+    val googleNativeAuthorizer = LocalGoogleNativeAuthorizer.current
+    val browserOpened = action?.browserOpened == true
+    val canContinue = action?.busy != true && action?.reconciling != true
+    val continueInBrowser = { model.openBrowser { openWebLink(context, it) } }
+    val currentGoogleStep by
+        rememberUpdatedState(action?.authorization as? ConnectorAuthorization.GoogleNative)
+    val googleNativeLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            result ->
+            val activeStep = currentGoogleStep ?: return@rememberLauncherForActivityResult
+            when (
+                val outcome =
+                    googleNativeAuthorizer.parseResolutionResult(
+                        context,
+                        result.resultCode,
+                        result.data,
+                    )
+            ) {
+                is GoogleNativeAuthOutcome.Authorized ->
+                    model.completeGoogleNativeAuthorization(
+                        activeStep.attemptId,
+                        outcome.serverAuthCode,
+                    )
+                GoogleNativeAuthOutcome.Cancelled ->
+                    model.cancelGoogleNativeAuthorization(activeStep.attemptId)
+                GoogleNativeAuthOutcome.FallbackToBrowser,
+                is GoogleNativeAuthOutcome.NeedsResolution ->
+                    model.fallbackNativeToBrowser(activeStep.attemptId)
+            }
+        }
+    if (step is ConnectorAuthorization.Browser) {
+        LaunchedWhenInteractive(step, canContinue, browserOpened, action?.problem) {
+            if (canContinue && !browserOpened && action?.problem == null) continueInBrowser()
+        }
+    }
+    if (step is ConnectorAuthorization.GoogleNative) {
+        LaunchedWhenInteractive(step.attemptId, canContinue) {
+            if (
+                canContinue &&
+                    action?.problem == null &&
+                    model.beginGoogleNativeAuthorization(step.attemptId)
+            ) {
+                val outcome =
+                    try {
+                        googleNativeAuthorizer.authorize(context, step)
+                    } catch (error: CancellationException) {
+                        model.resetGoogleNativeLaunch(step.attemptId)
+                        throw error
+                    }
+                when (outcome) {
+                    is GoogleNativeAuthOutcome.Authorized ->
+                        model.completeGoogleNativeAuthorization(
+                            step.attemptId,
+                            outcome.serverAuthCode,
+                        )
+                    is GoogleNativeAuthOutcome.NeedsResolution -> {
+                        try {
+                            googleNativeLauncher.launch(
+                                IntentSenderRequest.Builder(outcome.intentSender).build(),
+                            )
+                        } catch (_: IntentSender.SendIntentException) {
+                            model.fallbackNativeToBrowser(step.attemptId)
+                        } catch (_: ActivityNotFoundException) {
+                            model.fallbackNativeToBrowser(step.attemptId)
+                        } catch (_: SecurityException) {
+                            model.fallbackNativeToBrowser(step.attemptId)
+                        }
+                    }
+                    GoogleNativeAuthOutcome.Cancelled ->
+                        model.cancelGoogleNativeAuthorization(step.attemptId)
+                    GoogleNativeAuthOutcome.FallbackToBrowser ->
+                        model.fallbackNativeToBrowser(step.attemptId)
+                }
+            }
+        }
     }
 }

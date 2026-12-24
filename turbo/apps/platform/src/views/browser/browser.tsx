@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  panelHeaderClassName,
   Button,
   cn,
   IconButton,
@@ -59,7 +60,7 @@ import type {
   ViewerTransport,
   WindowSizeSync,
 } from "../../signals/browser/viewer/types.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { Reason } from "../../signals/utils.ts";
 import { detachBrowser as detach } from "../../signals/browser/reporting.ts";
 import {
@@ -105,7 +106,7 @@ function BrowserSettings({
   readonly disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   // Keep the request owner mounted when the menu closes.
   const [captureOperation, changeCapture] = useLoadableSet(
     signals.changeCapture$,
@@ -141,7 +142,7 @@ function BrowserSettings({
         onOpenChange={(open, details) => {
           if (!open) {
             detach(
-              closeQuality(details.reason === "escape-key", pageSignal),
+              closeQuality(details.reason === "escape-key", viewSignal),
               Reason.DomCallback,
             );
           }
@@ -172,20 +173,20 @@ function BrowserSettings({
             signals={signals}
             pending={capturePending}
             onChange={(value) => {
-              return changeCapture(value, pageSignal);
+              return changeCapture(value, viewSignal);
             }}
             onApplyQuality={(value) => {
-              return applyQuality(value, pageSignal);
+              return applyQuality(value, viewSignal);
             }}
             onCloseQuality={(cancel) => {
-              return closeQuality(cancel, pageSignal);
+              return closeQuality(cancel, viewSignal);
             }}
           />
           <ResolutionSettingsMenu
             signals={signals}
             pending={capturePending}
             onChange={(value) => {
-              return changeCapture(value, pageSignal);
+              return changeCapture(value, viewSignal);
             }}
           />
           <WindowSettingsMenu
@@ -193,17 +194,17 @@ function BrowserSettings({
             pending={windowOperation.state === "loading"}
             syncing={syncOperation.state === "loading"}
             onChange={(value) => {
-              return changeWindowSizeSync(value, pageSignal);
+              return changeWindowSizeSync(value, viewSignal);
             }}
             onSync={() => {
-              return syncDisplay(pageSignal);
+              return syncDisplay(viewSignal);
             }}
           />
           <TransportSettingsMenu
             signals={signals}
             pending={transportOperation.state === "loading"}
             onChange={(value) => {
-              return changeTransport(value, pageSignal);
+              return changeTransport(value, viewSignal);
             }}
           />
           <BrowserFrameRateMenu signals={signals.frameRate} />
@@ -874,7 +875,7 @@ function BrowserNavigation({
   const { t } = useTranslation();
   const streaming = useGet(signals.streaming$);
   const canSubmitAddress = useGet(signals.canSubmitAddress$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [operation, navigate] = useLoadableSet(signals.navigate$);
   const navigating = operation.state === "loading";
   return (
@@ -884,7 +885,7 @@ function BrowserNavigation({
         streaming={streaming}
         navigating={navigating}
         onNavigate={(action) => {
-          detach(navigate(action, pageSignal), Reason.DomCallback);
+          detach(navigate(action, viewSignal), Reason.DomCallback);
         }}
       />
       <IconButton
@@ -895,7 +896,7 @@ function BrowserNavigation({
         })}
         disabled={!streaming || navigating}
         onClick={() => {
-          detach(navigate("reload", pageSignal), Reason.DomCallback);
+          detach(navigate("reload", viewSignal), Reason.DomCallback);
         }}
       >
         <RotateCw size={15} />
@@ -905,7 +906,7 @@ function BrowserNavigation({
         canSubmit={canSubmitAddress}
         navigating={navigating}
         onSubmit={(action) => {
-          detach(navigate(action, pageSignal), Reason.DomCallback);
+          detach(navigate(action, viewSignal), Reason.DomCallback);
         }}
       />
       <BrowserSettings signals={signals} disabled={settingsDisabled} />
@@ -959,7 +960,7 @@ function BrowserTab({
   const { t } = useTranslation();
   const tabsDisabled = useGet(signals.tabsDisabled$);
   const canMutateTabs = useGet(signals.canMutateTabs$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [closeOperation, closeTab] = useLoadableSet(signals.closeTab$);
   const closing = closeOperation.state === "loading";
   const triggerDisabled = tabsDisabled || selecting || closing;
@@ -1008,7 +1009,7 @@ function BrowserTab({
           canMutateTabs && "group-hover/browser-tab:text-foreground",
         )}
         onClick={() => {
-          detach(closeTab(target.id, pageSignal), Reason.DomCallback);
+          detach(closeTab(target.id, viewSignal), Reason.DomCallback);
         }}
       >
         <X size={12} />
@@ -1155,7 +1156,7 @@ function BrowserTabs({
     <div
       ref={toolbarRef}
       data-browser-toolbar
-      className="flex min-w-0 shrink-0 items-center gap-1 border-b border-divider px-2 py-1"
+      className={cn(panelHeaderClassName, "gap-1 px-2")}
     >
       <div
         data-browser-tab-budget
@@ -1285,7 +1286,7 @@ function BrowserRecoveryActions({
 }) {
   const { t } = useTranslation();
   const controls = useGet(signals.controls$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { pending, retryImage, reconnect, navigate } = recovery;
   return (
     <>
@@ -1298,7 +1299,7 @@ function BrowserRecoveryActions({
           size="sm"
           disabled={pending}
           onClick={() => {
-            detach(navigate("reload", pageSignal), Reason.DomCallback);
+            detach(navigate("reload", viewSignal), Reason.DomCallback);
           }}
         >
           {t(($) => {
@@ -1312,7 +1313,7 @@ function BrowserRecoveryActions({
           size="sm"
           disabled={!controls.canRetryImage || pending}
           onClick={() => {
-            detach(retryImage(pageSignal), Reason.DomCallback);
+            detach(retryImage(viewSignal), Reason.DomCallback);
           }}
         >
           {t(($) => {
@@ -1327,7 +1328,7 @@ function BrowserRecoveryActions({
             size="sm"
             disabled={pending}
             onClick={() => {
-              detach(reconnect(pageSignal), Reason.DomCallback);
+              detach(reconnect(viewSignal), Reason.DomCallback);
             }}
           >
             {t(($) => {
@@ -1440,7 +1441,7 @@ function BrowserStatus({
 function BrowserClipboard({ signals }: { readonly signals: BrowserSignals }) {
   const { t } = useTranslation();
   const clipboard = useGet(signals.clipboardRecovery$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [copyOperation, copyClipboard] = useLoadableSet(signals.copyClipboard$);
   const dismiss = useSet(signals.dismissClipboardRecovery$);
   if (!clipboard) {
@@ -1500,7 +1501,7 @@ function BrowserClipboard({ signals }: { readonly signals: BrowserSignals }) {
             size="sm"
             disabled={copyOperation.state === "loading"}
             onClick={() => {
-              detach(copyClipboard(pageSignal), Reason.DomCallback);
+              detach(copyClipboard(viewSignal), Reason.DomCallback);
             }}
           >
             {t(($) => {
@@ -1642,7 +1643,7 @@ export function Browser({
 }) {
   const { t } = useTranslation();
   const selectedTabId = useGet(signals.selectedTabId$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const rootRef = useSet(signals.refs.root$);
   const [selectOperation, selectTab] = useLoadableSet(signals.selectTab$);
   // Both New tab entry points share one request owner to prevent duplicate creation.
@@ -1654,7 +1655,7 @@ export function Browser({
       value={selectedTabId}
       onValueChange={(value) => {
         if (typeof value === "string" && selectOperation.state !== "loading") {
-          detach(selectTab(value, pageSignal), Reason.DomCallback);
+          detach(selectTab(value, viewSignal), Reason.DomCallback);
         }
       }}
       data-browser-viewer
@@ -1669,10 +1670,10 @@ export function Browser({
         selecting={selectOperation.state === "loading"}
         creating={createOperation.state === "loading"}
         onSelect={(tabId) => {
-          return selectTab(tabId, pageSignal);
+          return selectTab(tabId, viewSignal);
         }}
         onCreate={() => {
-          return createTab(pageSignal);
+          return createTab(viewSignal);
         }}
       />
       <BrowserNavigation
@@ -1685,7 +1686,7 @@ export function Browser({
         operations={[selectOperation, createOperation]}
         creating={createOperation.state === "loading"}
         onCreate={() => {
-          return createTab(pageSignal);
+          return createTab(viewSignal);
         }}
         presence={presence}
         placeholder={placeholder}

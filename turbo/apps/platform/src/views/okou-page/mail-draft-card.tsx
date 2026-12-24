@@ -17,9 +17,9 @@ import {
   type MailDraftSignals,
 } from "../../signals/chat-page/mail-draft.ts";
 import {
-  activeSidebarMailDraftId$,
+  activePanelMailDraftId$,
   openThreadMailDraft$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { useMailReconnect } from "./use-mail-reconnect.ts";
 
@@ -147,17 +147,17 @@ function MailDraftCardContent({
   const reconnect = draft.accessStatus === "reconnect";
   return (
     <>
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-background group-has-[[data-bounce-offer]]/mail:size-7">
         <ConnectorIcon icon={providerIcon} size={23} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium leading-5 text-foreground">
+        <span className="block truncate text-sm font-medium leading-5 text-foreground group-has-[[data-bounce-offer]]/mail:leading-4">
           {draft.subject ||
             t(($) => {
               return $.chat.mail.noSubject;
             })}
         </span>
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+        <span className="mt-0.5 block truncate text-xs text-muted-foreground group-has-[[data-bounce-offer]]/mail:leading-3.5">
           {t(
             ($) => {
               return $.chat.mail.toRecipients;
@@ -250,7 +250,7 @@ function DeletedMailDraftCard({
 function MailDraftCardState({ signals }: MailDraftCardProps) {
   const { t } = useTranslation();
   const draftLoadable = useLastLoadable(signals.draft$);
-  const selectedMailDraftId = useGet(activeSidebarMailDraftId$);
+  const selectedMailDraftId = useGet(activePanelMailDraftId$);
   const openSidebar = useSet(openThreadMailDraft$);
   const { connectorIcon, reconnect, reconnectDisabled, reconnecting } =
     useMailReconnect(
@@ -292,7 +292,7 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
       return $.chat.mail.noSubjectPlain;
     });
   const openDraft = () => {
-    openSidebar(signals);
+    openSidebar(signals.threadId, signals.mailDraftId);
   };
   const content = (
     <MailDraftCardContent
@@ -337,42 +337,45 @@ function MailDraftCardState({ signals }: MailDraftCardProps) {
   }
 
   return (
-    <button
-      type="button"
-      aria-label={t(
-        ($) => {
-          return $.chat.mail.openEmail;
-        },
-        {
-          status: statusLabel(draft.status).toLocaleLowerCase(
-            i18n.resolvedLanguage,
-          ),
-          subject,
-        },
-      )}
-      data-mail-draft-card
-      data-mail-draft-status={draft.status}
-      onClick={openDraft}
-      className={cn(
-        "flex h-full w-full items-center gap-3 rounded-[var(--okou-chat-card-radius)] not-last:rounded-b-none border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-        selected ? "border-ring/60 bg-muted/20" : "border-border/70",
-      )}
-    >
-      {content}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-label={t(
+          ($) => {
+            return $.chat.mail.openEmail;
+          },
+          {
+            status: statusLabel(draft.status).toLocaleLowerCase(
+              i18n.resolvedLanguage,
+            ),
+            subject,
+          },
+        )}
+        data-mail-draft-card
+        data-mail-draft-status={draft.status}
+        onClick={openDraft}
+        className={cn(
+          "flex min-h-0 w-full flex-1 items-center gap-3 rounded-[var(--okou-chat-card-radius)] border bg-card px-4 py-3 text-left transition-colors hover:bg-card-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 group-has-[[data-bounce-offer]]/mail:rounded-b-none group-has-[[data-bounce-offer]]/mail:py-0",
+          selected ? "border-ring/60 bg-muted/20" : "border-border/70",
+        )}
+      >
+        {content}
+      </button>
+      {!selected && draft.provider === "gmail" && draft.status === "sent" ? (
+        <GmailBounceAccessCard signals={signals} attached />
+      ) : null}
+    </>
   );
 }
 
 export function MailDraftCard({ signals }: MailDraftCardProps) {
-  const selected = useGet(activeSidebarMailDraftId$) === signals.mailDraftId;
-  // Keep the original row stable while the optional footer loads or closes.
+  // The optional action shares the original frame with the mail summary.
   return (
     <div
       data-testid="mail-draft-card-shell"
-      className="w-full max-w-xl [&>:first-child]:h-[76px]"
+      className="group/mail flex h-[76px] w-full max-w-xl flex-col"
     >
       <MailDraftCardState signals={signals} />
-      {!selected ? <GmailBounceAccessCard signals={signals} attached /> : null}
     </div>
   );
 }

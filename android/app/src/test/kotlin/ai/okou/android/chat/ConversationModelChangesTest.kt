@@ -7,11 +7,10 @@ import ai.okou.android.HISTORY_RUN
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
 import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.artifacts.inlineImageSource
-import ai.okou.android.historyEventWire
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.testHistoryEvent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.*
@@ -21,7 +20,7 @@ class ConversationModelChangesTest {
     @Test
     fun modelAndSpeedChangesBelongToDistinctRunsRatherThanSteersOrQueuedInputs() {
         val history =
-            transcript(
+            projectEvents(
                 input(1, "one", "auto"),
                 input(2, "two", "okou-1.0"),
                 input(3, "two", "steer-must-not-replace-capture"),
@@ -53,7 +52,7 @@ class ConversationModelChangesTest {
     @Test
     fun missingHistoricalAnnotationBreaksComparisonAndRejectedInputsDoNotChangeIt() {
         val history =
-            transcript(
+            projectEvents(
                 input(1, "one", "original"),
                 input(2, "two", null),
                 input(3, "three", "next"),
@@ -81,57 +80,24 @@ class ConversationModelChangesTest {
     fun claimedReplacementAddsOnlyTheConfirmedNotice() {
         val queued = input(2, null, null)
         val first = input(1, "one", "original")
-        assertTrue(transcript(first, queued).messages.all { it.modelChange == null })
+        assertTrue(projectEvents(first, queued).messages.all { it.modelChange == null })
         val claimed =
-            HistoryEvent.decode(
-                historyEventWire(
-                    "event-3",
-                    3,
-                    type = "input.prompt",
-                    run = "two",
-                    revoke = queued.id,
-                    payload = payload(3, "confirmed", null),
-                ),
+            testHistoryEvent(
+                "event-3",
+                3,
+                type = "input.prompt",
+                run = "two",
+                revoke = queued.id,
+                payload = payload(3, "confirmed", null),
             )
-        val history = transcript(first, queued, claimed)
+        val history = projectEvents(first, queued, claimed)
         assertEquals(listOf(first.id, claimed.id), history.messages.map { it.id })
         assertEquals("confirmed", history.messages.last().modelChange?.selection?.selectedModel)
         assertEquals("confirmed", history.messages.last().runModel?.selectedModel)
     }
 
     @Test
-    fun activePreviewUsesOptimisticEditsAndDisappearsOnRollbackOrCompletion() {
-        val history = transcript(input(1, "one", "original"))
-        val chat = testConfirmedChat(CHAT_PERSONAL, title = "Chat", selectedModel = "original")
-        assertNull(history.activeModelChange(chat))
-        val edit =
-            ConversationModelEdit(
-                SetThreadModelRequest(
-                    model = "next",
-                    eventId = "model-edit",
-                    serviceTierEventId = "tier-edit",
-                    codexServiceTier =
-                        CanonicalOptional.Present(SetThreadModelRequestCodexServiceTier.FAST),
-                ),
-                expectedModel = null,
-            )
-        val effective = chat.withModelEdits(ConversationModelEdits(listOf(edit)))
-        assertEquals(HistoryModelChangeKind.Model, history.activeModelChange(effective)?.kind)
-        assertTrue(checkNotNull(history.activeModelChange(effective)).selection.fast)
-        assertNull(history.activeModelChange(chat.withModelEdits(ConversationModelEdits())))
-        for (execution in
-            listOf(
-                HistoryExecution.Completed,
-                HistoryExecution.Cancelled,
-                HistoryExecution.Failed,
-            )) {
-            assertNull(history.copy(execution = execution).activeModelChange(effective))
-        }
-    }
-
-    @Test
-    fun effortOnlyKeepsFastModeUntilAnExplicitClearChangesTheNextRun() {
-        val history = transcript(input(1, "one", "gpt-model", "priority"))
+    fun effortOnlyKeepsFastModeUntilAnExplicitClear() {
         val chat =
             testConfirmedChat(
                 CHAT_PERSONAL,
@@ -155,36 +121,10 @@ class ConversationModelChangesTest {
         val adjusted = chat.withModelEdits(ConversationModelEdits(listOf(effort)))
         assertEquals("HIGH", adjusted.modelSettings?.get("gpt-model")?.effort?.name)
         assertEquals(chat.serviceTier, adjusted.serviceTier)
-        assertNull(history.activeModelChange(adjusted))
 
         val standard = chat.withModelEdits(ConversationModelEdits(listOf(effort, clear)))
         assertEquals(adjusted.modelSettings, standard.modelSettings)
         assertNull(standard.serviceTier)
-        assertEquals(HistoryModelChangeKind.FastMode, history.activeModelChange(standard)?.kind)
-    }
-
-    @Test
-    fun activeCaptureStaysWithItsFirstInputAndSpeedChangesHavePriorityOverFastMode() {
-        val history =
-            transcript(
-                input(1, "one", "gpt-model", "ultrafast"),
-                input(2, "one", "steer-model"),
-            )
-        val chat =
-            testConfirmedChat(
-                CHAT_PERSONAL,
-                title = null,
-                selectedModel = "gpt-model",
-                serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
-            )
-        assertEquals(HistoryModelChangeKind.Speed, history.activeModelChange(chat)?.kind)
-        assertTrue(checkNotNull(history.activeModelChange(chat)).selection.fast)
-        assertNull(
-            history.activeModelChange(
-                chat.copy(serviceTier = ChatArchiveChatThreadsItemServiceTier.ULTRAFAST),
-            ),
-        )
-        assertNull(transcript(input(1, null, "gpt-model")).activeModelChange(chat))
     }
 
     @Test
@@ -196,10 +136,10 @@ class ConversationModelChangesTest {
                 """{"type":"text","text":"Review "}""",
                 artifact,
                 """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","titleSnapshot":"Prior chat"}""",
-                """{"type":"template","titleSnapshot":"Template"}""",
-                """{"type":"project","nameSnapshot":"Project"}""",
+                """{"type":"template","titleSnapshot":"Template","template":{"type":"document","selection":{"documentTemplateId":"memo"}}}""",
+                """{"type":"project","projectId":"$CHAT_PERSONAL","nameSnapshot":"Project"}""",
             )
-        val message = transcript(event).messages.single()
+        val message = projectEvents(event).messages.single()
         assertEquals(
             listOf(
                 HistoryBlockKind.Text,
@@ -231,7 +171,7 @@ class ConversationModelChangesTest {
                 "ffffffff-ffff-ffff-ffff-ffffffffffff",
             )
         for (id in ids) {
-            val message = transcript(promptEvent(artifactPart(" ", id))).messages.single()
+            val message = projectEvents(promptEvent(artifactPart(" ", id))).messages.single()
             assertEquals(HistoryBlockKind.Reference, message.blocks.single().kind)
             assertEquals(" ", message.blocks.single().title)
             assertEquals(true, message.visibleInConversation())
@@ -253,7 +193,7 @@ class ConversationModelChangesTest {
             )
         for (part in malformed) {
             val event = promptEvent(part)
-            val block = transcript(event).messages.single().blocks.single()
+            val block = projectEvents(event).messages.single().blocks.single()
             assertEquals(part, HistoryBlockKind.Unsupported, block.kind)
             assertEquals(Json.parseToJsonElement(part).toString(), block.text)
             assertEquals(
@@ -269,7 +209,7 @@ class ConversationModelChangesTest {
         val feedback =
             """{"type":"feedback","quote":"Quoted passage","note":[{"type":"future_note","payload":{"keep":true}},$artifact]}"""
         val event = promptEvent(feedback)
-        val message = transcript(event).messages.single()
+        val message = projectEvents(event).messages.single()
         val block = message.blocks.single()
         assertEquals(HistoryBlockKind.Feedback, block.kind)
         assertEquals("Quoted passage", block.title)
@@ -280,7 +220,7 @@ class ConversationModelChangesTest {
         val noteArtifact = projected.note.last()
         assertEquals(HistoryBlockKind.Reference, noteArtifact.kind)
         assertEquals("https://example.test/looks-like-a-link", noteArtifact.title)
-        assertEquals(HistoryInlineReference.Title, noteArtifact.inlineReference)
+        assertEquals(HistoryInlineReference.Artifact(ArtifactId), noteArtifact.inlineReference)
         assertEquals(Json.parseToJsonElement(artifact).toString(), noteArtifact.text)
         assertEquals(event.archiveJson(), HistoryEvent.decode(event.archiveJson()).archiveJson())
     }
@@ -292,7 +232,7 @@ class ConversationModelChangesTest {
             """{"type":"artifact","artifactId":"$ArtifactId","titleSnapshot":"Report","future":true}"""
         val feedback = """{"type":"feedback","quote":"Quote","note":[$artifact]}"""
         val event = promptEvent(future, feedback)
-        val blocks = transcript(event).messages.single().blocks
+        val blocks = projectEvents(event).messages.single().blocks
         assertEquals(HistoryBlockKind.Unsupported, blocks.first().kind)
         assertEquals(Json.parseToJsonElement(future).toString(), blocks.first().text)
         assertEquals(HistoryBlockKind.Feedback, blocks.last().kind)
@@ -310,7 +250,7 @@ class ConversationModelChangesTest {
     @Test
     fun projectionPreservesStructuredUnknownsRejectionsAndRevocation() {
         val input =
-            historyRow(
+            testHistoryEvent(
                 "input",
                 2,
                 type = "input.prompt",
@@ -318,7 +258,7 @@ class ConversationModelChangesTest {
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"hello"},{"type":"future","data":[null,7]}]}}""",
             )
         val rejected =
-            historyRow(
+            testHistoryEvent(
                 "rejected",
                 7,
                 type = "input.rejected",
@@ -327,12 +267,12 @@ class ConversationModelChangesTest {
                 revoke = "input",
             )
         val stopped =
-            historyRow(
+            testHistoryEvent(
                 seq = 17,
                 type = "run.cancelled",
                 payload = """{"error":"Stopped by user"}""",
             )
-        val result = transcript(input, rejected, stopped)
+        val result = projectEvents(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
         assertEquals(
@@ -341,24 +281,28 @@ class ConversationModelChangesTest {
         )
         assertEquals(HistoryExecution.Cancelled, result.execution)
         assertEquals("run.cancelled", result.messages.last().status)
-        val raw = transcript(input)
+        val raw = projectEvents(input)
         assertEquals(HistoryBlockKind.Unsupported, raw.messages.single().blocks.last().kind)
         assertTrue(raw.messages.single().blocks.last().text.contains("future"))
         val terminal =
-            historyRow(seq = 17, type = "run.completed", payload = """{"content":"Final answer"}""")
+            testHistoryEvent(
+                seq = 17,
+                type = "run.completed",
+                payload = """{"content":"Final answer"}""",
+            )
         val budget =
-            historyRow(
+            testHistoryEvent(
                 "budget",
                 7,
                 type = "input.budget",
                 payload =
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"More budget"}]}}""",
             )
-        val content = transcript(budget, terminal)
+        val content = projectEvents(budget, terminal)
         assertEquals(listOf("Final answer"), content.messages.flatMap { it.blocks }.map { it.text })
         val usage =
-            historyRow(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
-        val usageOnly = transcript(usage)
+            testHistoryEvent(type = "usage.recorded", payload = """{"usage":{"futureMetric":5}}""")
+        val usageOnly = projectEvents(usage)
         assertTrue(usageOnly.messages.isEmpty())
         assertEquals(setOf(usage.id), usageOnly.persistedIds)
         assertTrue(usage.archiveJson().contains("\"futureMetric\":5"))
@@ -434,23 +378,12 @@ class ConversationModelChangesTest {
         """{"type":"artifact","artifactId":"$id","titleSnapshot":${JsonPrimitive(title)}}"""
 
     private fun promptEvent(vararg parts: String): HistoryEvent =
-        HistoryEvent.decode(
-            historyEventWire(
-                HISTORY_RUN,
-                1,
-                type = "input.prompt",
-                payload = """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}""",
-            ),
+        testHistoryEvent(
+            HISTORY_RUN,
+            1,
+            type = "input.prompt",
+            payload = """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}""",
         )
-
-    private fun historyRow(
-        id: String = HISTORY_LAST_EVENT,
-        seq: Long = 37,
-        thread: String = CHAT_PERSONAL,
-        type: String = "output.message",
-        payload: String = "{\"content\":\"reply\"}",
-        revoke: String? = null,
-    ) = HistoryEvent.decode(historyEventWire(id, seq, thread, type, payload, revoke = revoke))
 
     private fun input(
         seq: Long,
@@ -459,14 +392,12 @@ class ConversationModelChangesTest {
         tier: String? = null,
         type: String = "input.prompt",
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                "event-$seq",
-                seq,
-                type = type,
-                run = run,
-                payload = payload(seq, model, tier),
-            ),
+        testHistoryEvent(
+            "event-$seq",
+            seq,
+            type = type,
+            run = run,
+            payload = payload(seq, model, tier),
         )
 
     private fun payload(seq: Long, model: String?, tier: String?): String {
@@ -478,9 +409,6 @@ class ConversationModelChangesTest {
                     "}"
         return """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Input $seq"}$annotation]}}"""
     }
-
-    private fun transcript(vararg rows: HistoryEvent): HistoryTranscript =
-        projectEvents(rows.toList())
 }
 
 private const val ArtifactId = "12345678-1234-4234-8234-123456789abc"

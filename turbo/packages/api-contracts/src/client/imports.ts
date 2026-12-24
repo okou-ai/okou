@@ -334,11 +334,6 @@ export const clientContractImportManifest = [
         imported: "MODEL_FIRST_SELECTION_PROVIDER_ID",
       },
       {
-        name: "annotatedImageFilename",
-        source: "validators/chat-threads",
-        imported: "annotatedImageFilename",
-      },
-      {
         name: "chatFollowupsContentDocumentSchema",
         source: "validators/chat-threads",
         imported: "chatFollowupsContentDocumentSchema",
@@ -402,16 +397,6 @@ export const clientContractImportManifest = [
         name: "illustrationGenerationTemplateRequestSchema",
         source: "validators/chat-threads",
         imported: "illustrationGenerationTemplateRequestSchema",
-      },
-      {
-        name: "imageAnnotationMarkSchema",
-        source: "validators/chat-threads",
-        imported: "imageAnnotationMarkSchema",
-      },
-      {
-        name: "imageAnnotationSchema",
-        source: "validators/chat-threads",
-        imported: "imageAnnotationSchema",
       },
       {
         name: "indicatorSchema",
@@ -1138,16 +1123,6 @@ export const clientContractImportManifest = [
   {
     module: "ios-push-registrations",
     contracts: ["iosPushRegistrationsContract"],
-    bindings: [],
-  },
-  {
-    module: "lark-official",
-    contracts: ["larkOfficialContract", "larkOfficialEventsContract"],
-    bindings: [],
-  },
-  {
-    module: "lark-official-read",
-    contracts: ["larkOfficialReadContract"],
     bindings: [],
   },
   {
@@ -1929,7 +1904,6 @@ export const clientContractImportManifest = [
       "webhookHeartbeatContract",
       "webhookMemoryArchiveContract",
       "webhookNotionContract",
-      "webhookSessionOutputContract",
       "webhookStoragesCommitContract",
       "webhookStoragesPrepareContract",
       "webhookStripeConnectContract",

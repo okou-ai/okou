@@ -37,6 +37,11 @@ import {
   isCreateTask,
   useTemplatePages,
 } from "./create-template-page.tsx";
+import {
+  HolidayTemplatePage,
+  HolidayTemplateEntry,
+  useHolidayTemplates,
+} from "./holiday-template-page.tsx";
 
 /**
  * Every capability card shares one anatomy: copy at the top left, its drawing
@@ -49,32 +54,43 @@ const CAPABILITY_CARD =
 
 function CapabilityCopy({
   title,
+  action,
   description,
   className,
 }: {
   readonly title: string;
+  readonly action?: ReactNode;
   readonly description: string;
   /** The copy column's width, which stops short of the card's drawing. */
   readonly className: string;
 }) {
   return (
-    <span className={cn("relative z-[2] flex flex-col items-start", className)}>
-      <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
-        {title}
-      </h2>
+    <div
+      className={cn(
+        "relative flex flex-col items-start",
+        action ? "pointer-events-none z-[4]" : "z-[2]",
+        className,
+      )}
+    >
+      <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1">
+        <h2 className="text-lg font-medium leading-7 tracking-tight whitespace-nowrap text-foreground">
+          {title}
+        </h2>
+        {action}
+      </div>
       {/* Balanced, so a description that wraps never leaves one word alone
           on its last line ("share.", "topics"). */}
       <span className="mt-0.5 text-sm leading-5 text-balance text-muted-foreground">
         {description}
       </span>
-    </span>
+    </div>
   );
 }
 
 /**
  * Every card opens from anywhere on it, not only from its buttons: this
- * button covers the whole card, above its copy and drawing and below its row
- * of choices, which keep their own actions. A click elsewhere on the card
+ * button covers the whole card, below its choices and any title action.
+ * The copy lets pointer events through. A click elsewhere on the card
  * does what the card's first choice does. Those choices stay the card's
  * keyboard and assistive-technology controls, so the cover repeats one of
  * them for the pointer only and stays out of the tab order and the
@@ -258,9 +274,11 @@ function WorkflowCapabilityCard({
 function CapabilityCards({
   signals,
   templatePages,
+  holidayTemplates,
 }: {
   readonly signals: ComposerSignals;
   readonly templatePages: boolean;
+  readonly holidayTemplates: boolean;
 }) {
   const { t } = useTranslation();
   const createTitle = t(($) => {
@@ -303,6 +321,9 @@ function CapabilityCards({
         <CapabilityArt card="create" />
         <CapabilityCopy
           title={createTitle}
+          action={
+            holidayTemplates && <HolidayTemplateEntry signals={signals} />
+          }
           description={t(($) => {
             return $.chat.capabilityHome.create.description;
           })}
@@ -347,6 +368,19 @@ function CapabilityCards({
 }
 
 /**
+ * A template page keeps its lines in place and scrolls its catalog itself,
+ * across the whole pane, so the page is not a scroller; the gutter insets the
+ * lines and the catalog to the home's column. It runs under the composer by the
+ * same 36px as the home's own scroller below, and reserves the scrollbar gutter
+ * the composer's footer does, so the two columns share their edges.
+ */
+const TEMPLATE_PAGE_MAIN = cn(
+  "isolate -mb-9 flex min-h-0 flex-1 flex-col overflow-hidden [scrollbar-gutter:stable]",
+  "[--template-page-gutter:max(1rem,calc((100%_-_900px)_/_2))]",
+  "sm:[--template-page-gutter:max(1.5rem,calc((100%_-_900px)_/_2))]",
+);
+
+/**
  * Shared discovery and template surface; the host owns its composer, header
  * and greeting.
  */
@@ -361,25 +395,39 @@ export function CapabilityHomeContent({
   const swap = useHomeSwap(signals);
   const open = selected !== null;
   const templatePages = useTemplatePages();
-  const page = templatePages && isCreateTask(selected);
+  const holidayTemplates = useHolidayTemplates();
+  const holidayOpen = useGet(signals.taskChips.home.holidayTemplates$);
+  const holidayPage = holidayTemplates && holidayOpen && selected === "website";
+  const createPage = templatePages && isCreateTask(selected);
   const closeButton = (
     <CapabilityCloseButton
       signals={signals}
       onClose={() => {
-        swap({ kind: "close", transition: !page });
+        swap({ kind: "close", transition: !(holidayPage || createPage) });
       }}
     />
   );
+  if (createPage && !holidayPage) {
+    return (
+      <main key="templates" className={TEMPLATE_PAGE_MAIN}>
+        <CreateTemplatePage
+          selected={selected}
+          signals={signals}
+          closeButton={closeButton}
+        />
+      </main>
+    );
+  }
   return (
     <main
-      key={page ? "templates" : "home"}
-      data-template-scroller={page ? "" : undefined}
+      key={holidayPage ? "holiday" : "home"}
+      data-template-scroller={holidayPage ? "" : undefined}
       className={cn(
         "isolate flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] px-4 sm:px-6",
         // Reserve greeting space in empty chats, whose desktop thread header
         // already occupies 56px.
-        page
-          ? "scroll-pt-32 pt-0"
+        holidayPage
+          ? "pt-0"
           : heading === undefined
             ? "pt-24 md:pt-14"
             : "pt-6",
@@ -398,19 +446,15 @@ export function CapabilityHomeContent({
       <div
         className={cn(
           "@container mx-auto w-full max-w-[900px] flex-1",
-          heading === undefined || page
+          heading === undefined || holidayPage
             ? "flex flex-col"
             : open
               ? "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)_auto]"
               : "grid grid-rows-[minmax(0,2fr)_auto_minmax(0,3fr)]",
         )}
       >
-        {page ? (
-          <CreateTemplatePage
-            selected={selected}
-            signals={signals}
-            closeButton={closeButton}
-          />
+        {holidayPage ? (
+          <HolidayTemplatePage signals={signals} closeButton={closeButton} />
         ) : selected === null ? (
           <div
             className={cn(
@@ -423,7 +467,11 @@ export function CapabilityHomeContent({
               // showing it never pushes the cards or the composer down.
               <div className={cn(GREETING_ROW, "items-center")}>{heading}</div>
             )}
-            <CapabilityCards signals={signals} templatePages={templatePages} />
+            <CapabilityCards
+              signals={signals}
+              templatePages={templatePages}
+              holidayTemplates={holidayTemplates}
+            />
             <CapabilityHomeCompliance />
           </div>
         ) : (

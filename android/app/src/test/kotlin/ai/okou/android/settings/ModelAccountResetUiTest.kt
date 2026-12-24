@@ -1,17 +1,26 @@
 package ai.okou.android.settings
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
+import ai.okou.android.TestBrowser
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.assertDisplayed
+import ai.okou.android.assertExists
+import ai.okou.android.bounds
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.focus
+import ai.okou.android.press
+import ai.okou.android.setOkouContent
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
@@ -20,20 +29,17 @@ import ai.okou.android.settings.SubscriptionQuotaWindow as SubFiveHour
 import ai.okou.android.settings.SubscriptionQuotaWindow as SubWeekly
 import ai.okou.android.settings.SubscriptionUsage as SubUsage
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.testInputModeManager
 import ai.okou.android.textLayoutResult
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
+import ai.okou.android.waitMainIdle
 import ai.okou.android.withKeyboardInput
 import android.content.ActivityNotFoundException
-import android.content.ContextWrapper
-import android.content.Intent
 import android.icu.util.Calendar
-import android.os.Bundle
 import android.os.Looper
-import androidx.activity.ComponentActivity
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -50,14 +56,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import java.util.Locale
@@ -70,23 +76,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-class ModelAccountResetUiTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
-
+@Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+internal class ModelAccountResetUiTest : ActivityFileFixture() {
     private val fixedNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
     private val futureExpiry = "2025-12-08T12:00:00Z"
+    private val sampleSha = "0123456789abcdef0123456789abcdef01234567"
 
     private sealed interface HostRoute {
         data object Workspace : HostRoute
@@ -133,10 +132,9 @@ class ModelAccountResetUiTest {
                 ),
             )
         setModelAccounts({ state })
-
         compose.onAllNodesWithText("Resets available").assertCountEquals(2)
-        compose.onNode(hasText("Resets available") and hasText("2")).assertExists()
-        compose.onNode(hasText("Resets available") and hasText("1")).assertExists()
+        node(hasText("Resets available") and hasText("2")).assertExists()
+        node(hasText("Resets available") and hasText("1")).assertExists()
         compose.onAllNodesWithText("Reset usage").assertCountEquals(2)
         compose.onAllNodesWithText("Expires", substring = true).assertCountEquals(1)
     }
@@ -158,7 +156,6 @@ class ModelAccountResetUiTest {
                 Triple("exact24h", (anchor + 24.hours).toString(), true to null),
                 Triple("beyond24h", (anchor + 24.hours + 1.minutes).toString(), false to null),
             )
-
         val dark = mutableStateOf(false)
         val expiry = mutableStateOf(cases.first().second)
         var resolvedColors: ColorScheme? = null
@@ -168,26 +165,17 @@ class ModelAccountResetUiTest {
             nowMillis = { anchorNowMillis },
             onColors = { resolvedColors = it },
         )
-
         val seenSchemes = mutableListOf<ColorScheme>()
         for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            compose.waitForIdle()
+            updateAndSettle { dark.value = isDark }
             val colors = requireNotNull(resolvedColors)
             seenSchemes += colors
             assertNotEquals("dark=$isDark", colors.error, colors.onSurfaceVariant)
-
             for ((name, value, expectations) in cases) {
                 val (imminent, expectToday) = expectations
                 val label = "dark=$isDark $name"
                 compose.runOnIdle { expiry.value = value }
-                val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNodeWithText("Expires", substring = true).performSemanticsAction(
-                    SemanticsActions.GetTextLayoutResult,
-                ) {
-                    assertTrue(label, it(layouts))
-                }
-                val layout = layouts.single()
+                val layout = partialText("Expires").textLayoutResult()
                 if (expectToday != null) {
                     assertEquals(label, expectToday, layout.layoutInput.text.text.contains("today"))
                 }
@@ -222,22 +210,18 @@ class ModelAccountResetUiTest {
                 state.value = state.value.copy(resetting = state.value.resetting + id)
             },
         )
-
-        val resetButton = compose.onNodeWithText("Reset usage")
-        val dialogWarning = compose.onNodeWithText("This can’t be undone.", substring = true)
-        val restingBounds = resetButton.getUnclippedBoundsInRoot()
+        val resetButton = text("Reset usage")
+        val dialogWarning = partialText("This can’t be undone.")
+        val restingBounds = resetButton.bounds()
         resetButton.assertIsEnabled().performClick()
-        compose
-            .onNodeWithText(
+        text(
                 "Use 1 reset credit to reset current usage windows for standby@example.test (2 remaining). This can’t be undone.",
             )
             .assertIsDisplayed()
         assertTrue(activated.isEmpty())
-
-        compose.onNodeWithText("Cancel").performClick()
+        text("Cancel").performClick()
         dialogWarning.assertDoesNotExist()
         assertTrue(resets.isEmpty())
-
         // Losing eligibility while the dialog is open closes it and clears the armed target so a
         // later refresh restoring positive credits does not reopen the dialog unexpectedly.
         resetButton.performClick()
@@ -249,24 +233,14 @@ class ModelAccountResetUiTest {
         dialogWarning.assertDoesNotExist()
         compose.runOnIdle { state.value = accountsState(activeCodex, standbyCodex) }
         dialogWarning.assertDoesNotExist()
-
         resetButton.performClick()
         confirmResetDialog()
         dialogWarning.assertDoesNotExist()
         assertEquals(listOf("codex-standby"), resets)
         assertTrue(activated.isEmpty())
-
-        val resettingNode =
-            compose.onNodeWithText("Resetting…").assertIsDisplayed().assertIsNotEnabled()
-        val resettingBounds = resettingNode.getUnclippedBoundsInRoot()
-        assertEquals(
-            restingBounds.right - restingBounds.left,
-            resettingBounds.right - resettingBounds.left,
-        )
-        assertEquals(
-            restingBounds.bottom - restingBounds.top,
-            resettingBounds.bottom - resettingBounds.top,
-        )
+        val resettingBounds = text("Resetting…").assertIsDisplayed().assertIsNotEnabled().bounds()
+        assertEquals(restingBounds.width, resettingBounds.width)
+        assertEquals(restingBounds.height, resettingBounds.height)
     }
 
     @Test
@@ -285,7 +259,6 @@ class ModelAccountResetUiTest {
                     subscriptionCredits = CanonicalOptional.Present(SubCredits(12.5, false)),
                 )
         val state = mutableStateOf(accountsState(codex))
-
         setConstrainedContent(
             windowWidth = { width.intValue },
             fontScale = { fontScale.floatValue },
@@ -294,66 +267,55 @@ class ModelAccountResetUiTest {
                 TestModelAccounts(state.value)
             }
         }
-
         fun textBounds(
-            text: String,
+            label: String,
             substring: Boolean = false,
             unmerged: Boolean = false,
             displayed: Boolean = false,
         ) =
-            compose
-                .onNodeWithText(text, substring = substring, useUnmergedTree = unmerged)
+            text(label, substring = substring, useUnmergedTree = unmerged)
                 .also { if (displayed) it.assertIsDisplayed() }
-                .getUnclippedBoundsInRoot()
-
+                .bounds()
         val inlineMeta = textBounds("Resets available")
         val inlineAction = textBounds("Reset usage")
-        val shortQuota = compose.onNodeWithContentDescription("5-hour quota")
-        val weeklyQuota = compose.onNodeWithContentDescription("Weekly quota")
-        assertTrue(
-            shortQuota.getUnclippedBoundsInRoot().right <=
-                weeklyQuota.getUnclippedBoundsInRoot().left,
-        )
+        val shortQuota = text("5-hour limit")
+        val weeklyQuota = text("Weekly limit")
+        assertTrue(shortQuota.bounds().bottom <= weeklyQuota.bounds().top)
         assertTrue(inlineAction.top >= inlineMeta.bottom)
-        assertTrue(inlineAction.bottom - inlineAction.top >= 48.dp)
-
+        assertTrue(inlineAction.height >= 48.dp)
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
         }
         val email = textBounds("active@example.test", unmerged = true)
         val plan = textBounds("Pro", unmerged = true)
-        val short = shortQuota.getUnclippedBoundsInRoot()
-        val weekly = weeklyQuota.getUnclippedBoundsInRoot()
-        val shortLabel = textBounds("5-hour quota")
-        val weeklyLabel = textBounds("Weekly quota")
+        val short = shortQuota.bounds()
+        val weekly = weeklyQuota.bounds()
+        val shortLabel = textBounds("5-hour limit")
+        val weeklyLabel = textBounds("Weekly limit")
         val credits = textBounds("ChatGPT credits", substring = true, displayed = true)
         val stackedMeta = textBounds("Resets available")
         val stackedExpiry = textBounds("Expires", substring = true)
         val stackedAction = textBounds("Reset usage", displayed = true)
         assertTrue(email.bottom <= plan.top)
-        assertTrue(plan.left >= email.left && plan.right <= short.right)
+        assertTrue(plan.left >= email.left)
         assertEquals(email.left, short.left)
         assertEquals(short.left, weekly.left)
-        assertEquals(short.right, weekly.right)
         assertTrue(shortLabel.bottom <= weeklyLabel.top)
         assertTrue(weeklyLabel.bottom <= credits.top)
         assertTrue(stackedExpiry.top >= stackedMeta.bottom)
         assertTrue(stackedAction.top >= stackedExpiry.bottom)
         assertTrue(stackedAction.right <= 296.dp)
-        assertTrue(stackedAction.bottom - stackedAction.top >= 48.dp)
-
-        val dualQuota = weeklyQuota.getUnclippedBoundsInRoot()
+        assertTrue(stackedAction.height >= 48.dp)
+        val dualQuota = weeklyQuota.bounds()
         compose.runOnIdle {
             state.value = accountsState(codex.copy(subscriptionUsage = usage.copy(fiveHour = null)))
         }
         shortQuota.assertDoesNotExist()
-        val singleQuota = weeklyQuota.getUnclippedBoundsInRoot()
+        val singleQuota = weeklyQuota.bounds()
         assertEquals(dualQuota.left, singleQuota.left)
-        assertEquals(dualQuota.right, singleQuota.right)
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     fun keyboardFocusReturnsOnCancelAndTransfersToAccountRowWhenLastCreditExhausts() {
         val codex = account()
@@ -366,42 +328,34 @@ class ModelAccountResetUiTest {
                 state = { state.value },
                 resetAccount = { id -> state.value = state.value.copy(resetting = setOf(id)) },
             )
-
-            val accountRow = compose.onNodeWithText("active@example.test")
-            val resetButton = compose.onNodeWithText("Reset usage")
-
+            val accountRow = text("active@example.test")
+            val resetButton = text("Reset usage")
             fun tabFromAccountToReset() {
-                accountRow.assertIsFocused().performKeyInput { pressKey(Key.Tab) }
-                compose
-                    .onNodeWithContentDescription("More actions for ChatGPT, active@example.test")
+                accountRow.assertIsFocused().press(Key.Tab)
+                desc("More actions for ChatGPT, active@example.test")
                     .assertIsFocused()
-                    .performKeyInput { pressKey(Key.Tab) }
+                    .press(Key.Tab)
                 resetButton.assertIsFocused()
             }
-
-            accountRow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            accountRow.focus()
             tabFromAccountToReset()
-
             // Open confirmation and cancel -> focus remains on Reset usage.
-            resetButton.performKeyInput { pressKey(Key.Enter) }
-            compose.onNodeWithText("Cancel").performClick()
+            resetButton.press(Key.Enter)
+            text("Cancel").performClick()
             resetButton.assertIsFocused()
-
             // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
-            resetButton.performKeyInput { pressKey(Key.Enter) }
+            resetButton.press(Key.Enter)
             confirmResetDialog()
-            compose.onNodeWithText("Resetting…").assertExists()
+            text("Resetting…").assertExists()
             setCredits(1L)
             resetButton.assertIsEnabled().assertIsFocused()
-
             // Open confirmation and confirm (1 -> 0) -> focus transfers to the account row.
-            resetButton.performKeyInput { pressKey(Key.Enter) }
+            resetButton.press(Key.Enter)
             confirmResetDialog()
-            compose.onNodeWithText("Resetting…").assertExists()
+            text("Resetting…").assertExists()
             setCredits(0L)
             resetButton.assertDoesNotExist()
             accountRow.assertIsFocused()
-
             // If Reset usage is focused directly (no dialog open) and a background refresh drops
             // credits to 0, focus still transfers cleanly to the account row on detach.
             setCredits(1L)
@@ -412,44 +366,27 @@ class ModelAccountResetUiTest {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     fun switchingToTouchDuringResetSkipsTheFallbackWhenTheLastCreditIsUsed() =
         compose.withKeyboardInput {
             val account = account(resetCredits = 1L)
             val state = mutableStateOf(accountsState(account))
-            val input =
-                object : InputModeManager {
-                    override var inputMode = InputMode.Keyboard
-
-                    override fun requestInputMode(inputMode: InputMode) =
-                        inputMode == this.inputMode
-                }
-            compose.setContent {
-                CompositionLocalProvider(LocalInputModeManager provides input) {
-                    OkouTheme(dark = false) {
-                        Column(Modifier.width(360.dp)) {
-                            TestModelAccounts(
-                                state.value,
-                                resetAccount = { id ->
-                                    state.value = state.value.copy(resetting = setOf(id))
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            val reset = compose.onNodeWithText("Reset usage")
-            reset.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            reset.performKeyInput { pressKey(Key.Enter) }
+            var inputMode = InputMode.Keyboard
+            setModelAccounts(
+                state = { state.value },
+                resetAccount = { id -> state.value = state.value.copy(resetting = setOf(id)) },
+                inputModeManager = testInputModeManager({ inputMode }),
+            )
+            val reset = text("Reset usage")
+            reset.focus().press(Key.Enter)
             confirmResetDialog()
-            compose.onNodeWithText("Resetting…").assertExists()
+            text("Resetting…").assertExists()
             compose.runOnIdle {
-                input.inputMode = InputMode.Touch
+                inputMode = InputMode.Touch
                 state.value = accountsState(account.copy(subscriptionResetCredits = 0L))
             }
             reset.assertDoesNotExist()
-            compose.onNodeWithText("active@example.test").assertIsNotFocused()
+            text("active@example.test").assertIsNotFocused()
         }
 
     @Test
@@ -467,14 +404,14 @@ class ModelAccountResetUiTest {
                     .subscriptionResetCredits
             fun triggerReset(label: String, notice: String, outcome: String) {
                 compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
-                waitUntilMainIdle(label) {
-                    compose.onAllNodesWithText(notice).fetchSemanticsNodes().size == 1
+                waitMainIdle(label) {
+                    nodeCount(hasText(notice)) == 1
                 }
                 observedOutcomes += outcome
             }
             fun awaitSettled(label: String, extra: () -> Boolean = { true }) {
-                compose.mainClock.advanceTimeBy(5_500)
-                waitUntilMainIdle(label) {
+                advance(5_500)
+                waitMainIdle(label) {
                     model.uiState.value.actionFailures.isEmpty() &&
                         model.uiState.value.resetting.isEmpty() &&
                         extra()
@@ -496,8 +433,7 @@ class ModelAccountResetUiTest {
                     }
                 }
             }
-            waitUntilMainIdle("Accounts load") { model.uiState.value.accounts.value != null }
-
+            waitMainIdle("Accounts load") { model.uiState.value.accounts.value != null }
             fixture.resetOutcome = "nothingToReset"
             triggerReset(
                 "Nothing to reset snackbar",
@@ -505,18 +441,16 @@ class ModelAccountResetUiTest {
                 "nothingToReset",
             )
             awaitSettled("Nothing to reset settled")
-
             fixture.resetOutcome = "noCredit"
             fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 0L
             triggerReset("No credit snackbar", "No reset credits available.", "noCredit")
             awaitSettled("No credit settled") { primaryCredits() == 0L }
-
             fixture.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L
             compose.runOnIdle {
                 model.visible(null)
                 model.visible(SettingsDestination.ModelAccounts)
             }
-            waitUntilMainIdle("Accounts reloaded with credits") { primaryCredits() == 2L }
+            waitMainIdle("Accounts reloaded with credits") { primaryCredits() == 2L }
             fixture.resetStatus = 500
             triggerReset("Failed reset snackbar", "Couldn’t reset usage.", "failed")
             assertEquals(listOf("nothingToReset", "noCredit", "failed"), observedOutcomes)
@@ -526,14 +460,10 @@ class ModelAccountResetUiTest {
     fun accountWithoutVisibleIdentityOmitsFallbackNameWhileKeepingControls() {
         val state = accountsState(account(id = "codex-hidden", email = null))
         setModelAccounts({ state })
-
-        compose.onNodeWithText("Account 1").assertDoesNotExist()
-        compose.onNodeWithText("codex-hidden").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Account 1").assertIsDisplayed()
-        compose.onNodeWithText("Pro").assertIsDisplayed()
-        compose.onNodeWithText("Reset usage").assertIsDisplayed().performClick()
-        compose
-            .onNodeWithText(
+        assertMissing("Account 1", "codex-hidden")
+        assertDisplayed(desc("Account 1"), text("Pro"))
+        text("Reset usage").assertIsDisplayed().performClick()
+        text(
                 "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
             )
             .assertIsDisplayed()
@@ -542,15 +472,12 @@ class ModelAccountResetUiTest {
     @Test
     fun googleAiSectionAppearsWheneverLinkedWithoutPilotGate() {
         val chatGpt =
-            SubItem(
+            account(
                 id = "chatgpt",
-                isActive = true,
-                type = SubType.CODEX_OAUTH_TOKEN,
-                framework = SubFramework.CODEX,
-                createdAt = "2026-01-01T00:00:00Z",
-                updatedAt = "2026-01-01T00:00:00Z",
-                needsReconnect = false,
-                lastRefreshErrorCode = null,
+                email = null,
+                planType = null,
+                resetSupported = null,
+                resetCredits = null,
             )
         val googleAi =
             chatGpt.copy(
@@ -561,56 +488,41 @@ class ModelAccountResetUiTest {
             )
         val state = mutableStateOf(WorkspaceSettingsState())
         val connections = mutableListOf<Pair<ModelAccountProvider, String?>>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column {
-                    ModelAccounts(
-                        "Test workspace",
-                        state.value,
-                        560.dp,
-                        activateAccount = {},
-                        connectAccount = { provider, id -> connections.add(provider to id) },
-                    )
-                }
+        compose.setOkouContent {
+            Column {
+                ModelAccounts(
+                    "Test workspace",
+                    state.value,
+                    560.dp,
+                    activateAccount = {},
+                    connectAccount = { provider, id -> connections.add(provider to id) },
+                )
             }
         }
-        compose.onNodeWithText("ChatGPT").assertExists()
-        compose.onNodeWithText("Claude").assertExists()
-        compose.onNodeWithText("Google AI").assertDoesNotExist()
-
-        compose.runOnIdle {
-            state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(googleAi)))
-        }
-        compose.onNodeWithText("No model accounts connected").assertDoesNotExist()
-        val claudeOnlyGoogle = compose.onNodeWithText("Claude").getUnclippedBoundsInRoot()
-        val googleOnly = compose.onNodeWithText("Google AI").getUnclippedBoundsInRoot()
-        assertTrue(googleOnly.top >= claudeOnlyGoogle.bottom)
-        compose.onNodeWithText("google@example.test").assertExists()
-        compose.onNodeWithText("Reconnect").performClick()
+        assertExists(text("ChatGPT"), text("Claude"))
+        assertMissing("Google AI")
+        compose.runOnIdle { state.value = accountsState(googleAi) }
+        assertMissing("No model accounts connected")
+        assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
+        text("google@example.test").assertExists()
+        text("Reconnect").performClick()
         assertEquals(listOf(ModelAccountProvider.GoogleAi to googleAi.id), connections)
-        compose.onNodeWithContentDescription("Connect account · Google AI").assertDoesNotExist()
-
-        compose.runOnIdle {
-            state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, googleAi)))
-        }
-        val claude = compose.onNodeWithText("Claude").getUnclippedBoundsInRoot()
-        val google = compose.onNodeWithText("Google AI").getUnclippedBoundsInRoot()
-        assertTrue(google.top >= claude.bottom)
-        compose.onNodeWithText("google@example.test").assertExists()
-
+        desc("Connect account · Google AI").assertDoesNotExist()
+        compose.runOnIdle { state.value = accountsState(chatGpt, googleAi) }
+        assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
+        text("google@example.test").assertExists()
         compose.runOnIdle {
             state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
         }
-        compose.onNodeWithText("Google AI").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Connect account · ChatGPT").assertExists()
-        compose.onNodeWithContentDescription("Connect account · Claude").assertExists()
+        assertMissing("Google AI")
+        assertExists(desc("Connect account · ChatGPT"), desc("Connect account · Claude"))
         compose.runOnIdle {
             state.value =
                 state.value.copy(
                     conversationOptions = SettingsRead(ConversationSwitches(googleAi = true)),
                 )
         }
-        compose.onNodeWithContentDescription("Connect account · Google AI").performClick()
+        desc("Connect account · Google AI").performClick()
         assertEquals(ModelAccountProvider.GoogleAi to null, connections.last())
     }
 
@@ -618,20 +530,16 @@ class ModelAccountResetUiTest {
     fun settingsValuesAdaptWhileModelAccountStatusStaysBelowTheName() {
         val width = mutableIntStateOf(311)
         val fontScale = mutableFloatStateOf(1.3f)
-        val item =
-            SubItem(
-                id = "test-account",
-                isActive = true,
-                type = SubType.CODEX_OAUTH_TOKEN,
-                framework = SubFramework.CODEX,
-                createdAt = "2026-01-01T00:00:00Z",
-                updatedAt = "2026-01-01T00:00:00Z",
-                accountEmail = "test@example.com",
-                planType = "plus",
-                needsReconnect = false,
-                lastRefreshErrorCode = null,
+        val state =
+            accountsState(
+                account(
+                    id = "test-account",
+                    email = "test@example.com",
+                    planType = "plus",
+                    resetSupported = null,
+                    resetCredits = null,
+                ),
             )
-        val state = accountsState(item)
         setConstrainedContent(windowWidth = { 400 }, fontScale = { fontScale.floatValue }) {
             Column(Modifier.width(width.intValue.dp)) {
                 SettingsGroup {
@@ -662,26 +570,14 @@ class ModelAccountResetUiTest {
                 ModelAccounts("Test workspace", state, 560.dp, activateAccount = {})
             }
         }
-
-        assertPlacement("Language", "English", stacked = true)
-        assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
-        assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertStandardRowsPlacement(stacked = true)
         assertPlacement("Inline override", "Inline", stacked = false)
-        compose.onNodeWithTag("content-empty-illustration").assertDoesNotExist()
-
+        tag("content-empty-illustration").assertDoesNotExist()
         compose.runOnIdle { width.intValue = 312 }
-        assertPlacement("Language", "English", stacked = false)
-        assertPlacement("Purchased credits", "1,234,567.89", stacked = false)
-        assertPlacement("App updates", "Up to date", stacked = false)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertStandardRowsPlacement(stacked = false)
         assertPlacement("Stacked override", "Below", stacked = true)
-
         compose.runOnIdle { fontScale.floatValue = 1.31f }
-        assertPlacement("Language", "English", stacked = true)
-        assertPlacement("Purchased credits", "1,234,567.89", stacked = true)
-        assertPlacement("App updates", "Up to date", stacked = true)
-        assertPlacement("test@example.com", "Plus", stacked = true)
+        assertStandardRowsPlacement(stacked = true)
     }
 
     @Test
@@ -690,239 +586,176 @@ class ModelAccountResetUiTest {
             key = "animated-exit",
             configure = { it.enabledFeatureSwitches = listOf("usageSubscriptionTokens") },
         ) { fixture, model, activeDestination, mountedCount ->
-            awaitSnapshotCondition("CreditUsage loads") {
-                model.creditUsage.state.value.myData.value != null
+            fun creditState() = model.creditUsage.state.value
+            fun modelState() = model.modelUsage.state.value
+            fun assertMidExitThenReset(
+                label: String,
+                expectedText: String,
+                substring: Boolean = false,
+                readCount: () -> Int,
+                range: () -> ModelUsageRange,
+                read: () -> SettingsRead<*>,
+            ) {
+                val callsBeforeExit = readCount()
+                stepMidExit(activeDestination)
+                assertEquals(1, mountedCount())
+                assertEquals(ModelUsageRange.Last7Days, range())
+                assertNotNull(read().value)
+                assertFalse(read().refreshing)
+                compose
+                    .onAllNodesWithText(expectedText, substring = substring, useUnmergedTree = true)
+                    .assertCountEquals(1)
+                assertEquals(callsBeforeExit, readCount())
+                finishExit("$label exit unmounts and resets") {
+                    mountedCount() == 0 && range() == ModelUsageRange.Today && read().value == null
+                }
             }
+            awaitSnapshotCondition("CreditUsage loads") { creditState().myData.value != null }
             applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
             awaitSnapshotCondition("CreditUsage Last7Days loads") {
-                model.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
-                    model.creditUsage.state.value.myData.value != null &&
-                    !model.creditUsage.state.value.myData.refreshing
+                creditState().myRange == ModelUsageRange.Last7Days &&
+                    creditState().myData.value != null &&
+                    !creditState().myData.refreshing
             }
-            val callsBeforeExit = fixture.creditUsageRecordReads.size
-
             // Begin animated exit out of Settings. Mid-transition the exiting scene is still
             // mounted, active reads stop immediately, and loaded rows stay intact without
-            // page-local retainLivePageContent.
-            applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(1, mountedCount())
-            assertEquals(ModelUsageRange.Last7Days, model.creditUsage.state.value.myRange)
-            assertNotNull(model.creditUsage.state.value.myData.value)
-            assertFalse(model.creditUsage.state.value.myData.refreshing)
-            assertEquals(
-                1,
-                compose
-                    .onAllNodesWithText(
-                        "Quarterly forecast",
-                        substring = true,
-                        useUnmergedTree = true,
-                    )
-                    .fetchSemanticsNodes()
-                    .size,
+            // page-local retainLivePageContent; once unmounted, leaveSettings() resets state.
+            assertMidExitThenReset(
+                "CreditUsage",
+                "Quarterly forecast",
+                substring = true,
+                readCount = { fixture.creditUsageRecordReads.size },
+                range = { creditState().myRange },
+                read = { creditState().myData },
             )
-            assertEquals(callsBeforeExit, fixture.creditUsageRecordReads.size)
-
-            // Finish exit animation: once the Settings scene unmounts, leaveSettings() resets
-            // transient tab/range state cleanly.
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
-            awaitSnapshotCondition("CreditUsage exit unmounts and resets") {
-                mountedCount() == 0 &&
-                    model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
-                    model.creditUsage.state.value.myData.value == null
-            }
-
             // Verify ModelUsagePage also stays intact mid-exit and resets only after unmount.
             applyOnIdle { activeDestination.value = SettingsDestination.ModelUsage }
-            awaitSnapshotCondition("ModelUsage loads") {
-                model.modelUsage.state.value.data.value != null
-            }
+            awaitSnapshotCondition("ModelUsage loads") { modelState().data.value != null }
             applyOnIdle { model.modelUsage.selectRange(ModelUsageRange.Last7Days) }
             awaitSnapshotCondition("ModelUsage Last7Days loads") {
-                model.modelUsage.state.value.selectedRange == ModelUsageRange.Last7Days &&
-                    model.modelUsage.state.value.data.value != null &&
-                    !model.modelUsage.state.value.data.refreshing
+                modelState().selectedRange == ModelUsageRange.Last7Days &&
+                    modelState().data.value != null &&
+                    !modelState().data.refreshing
             }
-
             // Fast responses can leave the push in flight. Settle it before timing the pop.
             compose.mainClock.autoAdvance = true
             compose.runOnIdle { assertEquals(1, mountedCount()) }
             compose.mainClock.autoAdvance = false
-
-            val modelCallsBeforeExit = fixture.modelUsageReads.size
-            applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(1, mountedCount())
-            assertEquals(ModelUsageRange.Last7Days, model.modelUsage.state.value.selectedRange)
-            assertNotNull(model.modelUsage.state.value.data.value)
-            assertFalse(model.modelUsage.state.value.data.refreshing)
-            assertEquals(
-                1,
-                compose
-                    .onAllNodesWithText("170K", useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .size,
+            assertMidExitThenReset(
+                "ModelUsage",
+                "170K",
+                readCount = { fixture.modelUsageReads.size },
+                range = { modelState().selectedRange },
+                read = { modelState().data },
             )
-            assertEquals(modelCallsBeforeExit, fixture.modelUsageReads.size)
-
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
-            awaitSnapshotCondition("ModelUsage exit unmounts and resets") {
-                mountedCount() == 0 &&
-                    model.modelUsage.state.value.selectedRange == ModelUsageRange.Today &&
-                    model.modelUsage.state.value.data.value == null
-            }
         }
 
     @Test
     fun rapidReentryMidExitFlushesPriorResetBeforeShowAndDoesNotResetNewVisit() =
         withSettingsNavHarness(key = "rapid-reentry") { _, model, activeDestination, mountedCount ->
+            fun creditState() = model.creditUsage.state.value
             awaitSnapshotCondition("Initial CreditUsage loads") {
-                model.creditUsage.state.value.myData.value != null
+                creditState().myData.value != null
             }
             applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.Last7Days) }
             awaitSnapshotCondition("Last7Days loads") {
-                model.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
-                    model.creditUsage.state.value.myData.value != null
+                creditState().myRange == ModelUsageRange.Last7Days &&
+                    creditState().myData.value != null
             }
-
             // Start exit, then immediately re-enter the SAME destination mid-exit (rewinding
             // OkouNavDisplay without disposing CreditUsagePage). The prior visit must reset to
             // Today before CreditUsagePage re-enters show(), and settling must not wipe the
             // new visit.
-            applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
-            shadowOf(Looper.getMainLooper()).idle()
+            stepMidExit(activeDestination)
             assertEquals(1, mountedCount())
-
             applyOnIdle { activeDestination.value = SettingsDestination.CreditUsage }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
-            awaitSnapshotCondition("Rewound CreditUsage resets to Today and reloads") {
-                model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
-                    model.creditUsage.state.value.myData.value != null
+            finishExit("Rewound CreditUsage resets to Today and reloads") {
+                creditState().myRange == ModelUsageRange.Today && creditState().myData.value != null
             }
-
             // Select BillingPeriod on the new visit, start exit again, and rapidly re-enter a
             // DIFFERENT Settings page (Overview): old CreditUsage scene supersedes and unmounts
             // without clearing the new visit or leaving CreditUsage stuck on BillingPeriod.
             applyOnIdle { model.creditUsage.selectRange(ModelUsageRange.BillingPeriod) }
             awaitSnapshotCondition("BillingPeriod loads") {
-                model.creditUsage.state.value.myRange == ModelUsageRange.BillingPeriod
+                creditState().myRange == ModelUsageRange.BillingPeriod
             }
-            applyOnIdle { activeDestination.value = null }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1 / 3L)
-            shadowOf(Looper.getMainLooper()).idle()
+            stepMidExit(activeDestination)
             applyOnIdle { activeDestination.value = SettingsDestination.Overview }
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 100L)
-            awaitSnapshotCondition("Overview re-entry resets prior CreditUsage cleanly") {
+            finishExit("Overview re-entry resets prior CreditUsage cleanly") {
                 mountedCount() == 1 &&
-                    model.creditUsage.state.value.myRange == ModelUsageRange.Today &&
-                    model.creditUsage.state.value.myData.value == null
+                    creditState().myRange == ModelUsageRange.Today &&
+                    creditState().myData.value == null
             }
         }
 
     @Test
-    fun modelSwapDuringInFlightExitFinalizesLeaveSettingsOnDepartingModel() {
-        ChatListApiFixture().use { api ->
-            SettingsApiFixture(api)
-            val store = ViewModelStore()
-            val dataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val firstModel = newSettingsModel(api, store, dataScope, "workspace-a", admin = true)
-            val secondModel = newSettingsModel(api, store, dataScope, "workspace-b", admin = true)
+    fun modelSwapDuringInFlightExitFinalizesLeaveSettingsOnDepartingModel() =
+        withSettingsEnv { _, createModel ->
+            val firstModel = createModel("workspace-a", true)
+            val secondModel = createModel("workspace-b", true)
             val currentModel = mutableStateOf<WorkspaceSettingsModel?>(firstModel)
             val destination = mutableStateOf<SettingsDestination?>(SettingsDestination.CreditUsage)
             val mounted = mutableStateOf(true)
-            try {
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        WorkspaceSettingsVisibility(
-                            model = currentModel.value,
-                            destination = destination.value,
-                            settingsMounted = { mounted.value },
-                        )
-                    }
-                }
-                applyOnIdle {
-                    firstModel.creditUsage.show(timezone = "UTC", isAdmin = true, foreground = true)
-                    firstModel.creditUsage.selectRange(ModelUsageRange.Last7Days)
-                }
-                awaitSnapshotCondition("First model loads Last7Days") {
-                    firstModel.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
-                        firstModel.creditUsage.state.value.myData.value != null
-                }
-
-                // Exit Settings while scene is still mounted (deferred reset pending).
-                applyOnIdle { destination.value = null }
-                compose.waitForIdle()
-                assertEquals(ModelUsageRange.Last7Days, firstModel.creditUsage.state.value.myRange)
-                assertNotNull(firstModel.creditUsage.state.value.myData.value)
-
-                // Swap model (workspace switch / sign-out) before the exit animation finishes:
-                // outer DisposableEffect must still finalize leaveSettings() on firstModel.
-                applyOnIdle { currentModel.value = secondModel }
-                compose.waitForIdle()
-                assertEquals(ModelUsageRange.Today, firstModel.creditUsage.state.value.myRange)
-                assertNull(firstModel.creditUsage.state.value.myData.value)
-                assertTrue(mounted.value)
-            } finally {
-                store.clear()
-                dataScope.cancel()
+            compose.setOkouContent {
+                WorkspaceSettingsVisibility(
+                    model = currentModel.value,
+                    destination = destination.value,
+                    settingsMounted = { mounted.value },
+                )
             }
+            applyOnIdle {
+                firstModel.creditUsage.show(timezone = "UTC", isAdmin = true, foreground = true)
+                firstModel.creditUsage.selectRange(ModelUsageRange.Last7Days)
+            }
+            awaitSnapshotCondition("First model loads Last7Days") {
+                firstModel.creditUsage.state.value.myRange == ModelUsageRange.Last7Days &&
+                    firstModel.creditUsage.state.value.myData.value != null
+            }
+            // Exit Settings while scene is still mounted (deferred reset pending).
+            applyOnIdle { destination.value = null }
+            compose.waitForIdle()
+            assertEquals(ModelUsageRange.Last7Days, firstModel.creditUsage.state.value.myRange)
+            assertNotNull(firstModel.creditUsage.state.value.myData.value)
+            // Swap model (workspace switch / sign-out) before the exit animation finishes:
+            // outer DisposableEffect must still finalize leaveSettings() on firstModel.
+            applyOnIdle { currentModel.value = secondModel }
+            compose.waitForIdle()
+            assertEquals(ModelUsageRange.Today, firstModel.creditUsage.state.value.myRange)
+            assertNull(firstModel.creditUsage.state.value.myData.value)
+            assertTrue(mounted.value)
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", application = TestOkouApplication::class)
     fun buildCommitRowRequestsCustomTabsAndShowsTheSettingsSnackbarOnFailure() {
-        val sampleSha = "0123456789abcdef0123456789abcdef01234567"
-        val opened = mutableListOf<Intent>()
-        var failure: RuntimeException? = null
+        val browser = TestBrowser()
         val snackbar = SnackbarHostState()
         compose.setContent {
-            val context = LocalContext.current
-            val launcher =
-                remember(context) {
-                    object : ContextWrapper(context) {
-                        override fun startActivity(intent: Intent, options: Bundle?) {
-                            failure?.let { throw it }
-                            opened += intent
-                        }
-                    }
-                }
-            CompositionLocalProvider(LocalContext provides launcher) {
+            CompositionLocalProvider(LocalContext provides browser.launcher()) {
                 OkouTheme {
                     Box(Modifier.fillMaxSize()) {
-                        DeveloperOptionsPage(snackbar, commitSha = sampleSha)
+                        Column { DeveloperOptionsPage(snackbar, commitSha = sampleSha) }
                         WorkspaceFeedbackHost(snackbar, Modifier.align(Alignment.BottomCenter))
                     }
                 }
             }
         }
-
-        compose.onNodeWithText("Build commit").assertIsDisplayed().performClick()
-        val intent = opened.single()
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://github.com/okou-ai/okou/commit/$sampleSha", intent.dataString)
-        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-        assertNull(intent.`package`)
-
-        compose.runOnIdle { failure = ActivityNotFoundException("No browser") }
-        compose.onNodeWithText("Build commit").performClick()
-        compose.onNodeWithText("Couldn’t open a browser.").assertIsDisplayed()
-        compose.onNodeWithText("Build commit").assertIsDisplayed()
+        text("Build commit").assertIsDisplayed().performClick()
+        browser.assertCustomTab("https://github.com/okou-ai/okou/commit/$sampleSha")
+        compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
+        text("Build commit").performClick()
+        assertDisplayed("Couldn’t open a browser.", "Build commit")
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp", application = TestOkouApplication::class)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun buildCommitShaWrapsWithoutClippingAt320dpAnd200PercentFontScale() {
-        val sampleSha = "0123456789abcdef0123456789abcdef01234567"
+    fun developerOptionsWrapWithoutClippingAt320dpAnd200PercentFontScale() {
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
                 OkouTheme {
-                    Box(Modifier.width(320.dp)) {
+                    Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
                         DeveloperOptionsPage(
                             remember { SnackbarHostState() },
                             commitSha = sampleSha,
@@ -932,11 +765,7 @@ class ModelAccountResetUiTest {
             }
         }
 
-        val shaLayout =
-            compose
-                .onNodeWithText(sampleSha, useUnmergedTree = true)
-                .assertIsDisplayed()
-                .textLayoutResult()
+        val shaLayout = unmergedText(sampleSha).assertIsDisplayed().textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
         assertTrue(
             "Expected 40-char commit SHA to wrap across multiple lines at 320dp / 200% font scale " +
@@ -949,6 +778,22 @@ class ModelAccountResetUiTest {
                 "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})",
             shaLayout.hasVisualOverflow,
         )
+        text("1min").performScrollTo().assertIsDisplayed()
+        assertTrue(text("1min").bounds().bottom <= text("7d").bounds().top)
+        for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
+            text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            val node = text(label, useUnmergedTree = true).assertIsDisplayed()
+            val layout = node.textLayoutResult()
+            assertEquals(label, 1, layout.lineCount)
+            assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
+            // String semantics can rebuild a wider paragraph. Check the visible line itself.
+            val visible = node.fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                label,
+                layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f,
+            )
+            assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
+        }
     }
 
     private fun accountsState(vararg items: SubItem) =
@@ -978,8 +823,11 @@ class ModelAccountResetUiTest {
         activateAccount: (String) -> Unit = {},
         resetAccount: (String) -> Unit = {},
         onColors: ((ColorScheme) -> Unit)? = null,
-    ) {
-        compose.setContent {
+        inputModeManager: InputModeManager? = null,
+    ) = compose.setContent {
+        CompositionLocalProvider(
+            LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
+        ) {
             OkouTheme(dark = dark()) {
                 onColors?.invoke(MaterialTheme.colorScheme)
                 Column(Modifier.width(360.dp)) {
@@ -993,31 +841,49 @@ class ModelAccountResetUiTest {
         windowWidth: () -> Int,
         fontScale: () -> Float,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val window = LocalWindowInfo.current
-            val density = Density(LocalDensity.current.density, fontScale())
-            val windowSize =
-                with(density) { IntSize(windowWidth().dp.roundToPx(), 800.dp.roundToPx()) }
-            CompositionLocalProvider(
-                LocalDensity provides density,
-                LocalWindowInfo provides
-                    object : WindowInfo by window {
-                        override val containerSize = windowSize
-                    },
-            ) {
-                OkouTheme(dark = false, content = content)
-            }
+    ) = compose.setContent {
+        val window = LocalWindowInfo.current
+        val density = Density(LocalDensity.current.density, fontScale())
+        val windowSize = with(density) { IntSize(windowWidth().dp.roundToPx(), 800.dp.roundToPx()) }
+        CompositionLocalProvider(
+            LocalDensity provides density,
+            LocalWindowInfo provides
+                object : WindowInfo by window {
+                    override val containerSize = windowSize
+                },
+        ) {
+            OkouTheme(dark = false, content = content)
         }
     }
 
-    private fun assertPlacement(title: String, value: String, stacked: Boolean) {
-        val titleBounds =
-            compose.onNodeWithText(title, useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val valueBounds =
-            compose.onNodeWithText(value, useUnmergedTree = true).getUnclippedBoundsInRoot()
+    private fun assertStandardRowsPlacement(stacked: Boolean) {
+        assertPlacement("Language", "English", stacked = stacked)
+        assertPlacement("Purchased credits", "1,234,567.89", stacked = stacked)
+        val version = unmergedText("Current version: 1.0.0").bounds()
+        val title = unmergedText("App updates").bounds()
+        val status = unmergedText("Up to date").bounds()
+        assertTrue(version.top >= title.bottom)
         if (stacked) {
-            assertEquals(titleBounds.left, valueBounds.left)
+            assertTrue(status.top >= version.bottom)
+            assertEquals(title.left, status.left)
+        } else {
+            assertTrue(status.left >= title.right)
+            assertTrue(status.top >= title.top && status.bottom <= version.bottom)
+        }
+        // The plan sits under the name, inset by the badge that holds it.
+        assertPlacement("test@example.com", "Plus", stacked = true, valueInset = OkouSpace.six)
+    }
+
+    private fun assertPlacement(
+        title: String,
+        value: String,
+        stacked: Boolean,
+        valueInset: Dp = 0.dp,
+    ) {
+        val titleBounds = unmergedText(title).bounds()
+        val valueBounds = unmergedText(value).bounds()
+        if (stacked) {
+            assertEquals(titleBounds.left + valueInset, valueBounds.left)
             assertTrue("$value belongs below $title", valueBounds.top >= titleBounds.bottom)
         } else {
             assertTrue("$value belongs beside $title", valueBounds.left >= titleBounds.right)
@@ -1053,26 +919,35 @@ class ModelAccountResetUiTest {
             .also { store.put(key, it) }
     }
 
-    private fun withSettingsModelEnv(
-        key: String,
-        admin: Boolean = true,
+    private fun withSettingsEnv(
         configure: (SettingsApiFixture) -> Unit = {},
-        block: (SettingsApiFixture, WorkspaceSettingsModel) -> Unit,
-    ) {
+        block:
+            (SettingsApiFixture, (key: String, admin: Boolean) -> WorkspaceSettingsModel) -> Unit,
+    ): Unit =
         ChatListApiFixture().use { api ->
             val fixture = SettingsApiFixture(api).apply(configure)
             val store = ViewModelStore()
             val dataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            val model = newSettingsModel(api, store, dataScope, key, admin = admin)
             try {
-                block(fixture, model)
+                block(fixture) { key, admin ->
+                    newSettingsModel(api, store, dataScope, key, admin)
+                }
             } finally {
                 compose.mainClock.autoAdvance = true
                 store.clear()
                 dataScope.cancel()
             }
         }
-    }
+
+    private fun withSettingsModelEnv(
+        key: String,
+        admin: Boolean = true,
+        configure: (SettingsApiFixture) -> Unit = {},
+        block: (SettingsApiFixture, WorkspaceSettingsModel) -> Unit,
+    ) =
+        withSettingsEnv(configure) { fixture, createModel ->
+            block(fixture, createModel(key, admin))
+        }
 
     private fun withSettingsNavHarness(
         key: String,
@@ -1085,7 +960,7 @@ class ModelAccountResetUiTest {
                 () -> Int,
             ) -> Unit,
     ) =
-        withSettingsModelEnv(key = key, admin = true, configure = configure) { fixture, model ->
+        withSettingsModelEnv(key = key, configure = configure) { fixture, model ->
             val activeDestination =
                 mutableStateOf<SettingsDestination?>(SettingsDestination.CreditUsage)
             var mountedCount = 0
@@ -1148,6 +1023,17 @@ class ModelAccountResetUiTest {
             block(fixture, model, activeDestination) { mountedCount }
         }
 
+    private fun stepMidExit(activeDestination: MutableState<SettingsDestination?>) {
+        applyOnIdle { activeDestination.value = null }
+        advance(OkouMotion.transitionMillis / 3L)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun finishExit(label: String, check: () -> Boolean) {
+        advance(OkouMotion.transitionMillis.toLong() + 100L)
+        awaitSnapshotCondition(label, check = check)
+    }
+
     private fun applyOnIdle(block: () -> Unit) = compose.runOnIdle {
         block()
         Snapshot.sendApplyNotifications()
@@ -1157,32 +1043,19 @@ class ModelAccountResetUiTest {
         label: String,
         timeoutMillis: Long = 5_000,
         check: () -> Boolean,
-    ) {
+    ) =
         compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
             if (!compose.mainClock.autoAdvance) {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
             }
             check()
         }
-    }
 
     private fun confirmResetDialog() =
-        compose
-            .onNode(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
+        node(hasText("Reset usage") and hasClickAction() and hasAnyAncestor(isDialog()))
             .performClick()
-
-    private fun waitUntilMainIdle(
-        conditionDescription: String,
-        timeoutMillis: Long = 10_000,
-        condition: () -> Boolean,
-    ) {
-        compose.waitUntil(conditionDescription, timeoutMillis) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
 
     private fun account(
         id: String = "codex-active",
@@ -1190,6 +1063,7 @@ class ModelAccountResetUiTest {
         type: SubType = SubType.CODEX_OAUTH_TOKEN,
         framework: SubFramework = SubFramework.CODEX,
         active: Boolean = true,
+        planType: String? = "pro",
         needsReconnect: Boolean = false,
         resetSupported: Boolean? = true,
         resetCredits: Long? = 2L,
@@ -1203,7 +1077,7 @@ class ModelAccountResetUiTest {
             createdAt = "2025-12-01T00:00:00Z",
             updatedAt = "2025-12-01T00:00:00Z",
             accountEmail = email,
-            planType = "pro",
+            planType = planType,
             needsReconnect = needsReconnect,
             lastRefreshErrorCode = null,
             subscriptionResetSupported = resetSupported,

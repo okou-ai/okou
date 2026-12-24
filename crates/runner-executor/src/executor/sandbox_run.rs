@@ -30,7 +30,6 @@ use super::{
     PROCESS_CANCEL_TIMEOUTS, RunnerError, RunnerResult, SandboxPreparedNotifier,
     SandboxReuseDisposition, SandboxReuseRejection, SandboxReuseResult,
 };
-use crate::dns::{DnsReadinessLogObservation, inspect_readiness_log_segment};
 use crate::duration::duration_ms;
 use crate::home_image_cache::{
     HomeCacheCheckoutResult, HomeImageLease, HomeImageLeaseIdentity, HomeImagePrepareRequest,
@@ -1555,20 +1554,6 @@ async fn activate_fresh_sandbox(
         }
     };
 
-    let network_log_path = config.log_paths.network_log(context.run_id);
-    let network_log_start_offset = match tokio::fs::metadata(&network_log_path).await {
-        Ok(metadata) => Some(metadata.len()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(0),
-        Err(error) => {
-            warn!(
-                run_id = %context.run_id,
-                sandbox_id = %sandbox_id,
-                io_kind = ?error.kind(),
-                "failed to capture network log offset before sandbox start"
-            );
-            None
-        }
-    };
     if activation_cancel.is_some_and(CancellationToken::is_cancelled) {
         let cleanup_completed = PreparedSandboxRun {
             sandbox,
@@ -1583,6 +1568,7 @@ async fn activate_fresh_sandbox(
             cleanup_completed,
         ));
     }
+    network_log_session.begin_dns_readiness();
     let sandbox_start_started = Instant::now();
     let start_result = {
         let mut observer = FreshSandboxStartObserver { telemetry };
@@ -1621,26 +1607,21 @@ async fn activate_fresh_sandbox(
             .close_for_upload(context.run_id, &config.network_log_drain)
             .await;
         if guest_dns_readiness_reason.is_some() {
-            let observation = match network_log_start_offset {
-                Some(start_offset) => {
-                    inspect_readiness_log_segment(&network_log_path, start_offset).await
-                }
-                None => DnsReadinessLogObservation::unavailable(),
-            };
+            let counts = network_log_observation.dns_readiness;
             warn!(
                 run_id = %context.run_id,
                 sandbox_id = %sandbox_id,
                 source_ip,
-                query_count = observation.query_count,
-                result_count = observation.result_count,
-                query_observed = observation.query_count > 0,
-                result_observed = observation.result_count > 0,
-                scan_status = observation.status.as_str(),
+                query_count = counts.map(|c| c.query_count),
+                result_count = counts.map(|c| c.result_count),
+                query_observed = counts.map(|c| c.query_count > 0),
+                result_observed = counts.map(|c| c.result_count > 0),
+                observation_status = network_log_observation.dns_readiness_status(),
                 dns_drain_status = network_log_observation.drain_status("dns"),
                 kmsg_drain_status = network_log_observation.drain_status("kmsg"),
                 writer_backpressure_observed = network_log_observation.writer_backpressure_observed(),
                 writer_failed = network_log_observation.writer_failed(),
-                "guest DNS readiness network log observation"
+                "guest DNS readiness observation"
             );
         }
         let destroy_completed = destroy_sandbox_panic_safe(factory, sandbox)
@@ -2252,7 +2233,6 @@ pub(super) async fn register_proxy(
         secret_connector_map: context.secret_connector_map.as_ref(),
         secret_connector_metadata_map: context.secret_connector_metadata_map.as_ref(),
         vars: context.vars.as_ref(),
-        capture_network_bodies: context.capture_network_bodies.unwrap_or(false),
         billable_firewalls: &context.billable_firewalls,
         model_usage_provider: context.model_usage_provider.as_deref(),
         subscription_usage_identity: context.subscription_usage_identity.as_ref(),

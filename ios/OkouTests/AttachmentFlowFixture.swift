@@ -38,7 +38,8 @@ final class AttachmentFlowFixture: Sendable {
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
     feed: ChatHTTPFixture.Handler? = nil,
-    computerDirectory: ChatHTTPFixture.Handler? = nil
+    computerDirectory: ChatHTTPFixture.Handler? = nil,
+    mentionCandidates: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture.api { request in
@@ -52,7 +53,8 @@ final class AttachmentFlowFixture: Sendable {
       }
       if request.httpMethod == "GET",
         let response = try await Self.supportResponse(
-          request, id: id, computerDirectory: computerDirectory)
+          request, id: id, computerDirectory: computerDirectory,
+          mentionCandidates: mentionCandidates)
       {
         return response
       }
@@ -166,11 +168,13 @@ final class AttachmentFlowFixture: Sendable {
 
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
   private static func supportResponse(
-    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?
+    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?,
+    mentionCandidates: ChatHTTPFixture.Handler?
   ) async throws -> ChatHTTPResponse? {
+    if request.url?.path.hasSuffix("/artifact-mention-candidates") == true {
+      return try await mentionCandidates?(request)
+    }
     switch request.url?.path {
-    case "/api/feature-switches/enabled" where computerDirectory != nil:
-      return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
     case "/api/remote-devices/directory":
       return try await computerDirectory?(request)
     case "/api/remotes/overview":

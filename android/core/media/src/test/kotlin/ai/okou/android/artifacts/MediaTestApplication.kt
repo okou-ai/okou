@@ -20,32 +20,24 @@ internal fun mediaTestContext(): Context = ApplicationProvider.getApplicationCon
 
 /** Isolated Robolectric application host for `:core:media` unit tests. */
 open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonImageLoader.Factory {
-    private val imageReadDirectory by lazy {
-        cacheDir.resolve("image_reads").apply { deleteRecursively() }
+    private fun readDirectory(kind: String) = lazy {
+        cacheDir.resolve("${kind}_reads").apply { deleteRecursively() }
     }
-    private val pdfReadDirectory by lazy {
-        cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
-    }
-    private val zipReadDirectory by lazy {
-        cacheDir.resolve("zip_reads").apply { deleteRecursively() }
-    }
-    private val pdfDiskCacheLazy = lazy {
-        DiskCache.Builder()
-            .directory(cacheDir.resolve("test-pdfs-${UUID.randomUUID()}").toOkioPath())
-            .maxSizeBytes(128L * 1024 * 1024)
-            .build()
-    }
-    override val pdfDiskCache: DiskCache
-        get() = pdfDiskCacheLazy.value
 
-    private val zipDiskCacheLazy = lazy {
+    private val imageReadDirectory by readDirectory("image")
+    private val pdfReadDirectory by readDirectory("pdf")
+    private val zipReadDirectory by readDirectory("zip")
+
+    private fun testDiskCache(name: String, sizeMiB: Long) =
         DiskCache.Builder()
-            .directory(cacheDir.resolve("test-zips-${UUID.randomUUID()}").toOkioPath())
-            .maxSizeBytes(128L * 1024 * 1024)
+            .directory(cacheDir.resolve("test-$name-${UUID.randomUUID()}").toOkioPath())
+            .maxSizeBytes(sizeMiB * 1024 * 1024)
             .build()
-    }
-    override val zipDiskCache: DiskCache
-        get() = zipDiskCacheLazy.value
+
+    private val pdfDiskCacheLazy = lazy { testDiskCache("pdfs", 128) }
+    private val zipDiskCacheLazy = lazy { testDiskCache("zips", 128) }
+    override val pdfDiskCache by pdfDiskCacheLazy
+    override val zipDiskCache by zipDiskCacheLazy
 
     private val mediaCacheLazy = lazy {
         ArtifactMediaCache(
@@ -60,12 +52,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
             .components { add(VideoFrameDecoder.Factory()) }
             .imageDecoderEnabled(false)
             .allowHardware(false)
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("test-images-${UUID.randomUUID()}").toOkioPath())
-                    .maxSizeBytes(256L * 1024 * 1024)
-                    .build()
-            }
+            .diskCache { testDiskCache("images", 256) }
             .build()
     }
 
@@ -75,20 +62,16 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
         mediaPlayerFactory?.invoke(context, video)
             ?: mediaCacheLazy.value.createPlayer(context, video)
 
-    override fun createImageReadFile(): File {
-        imageReadDirectory.mkdirs()
-        return File.createTempFile("read-", ".image", imageReadDirectory)
+    private fun File.newReadFile(suffix: String): File {
+        mkdirs()
+        return File.createTempFile("read-", suffix, this)
     }
 
-    override fun createPdfReadFile(): File {
-        pdfReadDirectory.mkdirs()
-        return File.createTempFile("read-", ".pdf", pdfReadDirectory)
-    }
+    override fun createImageReadFile() = imageReadDirectory.newReadFile(".image")
 
-    override fun createZipReadFile(): File {
-        zipReadDirectory.mkdirs()
-        return File.createTempFile("read-", ".zip", zipReadDirectory)
-    }
+    override fun createPdfReadFile() = pdfReadDirectory.newReadFile(".pdf")
+
+    override fun createZipReadFile() = zipReadDirectory.newReadFile(".zip")
 
     override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 

@@ -3,7 +3,8 @@ package ai.okou.android.web
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.BuildConfig
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MainActivity
+import ai.okou.android.MainActivityComposeFixture
+import ai.okou.android.MainActivityFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouThemeMode
 import ai.okou.android.SettingsApiFixture
@@ -13,12 +14,10 @@ import ai.okou.android.jsonResponse
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performScrollTo
@@ -30,10 +29,7 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -42,7 +38,6 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     internal val settings = SettingsApiFixture(transport)
     internal val fixtureReady = CountDownLatch(1)
     internal var inAppAuthWebSupported = true
-
     override val authenticatedWebSupported: Boolean
         get() = inAppAuthWebSupported
 
@@ -66,15 +61,12 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
 }
 
 @OptIn(ExperimentalTestApi::class)
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w412dp-h780dp",
     application = AuthenticatedWebRoutingApplication::class,
 )
-class AuthenticatedWebRoutingTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
-
+internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as AuthenticatedWebRoutingApplication
 
@@ -87,59 +79,21 @@ class AuthenticatedWebRoutingTest {
 
     private fun awaitChatList(expectedChat: String = "Personal chat") {
         app.fixtureReady.countDown()
-        compose.waitUntilExactlyOneExists(hasText(expectedChat), 10_000)
-    }
-
-    private fun assertAuthenticatedWebLaunched(expectedUrl: HttpUrl, expectedTitle: String) {
-        val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-        assertEquals(AuthenticatedWebActivity::class.java.name, launched.component?.className)
-        val request =
-            AuthenticatedWebActivity.extractLaunchRequest(
-                intent = launched,
-                policy = app.authenticatedWebPolicy,
-                expectedLaunchToken = app.authenticatedWebLaunchToken,
-                expectedApiOrigin = BuildConfig.API_ORIGIN,
-            )
-        assertEquals(
-            AuthenticatedWebLaunchRequest(
-                url = expectedUrl,
-                title = expectedTitle,
-                sessionScope =
-                    AuthenticatedWebSessionScope(
-                        apiOrigin = BuildConfig.API_ORIGIN,
-                        userId = "user-a",
-                        sessionId = "session-a",
-                        workspaceId = "org-a",
-                    ),
-                themeMode = OkouThemeMode.SYSTEM,
-                colorPalette = OkouColorPalette.DEFAULT,
-            ),
-            request,
-        )
-    }
-
-    private fun assertCustomTabLaunched(expectedUrl: String) {
-        val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-        assertEquals(Intent.ACTION_VIEW, launched.action)
-        assertEquals(expectedUrl, launched.dataString)
-        assertTrue(launched.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        waitExists(hasText(expectedChat))
     }
 
     @Test
     fun computersManageLimitUsesAuthenticatedWebOrCustomTabsWhenUnsupported() {
         awaitChatList()
-        compose.onNodeWithContentDescription("Search workspace").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("search_type_Computers"), 10_000)
-        compose.onNodeWithTag("search_type_Computers").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("cloud-manage-limit"), 10_000)
-        compose.onNodeWithTag("cloud-manage-limit").performClick()
+        desc("Search").performClick()
+        awaitTagNode("search_type_Computers").performScrollTo().performClick()
+        awaitTagNode("cloud-manage-limit").performClick()
 
         val expectedUrl =
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build()
         assertAuthenticatedWebLaunched(expectedUrl, "Okou Cloud Computers")
-
         app.inAppAuthWebSupported = false
-        compose.onNodeWithTag("cloud-manage-limit").performClick()
+        tag("cloud-manage-limit").performClick()
         assertCustomTabLaunched(expectedUrl.toString())
     }
 
@@ -151,17 +105,19 @@ class AuthenticatedWebRoutingTest {
         app.transport.historyReply =
             "[Workspace console]($firstPartyUrl)\n\n[External guide]($externalUrl)\n\n$planUrl"
         awaitChatList()
-        compose.onNodeWithText("Personal chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Compare plans"), 10_000)
-
-        compose.onNodeWithText("Workspace console").performFirstLinkClick()
+        text("Personal chat").performClick()
+        val planCard =
+            hasTestTag("conversation_handoff") and hasText("Compare plans on Web", substring = true)
+        waitExists(planCard)
+        text("Workspace console").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
-
-        compose.onNodeWithText("External guide").performFirstLinkClick()
+        text("External guide").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
-
-        compose.onNodeWithText("Compare plans").performClick()
-        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace plan")
+        node(planCard).performScrollTo().performClick()
+        val comparePlans = hasText("Compare plans on Web") and hasAnyAncestor(isDialog())
+        waitExists(comparePlans)
+        node(comparePlans).performClick()
+        assertAuthenticatedWebLaunched(planUrl.toHttpUrl(), "Upgrade workspace")
     }
 
     @Test
@@ -174,17 +130,12 @@ class AuthenticatedWebRoutingTest {
                 .setBody("[Workspace settings]($firstPartyUrl)\n\n[External docs]($externalUrl)")
         }
         awaitChatList(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Search workspace").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("search_type_Artifacts"), 10_000)
-        compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText(fixture.summary.title), 10_000)
-        compose.onNodeWithText(fixture.summary.title).performClick()
-        compose.waitUntilExactlyOneExists(hasText("Workspace settings"), 10_000)
-
-        compose.onNodeWithText("Workspace settings").performFirstLinkClick()
+        desc("Search").performClick()
+        awaitTagNode("search_type_Artifacts").performScrollTo().performClick()
+        awaitLabel(fixture.summary.title).performClick()
+        awaitLabel("Workspace settings").performFirstLinkClick()
         assertAuthenticatedWebLaunched(firstPartyUrl.toHttpUrl(), "")
-
-        compose.onNodeWithText("External docs").performFirstLinkClick()
+        text("External docs").performFirstLinkClick()
         assertCustomTabLaunched(externalUrl)
     }
 
@@ -197,14 +148,51 @@ class AuthenticatedWebRoutingTest {
             )
         }
         awaitChatList(fixture.sourceTitle)
-        compose.onNodeWithContentDescription("Search workspace").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("search_type_Artifacts"), 10_000)
-        compose.onNodeWithTag("search_type_Artifacts").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText(fixture.site.title), 10_000)
-        compose.onNodeWithText(fixture.site.title).performClick()
-        compose.waitUntilExactlyOneExists(hasText("Open in browser"), 10_000)
-
-        compose.onNodeWithText("Open in browser").performClick()
+        desc("Search").performClick()
+        awaitTagNode("search_type_Artifacts").performScrollTo().performClick()
+        awaitLabel(fixture.site.title).performClick()
+        awaitLabel("Open in browser").performClick()
         assertCustomTabLaunched("https://pv-private-site.okou.app/")
     }
+}
+
+internal fun TestOkouApplication.extractTestLaunchRequest(launched: Intent?) =
+    AuthenticatedWebActivity.extractLaunchRequest(
+        intent = launched,
+        policy = authenticatedWebPolicy,
+        expectedLaunchToken = authenticatedWebLaunchToken,
+        expectedApiOrigin = BuildConfig.API_ORIGIN,
+    )
+
+internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
+    expectedUrl: HttpUrl,
+    expectedTitle: String,
+) {
+    val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+    assertEquals(AuthenticatedWebActivity::class.java.name, launched.component?.className)
+    val request =
+        (compose.activity.application as TestOkouApplication).extractTestLaunchRequest(launched)
+    assertEquals(
+        AuthenticatedWebLaunchRequest(
+            url = expectedUrl,
+            title = expectedTitle,
+            sessionScope =
+                AuthenticatedWebSessionScope(
+                    apiOrigin = BuildConfig.API_ORIGIN,
+                    userId = "user-a",
+                    sessionId = "session-a",
+                    workspaceId = "org-a",
+                ),
+            themeMode = OkouThemeMode.SYSTEM,
+            colorPalette = OkouColorPalette.DEFAULT,
+        ),
+        request,
+    )
+}
+
+internal fun MainActivityComposeFixture.assertCustomTabLaunched(expectedUrl: String) {
+    val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
+    assertEquals(Intent.ACTION_VIEW, launched.action)
+    assertEquals(expectedUrl, launched.dataString)
+    assertTrue(launched.hasExtra(CustomTabsIntent.EXTRA_SESSION))
 }

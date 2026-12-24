@@ -1,22 +1,19 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityComposeFixture
 import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.desc
-import ai.okou.android.node
+import ai.okou.android.assertDisplayed
+import ai.okou.android.copyTable
+import ai.okou.android.hasTableCopy
 import ai.okou.android.prepareTestApplicationPermissions
-import ai.okou.android.tag
-import ai.okou.android.text
+import ai.okou.android.setOkouContent
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitExists
 import ai.okou.android.withKeyboardInput
 import android.content.ClipboardManager
-import android.content.Intent
-import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -36,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -46,28 +42,24 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -78,22 +70,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
-import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp", application = TestOkouApplication::class)
-internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp")
+internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture() {
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
     @Test
@@ -103,34 +90,31 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 "<s>[Old docs](https://example.org)</s> and <del>old</del>.\n\n" +
                 "| Name |\n| --- |\n| Top<br/>Bottom |"
         setReply(source, onOpen = {})
-
-        val rendered = text("Use Ctrl", substring = true).annotatedText()
-        assertEquals("\nUse Ctrl, bold, italic, x2, H2O.\nOld docs and old.", rendered.text)
+        val text = compose.onNodeWithText("Use Ctrl", substring = true).annotatedText()
+        assertEquals("\nUse Ctrl, bold, italic, x2, H2O.\nOld docs and old.", text.text)
         assertTrue(
-            rendered.spanStyles.any {
-                it.item.fontWeight == FontWeight.Bold &&
-                    rendered.text.substring(it.start, it.end) == "Use"
+            text.spanStyles.any {
+                it.item.fontWeight == FontWeight.SemiBold &&
+                    text.text.substring(it.start, it.end) == "Use"
             },
         )
-        assertTrue(rendered.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
+        assertTrue(text.spanStyles.any { it.item.fontStyle == FontStyle.Italic })
         assertTrue(
-            rendered.spanStyles.any {
-                it.item.fontFamily == FontFamily.Monospace &&
-                    it.item.fontWeight == FontWeight.Medium
+            text.spanStyles.any {
+                it.item.fontFamily == OkouMonoFontFamily && it.item.fontWeight == FontWeight.Medium
             },
         )
-        assertTrue(rendered.spanStyles.any { it.item.baselineShift == BaselineShift.Superscript })
-        assertTrue(rendered.spanStyles.any { it.item.baselineShift == BaselineShift.Subscript })
-        val decoration =
-            rendered
-                .getLinkAnnotations(0, rendered.length)
-                .single()
-                .item
-                .styles
-                ?.style
-                ?.textDecoration
-        assertTrue(decoration?.contains(TextDecoration.LineThrough) == true)
-        assertTrue(decoration?.contains(TextDecoration.Underline) == true)
+        assertTrue(text.spanStyles.any { it.item.baselineShift == BaselineShift.Superscript })
+        assertTrue(text.spanStyles.any { it.item.baselineShift == BaselineShift.Subscript })
+        val link = text.getLinkAnnotations(0, text.length).single()
+        assertNull(link.item.styles?.style?.textDecoration)
+        assertTrue(
+            text.spanStyles.any {
+                it.start <= link.start &&
+                    it.end >= link.end &&
+                    it.item.textDecoration == TextDecoration.LineThrough
+            },
+        )
         text("Top\nBottom").assertIsDisplayed()
     }
 
@@ -145,12 +129,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 Reply(source, links = linkActions { opened += it })
             }
         }
-        text("At 18:30").assertIsDisplayed()
+        assertDisplayed("At 18:30")
         compose.runOnIdle {
             format = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "h:mm a")
         }
-        waitExists(hasText("At 10:30 AM"), 5_000)
-        text("At 10:30 AM").performFirstLinkClick()
+        awaitLabel("At 10:30 AM", 5_000).performFirstLinkClick()
         assertEquals("https://example.org/", opened.single().webUrl())
     }
 
@@ -159,13 +142,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
     fun clockSettingAndTimeZoneChangesRefreshTheVisibleTimestamp() {
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         prepareTestApplicationPermissions(context)
-        val setting = Settings.System.TIME_12_24
-        val previousHourCycle = Settings.System.getString(context.contentResolver, setting)
-        val previousZone = TimeZone.getDefault()
         val source = "At <time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>"
-        try {
-            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
-            Settings.System.putString(context.contentResolver, setting, "24")
+        checkTimestampRefresh(context) {
             setLightContent {
                 CompositionLocalProvider(
                     LocalMarkdownTimeFormat provides rememberMarkdownTimeFormat(),
@@ -173,18 +151,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                     Reply(source)
                 }
             }
-            text("18:30", substring = true).assertIsDisplayed()
-
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
-            waitExists(hasText("10:30", substring = true), 3_000)
-            compose.runOnIdle { Settings.System.putString(context.contentResolver, setting, "12") }
-            waitExists(hasText("AM", substring = true), 3_000)
-        } finally {
-            Settings.System.putString(context.contentResolver, setting, previousHourCycle)
-            TimeZone.setDefault(previousZone)
         }
     }
 
@@ -195,7 +161,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 "```\n#fefefe\n```"
         val opened = mutableListOf<ConversationLink>()
         setReply(source, onOpen = { opened += it })
-        val paragraph = text("Color #ffffff", substring = true)
+        val paragraph = partialText("Color #ffffff")
         assertEquals(2, paragraph.textLayoutResult().placeholderRects.filterNotNull().size)
         assertEquals("#123456", paragraph.singleLinkLabel())
         paragraph.performFirstLinkClick()
@@ -207,15 +173,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shareAndFindSwatchesFitAtLargeFontScaleInRtlAndDarkTheme() {
         var dark by mutableStateOf(false)
-        var selected by mutableStateOf(false)
         val source = "ألوان #ffffff و `#000000`"
-        val message =
-            HistoryMessage(
-                "swatches",
-                "run",
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            )
+        val message = testReply(source, id = "swatches", runId = "run")
         compose.setContent {
             OkouTheme(dark = dark) {
                 CompositionLocalProvider(
@@ -223,11 +182,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                     LocalDensity provides Density(LocalDensity.current.density, 2f),
                 ) {
                     Column {
-                        ConversationShareChoice(
-                            message,
-                            selected,
-                            onClick = { selected = !selected },
-                        )
+                        ConversationShareMessage(message)
                         Reply(
                             "بحث #FfFfFf",
                             highlight =
@@ -240,13 +195,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 }
             }
         }
-        val row = tag("conversation_share_choice_swatches").assertIsOff()
-        val body = text("ألوان", substring = true, useUnmergedTree = true)
+        val body = compose.onNodeWithText("ألوان", substring = true, useUnmergedTree = true)
         body.assertIsDisplayed().assertSwatches(2)
-        row.performClick().assertIsOn()
         compose.runOnIdle { dark = true }
         body.assertIsDisplayed().assertSwatches(2)
-        text("بحث", substring = true).assertIsDisplayed().assertSwatches(1)
+        compose.onNodeWithText("بحث", substring = true).assertIsDisplayed().assertSwatches(1)
     }
 
     @Test
@@ -259,7 +212,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 "Bare team@example.org.\n\n" +
                 "Visit www.example.net."
         setReply(source, onOpen = { opened += it }, streaming = true)
-
         text("Email").performFirstLinkClick()
         text("user@example.org").performFirstLinkClick()
         text("www.example.org/path!").performFirstLinkClick()
@@ -277,25 +229,20 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         val fallback = "https://example.net"
         var source by mutableStateOf("Open $web<br")
         setLightContent { Reply(source, links = linkActions { opened += it }, streaming = true) }
-
         text("Open $web<br").assertNoLinks()
-
         source =
             "Open $web<br>Next line.\n\n" +
                 "www.foo. Then www.example.org<b>now</b>.\n\n" +
                 """<time datetime="bad">$fallback."""
         val promotedWeb = hasText("Open $web\nNext line.")
-        waitExists(promotedWeb, 5_000)
-        node(promotedWeb).performFirstLinkClick()
+        awaitMatch(promotedWeb, 5_000).performFirstLinkClick()
         val domains = text("www.foo. Then www.example.orgnow.")
         assertEquals("www.example.org", domains.singleLinkLabel())
         domains.performFirstLinkClick()
-        text(fallback, substring = true).assertNoLinks()
-
+        partialText(fallback).assertNoLinks()
         source += "</time>"
         val promotedFallback = hasText("$fallback.")
-        waitExists(promotedFallback, 5_000)
-        node(promotedFallback).performFirstLinkClick()
+        awaitMatch(promotedFallback, 5_000).performFirstLinkClick()
         assertEquals(
             listOf("$web/", "https://www.example.org/", "$fallback/"),
             opened.map { it.webUrl() },
@@ -328,21 +275,16 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 actionContext = ConversationActionContext(threadId),
             )
         }
-
         text("$artifact<br").assertIsDisplayed()
         val artifactCard = hasText(artifactName) and hasClickAction()
         node(artifactCard).assertDoesNotExist()
         source = "$artifact<br>Summary.\n\n$action<b"
-        waitExists(artifactCard, 5_000)
-        node(artifactCard).performClick()
-        text("Summary.", substring = true).assertIsDisplayed()
-        text("$action<b").assertIsDisplayed()
+        awaitMatch(artifactCard, 5_000).performClick()
+        assertDisplayed(partialText("Summary."), text("$action<b"))
         tag("browser-session-card").assertDoesNotExist()
-
         source += ">Proceed</b>"
         val actionCard = hasTestTag("browser-session-card") and hasClickAction()
-        waitExists(actionCard, 5_000)
-        node(actionCard).performClick()
+        awaitMatch(actionCard, 5_000).performClick()
         assertEquals(listOf(artifact), openedArtifacts)
         assertTrue(openedLinks.isEmpty())
         assertEquals(
@@ -376,7 +318,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 }
             }
         }
-
         compose.runOnIdle {
             assertEquals(-1, offsetAtPositioning)
             ready.value = true
@@ -395,13 +336,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         val match = "Confirm the release owner."
         val source = "1. Review the rollout\n   - $sibling\n   - $match\n2. Notify the team"
         val start = source.indexOf(match)
-        val message =
-            HistoryMessage(
-                "reply",
-                null,
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            )
+        val message = testReply(source)
         val target = message.workspaceSearchTarget(start until start + match.length, false)
         compose.setContent {
             MaterialTheme {
@@ -409,8 +344,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
             }
         }
         val focused = hasTestTag("conversation_find_hit") and isFocused()
-        waitExists(focused, 5_000)
-        node(focused).assertIsDisplayed().assertTextEquals(match)
+        awaitMatch(focused, 5_000).assertIsDisplayed().assertTextEquals(match)
         text(sibling).assertIsDisplayed()
     }
 
@@ -454,7 +388,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                     styledText,
                     TextStyle(
                         color = Color.Black,
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = OkouMonoFontFamily,
                         fontSize = 16.sp,
                         lineHeight = 24.sp,
                     ),
@@ -466,7 +400,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 )
             }
         }
-
         val linkNode = tag("conversation-link-text")
         val layout = linkNode.textLayoutResult()
         val rendered = layout.layoutInput.text
@@ -476,12 +409,10 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         assertEquals(16f, icon.height, 0f)
         assertEquals(0, layout.getLineForOffset(link.start + 1))
         assertEquals(1, layout.getLineForOffset(link.end - 1))
-
         val pixels = linkNode.captureToImage().toPixelMap()
         fun hasColor(color: Color, xs: IntRange, ys: IntRange) = ys.any { y ->
             xs.any { x -> pixels[x, y] == color }
         }
-
         val firstLine = layout.getLineTop(0).toInt() until layout.getLineBottom(0).toInt()
         val secondLine = layout.getLineTop(1).toInt() until layout.getLineBottom(1).toInt()
         assertTrue(
@@ -507,16 +438,19 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         )
     }
 
+    private fun copyTable(index: Int = 0) {
+        val table = compose.onAllNodes(hasTableCopy)[index]
+        compose.runOnIdle { table.copyTable() }
+    }
+
     @Test
-    fun keyboardCopiesOnlyTheNestedTableWithItsEmptyCells() = compose.withKeyboardInput {
+    fun copiesOnlyTheNestedTableWithItsEmptyCells() {
         showTable(
             "| Other |\n| --- |\n| Previous |\n\n" +
                 "> | ID | Description | Due |\n> | --- | --- | --- |\n" +
                 "> | 1 | **Code**<br>review | |\n> | 2 | Ship | Fri |\n\nOutside",
         )
-        val copy = compose.onAllNodesWithContentDescription("Copy table")[1]
-        copy.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-        copy.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        copyTable(index = 1)
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("ID\tDescription\tDue\n1\tCode review\t\n2\tShip\tFri", clipboard())
         assertTrue(notices.isEmpty())
@@ -524,13 +458,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun keyColumnLeavesRoomForLongValuesAndTheActionStaysFixedWhenScrolled() {
+    fun keyColumnLeavesRoomForLongValuesAndCopyTakesTheColumnsScrolledAway() {
         val task = "Update the release notes before publishing"
         showTable(
             "| ID | Task | Due |\n| --- | --- | --- |\n| 1 | $task | Fri |\n| 2 | Draft | Mon |",
         )
-        val copy = desc("Copy table")
-        val bounds = copy.getUnclippedBoundsInRoot()
         val key = text("ID").getUnclippedBoundsInRoot()
         val value = text("Task").getUnclippedBoundsInRoot()
         assertTrue("key=$key, value=$value", value.left - key.left < 112.dp)
@@ -544,8 +476,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
                 .value() > 0f
         }
         text("Fri").assertIsDisplayed()
-        assertEquals(bounds, copy.getUnclippedBoundsInRoot())
-        copy.performClick()
+        copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("ID\tTask\tDue\n1\t$task\tFri\n2\tDraft\tMon", clipboard())
         assertTrue(notices.isEmpty())
@@ -576,9 +507,9 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         )
         assertSingleLine("Release", withIcon = true)
         assertSingleLine("#336699", withIcon = true)
-        text("Release", substring = true).performFirstLinkClick()
+        compose.onNodeWithText("Release", substring = true).performFirstLinkClick()
         assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened)
-        desc("Copy table").performClick()
+        copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals(
             "Thread\tColor\tNotes\nRelease (/chats/$CHAT_IN_PROJECT)\t#336699\t$note",
@@ -589,16 +520,19 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
     @Test
     @Config(fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun shortImageCardKeepsItsTitleAndOpensBesideALongValue() {
+    fun pictureKeepsItsFrameAndOpensBesideALongValue() {
         val image = "https://a.okou.io/aaaaaaaaaa.png"
         var opened: String? = null
         showTable(
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
             ChatArtifactActions({ link, _ -> opened = link }, null, {}),
         )
-        assertSingleLine("Map")
-        assertSingleLine("Image")
-        text("Map").performClick()
+        compose
+            .onNodeWithContentDescription("Preview Map", substring = true)
+            .assertIsDisplayed()
+            .assertWidthIsEqualTo(200.dp)
+            .assertHeightIsEqualTo(180.dp)
+            .performClick()
         assertEquals(image, opened)
     }
 
@@ -642,8 +576,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ComposeRuleFixture {
         }
     }
 
-    private fun setLightContent(content: @Composable () -> Unit) = compose.setContent {
-        OkouTheme(dark = false) { content() }
+    private fun setLightContent(content: @Composable () -> Unit) = compose.setOkouContent {
+        content()
     }
 
     private fun setReply(

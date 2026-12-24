@@ -1,4 +1,6 @@
 import { GmailBounceAccessCard } from "./gmail-bounce-access.tsx";
+import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { MailDraftTimeout } from "./mail-draft-timeout.tsx";
 import { GmailSendReview } from "./gmail-send-review.tsx";
 import { useGoogleRemediation } from "./google-approval.tsx";
@@ -14,15 +16,21 @@ import {
   Play,
   Send,
   Trash,
-  X,
 } from "lucide-react";
 import type {
   MailAttachment,
   MailBounce,
   MailDraft,
   MailInlineImage,
+  ReviewedAttachmentFile,
 } from "@okouai/api-contracts/contracts/mail";
-import { Button, buttonVariants, cn } from "@okouai/ui";
+import {
+  panelHeaderClassName,
+  panelSurfaceClassName,
+  Button,
+  buttonVariants,
+  cn,
+} from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type { CSSProperties, ReactNode } from "react";
@@ -35,7 +43,7 @@ import {
   type MailInlineImagePreview,
 } from "../../signals/chat-page/mail-draft.ts";
 import { classifyChatAttachment } from "../../signals/chat-page/parse-body-blocks.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
@@ -59,28 +67,18 @@ interface MailDraftPanelProps {
   readonly showCloseButton?: boolean;
 }
 
-function SidebarCloseButton({
-  close,
-}: {
-  readonly close: (() => void) | undefined;
-}) {
+function MailDraftHeader({ close }: { readonly close: () => void }) {
   const { t } = useTranslation();
-  if (!close) {
-    return null;
-  }
   return (
-    <Button
-      showTooltip
-      type="button"
-      onClick={close}
-      aria-label={t(($) => {
+    <ThreadPanelHeader
+      title={t(($) => {
+        return $.chat.mail.email;
+      })}
+      closeLabel={t(($) => {
         return $.chat.mail.closeDetails;
       })}
-      variant="quiet"
-      size="icon-sm"
-    >
-      <X size={16} />
-    </Button>
+      onClose={close}
+    />
   );
 }
 
@@ -99,19 +97,14 @@ function MailDraftSidebarSkeleton({
       aria-label={t(($) => {
         return $.chat.mail.loadingDetails;
       })}
-      className={cn(
-        "flex h-full w-full min-h-0 flex-col bg-background",
-        close && "border-l border-border/60 xl:border-l-0",
-      )}
+      className={panelSurfaceClassName}
     >
+      {showCloseButton && close && <MailDraftHeader close={close} />}
       <div className="min-h-0 flex-1 overflow-hidden px-5 py-5 animate-pulse">
         <div className="border-b border-border/60 pb-5">
-          <div className="flex items-start gap-3">
-            <div className="flex min-w-0 flex-1 items-center gap-2">
-              <div className="h-6 w-52 max-w-full rounded bg-muted/60" />
-              <div className="relative top-0.5 h-5 w-12 shrink-0 rounded-full bg-muted/50" />
-            </div>
-            {showCloseButton ? <SidebarCloseButton close={close} /> : null}
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="h-6 w-52 max-w-full rounded bg-muted/60" />
+            <div className="relative top-0.5 h-5 w-12 shrink-0 rounded-full bg-muted/50" />
           </div>
           <div className="mt-4 flex items-center gap-3">
             <div className="size-9 shrink-0 rounded-full bg-muted/60" />
@@ -153,19 +146,20 @@ function UnavailableMailDraftSidebar({
       aria-label={t(($) => {
         return $.chat.mail.details;
       })}
-      className={cn(
-        "flex h-full w-full flex-col bg-background",
-        close && "border-l border-border/60 xl:border-l-0",
-      )}
+      className={panelSurfaceClassName}
     >
-      <div className="flex min-h-14 items-center border-b border-border/60 px-4">
-        <span className="min-w-0 flex-1 text-sm font-medium">
-          {t(($) => {
-            return $.chat.mail.email;
-          })}
-        </span>
-        {showCloseButton ? <SidebarCloseButton close={close} /> : null}
-      </div>
+      {showCloseButton &&
+        (close ? (
+          <MailDraftHeader close={close} />
+        ) : (
+          <header className={panelHeaderClassName}>
+            <span className="min-w-0 flex-1 text-sm font-medium">
+              {t(($) => {
+                return $.chat.mail.email;
+              })}
+            </span>
+          </header>
+        ))}
       <div className="flex flex-1 items-center justify-center px-6 text-center">
         <div className="grid max-w-sm justify-items-center gap-4">
           {typeof message === "string" ? (
@@ -206,13 +200,7 @@ function MailReconnectButton({ draft }: { readonly draft: MailDraft }) {
   );
 }
 
-function MailMessageHeader({
-  close,
-  draft,
-}: {
-  readonly close: (() => void) | undefined;
-  readonly draft: MailDraft;
-}) {
+function MailMessageHeader({ draft }: { readonly draft: MailDraft }) {
   const { t } = useTranslation();
   const active = draft.status === "draft";
   const bounced = Boolean(draft.bounces?.length);
@@ -221,41 +209,38 @@ function MailMessageHeader({
   const senderInitial = (senderName ?? draft.from).slice(0, 1).toUpperCase();
   return (
     <header className="border-b border-border/60 pb-5">
-      <div className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
-            {draft.subject ||
-              t(($) => {
-                return $.chat.mail.noSubject;
-              })}
-          </h1>
-          {/* The same badge as the chat card and batch rows, plus an icon. */}
-          <MailDraftStatusBadge
-            status={status}
-            className="relative top-0.5"
-            icon={
-              bounced ? (
-                <CircleAlert aria-hidden="true" className="shrink-0" />
-              ) : draft.status === "sending" ? (
-                <Loader2
-                  aria-hidden="true"
-                  className="shrink-0 motion-safe:animate-spin"
-                />
-              ) : draft.status === "queued" ? (
-                <Clock aria-hidden="true" className="shrink-0" />
-              ) : active ? (
-                <Pencil aria-hidden="true" className="shrink-0" />
-              ) : (
-                <CircleCheck aria-hidden="true" className="shrink-0" />
-              )
-            }
-          >
-            {t(($) => {
-              return $.chat.mail.status[status];
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <h1 className="break-words text-xl font-semibold leading-7 tracking-[-0.015em] text-foreground">
+          {draft.subject ||
+            t(($) => {
+              return $.chat.mail.noSubject;
             })}
-          </MailDraftStatusBadge>
-        </div>
-        <SidebarCloseButton close={close} />
+        </h1>
+        {/* The same badge as the chat card and batch rows, plus an icon. */}
+        <MailDraftStatusBadge
+          status={status}
+          className="relative top-0.5"
+          icon={
+            bounced ? (
+              <CircleAlert aria-hidden="true" className="shrink-0" />
+            ) : draft.status === "sending" ? (
+              <Loader2
+                aria-hidden="true"
+                className="shrink-0 motion-safe:animate-spin"
+              />
+            ) : draft.status === "queued" ? (
+              <Clock aria-hidden="true" className="shrink-0" />
+            ) : active ? (
+              <Pencil aria-hidden="true" className="shrink-0" />
+            ) : (
+              <CircleCheck aria-hidden="true" className="shrink-0" />
+            )
+          }
+        >
+          {t(($) => {
+            return $.chat.mail.status[status];
+          })}
+        </MailDraftStatusBadge>
       </div>
       <div className="mt-4 flex min-w-0 items-center gap-3">
         <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground/[0.07] text-sm font-semibold text-foreground/75">
@@ -552,7 +537,7 @@ function MailMediaAttachmentPreview({
   readonly kind: "image" | "video";
   readonly url: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const openPreview = useSet(openAttachmentLightbox$);
   const onPreview = () => {
@@ -566,7 +551,7 @@ function MailMediaAttachmentPreview({
       kind === "image"
         ? { ...media, kind: "image" }
         : { ...media, kind: "video" },
-      pageSignal,
+      viewSignal,
     );
   };
   return (
@@ -1201,14 +1186,254 @@ function MailDraftMessage({
   );
 }
 
+type GmailDraft = Extract<MailDraft, { provider: "gmail" }>;
+
+function namedGmailAttachments(draft: GmailDraft) {
+  const metadata = draft.gmailAttachmentMetadata ?? [];
+  const names = new Set<string>();
+  const files = metadata.flatMap(({ filename, partId }) => {
+    if (!filename || names.has(filename)) {
+      return [];
+    }
+    names.add(filename);
+    return [{ filename, partId }];
+  });
+  return files.length > 0 && files.length === metadata.length ? files : null;
+}
+
+function ReviewedGmailAttachments({
+  draft,
+  signals,
+}: {
+  readonly draft: GmailDraft;
+  readonly signals: MailDraftSignals;
+}) {
+  const { t } = useTranslation();
+  const google = useGoogleRemediation();
+  const messageId =
+    draft.status === "sent"
+      ? draft.sentGmailMessageId
+      : draft.status === "draft"
+        ? draft.gmailMessageId
+        : undefined;
+  if (google && messageId) {
+    return (
+      <GmailPreviewAttachments
+        key={signals.mailDraftId + "/" + messageId}
+        draft={draft}
+        messageId={messageId}
+        signals={signals.gmailAttachments}
+      />
+    );
+  }
+  return (
+    <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
+      {draft.gmailAttachmentMetadata?.map((part) => {
+        return (
+          <p key={part.id ?? part.partId ?? part.filename}>
+            {part.filename ??
+              part.mimeType ??
+              t(($) => {
+                return $.chat.attachments.title;
+              })}
+          </p>
+        );
+      })}
+      <p>
+        {t(($) => {
+          return $.chat.mail.gmailAttachments;
+        })}
+      </p>
+    </div>
+  );
+}
+
+function sameAttachment(
+  file: ReviewedAttachmentFile,
+  other?: ReviewedAttachmentFile,
+) {
+  return file.filename === other?.filename && file.partId === other.partId;
+}
+
+function GmailAttachmentPermission({
+  filename,
+  email,
+  busy,
+  onContinue,
+}: {
+  readonly filename: string | undefined;
+  readonly email: string;
+  readonly busy: boolean;
+  readonly onContinue: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 bg-muted/30 p-3">
+      <div
+        role="status"
+        className="min-w-0 flex-1 basis-64 space-y-1 break-words"
+      >
+        <p>
+          {filename
+            ? t(
+                ($) => {
+                  return $.chat.mail.connectForAttachment;
+                },
+                { filename },
+              )
+            : t(($) => {
+                return $.chat.mail.connectForAttachments;
+              })}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {t(
+            ($) => {
+              return $.chat.mail.connectedAccountNotice;
+            },
+            { email },
+          )}
+        </p>
+      </div>
+      <Button type="button" size="sm" pending={busy} onClick={onContinue}>
+        {t(($) => {
+          return $.chat.mail.attachmentAccessAction;
+        })}
+      </Button>
+    </div>
+  );
+}
+
+function useGmailAttachmentOperation(
+  signals: MailDraftSignals["gmailAttachments"],
+) {
+  const attempt = useGet(signals.attempt$);
+  const operation = useLoadable(signals.operation$);
+  if (operation.state === "loading" && attempt) {
+    const { action } = attempt;
+    return "request" in action
+      ? { busy: true, prompt: action }
+      : { busy: true, selected: action };
+  }
+  const result = operation.state === "hasData" ? operation.data : undefined;
+  return {
+    busy: false,
+    prompt: result?.kind === "connect" ? result.prompt : null,
+    failed: operation.state === "hasError" || result?.kind === "failed",
+  };
+}
+
+function GmailPreviewAttachments({
+  draft,
+  messageId,
+  signals,
+}: {
+  readonly draft: GmailDraft;
+  readonly messageId: string;
+  readonly signals: MailDraftSignals["gmailAttachments"];
+}) {
+  const { t } = useTranslation();
+  const page = useViewSignal();
+  const mount = useSet(signals.mount$);
+  const listed = useGet(signals.files$);
+  const previews = useGet(signals.previews$);
+  const load = useSet(signals.load$);
+  const { busy, prompt, selected, failed } =
+    useGmailAttachmentOperation(signals);
+  const listing = selected !== undefined && !selected.file;
+  const files = listed ?? namedGmailAttachments(draft);
+  return (
+    <div
+      ref={mount}
+      className="grid gap-2 border-t border-border/60 pt-3 text-sm"
+    >
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {files?.map((file) => {
+          const { filename, partId } = file;
+          const key =
+            partId === undefined ? "name:" + filename : "part:" + partId;
+          const preview = previews.find(({ attachment }) => {
+            return sameAttachment(file, attachment);
+          });
+          if (preview) {
+            return <MailAttachmentPreview key={key} {...preview} />;
+          }
+          return (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant="outline"
+              className={cn(
+                "min-w-0 max-w-full",
+                sameAttachment(file, prompt?.request.file) &&
+                  "border-primary bg-primary/5",
+              )}
+              disabled={busy}
+              pending={sameAttachment(file, selected?.file)}
+              onClick={() => {
+                detach(
+                  load({ messageId, file: { filename, partId } }, page),
+                  Reason.DomCallback,
+                );
+              }}
+            >
+              <Paperclip size={14} className="shrink-0" />
+              <bdi className="truncate">{filename}</bdi>
+            </Button>
+          );
+        })}
+        {listed?.length === 0 && (
+          <span className="text-muted-foreground" role="status">
+            {t(($) => {
+              return $.chat.mail.noAttachments;
+            })}
+          </span>
+        )}
+        {!listed && (!files || failed || listing) && !prompt && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            pending={listing}
+            onClick={() => {
+              detach(load({ messageId }, page), Reason.DomCallback);
+            }}
+          >
+            <Paperclip size={14} />
+            {t(($) => {
+              return $.chat.mail.loadAttachments;
+            })}
+          </Button>
+        )}
+      </div>
+      {prompt && (
+        <GmailAttachmentPermission
+          filename={prompt.request.file?.filename}
+          email={prompt.email}
+          busy={busy}
+          onContinue={() => {
+            detach(load(prompt, page), Reason.DomCallback);
+          }}
+        />
+      )}
+      {failed && (
+        <p role="alert" className="text-destructive">
+          {t(($) => {
+            return $.chat.mail.attachmentsFailed;
+          })}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function MailDraftDetails({
-  close,
   compactHeader,
   draft,
   htmlBody = parseDraftHtml(draft),
   signals,
 }: {
-  readonly close: (() => void) | undefined;
   readonly compactHeader?: ReactNode;
   readonly draft: MailDraft;
   readonly htmlBody?: HTMLElement | null;
@@ -1235,7 +1460,7 @@ export function MailDraftDetails({
     <div ref={setAttachmentScopeRef} className="flex min-h-0 flex-1 flex-col">
       {compactHeader ?? (
         <div className="shrink-0 px-5 pt-5">
-          <MailMessageHeader close={close} draft={draft} />
+          <MailMessageHeader draft={draft} />
         </div>
       )}
       <div
@@ -1254,24 +1479,7 @@ export function MailDraftDetails({
           />
         </div>
         {draft.provider === "gmail" && draft.gmailReview === "ready" && (
-          <div className="space-y-1 break-words border-t border-border/60 pt-3 text-sm text-muted-foreground">
-            {draft.gmailAttachmentMetadata?.map((part) => {
-              return (
-                <p key={part.id ?? part.partId ?? part.filename}>
-                  {part.filename ??
-                    part.mimeType ??
-                    t(($) => {
-                      return $.chat.attachments.title;
-                    })}
-                </p>
-              );
-            })}
-            <p>
-              {t(($) => {
-                return $.chat.mail.gmailAttachments;
-              })}
-            </p>
-          </div>
+          <ReviewedGmailAttachments draft={draft} signals={signals} />
         )}
         {attachments.length > 0 ? (
           <div className="grid gap-2.5 border-t border-border/60 pt-4">
@@ -1322,31 +1530,29 @@ function MailDraftActions({
   readonly deleteDraft$: DeleteMailDraftCommand | undefined;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
-  const [deleteLoadable, deleteDraft] = useLoadableSet(
-    deleteDraft$ ?? deleteStandaloneMailDraft$,
-  );
+  const rootSignal = useGet(rootSignal$);
+  const deleteDraft = useSet(deleteDraft$ ?? deleteStandaloneMailDraft$);
   const approval = useGet(signals.approval$);
-  const [sendLoadable, send] = useLoadableSet(signals.send$);
+  const send = useSet(signals.send$);
   const google = useGoogleRemediation() && draft.provider === "gmail";
   const active = draft.status === "draft";
   const outcome = useGet(signals.outcome$);
   const ready = useLoadable(signals.ready$);
   const unresolved = outcome === "unknown" && draft.status !== "sent";
-  const pending =
-    deleteLoadable.state === "loading" || sendLoadable.state === "loading";
+  const writing = useGet(signals.writing$);
+  const pending = writing !== null;
   const reloadDraft = useSet(signals.reloadDraft$);
   const providerName = draft.provider === "gmail" ? "Gmail" : "Outlook";
   const openInProvider = getMailDraftProviderUrl(draft);
 
   const onDelete = () => {
     detach(
-      deleteDraft(signals, gmailReviewId(draft), pageSignal),
+      deleteDraft(signals, gmailReviewId(draft), rootSignal),
       Reason.DomCallback,
     );
   };
   const onSend = () => {
-    detach(send(gmailReviewId(draft), pageSignal), Reason.DomCallback);
+    detach(send(gmailReviewId(draft), rootSignal), Reason.DomCallback);
   };
   if (approval) {
     return (
@@ -1370,7 +1576,7 @@ function MailDraftActions({
           className="text-destructive hover:text-destructive"
           onClick={onDelete}
         >
-          {deleteLoadable.state === "loading" ? (
+          {writing === "delete" ? (
             <Loader2 size={15} className="animate-spin" />
           ) : (
             <Trash size={15} />
@@ -1425,7 +1631,7 @@ function MailDraftActions({
             disabled={pending || ready.state !== "hasData" || !ready.data}
             onClick={onSend}
           >
-            {sendLoadable.state === "loading" ? (
+            {writing === "send" ? (
               <Loader2 size={15} className="animate-spin" />
             ) : (
               <Send size={15} />
@@ -1446,7 +1652,7 @@ export function GmailReadApproval({
   readonly signals: MailDraftSignals;
 }) {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const approval = useGet(signals.approval$);
   const [read, request] = useLoadableSet(signals.readGmail$);
   if (approval) {
@@ -1504,17 +1710,10 @@ function MailDraftDetail({
       })}
       data-chat-thread-container-id={signals.threadId}
       data-testid={close ? "mail-draft-sidebar" : undefined}
-      className={cn(
-        "flex h-full w-full min-h-0 flex-col bg-background",
-        close && "border-l border-border/60 xl:border-l-0",
-      )}
+      className={panelSurfaceClassName}
     >
-      <MailDraftDetails
-        close={showCloseButton ? close : undefined}
-        draft={draft}
-        htmlBody={htmlBody}
-        signals={signals}
-      />
+      {showCloseButton && close && <MailDraftHeader close={close} />}
+      <MailDraftDetails draft={draft} htmlBody={htmlBody} signals={signals} />
       {draft.status === "sending" ? (
         <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
           {t(($) => {

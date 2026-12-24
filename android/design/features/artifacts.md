@@ -8,18 +8,26 @@ access roles, saving, exporting, and `Open with` handoff live in
 
 ## Artifact catalog
 
-Host the artifact catalog inside the `Artifacts` category of
-[Workspace search](workspace-search.md) using the shared search bar
-(`Search artifacts`),
-[segmented directory rows](../shared/components.md#tool-directories-and-actions),
-and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
-Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations`
-in the trailing `filter_list`
-[secondary-filter menu](../shared/components.md#search-bars-and-filters).
+Host the artifact catalog inside the `Artifacts` category of [Workspace
+search](workspace-search.md) using the shared search bar (`Search artifacts`),
+[segmented directory
+rows](../shared/components.md#tool-directories-and-actions), and [ten-minute
+catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache).
+Expose `All`, `Favorites`, `Files`, `Websites`, `Images`, and `Presentations` in
+the trailing `list-filter` [secondary-filter
+menu](../shared/components.md#search-bars-and-filters).
 
-- **Artifact type icons:** Document `description`, Website `language`,
-  Presentation `slideshow`, Video `videocam`, Audio `audio_file`, Archive
-  `folder_zip`, SQLite database `database`.
+- **Live updates** apply to the directory for any chat and to Conversation
+  Resources for the open chat. On artifact changes or reconnection, keep the
+  search text, filter and loaded rows in place. Let the current load finish,
+  then refresh once for changes that arrived during it, including any newly
+  loaded rows. With confirmed results, show a refresh failure only if the
+  final check fails. If loading more fails, keep the tail notice through
+  the queued refresh unless the next page changes or the list ends. Stop
+  that refresh at the failed page even if fewer favorites match the search.
+- **Artifact type icons:** Document `file-text`, Website `globe`,
+  Presentation `presentation`, Video `video`, Audio `file-audio`, Archive
+  `file-archive`, SQLite database `database`.
 - Group artifacts newest-first by local generation day (`Today`, `Yesterday`,
   localized month/day, year when different; omitting weekdays and empty
   groups), displaying local clock time per row. Initial loading uses a 4-row
@@ -59,7 +67,7 @@ in the trailing `filter_list`
   [link sharing](sharing.md#artifact-sharing-export-and-access). Resolve the
   owner's current site address separately, including any custom domain.
 - **Actions:** In Artifacts and [Chat resources](conversation.md#conversation-resources),
-  tapping a readable row opens its preview. A trailing `more_vert` button opens
+  tapping a readable row opens its preview. A trailing `ellipsis-vertical` button opens
   the [shared action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
   Mark favorites with a `star` on the leading tile without moving text. Append
   the same actions to the remote preview menu after link actions. Only include
@@ -94,41 +102,72 @@ images, brand guide covers and pages, and illustration references as images;
 open official HTML embeds as published sites; keep other files on the same
 static host as ordinary links.
 
-Show a static server cover plus `Open in browser` for published static HTML
-sites without an embedded web view. For hosted websites and presentations,
-`Open in browser` launches Android Custom Tabs with the authorized temporary
-preview link when private/workspace authorization is required (preserving
-canonical URLs for Copy/Share and public sites, and keeping generated hosted
-sites outside the
-[authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)).
+Show a static server cover for published static HTML sites without an embedded
+web view, with `Open in browser` in the toolbar. A site without a cover shows
+the preview empty state (`No preview is available for this website`) with a
+tonal `Open in browser`; the page is never blank. Frame the cover (and any still
+picture in the reading column) as the iOS result card frames its cover: the
+`16dp` chat corner and a hairline `OutlineVariant` edge over the neutral
+`fillHover` ground. For hosted websites and presentations, `Open in browser`
+launches Android Custom Tabs with the authorized temporary preview link when
+private/workspace authorization is required (preserving canonical URLs for
+Copy/Share and public sites, and keeping generated hosted sites outside the
+[authenticated in-app
+WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)).
 
-| Category                | Container & viewport rule                                                                                                                                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `fullscreen` / `fullscreen_exit` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
-| Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                      |
-| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, archive listings, and SQLite database overviews center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom). |
-| Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame with structured metadata and shared controls.                                   |
-| System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                              |
+| Category                | Container & viewport rule                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full-screen vs. panel   | Content previews open full screen on phones (`< 840dp`) and in the detail pane on wide windows (`>= 840dp`, with `maximize-2` / `minimize-2` expand/collapse). Action-confirmation flows (Mail review, Share preview) and unpreviewable ephemeral local files stay in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs). |
+| Spatial & canvas media  | Images, videos, video avatars, PDFs, and hosted HTML presentations use the `64dp` media viewer toolbar with **0dp stage padding** below the bar.                                                                                                                                                                                                                  |
+| Linear reading content  | Markdown, plain text, CSV/TSV, JSON, code, configuration, archive listings, and SQLite database overviews center a reading column up to `768dp` (`20dp` phone / `32dp` wide horizontal insets, `16dp` top, `24dp` bottom).                                                                                                                                        |
+| Light media & fallbacks | Audio, published website covers, `.pptx` presentations, and unsupported file fallbacks use the centered reading frame and shared controls.                                                                                                                                                                                                                        |
+| System bars             | Always keep status and navigation bars visible within safe insets (no immersive hiding).                                                                                                                                                                                                                                                                          |
 
-- **Reading frame header:** `20dp` type icon (`8dp` gap), one-line `titleLarge`
-  title (full accessible name), `bodyMedium` metadata `4dp` below (type,
-  creation time, `Preview only` when restricted), and an optional start-aligned
-  [inline text action](../shared/components.md#inline-text-actions)
-  (`arrow_forward`, announcing `View source conversation` + full chat title)
-  jumping to the source chat and restoring the exact item on Back.
-- **Toolbar actions (`more_vert`):** Expose authorized actions in order:
-  `Find` first whenever the active preview has ready searchable or filterable
-  content ([Find and filter in previews](#find-and-filter-in-previews)),
-  followed by `Copy content` or `Copy preview` for eligible text. Images start
-  with [Image details](media-viewers.md#image-viewer). Then offer `Open with`,
-  `Share file`/`Share image`, `Save file`/`Save image`,
-  `View source conversation`, and link/access actions. Websites place
-  `Open in browser` (`OutlinedButton`) `12dp` below metadata; unsupported file
-  fallbacks place a centered `Open with` `OutlinedButton` below status copy
-  when permitted.
-- **Waiting & failure:** Hold type geometry through the `250ms` threshold; show
-  centered `bodyMedium` `Couldn’t load preview`, `No preview is available for
-  this file`, or `Source unavailable` on terminal failure while keeping
+- **Opening and leaving:** Every preview, of any kind and from any place, rises
+  from the bottom over the page that opened it and leaves the same way. Pulling
+  it down moves it with the finger over a fading scrim; letting go past `30%` of
+  its height, or flicking down, closes it, and anything less returns it. Text
+  scrolls first: only a drag that begins at the top pulls. A zoomed picture or
+  PDF, an open Find bar, a sideways drag and a pinch keep their gesture. Hosted
+  slides take every drag themselves, so they are pulled by the toolbar.
+- **Toolbar:** Back, then the open file's name, start-aligned in the shared top
+  bar title style on one line. A long name shortens in the middle, so its
+  extension stays readable; the full name stays accessible. It changes when the
+  page settles. While the file is unknown the bar names the list it came from
+  (`Artifacts`, `Search results`, `Chat resources`). `Share file`/`Share image`
+  stands in the bar, as on iOS. A page with nothing to share, such as a website
+  or hosted slides, has `Open in browser` in that place.
+- **Reading pages have no header.** The content starts `16dp` below the bar.
+- **Menu (`ellipsis-vertical`):** Only authorized actions, and no menu when
+  there are none: `Find` first whenever the active preview has ready searchable
+  or filterable content ([Find and filter in
+  previews](#find-and-filter-in-previews)), then `Copy content` or
+  `Copy preview` for eligible text, `Details` ([Image
+  details](media-viewers.md#image-viewer) for images), `Open in browser` when
+  Share has the bar, `Open with`, `Save file`/`Save image`,
+  `View source conversation` (which restores the exact item on Back), and
+  link/access actions.
+- **Details:** The shared sheet with the filename and
+  [read-only detail cards](../shared/components.md#read-only-detail-cards):
+  kind, creation time, `Preview only` when restricted, and the source
+  conversation. Local files and archive entries show their kind and size. It is
+  absent while a file is read, after a refusal, and for a locked entry.
+- **Page actions:** An unsupported file offers a centered `Open with` below the
+  status copy when permitted, or `Open in browser` when it lives on the web.
+  These are the compact tonal buttons (iOS `OkouButtonStyle`): a `14dp` corner
+  on `TonalFill`, an ink `15sp` semibold label, `12dp` by `8dp` padding, the
+  `48dp` target, and half opacity when disabled; never an amber label.
+- **Waiting & failure:** Hold type geometry through the `250ms` threshold on the
+  neutral `fillHover` ground (`8dp` corner, iOS `OkouPictureLoading`) with the
+  skeleton shimmer crossing it; on terminal failure show the preview empty state
+  (iOS `OkouEmptyState`): the kind's `24dp` glyph in `OnSurfaceVariant` on a
+  `52dp` `fillHover` circle, `16dp` above `Couldn’t load preview`, `No preview
+  is available for this file`, or `Source unavailable` in `17sp` medium
+  `OnSurface` (at most `300dp` wide inside `24dp` padding), and its tonal
+  actions `16dp` below. It is never red. A failed read of any kind offers `Try
+  again`, except when the file was refused, deleted or cannot be shown, where
+  reading again cannot help. `Open with` stands beside it whenever export is
+  allowed. Local files and archive entries offer `Open with` only. Keep
   authorized export and source actions available. Overlay export progress
   (`Saving file…` / `Preparing to share…` / `Preparing to open…`) and Snackbars
   at the bottom without shifting reading content.
@@ -142,12 +181,14 @@ and returning to the original opener on Back even if the underlying list
 shifted). Restore position for touch, and position plus focus for keyboard
 navigation.
 
-- **Scope bar:** Center a stable one-line `labelLarge` scope title in the
-  `64dp` viewer toolbar without page/total counters: `Artifacts` (or active
-  category), `Search results`, `Chat resources`, `Reply content`,
-  `Message attachments`, `Unsent images`, `Attachments`, `Document media`, or a
-  standalone diagram's name. Update item description and permitted actions
-  after each page settles.
+- **Count:** More than one item shows `2 / 5` as iOS does: a `12sp` tabular
+  caption in a flat floating capsule (`12dp` by `4dp` padding) `8dp` above the
+  bottom inset, or above video controls and the diff bar. It takes no touches,
+  and feedback pills stay above it. When opened from a
+  [reply gallery](conversation-content.md#inline-images-and-video), omit the
+  capsule and expose the settled position to accessibility services on the
+  pager. A list that can still load more shows no count because its total is
+  unknown.
 - **Paging & gesture handoff:** Swipe continuously between items while letting
   zoomed images, zoomed/selecting PDFs, horizontal scroll regions (tables, code
   cards, wide math, CSV/TSV, JSON, hosted presentations), and media scrubbers
@@ -157,10 +198,14 @@ navigation.
 - **Neighbor loading & pagination:** Prioritize the active page and prepare
   immediate neighbors from cache without auto-playing adjacent audio/video or
   unsolicited remote downloads for uncached PDFs/archives. Request additional
-  directory pages seamlessly at loaded boundaries with a small pill edge loader
-  (above video controls) and `Couldn’t load more` on tail failure. Revocation
-  or replacement retires restricted previews immediately while leaving valid
-  neighbors browsable.
+  directory pages seamlessly at loaded boundaries with a small floating edge
+  loader (above video controls), as iOS draws a loading page (`OkouLoadingRow`
+  in `OkouFloatingPanelStyle`): a flat panel at the `14dp` control corner on the
+  [floating control](../shared/components.md#floating-controls) fill, holding a
+  `36dp` line with `16dp` side padding around a `16dp` `OnSurfaceVariant`
+  spinner, and `Couldn’t load more` as one `15sp` `OnSurfaceVariant` line in the
+  same panel on tail failure. Revocation or replacement retires restricted
+  previews immediately while leaving valid neighbors browsable.
 
 ## Find and filter in previews
 
@@ -175,23 +220,24 @@ SQLite database overviews, loading states, empty tables, errors, encrypted or
 unsupported files, and PDFs on devices without platform PDF search support.
 
 - **Entry & toolbar replacement:** Place `Find` (`search` icon) first in the
-  viewer overflow menu (`more_vert`) on standard previews, and directly in the
+  viewer overflow menu (`ellipsis-vertical`) on standard previews, and directly in the
   SQLite table/view detail top bar when rows are loaded. Choosing `Find`
   replaces the `64dp` toolbar in place (`150ms` in-place fade, instant at
-  reduced motion) with a docked search top bar (`Surface`, `1dp`
+  reduced motion) with a docked search top bar (`Surface`, hairline
   `OutlineVariant` bottom divider, `768dp` maximum content width on wide
   windows):
-  - Leading `arrow_back` `IconButton` (`Close find`) dismisses Find, clears
+  - Leading `arrow-left` `IconButton` (`Close find`) dismisses Find, clears
     highlights/filters, and restores keyboard focus to the `Find` trigger.
-  - Shared Material 3 pill search input (`SurfaceContainerHigh`, `Primary`
-    cursor, trailing `20dp` `close` `Clear search` button when non-empty,
-    placeholder `Find in preview`, `Filter files`, or `Filter rows`), updating
-    results after `150ms` once IME composition commits (`0ms` on Clear).
+  - Shared Material 3 pill search input ([search
+    bar](../shared/components.md#search-bars-and-filters), `Primary` cursor,
+    trailing `20dp` `x` `Clear search` button when non-empty, placeholder
+    `Find in preview`, `Filter files`, or `Filter rows`), updating results after
+    `150ms` once IME composition commits (`0ms` on Clear).
   - Tabular `bodyMedium` `OnSurfaceVariant` counter (`current / total`,
     `current / 1,000+` when capped, `0 / 0`, or `Searching…` while a PDF scan
     has not yet reported a hit) with polite TalkBack announcements.
-  - Trailing `48 × 48dp` `keyboard_arrow_up` (`Previous match`) and
-    `keyboard_arrow_down` (`Next match`) `IconButton`s (`4dp` gap) in
+  - Trailing `48 × 48dp` `chevron-up` (`Previous match`) and
+    `chevron-down` (`Next match`) `IconButton`s (`4dp` gap) in
     match-navigation modes (PDF, Markdown, formatted JSON, code, plain text),
     omitted in Archive and tabular filter modes.
   - **Responsive reflow:** Reserve space for the localized maximum counter
@@ -207,21 +253,23 @@ unsupported files, and PDFs on devices without platform PDF search support.
   clears highlights. Opening an archive entry from a filtered archive preserves
   the parent archive's filter and restores focus on Back.
 - **Type-specific behavior:**
-  - *PDF:* Search incrementally across pages, show `current / total`, highlight
+  - _PDF:_ Search incrementally across pages, show `current / total`, highlight
     matches using white-paper-safe multiply tints
     ([color exceptions](../shared/foundations.md#color-exceptions)) preserved
     across theme switches, scroll to the active match on Previous/Next, and
     lock sequence paging while Find is active.
-  - *Archives:* Filter directory groups and files case-insensitively by name or
+  - _Archives:_ Filter directory groups and files case-insensitively by name or
     relative path, hide empty groups, emphasize matched characters, show
     `No matching files` when empty, and open the exact underlying entry.
-  - *CSV, TSV, & SQLite tables:* Filter loaded rows case-insensitively while
+  - _CSV, TSV, & SQLite tables:_ Filter loaded rows case-insensitively while
     keeping the header row, column widths, active sort, truncation notice, and
-    full-table `Copy table` intact ([tabular previews](document-viewers.md#tabular-data-previews)).
-  - *Markdown, code, formatted JSON, & plain text:* Match case-insensitively,
+    full-table `Copy table` intact ([tabular
+    previews](document-viewers.md#tabular-data-previews)).
+  - _Markdown, code, formatted JSON, & plain text:_ Match case-insensitively,
     highlight up to `1,000` matches (`SecondaryContainer` /
-    `OnSecondaryContainer`, active match `Primary` / `OnPrimary` overriding
-    syntax colors at `>= 4.5:1` contrast), wrap Previous/Next cycling, scroll
+    `OnSecondaryContainer`, the active match in amber `primaryAction` with its
+    ink `onPrimaryAction` label, as a system find marks its current match,
+    overriding syntax colors at `>= 4.5:1` contrast), wrap Previous/Next cycling, scroll
     horizontally and vertically to the active match, and keep any truncation
     notice visible. In Markdown, follow reading order across headings, prose,
     links, quotes, lists, table cells, and code cards (scrolling wide tables
@@ -256,7 +304,7 @@ conversation's [composer draft](composer.md#quoted-passages).
   navigates to the source chat so System Back returns to the preserved artifact
   preview and reading position for multi-passage quoting.
 
-## Verification
+## Verification - Compare previews with iOS in both themes: code and JSON blocks and CSV/TSV tables on the neutral layers, preview empty states with their glyph circle, status banners for partial previews, framed website covers and the floating edge loader. No amber appears outside the active Find match and filled primary commits (outline actions, sort arrows, the wrap toggle and the diff selection are ink or neutral). Viewer type follows iOS sizes 1:1 (Body `17sp`, Subheadline `15sp`, Footnote `13sp`).
 
 - Check favorite status and failure recovery across lists and previews, search
   and page through favorites, and remove unavailable entries. Compare an
@@ -275,7 +323,9 @@ conversation's [composer draft](composer.md#quoted-passages).
   when another item disappears. Verify stable rows and reachable actions at
   narrow widths, large text and in both themes.
 - Verify Artifact catalog date grouping, type filter, pagination, and phone vs.
-  wide two-pane preview framing (`fullscreen` / `fullscreen_exit`).
+  wide two-pane preview framing (`maximize-2` / `minimize-2`).
+- In both lists, check that updates during paging preserve the new rows,
+  recovery is silent, and a final refresh failure shows one Snackbar.
 - Verify continuous browsing across mixed sequences, horizontal boundary gesture
   handoff, and focus/position return on Back.
 - Verify unified in-preview Find availability/hiding per type, toolbar

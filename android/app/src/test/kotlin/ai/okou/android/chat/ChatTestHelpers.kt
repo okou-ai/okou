@@ -5,10 +5,12 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.historyEventWire
+import ai.okou.android.promptEventWire
 import ai.okou.android.runWithCleanups
 import ai.okou.android.testConfirmedChat
+import ai.okou.android.testHistoryEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.ViewModel
@@ -25,9 +27,11 @@ import java.nio.file.Files
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 internal fun ViewModelStore.openChatCache(
     store: ChatCacheStore,
@@ -37,6 +41,53 @@ internal fun ViewModelStore.openChatCache(
     store.open(identity, authorized).also { lease ->
         put("chat-cache", object : ViewModel(lease) {})
     }
+
+internal fun listOnlyModel(
+    service: ChatListService,
+    cache: ChatCacheStore.Lease,
+    identity: WorkspaceIdentity,
+    dispatcher: CoroutineDispatcher,
+    readDetail: suspend (String) -> ThreadDetail?,
+    authorized: () -> Boolean = { true },
+    wallMillis: () -> Long = System::currentTimeMillis,
+): ChatListModel =
+    ChatListModel(
+        service = service,
+        cache = cache,
+        projectCache = cache,
+        identity = identity,
+        authorized = authorized,
+        onFailure = {},
+        dispatcher = dispatcher,
+        wallMillis = wallMillis,
+        automaticReadSubmission = { null },
+        stopAutomaticRead = {},
+        readDetail = readDetail,
+        onDeleted = {},
+    )
+
+internal fun ViewModelStore.openHistoryWarming(
+    service: ChatHistoryWarmingService,
+    cache: ChatHistoryWarmingCache,
+    chats: ChatListModel,
+    history: ConversationHistoryModel,
+    authorized: () -> Boolean,
+    onFailure: (Exception) -> Unit,
+    dispatcher: CoroutineDispatcher,
+    wallMillis: () -> Long = System::currentTimeMillis,
+): ChatHistoryWarming =
+    ChatHistoryWarming(
+            service,
+            cache,
+            authorized,
+            candidates = chats::historyWarmingCandidates,
+            selected = { history.uiState.value.thread?.id },
+            onFailure,
+            dispatcher,
+            wallMillis,
+            onUnavailable = history::forgetWarmedHistory,
+        )
+        .also { put("warming", it) }
 
 internal class RecoveryUiHarness(
     val remote: RecoveryApiFixture,
@@ -135,7 +186,6 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                         .also { owners.put("cards", it) }
                 val thread =
                     testConfirmedChat(
-                        id = CHAT_PERSONAL,
                         title = "Thread",
                         selectedModel = selectedModel,
                         serviceTier = serviceTier,
@@ -184,28 +234,33 @@ internal fun projectEvents(
     threadId: String = CHAT_PERSONAL,
 ): HistoryTranscript = projectEvents(events.toList(), threadId = threadId)
 
-internal fun promptInputHistoryEvent(id: String, threadId: String, text: String): HistoryEvent =
-    HistoryEvent.decode(
-        historyEventWire(
-            id = id,
-            seq = 1,
-            thread = threadId,
-            type = "input.prompt",
-            run = null,
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-        ),
+internal fun testReply(
+    text: String,
+    id: String = "reply",
+    runId: String? = null,
+    streaming: Boolean = false,
+    sourceSeqId: Long? = null,
+) =
+    HistoryMessage(
+        id,
+        runId,
+        HistoryRole.Assistant,
+        listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+        streaming = streaming,
+        sourceSeqId = sourceSeqId,
     )
 
+internal fun promptInputHistoryEvent(id: String, threadId: String, text: String): HistoryEvent =
+    HistoryEvent.decode(promptEventWire(id, 1, text, thread = threadId, run = null))
+
 internal fun revokedInputHistoryEvent(requestId: String, threadId: String): HistoryEvent =
-    HistoryEvent.decode(
-        historyEventWire(
-            seq = 2,
-            thread = threadId,
-            type = "control.revoke",
-            run = null,
-            payload = "null",
-            revoke = requestId,
-        ),
+    testHistoryEvent(
+        seq = 2,
+        thread = threadId,
+        type = "control.revoke",
+        run = null,
+        payload = "null",
+        revoke = requestId,
     )
 
 internal fun interceptingSqliteDriver(
@@ -237,3 +292,11 @@ internal fun chatCacheStoreWithDriver(
             .setQueryCoroutineContext(dispatcher)
             .build()
     }
+
+internal suspend inline fun ChatCacheStore.useCache(block: (ChatCacheStore) -> Unit) {
+    try {
+        block(this)
+    } finally {
+        withContext(NonCancellable) { close() }
+    }
+}

@@ -31,7 +31,7 @@ class TestWaitsTest {
     }
 
     @Test
-    fun checksCallsInsideTemplatesAndQuotedTestNamesButIgnoresLiteralExamples() {
+    fun checksCallsInsideTemplatesAndQuotedTestNamesButIgnoresLiteralExamples() =
         checkLines(
             $$$"""
             @Test fun `doesn't block`() {
@@ -49,10 +49,9 @@ class TestWaitsTest {
             7,
             8,
         )
-    }
 
     @Test
-    fun checksIdleBeforeTheSameRulesFirstExplicitMount() {
+    fun checksIdleBeforeTheSameRulesFirstExplicitMount() =
         checkLines(
             """
             fun example() {
@@ -81,10 +80,9 @@ class TestWaitsTest {
             3,
             4,
         )
-    }
 
     @Test
-    fun checksOnlyThePausedRulesImmediatePollingCondition() {
+    fun checksOnlyThePausedRulesImmediatePollingCondition() =
         checkLines(
             """
             fun example() {
@@ -105,10 +103,70 @@ class TestWaitsTest {
             4,
             5,
         )
-    }
 
     @Test
-    fun requiresBoundedRequestReads() {
+    fun reportsLegacyUiAutomatorImportsOnceEvenWithAliases() =
+        checkLines(
+            """
+            import androidx.test.uiautomator.UiSelector
+            import androidx.test.uiautomator.UiObject as LegacyObject
+
+            fun find(): LegacyObject = device.findObject(UiSelector().text("Save"))
+            fun save() = find().click()
+            """,
+            1,
+            2,
+        )
+
+    @Test
+    fun checksQualifiedUiAutomatorTypesAndConstructors() =
+        checkLines(
+            """
+            fun find(): androidx.test.uiautomator.UiObject {
+                val selector = androidx.test.uiautomator.UiSelector().text("Save")
+                return device.findObject(selector)
+            }
+            """,
+            1,
+            2,
+        )
+
+    @Test
+    fun checksLegacyTypesAndCallsFromWildcardImports() =
+        checkLines(
+            """
+            import androidx.test.uiautomator.*
+
+            fun find(): UiObject {
+                return device.findObject(UiSelector().text("Save"))
+            }
+            """,
+            3,
+            4,
+        )
+
+    @Test
+    fun allowsModernUiAutomatorAndIgnoresUnrelatedNamesAndExamples() =
+        checkLines(
+            """
+            import androidx.test.uiautomator.*
+            import example.UiSelector
+            import example.Control as UiObject
+
+            // import androidx.test.uiautomator.UiObject
+            val hint = "androidx.test.uiautomator.UiSelector()"
+            fun scroll(list: UiObject2, target: BySelector) {
+                list.scroll(Direction.DOWN, 0.5f)
+                list.scrollUntil(Direction.DOWN, Until.hasObject(target))
+                device.findObject(By.text("Save")).click()
+            }
+            fun other(): UiObject = UiSelector().find()
+            fun unrelated() = example.UiObject()
+            """,
+        )
+
+    @Test
+    fun requiresBoundedRequestReads() =
         checkLines(
             """
             fun example(server: MockWebServer) {
@@ -125,10 +183,9 @@ class TestWaitsTest {
             4,
             5,
         )
-    }
 
     @Test
-    fun followsTypedAliasesAndOnlyTheLastMoveInAChain() {
+    fun followsTypedAliasesAndOnlyTheLastMoveInAChain() =
         checkLines(
             """
             fun example() {
@@ -150,10 +207,9 @@ class TestWaitsTest {
             12,
             13,
         )
-    }
 
     @Test
-    fun restoringAnUnknownStateEndsTheKnownPause() {
+    fun restoringAnUnknownStateEndsTheKnownPause() =
         checkLines(
             """
             fun example() {
@@ -167,10 +223,9 @@ class TestWaitsTest {
             }
             """,
         )
-    }
 
     @Test
-    fun checksIdleBeforeTheCallbackCanResumeTheActivity() {
+    fun checksIdleBeforeTheCallbackCanResumeTheActivity() =
         checkLines(
             """
             fun example() {
@@ -182,10 +237,9 @@ class TestWaitsTest {
             """,
             3,
         )
-    }
 
     @Test
-    fun functionAndLambdaDeclarationsDoNotRunTheirBodies() {
+    fun functionAndLambdaDeclarationsDoNotRunTheirBodies() =
         checkLines(
             """
             fun example() {
@@ -208,10 +262,9 @@ class TestWaitsTest {
             8,
             13,
         )
-    }
 
     @Test
-    fun shadowedNamesReferToDifferentScenariosAndRules() {
+    fun shadowedNamesReferToDifferentScenariosAndRules() =
         checkLines(
             """
             fun example() {
@@ -242,10 +295,9 @@ class TestWaitsTest {
             17,
             22,
         )
-    }
 
     @Test
-    fun parenthesesPreserveTheScenarioAndState() {
+    fun parenthesesPreserveTheScenarioAndState() =
         checkLines(
             """
             fun example() {
@@ -258,10 +310,9 @@ class TestWaitsTest {
             """,
             4,
         )
-    }
 
     @Test
-    fun limitsIdleChecksToThePausedRuleAndBlock() {
+    fun limitsIdleChecksToThePausedRuleAndBlock() =
         checkLines(
             """
             fun example() {
@@ -286,7 +337,6 @@ class TestWaitsTest {
             """,
             7,
         )
-    }
 
     private fun checkLines(source: String, vararg lines: Int) {
         val errors = violations("Example.kt", source.trimIndent())
@@ -298,14 +348,15 @@ class TestWaitsTest {
             "sleep" !in source &&
                 "moveToState" !in source &&
                 "setContent" !in source &&
-                "takeRequest" !in source
+                "takeRequest" !in source &&
+                "uiautomator" !in source
         )
             return emptyList()
         val file = psi.createFile(source)
         val findings = mutableListOf<String>()
         file.accept(
-            TestWaitVisitor { call, advice ->
-                val line = file.viewProvider.document.getLineNumber(call.textOffset) + 1
+            TestWaitVisitor { expression, advice ->
+                val line = file.viewProvider.document.getLineNumber(expression.textOffset) + 1
                 findings += "$path:$line: $advice"
             },
         )

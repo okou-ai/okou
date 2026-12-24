@@ -1,5 +1,6 @@
 package ai.okou.android.widget
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.chat.ChatListUiState
@@ -10,7 +11,6 @@ import ai.okou.android.entry.homeSurfaceProject
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus
 import java.io.File
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -25,7 +25,6 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -59,19 +58,14 @@ class StatusChatsWidgetSnapshotTest {
     private fun widgetRow(
         threadId: String,
         title: String,
+        sortAtMillis: Long,
         state: WidgetChatState = WidgetChatState.Idle,
         hasDraft: Boolean = false,
-        sortAtMillis: Long = 1_000L,
         untitled: Boolean = false,
-    ): WidgetChatRow =
-        WidgetChatRow(
-            threadId = threadId,
-            title = title,
-            state = state,
-            hasDraft = hasDraft,
-            sortAtMillis = sortAtMillis,
-            untitled = untitled,
-        )
+    ) = WidgetChatRow(threadId, title, state, hasDraft, sortAtMillis, untitled)
+
+    private fun project(state: ChatListUiState, drafts: Set<String> = emptySet()) =
+        projectStatusChatsWidgetSnapshot(identity, state, drafts, { "New chat" }, 5_000L)
 
     private fun widgetSnapshot(
         unreadCount: Int = 0,
@@ -86,6 +80,12 @@ class StatusChatsWidgetSnapshotTest {
             workingCount = workingCount,
             updatedAtMillis = updatedAtMillis,
             chats = chats,
+        )
+
+    private fun confirmedThread() =
+        ChatListUiState(
+            threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha")),
+            confirmedAt = 1_000L,
         )
 
     @Test
@@ -121,7 +121,7 @@ class StatusChatsWidgetSnapshotTest {
     fun projectSnapshotOrdersPriorityChatsComputesFullCountsFlagsDraftsAndCapsAtTwelve() {
         val projects =
             listOf(
-                homeSurfaceProject("proj-active", archived = false),
+                homeSurfaceProject("proj-active"),
                 homeSurfaceProject("proj-arch", archived = true),
             )
         val threads = buildList {
@@ -131,33 +131,25 @@ class StatusChatsWidgetSnapshotTest {
                 add(
                     homeSurfaceChat(
                         "unread-$sec",
+                        "10:00:${sec}",
                         title = "Unread $sec",
-                        sortAt = "2026-12-17T10:00:${sec}Z",
                     ),
                 )
             }
-            add(homeSurfaceChat("working-1", title = "Working", sortAt = "2026-12-17T11:00:00Z"))
+            add(homeSurfaceChat("working-1", "11:00:00", title = "Working"))
             add(
-                homeSurfaceChat(
-                    "archived-unread",
-                    sortAt = "2026-12-17T12:00:00Z",
-                    archived = true,
-                ),
+                homeSurfaceChat("archived-unread", "12:00:00", archived = true),
             )
-            add(homeSurfaceChat("muted-unread", sortAt = "2026-12-17T12:01:00Z", muted = true))
-            add(homeSurfaceChat("hidden-unread", sortAt = "2026-12-17T12:02:00Z", hidden = true))
+            add(homeSurfaceChat("muted-unread", "12:01:00", muted = true))
+            add(homeSurfaceChat("hidden-unread", "12:02:00", hidden = true))
             add(
-                homeSurfaceChat(
-                    "archived-project-unread",
-                    sortAt = "2026-12-17T12:03:00Z",
-                    projectId = "proj-arch",
-                ),
+                homeSurfaceChat("archived-project-unread", "12:03:00", projectId = "proj-arch"),
             )
             add(
                 homeSurfaceChat(
                     "active-project-recent",
+                    "09:00:00",
                     title = "  ",
-                    sortAt = "2026-12-17T09:00:00Z",
                     projectId = "proj-active",
                 ),
             )
@@ -184,14 +176,7 @@ class StatusChatsWidgetSnapshotTest {
                 indicators = Indicators(threads = indicatorsMap, unreadAt = unreadAtMap),
             )
 
-        val snapshot =
-            projectStatusChatsWidgetSnapshot(
-                identity = identity,
-                state = state,
-                draftThreadIds = setOf("unread-13"),
-                untitledLabel = { "New chat" },
-                nowMillis = 5_000L,
-            )
+        val snapshot = project(state, setOf("unread-13"))
 
         assertEquals(13, snapshot.unreadCount)
         assertEquals(1, snapshot.workingCount)
@@ -208,10 +193,9 @@ class StatusChatsWidgetSnapshotTest {
         var refreshCount = 0
         var clock = 1_000L
         val publisher = publisher(store, onChanged = { refreshCount++ }, clock = { clock })
-        val threads =
-            listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z"))
+        val threads = listOf(homeSurfaceChat("t1", "10:00:00", title = "Alpha"))
 
-        publisher.publish(identity, ChatListUiState(threads = threads, confirmedAt = null))
+        publisher.publish(identity, ChatListUiState(threads = threads))
         assertEquals(0, store.writeCount)
         assertEquals(0, refreshCount)
 
@@ -246,8 +230,8 @@ class StatusChatsWidgetSnapshotTest {
                         widgetRow(
                             "t-old",
                             "Private org A chat",
-                            state = WidgetChatState.Unread,
-                            sortAtMillis = 900L,
+                            900L,
+                            WidgetChatState.Unread,
                         ),
                     ),
             )
@@ -290,9 +274,9 @@ class StatusChatsWidgetSnapshotTest {
                         widgetRow(
                             "t-running",
                             "Build report",
-                            state = WidgetChatState.Working,
+                            4_000L,
+                            WidgetChatState.Working,
                             hasDraft = true,
-                            sortAtMillis = 4_000L,
                         ),
                         widgetRow("t-pinned-old", "Pinned spec", sortAtMillis = 1_000L),
                         widgetRow("t-recent-new", "Recent note", sortAtMillis = 3_000L),
@@ -305,7 +289,6 @@ class StatusChatsWidgetSnapshotTest {
             publisher.onRunPushReceived(
                 payload(
                     threadId = "t-running",
-                    status = AndroidPushRunStatus.Completed,
                     title = "Ignored fallback title",
                 ),
             ),
@@ -353,8 +336,8 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(0, refreshes)
 
         store.write(widgetSnapshot())
-        assertFalse(publisher.onRunPushReceived(payload(userId = "user-b", workspaceId = "org-a")))
-        assertFalse(publisher.onRunPushReceived(payload(userId = "user-a", workspaceId = "org-b")))
+        assertFalse(publisher.onRunPushReceived(payload(userId = "user-b")))
+        assertFalse(publisher.onRunPushReceived(payload(workspaceId = "org-b")))
         assertEquals(0, refreshes)
     }
 
@@ -364,16 +347,8 @@ class StatusChatsWidgetSnapshotTest {
             ChatListUiState(
                 threads =
                     listOf(
-                        homeSurfaceChat(
-                            "t-untitled",
-                            title = "  ",
-                            sortAt = "2026-12-17T10:00:00Z",
-                        ),
-                        homeSurfaceChat(
-                            "t-explicit",
-                            title = "New chat",
-                            sortAt = "2026-12-17T09:00:00Z",
-                        ),
+                        homeSurfaceChat("t-untitled", "10:00:00", title = "  "),
+                        homeSurfaceChat("t-explicit", "09:00:00", title = "New chat"),
                     ),
                 confirmedAt = 1_000L,
                 indicators =
@@ -382,14 +357,7 @@ class StatusChatsWidgetSnapshotTest {
                         unreadAt = emptyMap(),
                     ),
             )
-        val snapshot =
-            projectStatusChatsWidgetSnapshot(
-                identity = identity,
-                state = state,
-                draftThreadIds = emptySet(),
-                untitledLabel = { "New chat" },
-                nowMillis = 5_000L,
-            )
+        val snapshot = project(state)
         val untitledRow = snapshot.chats.first { it.threadId == "t-untitled" }
         val explicitRow = snapshot.chats.first { it.threadId == "t-explicit" }
         assertEquals("New chat", untitledRow.title)
@@ -397,44 +365,31 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals("New chat", explicitRow.title)
         assertFalse(explicitRow.untitled)
 
-        // Blank push title refreshes the localized untitled label and keeps untitled = true.
-        val afterBlankPush =
+        fun StatusChatsWidgetSnapshot.receive(threadId: String, title: String, time: Long) =
             checkNotNull(
                 applyPushReceiptToSnapshot(
-                    current = snapshot,
-                    payload = payload(threadId = "t-untitled", title = "   "),
-                    untitledLabel = { "新对话" },
-                    nowMillis = 6_000L,
+                    this,
+                    payload(threadId = threadId, title = title),
+                    { "新对话" },
+                    time,
                 ),
             )
+
+        // Blank push title refreshes the localized untitled label and keeps untitled = true.
+        val afterBlankPush = snapshot.receive("t-untitled", "   ", 6_000L)
         val refreshedUntitled = afterBlankPush.chats.first { it.threadId == "t-untitled" }
         assertEquals("新对话", refreshedUntitled.title)
         assertTrue(refreshedUntitled.untitled)
 
         // Real generated title upgrades the untitled row even though the locale changed.
-        val afterGeneratedTitle =
-            checkNotNull(
-                applyPushReceiptToSnapshot(
-                    current = afterBlankPush,
-                    payload = payload(threadId = "t-untitled", title = "Q4 Launch Plan"),
-                    untitledLabel = { "新对话" },
-                    nowMillis = 7_000L,
-                ),
-            )
+        val afterGeneratedTitle = afterBlankPush.receive("t-untitled", "Q4 Launch Plan", 7_000L)
         val upgraded = afterGeneratedTitle.chats.first { it.threadId == "t-untitled" }
         assertEquals("Q4 Launch Plan", upgraded.title)
         assertFalse(upgraded.untitled)
 
         // An explicitly titled chat named "New chat" keeps its explicit title.
         val afterExplicitPush =
-            checkNotNull(
-                applyPushReceiptToSnapshot(
-                    current = afterGeneratedTitle,
-                    payload = payload(threadId = "t-explicit", title = "Ignored push title"),
-                    untitledLabel = { "新对话" },
-                    nowMillis = 8_000L,
-                ),
-            )
+            afterGeneratedTitle.receive("t-explicit", "Ignored push title", 8_000L)
         val preserved = afterExplicitPush.chats.first { it.threadId == "t-explicit" }
         assertEquals("New chat", preserved.title)
         assertFalse(preserved.untitled)
@@ -442,33 +397,26 @@ class StatusChatsWidgetSnapshotTest {
 
     @Test
     fun publisherClearCompletesUnderNonCancellableEvenWhenCallerCancelsWaitingForLock() = runTest {
-        val writeStarted = CompletableDeferred<Unit>()
-        val allowWriteFinish = CompletableDeferred<Unit>()
+        val writeGate = SuspendGate()
         val store =
             InMemoryWidgetSnapshotStore(
                 beforeWrite = {
-                    writeStarted.complete(Unit)
-                    allowWriteFinish.await()
+                    writeGate.hold()
                 },
             )
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher =
             publisher(store, onChanged = { refreshes += it }, ioDispatcher = Dispatchers.Unconfined)
-        val confirmed =
-            ChatListUiState(
-                threads =
-                    listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z")),
-                confirmedAt = 1_000L,
-            )
+        val confirmed = confirmedThread()
 
         val publishJob =
             launch(start = CoroutineStart.UNDISPATCHED) { publisher.publish(identity, confirmed) }
-        writeStarted.await()
+        writeGate.started.await()
 
         val clearJob = launch(start = CoroutineStart.UNDISPATCHED) { publisher.clear() }
         clearJob.cancel()
 
-        allowWriteFinish.complete(Unit)
+        writeGate.release.complete(Unit)
         publishJob.join()
         clearJob.join()
 
@@ -479,31 +427,24 @@ class StatusChatsWidgetSnapshotTest {
 
     @Test
     fun publishCancellationDuringStoreWriteDoesNotPoisonDedupCache() = runTest {
-        val writeStarted = CompletableDeferred<Unit>()
-        val allowWriteFinish = CompletableDeferred<Unit>()
+        val writeGate = SuspendGate()
         var writeCalls = 0
         val store =
             InMemoryWidgetSnapshotStore(
                 beforeWrite = {
                     if (++writeCalls == 1) {
-                        writeStarted.complete(Unit)
-                        allowWriteFinish.await()
+                        writeGate.hold()
                     }
                 },
             )
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher =
             publisher(store, onChanged = { refreshes += it }, ioDispatcher = Dispatchers.Unconfined)
-        val confirmed =
-            ChatListUiState(
-                threads =
-                    listOf(homeSurfaceChat("t1", title = "Alpha", sortAt = "2026-12-17T10:00:00Z")),
-                confirmedAt = 1_000L,
-            )
+        val confirmed = confirmedThread()
 
         val firstPublish =
             launch(start = CoroutineStart.UNDISPATCHED) { publisher.publish(identity, confirmed) }
-        writeStarted.await()
+        writeGate.started.await()
         firstPublish.cancel()
         firstPublish.join()
 
@@ -530,15 +471,15 @@ class StatusChatsWidgetSnapshotTest {
                         widgetRow(
                             "t1",
                             "Alpha",
-                            state = WidgetChatState.Unread,
+                            120_000L,
+                            WidgetChatState.Unread,
                             hasDraft = true,
-                            sortAtMillis = 120_000L,
                         ),
                         widgetRow(
                             "t2",
                             "New chat",
-                            state = WidgetChatState.Working,
-                            sortAtMillis = 121_000L,
+                            121_000L,
+                            WidgetChatState.Working,
                             untitled = true,
                         ),
                     ),
@@ -551,7 +492,6 @@ class StatusChatsWidgetSnapshotTest {
         withStore(file) { reader ->
             assertFalse(reader.hasCachedValue)
             val restored = reader.read()
-            assertNotNull(restored)
             assertEquals(expected, restored)
             assertTrue(reader.hasCachedValue)
 

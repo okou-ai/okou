@@ -15,9 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -39,14 +37,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(sdk = [32, 35])
@@ -111,9 +105,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val confirmation = text("Link copied")
         val error =
-            compose.onNode(
-                hasText("Couldn’t copy link.") and
-                    hasAnyAncestor(hasTestTag("artifact_action_feedback")),
+            node(
+                hasText("Couldn’t copy link.") and inTag("artifact_action_feedback"),
             )
         fun assertLinkCopied() {
             openMenu("Copy link", awaitButton = true)
@@ -168,15 +161,14 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 val workspace = text(MEMBERS)
                 listOf(
                         INVITED to "Only you and invited people can open this link.",
-                        MEMBERS to
-                            "Members of Launch team and invited people can open this link. The previous workspace role may allow editing.",
+                        MEMBERS to "Members of Launch team and invited people can open this link.",
                         ANYONE to "Anyone with this link can open it.",
                     )
                     .forEach { (title, subtitle) -> option(title, subtitle).assertIsDisplayed() }
                 invited.assertIsSelected().assertIsFocused().press(Key.DirectionDown)
                 workspace.assertIsFocused().assertIsNotSelected().press(Key.Enter)
                 workspace.assertIsSelected()
-                text("Workspace role").assertDoesNotExist()
+                assertMissing("Workspace role")
                 invited.assertIsNotSelected()
                 text("Current access · $INVITED").assertIsDisplayed()
                 assertEquals(emptyList<String>(), writes)
@@ -191,7 +183,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val current = "Current access · $MEMBERS · Launch team"
         awaitText(current)
         assertEquals(patch("organization"), parse(writes.single()))
-        desc("Back").performClick()
+        clickBack()
         openMenu("Share link")
         awaitText(current)
         // A recipient URL is a text payload, distinct from the original export.
@@ -340,7 +332,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         text("Save").assertIsEnabled()
         assertEquals(listOf("read", "write"), calls)
 
-        desc("Back").performClick()
+        clickBack()
         openMenu("Share link")
         awaitText("Current access · $ANYONE")
         assertEquals(listOf("read", "write", "read"), calls)
@@ -417,7 +409,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         saveAndAwait("Current access · $INVITED")
         val edit = patch("public", "public", "editor")
         assertEquals(listOf(edit, edit, patch("private", "public")), writes.map(::parse))
-        desc("Back").performClick()
+        clickBack()
         reassigned.set(true)
         openShareLinkPanel()
         awaitText("Couldn’t check link access.")
@@ -467,7 +459,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         assertSharedLink(legacySharedUrl)
         desc("More actions").performClick()
         awaitText("Copy link")
-        text("Manage access").assertDoesNotExist()
+        assertMissing("Manage access")
     }
 
     @Test
@@ -497,7 +489,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitForIdle()
             fun assertConfirmedMenu(action: String) {
                 text(action).assertIsDisplayed()
-                text("Checking access…").assertDoesNotExist()
+                assertMissing("Checking access…")
             }
             // First menu open reuses the prefetched access without a duplicate read.
             desc("More actions").performClick()
@@ -550,8 +542,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openShareLinkPanel() {
-        awaitFileAction("Share link")
-        text("Share link").performClick()
+        awaitFileAction("Share link").performClick()
     }
 
     private fun saveAndAwait(expected: String) {
@@ -589,11 +580,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun assertSharedLink(url: String) {
         awaitText(url)
-        compose
-            .onNode(
-                hasText("Share link") and
-                    hasAnyAncestor(hasTestTag("artifact_share_link_panel")) and
-                    hasClickAction(),
+        node(
+                hasText("Share link") and inTag("artifact_share_link_panel") and hasClickAction(),
             )
             .performClick()
         val chooser = checkNotNull(shadowOf(compose.activity).nextStartedActivity)

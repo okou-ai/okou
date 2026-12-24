@@ -19,7 +19,7 @@ import type {
   OptionsActionSignals,
   OptionsCardReceiptState,
 } from "../../signals/chat-page/options-action-block.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { OptionsPreviewMarkdown } from "../components/options-preview-markdown.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -235,7 +235,7 @@ export function OptionsActionCard({
   readonly signals: OptionsActionSignals;
 }) {
   const { t } = useTranslation();
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const selectedOption = useGet(signals.selectedOption$);
   const confirmedLabel = useGet(signals.confirmedLabel$);
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
@@ -296,7 +296,7 @@ export function OptionsActionCard({
             }}
             onConfirm={() => {
               if (!controlsDisabled) {
-                detach(confirm(pageSignal), Reason.DomCallback);
+                detach(confirm(viewSignal), Reason.DomCallback);
               }
             }}
           />

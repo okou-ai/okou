@@ -179,6 +179,9 @@ chrome.runtime.onConnect.addListener((channel) => {
   }
   b.channel?.disconnect();
   b.channel = channel;
+  channel.onMessage.addListener((message) => {
+    if (b.channel === channel) b.driver?.confirmClick(message?.click);
+  });
   channel.onDisconnect.addListener(() => {
     if (b.channel === channel) b.channel = undefined;
   });
@@ -477,6 +480,17 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
         const result = await openBackground(b, url, guard);
         check(result.ready, result.reason);
       },
+      async (full, guard) => {
+        const page = await chrome.webNavigation.getFrame({
+          tabId: b.tabId,
+          frameId: 0,
+        });
+        const target = await chrome.tabs.get(b.tabId);
+        guard();
+        check(page?.documentId && allowed(target) && owned.get(b.tabId) === id);
+        const ctx = context(run, guard, (owner) => check(owner === b));
+        return ctx.capture(handle(target), page.documentId, false, full);
+      },
     );
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
     if (!current()) throw new Error("Tab released");
@@ -487,6 +501,7 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
     return {
       origin: webOrigin(actual.url) ?? "about:blank",
       background: !actual.active,
+      pageDriver: 1,
     };
   } catch (e) {
     await release(id);
@@ -521,12 +536,15 @@ async function request(m) {
       const tab = await chrome.tabs.get(b.tabId);
       if (
         tab.incognito ||
-        tab.pendingUrl ||
+        (tab.pendingUrl && !webOrigin(tab.pendingUrl)) ||
         (tab.url !== "about:blank" && !webOrigin(tab.url))
       ) {
         await release(m.binding);
         return { closed: true, error: "Unsupported page" };
       }
+      // The CLI probes the frame immediately after a press. Keep the binding
+      // during a web navigation, but never run a command on a pending page.
+      if (tab.pendingUrl) return { error: "NAVIGATION_PENDING" };
       if (m.method === "Okou.readSnapshotChunk")
         return b.driver.readSnapshotChunk(m.params);
       return { result: await b.driver.execute(m.method, m.params) };
@@ -543,7 +561,8 @@ async function receive(source, m) {
     // Debugger errors can include private URLs or page content.
     if (
       m.kind === "cdp" &&
-      m.method === "Input.insertText" &&
+      (m.method === "Input.insertText" ||
+        m.method === "Input.dispatchMouseEvent") &&
       error instanceof ActionError
     )
       body = { error: error.message };
@@ -561,7 +580,9 @@ async function receive(source, m) {
     const driver = bindings.get(m.binding)?.driver;
     reply.body =
       m.kind === "cdp" &&
-      m.method === "Accessibility.getFullAXTree" &&
+      ["Accessibility.getFullAXTree", "Page.captureScreenshot"].includes(
+        m.method,
+      ) &&
       m.params?.okouSnapshotChunks === true &&
       driver
         ? driver.startSnapshot(body.result)

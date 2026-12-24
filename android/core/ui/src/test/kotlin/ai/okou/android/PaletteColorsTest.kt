@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -136,6 +137,36 @@ class PaletteColorsTest {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * A flat control has neither a shadow nor an outline, so its fill alone must read on every
+     * ground a page can give it.
+     */
+    @Test
+    fun floatingControlsKeepAVisibleShapeOnEveryGroundInEveryPalette() {
+        for (dark in listOf(false, true)) {
+            val okou = okouColors(dark)
+            for (palette in OkouColorPalette.entries) {
+                val colors = resolvePalette(palette, dark)
+                val grounds =
+                    mapOf(
+                        "page" to colors.background,
+                        "surface" to colors.surface,
+                        "sidebar" to okou.tokens.sidebar,
+                        "grouped" to okou.groupedBackground,
+                    )
+                for ((name, ground) in grounds) {
+                    val ratio = contrastRatio(okou.floatingControl, ground)
+                    assertTrue("$palette/$dark fill on $name $ratio", ratio >= 1.09f)
+                }
+                assertTrue(
+                    "$palette/$dark pressed glyph",
+                    contrastRatio(colors.onSurface, okou.floatingControlPressed) >= 4.5f,
+                )
+            }
+            assertNotEquals(okou.tokens.sidebar, okou.floatingControl)
         }
     }
 

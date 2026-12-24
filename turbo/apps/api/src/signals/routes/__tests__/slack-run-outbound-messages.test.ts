@@ -1,4 +1,7 @@
-import { integrationsSlackMessageContract } from "@okouai/api-contracts/contracts/integrations";
+import {
+  integrationsSlackMessageContract,
+  type SendSlackMessageBody,
+} from "@okouai/api-contracts/contracts/integrations";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { object, string } from "zod";
@@ -9,7 +12,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsSlackMessageRoutes } from "../integrations-slack-message";
 import { createBddApi } from "./helpers/api-bdd";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -126,7 +128,6 @@ async function slackSender(options: DestinationOptions = {}) {
     prompt: "Send the release announcement",
   });
   const execution = await owner.executionInput(current.runId);
-  await flushApiTasksForTest();
   slack.clearSlackCallHistory();
   return {
     owner,
@@ -138,12 +139,7 @@ async function slackSender(options: DestinationOptions = {}) {
 
 function send(
   token: string,
-  body: {
-    readonly channel?: string;
-    readonly user?: string;
-    readonly text: string;
-    readonly threadTs?: string;
-  },
+  body: SendSlackMessageBody,
   status: 200 | 400 | 401 | 403 | 404,
 ) {
   return accept(
@@ -325,7 +321,6 @@ test(
       { "content-type": "application/json" },
       [200],
     );
-    await flushApiTasksForTest();
     context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue({
       data: [],
     });
@@ -410,7 +405,20 @@ test(
       context.mocks.slack.conversations.open,
     ).toHaveBeenCalledExactlyOnceWith({ users: recipient });
     expect(context.mocks.slack.chat.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ channel: dmChannel, text: "Hello recipient" }),
+      expect.objectContaining({
+        channel: dmChannel,
+        text: "Hello recipient",
+        blocks: expect.arrayContaining([
+          expect.objectContaining({
+            type: "context",
+            elements: [
+              expect.objectContaining({
+                text: `Triggered by <@${sender.workspace?.slackUserId}>`,
+              }),
+            ],
+          }),
+        ]),
+      }),
     );
   },
 );
@@ -466,7 +474,7 @@ test(
 );
 
 test(
-  "integrations-slack-message-026 resolves me to the member's own verified Slack recipient",
+  "integrations-slack-message-026 preserves text and blocks in a self DM by alias, user ID or channel ID",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const sender = await slackSender();
@@ -488,8 +496,22 @@ test(
       context.mocks.slack.conversations.open,
     ).toHaveBeenCalledExactlyOnceWith({ users: slackUserId });
     expect(context.mocks.slack.chat.postMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ channel: "D_MY_NOTES", text: "Hello self" }),
+      expect.objectContaining({
+        channel: "D_MY_NOTES",
+        text: "Hello self",
+        blocks: undefined,
+      }),
     );
+
+    const blocks = [
+      { type: "section", text: { type: "mrkdwn", text: "Notes" } },
+    ];
+    for (const target of [{ user: slackUserId }, { channel: "D_MY_NOTES" }]) {
+      await send(sender.token, { ...target, blocks }, 200);
+      expect(context.mocks.slack.chat.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ channel: "D_MY_NOTES", blocks }),
+      );
+    }
   },
 );
 

@@ -4,12 +4,10 @@ import ai.okou.android.LocalActivityDates
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
-import ai.okou.android.formatRemainingDuration
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -43,56 +41,90 @@ fun RemoteDeviceItem.iconResource(): Int =
         else -> UiR.drawable.okou_ic_computer
     }
 
+/**
+ * iOS `ComputerStatus`: where the computer stands now. Null until its first check answers, when
+ * there is nothing yet to say.
+ */
+@Composable
+internal fun remoteDeviceStatusLine(
+    device: RemoteDeviceItem,
+    presence: RemoteDeviceHostPresence?,
+    dates: LocalActivityDates,
+): String? {
+    if (device.sharedWithMe) return stringResource(R.string.computers_status_shared)
+    val lastSeen =
+        formatRemoteDeviceLastSeen(presence?.lastSeenAt ?: device.latestConnectionSeenAt, dates)
+    return when (presence?.state) {
+        RemoteDeviceHostLiveState.Online ->
+            joinStatus(stringResource(R.string.computers_status_online), device.platform(presence))
+        RemoteDeviceHostLiveState.Offline ->
+            joinStatus(stringResource(R.string.computers_status_offline), lastSeen)
+        RemoteDeviceHostLiveState.Checking ->
+            lastSeen?.let { stringResource(R.string.computers_last_seen, it) }
+        RemoteDeviceHostLiveState.Unavailable ->
+            stringResource(R.string.computers_status_unavailable)
+        null -> stringResource(R.string.computers_no_connection)
+    }
+}
+
+/** A computer in one line of search results, where its access has no row of its own. */
 @Composable
 fun remoteDeviceSummaryText(
     device: RemoteDeviceItem,
     presence: RemoteDeviceHostPresence?,
     now: Instant,
     dates: LocalActivityDates,
-): String {
-    val policyLabel = device.controlPolicy(now)?.let { remoteDeviceControlPolicyLabel(it, now) }
-    val statusText =
-        if (device.sharedWithMe) {
-            stringResource(R.string.computers_status_shared)
-        } else {
-            when (presence?.state) {
-                RemoteDeviceHostLiveState.Online -> stringResource(R.string.computers_status_online)
-                RemoteDeviceHostLiveState.Offline ->
-                    stringResource(R.string.computers_status_offline)
-                RemoteDeviceHostLiveState.Checking,
-                RemoteDeviceHostLiveState.Unavailable,
-                null -> {
-                    val lastSeen =
-                        formatRemoteDeviceLastSeen(
-                            presence?.lastSeenAt ?: device.latestConnectionSeenAt,
-                            dates,
-                        )
-                    lastSeen?.let { stringResource(R.string.computers_last_seen, it) }
-                }
-            }
-        }
-    return listOfNotNull(statusText, policyLabel).joinToString(" · ")
+): String =
+    joinStatus(
+        remoteDeviceStatusLine(device, presence, dates),
+        device.controlPolicy(now)?.let { remoteDeviceControlPolicyLabel(it, now, dates) },
+    )
+
+/** iOS `ComputerAccessSummary`: what the agent may do on its own now, or null when it must ask. */
+@Composable
+internal fun remoteDeviceActiveAccessText(
+    device: RemoteDeviceItem,
+    now: Instant,
+    dates: LocalActivityDates,
+): String? {
+    val policy = device.controlPolicy(now)
+    return when {
+        policy is RemoteDeviceControlPolicy.Allow || policy == RemoteDeviceControlPolicy.Partial ->
+            joinStatus(
+                stringResource(R.string.computers_agent_access),
+                remoteDeviceControlPolicyLabel(policy, now, dates),
+            )
+        device.isForwardAccessAllowed(now) -> stringResource(R.string.computers_network_access)
+        else -> null
+    }
 }
 
+private fun joinStatus(vararg parts: String?): String =
+    parts.filterNot { it.isNullOrEmpty() }.joinToString(" · ")
+
+/** iOS `ChatComputer.Access.title`: the hour access ends, with its day when that is not today. */
 @Composable
 internal fun remoteDeviceControlPolicyLabel(
     policy: RemoteDeviceControlPolicy,
     now: Instant,
+    dates: LocalActivityDates,
 ): String =
     when (policy) {
         is RemoteDeviceControlPolicy.Allow -> {
             val expiresAt = policy.expiresAt
             when {
-                expiresAt == null -> stringResource(UiR.string.okou_access_allow_always)
+                expiresAt == null -> stringResource(R.string.computers_policy_always_allowed)
                 expiresAt <= now -> stringResource(UiR.string.access_expired)
-                else ->
+                else -> {
+                    val end = expiresAt.toEpochMilliseconds()
+                    val day = dates.dayOf(end)
+                    val time = dates.clockTime(end)
                     stringResource(
-                        UiR.string.okou_access_timed,
-                        formatRemainingDuration(
-                            LocalConfiguration.current.locales[0],
-                            expiresAt - now,
-                        ),
+                        R.string.computers_policy_until,
+                        if (day == dates.dayOf(now.toEpochMilliseconds())) time
+                        else "${dates.dayLabel(day)} $time",
                     )
+                }
             }
         }
         RemoteDeviceControlPolicy.Partial -> stringResource(R.string.computers_policy_active)

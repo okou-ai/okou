@@ -1,11 +1,11 @@
 import { useSet, useLastLoadable, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Plus, Clock3 } from "lucide-react";
-import { Button, Skeleton, buttonVariants, cn } from "@okouai/ui";
+import { ArrowUpRight, Clock3 } from "lucide-react";
+import { Button, Skeleton, cn } from "@okouai/ui";
 import type { QueueResponse } from "@okouai/api-contracts/contracts/runs";
 import { user$ } from "../../signals/auth.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
-import { ComputerCapacityDialog } from "../queue-page/queue-drawer.tsx";
+import { ComputerCapacityDialog } from "../queue-page/queue-panel.tsx";
 import {
   activeComputerThreads$,
   queueData$,
@@ -310,22 +310,8 @@ export function ComputersDirectory() {
             })}
           </p>
         </div>
-        <div className="@container mx-auto flex max-w-[900px] items-center justify-between gap-2 pt-6">
+        <div className="mx-auto flex max-w-[900px] pt-6">
           <ResourceControls />
-          <Link
-            pathname="/"
-            className={cn(
-              buttonVariants({ variant: "outline" }),
-              "w-9 shrink-0 px-0 @md:w-auto @md:px-4",
-            )}
-          >
-            <Plus aria-hidden />
-            <span className="sr-only @md:not-sr-only">
-              {t(($) => {
-                return $.chat.newChat;
-              })}
-            </span>
-          </Link>
         </div>
       </header>
       <PageScrollArea className="px-4 pt-6 pb-safe-or-16 sm:px-6">

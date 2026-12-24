@@ -21,6 +21,7 @@ public struct ChatStopEvent: Sendable {
 /// Workspace-scoped mutations. Read synchronization belongs to ChatSync.
 public actor ChatCommands {
   public nonisolated let artifacts: ChatArtifacts
+  public nonisolated var remoteDevices: ChatRemoteDevices { ChatRemoteDevices(client: client) }
   public nonisolated let voiceInput: VoiceInputClient
   public nonisolated let permissions: ChatPermissions
   public nonisolated let batchPermissions: ChatBatchPermissions
@@ -104,7 +105,7 @@ public actor ChatCommands {
     _ attachment: ChatMessageAttachment, thumbnail: Bool = false
   ) async throws -> ChatAttachmentFile? {
     let artifact = ChatArtifact(
-      source: .file(attachment.downloadID), filename: attachment.filename,
+      source: .file(attachment.id), filename: attachment.filename,
       contentType: attachment.contentType, size: attachment.size)
     if thumbnail { return try await artifacts.thumbnail(artifact, webURL: client.baseURL).1 }
     return try await artifacts.download(artifact).1

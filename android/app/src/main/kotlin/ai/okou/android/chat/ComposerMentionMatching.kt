@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.forEachChangeReversed
 import androidx.compose.ui.text.TextRange
 
 private const val RESERVED_MENTIONS_PER_TYPE = 3
@@ -14,32 +15,55 @@ internal fun TextFieldState.activeMentionToken(
     mentions: List<ComposerInlineMention>,
 ): MentionToken? = activeMentionToken(text, selection, mentions)
 
+/** Both suggestion menus match only the plain text around the caret. */
+internal fun plainQueryRange(
+    text: CharSequence,
+    selection: TextRange,
+    mentions: List<ComposerInlineMention>,
+): TextRange? {
+    if (!selection.collapsed) return null
+    val caret = selection.start
+    val previous = mentions.indexOfLast { it.start < caret }
+    val start = mentions.getOrNull(previous)?.end ?: 0
+    if (caret <= start) return null
+    // Refreshed bindings can arrive before the editor adopts the new text.
+    val end = mentions.getOrNull(previous + 1)?.start ?: text.length
+    return TextRange(start, minOf(end, text.length))
+}
+
+internal fun TextRange.hasQueryTrigger(text: CharSequence, offset: Int, trigger: Char) =
+    offset >= start &&
+        text[offset] == trigger &&
+        (offset == 0 || offset > start && text[offset - 1].isWhitespace())
+
 internal fun activeMentionToken(
     text: CharSequence,
     selection: TextRange,
     mentions: List<ComposerInlineMention>,
 ): MentionToken? {
-    if (!selection.collapsed) return null
+    val plain = plainQueryRange(text, selection, mentions) ?: return null
     val caret = selection.start
-    val previous = mentions.lastOrNull { it.start < caret }
-    if (previous != null && caret <= previous.end) return null
-    val floor = previous?.end ?: 0
     var start = caret
-    while (start > floor && !text[start - 1].isWhitespace() && text[start - 1] != '@') start--
+    while (start > plain.start && !text[start - 1].isWhitespace() && text[start - 1] != '@') start--
     val at = start - 1
-    if (at < floor || text[at] != '@' || at > 0 && !text[at - 1].isWhitespace()) return null
-    val limit = mentions.firstOrNull { it.start >= caret }?.start ?: text.length
+    if (!plain.hasQueryTrigger(text, at, '@')) return null
     var end = caret
-    while (end < limit && !text[end].isWhitespace() && text[end] != '@') end++
+    while (end < plain.end && !text[end].isWhitespace() && text[end] != '@') end++
     return MentionToken(TextRange(at, end), text.subSequence(start, caret).toString())
 }
 
 internal data class ComposerMentionSource(
     val projects: List<ComposerMentionTarget.Project> = emptyList(),
     val chats: List<ComposerMentionTarget.Chat> = emptyList(),
+    val workspace: WorkspaceMentions = WorkspaceMentions(),
+    val computers: List<ComposerMentionTarget.Computer> = emptyList(),
+    val artifacts: List<ComposerMentionTarget.Artifact> = emptyList(),
+    val sourceChats: Map<String, String?> = emptyMap(),
+    val loading: Boolean = false,
+    val unavailable: Boolean = false,
 ) {
     val isEmpty: Boolean
-        get() = projects.isEmpty() && chats.isEmpty()
+        get() = projects.isEmpty() && chats.isEmpty() && computers.isEmpty() && artifacts.isEmpty()
 
     fun candidates(query: String): List<MentionCandidate> {
         val needle = query.lowercase()
@@ -49,7 +73,13 @@ internal data class ComposerMentionSource(
         val chatMatches = chats.rankMentions(needle, chatLimit)
         val projectLimit =
             MAX_MENTION_SUGGESTIONS - minOf(chatMatches.size, RESERVED_MENTIONS_PER_TYPE)
-        return (projectMatches.take(projectLimit) + chatMatches).sortedBy { it.position != 0 }
+        val computerMatches = computers.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE)
+        val artifactMatches =
+            artifacts.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE) {
+                sourceChats[it.artifactId]
+            }
+        return (projectMatches.take(projectLimit) + chatMatches + computerMatches + artifactMatches)
+            .sortedBy { it.position != 0 } + workspace.candidates
     }
 }
 
@@ -72,14 +102,16 @@ internal fun composerMentionSource(
     )
 
 internal data class MentionCandidate(
-    val target: ComposerMentionTarget,
+    val target: ComposerMentionTarget.Suggestion,
     val position: Int,
     val match: IntRange?,
+    val sourceChat: String? = null,
 )
 
-private fun List<ComposerMentionTarget>.rankMentions(
+private fun <T : ComposerMentionTarget.Suggestion> List<T>.rankMentions(
     needle: String,
     limit: Int,
+    sourceChat: (T) -> String? = { null },
 ): List<MentionCandidate> {
     val prefix = mutableListOf<MentionCandidate>()
     val inner = mutableListOf<MentionCandidate>()
@@ -91,7 +123,7 @@ private fun List<ComposerMentionTarget>.rankMentions(
             if (needle.isNotEmpty() && title.length == target.title.length)
                 position until position + needle.length
             else null
-        val candidate = MentionCandidate(target, position, match)
+        val candidate = MentionCandidate(target, position, match, sourceChat(target))
         if (position == 0) {
             prefix += candidate
             if (prefix.size == limit) break
@@ -100,72 +132,60 @@ private fun List<ComposerMentionTarget>.rankMentions(
     return prefix + inner.take(limit - prefix.size)
 }
 
-internal data class ComposerMentionInsert(
-    val text: String,
-    val selection: TextRange,
-    val mentions: List<ComposerInlineMention>,
-)
+/** Keep the IME's exact ranges until the editor publishes its next value. */
+internal class ComposerInputEdit(
+    private val initial: ComposerInlineContent,
+    val externalRevision: Int,
+) {
+    private val changes = mutableListOf<ComposerTextChange>()
+    var content = initial
+        private set
 
-internal fun insertMention(
-    text: String,
-    mentions: List<ComposerInlineMention>,
-    token: MentionToken,
-    target: ComposerMentionTarget,
-): ComposerMentionInsert {
-    val start = token.range.min
-    val end = token.range.max
-    val label = target.displayToken()
-    val padding = if (text.getOrNull(end)?.isWhitespace() == true) "" else " "
-    val replacement = label + padding
-    val caret = start + replacement.length + if (text.getOrNull(end) == ' ') 1 else 0
-    return ComposerMentionInsert(
-        text.replaceRange(start, end, replacement),
-        TextRange(caret),
-        (mentions.afterTextEdit(start, end, replacement.length) +
-                ComposerInlineMention(start, start + label.length, target))
-            .sortedBy { it.start },
-    )
-}
+    // Identical labels can refer to different resources by the time synchronization runs.
+    fun resolve(current: ComposerInlineContent): ComposerInlineContent? =
+        when {
+            current == initial -> content
+            current.text != initial.text -> null
+            else -> current.afterChanges(content.text, changes)
+        }
 
-@OptIn(ExperimentalFoundationApi::class)
-internal fun applyMentionInputTransform(
-    buffer: TextFieldBuffer,
-    previousComposition: TextRange?,
-    mentions: List<ComposerInlineMention>,
-): List<ComposerInlineMention> {
-    if (mentions.isEmpty() || buffer.changes.changeCount == 0) return mentions
-    if (buffer.changes.changeCount == 1 && previousComposition == null) {
-        val originalRange = buffer.changes.getOriginalRange(0)
-        val newRange = buffer.changes.getRange(0)
-        val start = originalRange.min
-        val oldEnd = originalRange.max
-        val backspaced = mentions.firstOrNull {
-            it.end == oldEnd && start >= it.start && start < oldEnd
-        }
-        if (
-            backspaced != null &&
-                newRange.collapsed &&
-                buffer.originalSelection == TextRange(oldEnd) &&
-                buffer.selection == TextRange(start)
-        ) {
-            if (start > backspaced.start) {
-                buffer.replace(backspaced.start, start, "")
+    @OptIn(ExperimentalFoundationApi::class)
+    fun transform(buffer: TextFieldBuffer, previousComposition: TextRange?) {
+        val mentions = content.mentions
+        if (buffer.changes.changeCount == 1 && previousComposition == null) {
+            val originalRange = buffer.changes.getOriginalRange(0)
+            val newRange = buffer.changes.getRange(0)
+            val start = originalRange.min
+            val oldEnd = originalRange.max
+            val backspaced = mentions.firstOrNull {
+                it.end == oldEnd && start >= it.start && start < oldEnd
             }
-            buffer.selection = TextRange(backspaced.start)
-            return mentions.afterTextEdit(backspaced.start, backspaced.end, 0)
-        }
-    }
-    var remaining = mentions
-    val orderedChanges =
-        (0 until buffer.changes.changeCount)
-            .map { index ->
-                buffer.changes.getOriginalRange(index) to buffer.changes.getRange(index)
+            if (
+                backspaced != null &&
+                    newRange.collapsed &&
+                    buffer.originalSelection == TextRange(oldEnd) &&
+                    buffer.selection == TextRange(start)
+            ) {
+                if (start > backspaced.start) {
+                    buffer.replace(backspaced.start, start, "")
+                }
+                buffer.selection = TextRange(backspaced.start)
             }
-            .sortedByDescending { it.first.min }
-    for ((originalRange, newRange) in orderedChanges) {
-        remaining = remaining.afterTextEdit(originalRange.min, originalRange.max, newRange.length)
+        }
+        // Work from the end so earlier offsets still address the original text and bindings.
+        val text = buffer.toString()
+        val first = changes.size
+        buffer.changes.forEachChangeReversed { newRange, originalRange ->
+            changes.add(
+                ComposerTextChange(
+                    originalRange.min,
+                    content.text.substring(originalRange.min, originalRange.max),
+                    text.substring(newRange.min, newRange.max),
+                ),
+            )
+        }
+        content = content.afterChanges(text, changes.subList(first, changes.size))
     }
-    return remaining
 }
 
 // A tap and a character key can land at the same offset inside a mention. Only the

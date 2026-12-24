@@ -1,6 +1,7 @@
 package ai.okou.android.state
 
 import ai.okou.android.CommittedSearchInput
+import ai.okou.android.settings.ModelPickerPage
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -24,6 +25,11 @@ enum class SettingsDestination {
     FeatureSwitches,
     OpenSourceLicenses,
     OpenSourceLicenseDetail,
+}
+
+@Composable
+fun rememberModelPickerPage(): MutableState<ModelPickerPage> = rememberSaveable {
+    mutableStateOf(ModelPickerPage.Settings)
 }
 
 @Composable

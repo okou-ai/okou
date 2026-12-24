@@ -1,13 +1,29 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouMotion
+import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.OkouAvatarSize
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -16,15 +32,35 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layoutBounds
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
-internal val ConversationJumpEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
-internal val ConversationJumpExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
-private val RoomForArrival = tween<IntOffset>(OkouMotion.Short4, easing = OkouMotion.Standard)
+private val RoomForArrival = tween<IntOffset>(OkouMotion.chromeMillis, easing = OkouMotion.standard)
 private val ImmediatePlacement = snap<IntOffset>()
 
 internal enum class ConversationEntrance {
@@ -39,10 +75,7 @@ internal data class ConversationRowArrival(
     val terminalSequence: Long? = null,
 )
 
-internal data class ConversationArrivals(
-    val rows: Map<String, ConversationRowArrival>,
-    val followupKey: String?,
-) {
+internal data class ConversationArrivals(val rows: Map<String, ConversationRowArrival>) {
     val movesRows = rows.values.any { it.entrance != ConversationEntrance.LatestBody }
 }
 
@@ -52,30 +85,25 @@ internal data class ConversationMotionFrame(
     val liveHistoryAfter: Long?,
     val output: RunOutputState,
     val previewId: String?,
-    val followupKey: String?,
-    val hasFollowup: Boolean,
+    /** [SendMotion] brings the sent message in, and the activity line after it. */
+    val sendCarried: Boolean = false,
 ) {
     fun arrivalsAfter(
         previous: ConversationMotionFrame,
         optimisticIds: Set<String>,
     ): ConversationArrivals? {
         val liveAfter = liveHistoryAfter.takeIf { transcript !== previous.transcript }
-        val sent = previewId.takeUnless { it == previous.previewId }
+        val sent = previewId.takeUnless { sendCarried || it == previous.previewId }
         val starts =
             if (output.phase == RunOutputPhase.Live && output.messages !== previous.output.messages)
                 output.messages.mapNotNullTo(hashSetOf()) {
                     it.id.takeUnless(optimisticIds::contains)
                 }
             else emptySet()
-        val lateFollowup = followupKey.takeIf {
-            it == previous.followupKey && hasFollowup && !previous.hasFollowup
-        }
-        val newRows =
-            if (liveAfter != null || sent != null || starts.isNotEmpty())
-                rowArrivals(previous, liveAfter, sent, starts, optimisticIds)
-            else emptyMap()
-        return if (newRows.isEmpty() && lateFollowup == null) null
-        else ConversationArrivals(newRows, lateFollowup)
+        if (liveAfter == null && sent == null && starts.isEmpty()) return null
+        return rowArrivals(previous, liveAfter, sent, starts, optimisticIds)
+            .takeIf { it.isNotEmpty() }
+            ?.let(::ConversationArrivals)
     }
 
     private fun rowArrivals(
@@ -105,7 +133,9 @@ internal data class ConversationMotionFrame(
                                 previous.transcript?.persistedIds.orEmpty(),
                             )
                         is ConversationActivityRow ->
-                            ConversationRowArrival(ConversationEntrance.Row).takeIf { old == null }
+                            ConversationRowArrival(ConversationEntrance.Row).takeIf {
+                                old == null && !sendCarried
+                            }
                         is ConversationCompletion ->
                             ConversationRowArrival(
                                     ConversationEntrance.Row,
@@ -161,27 +191,32 @@ private fun ConversationMessage.arrival(
     return ConversationRowArrival(entrance, id)
 }
 
+/** How far a row has come in, from 0 to 1, read as it is drawn. */
+internal interface RowEntrance {
+    val entered: Float
+}
+
 internal class ConversationArrivalAnimation(
     val arrivals: ConversationArrivals,
     val placementTimeline: List<ConversationTimelineRow>?,
-    val hasFollowup: Boolean,
-) {
+) : RowEntrance {
     private val progress = Animatable(0f)
-    private val duration = if (placementTimeline != null) OkouMotion.Short4 else OkouMotion.Short3
+    private val duration =
+        if (placementTimeline != null) OkouMotion.chromeMillis else OkouMotion.pressMillis
 
     suspend fun play() {
         progress.animateTo(1f, tween(duration, easing = LinearEasing))
     }
 
-    val entered: Float
+    override val entered: Float
         get() =
-            OkouMotion.Enter.transform(
-                (progress.value * duration / OkouMotion.Short3).coerceAtMost(1f),
+            OkouMotion.decelerate.transform(
+                (progress.value * duration / OkouMotion.pressMillis).coerceAtMost(1f),
             )
 }
 
 internal fun Modifier.conversationEntrance(
-    animation: ConversationArrivalAnimation?,
+    animation: RowEntrance?,
     lift: Boolean = true,
 ): Modifier =
     if (animation == null) this
@@ -190,14 +225,26 @@ internal fun Modifier.conversationEntrance(
             val entered = animation.entered
             compositingStrategy = CompositingStrategy.ModulateAlpha
             alpha = entered
-            if (lift) translationY = (1f - entered) * 10.dp.toPx()
+            // A sent message moves with the transcript, so only a live arrival lifts.
+            if (lift && animation is ConversationArrivalAnimation)
+                translationY = (1f - entered) * 10.dp.toPx()
         }
 
 internal class ConversationMotion(
     private val playing: List<ConversationArrivalAnimation>,
     val placement: FiniteAnimationSpec<IntOffset>?,
+    private val send: SendMotion? = null,
 ) {
-    fun entrance(
+    fun entrance(row: ConversationTimelineRow, part: ConversationEntrance): RowEntrance? =
+        arrival(row, part)
+            ?: when {
+                send == null || part != ConversationEntrance.Row -> null
+                row is ConversationActivityRow -> send.activityRow
+                row is ConversationMessage -> send.entrance(row.message.sendIdentity)
+                else -> null
+            }
+
+    private fun arrival(
         row: ConversationTimelineRow,
         part: ConversationEntrance,
     ): ConversationArrivalAnimation? {
@@ -215,10 +262,6 @@ internal class ConversationMotion(
             return animation
         }
         return null
-    }
-
-    fun followup(key: String?): ConversationArrivalAnimation? = key?.let {
-        playing.lastOrNull { animation -> animation.arrivals.followupKey == key }
     }
 
     companion object {
@@ -247,6 +290,7 @@ internal class PresentedConversation {
 internal fun rememberConversationMotion(
     frame: ConversationMotionFrame,
     following: Boolean,
+    send: SendMotion? = null,
 ): ConversationMotion {
     val presented = remember { PresentedConversation() }
     val playing = remember { mutableStateListOf<ConversationArrivalAnimation>() }
@@ -257,7 +301,6 @@ internal fun rememberConversationMotion(
                 ConversationArrivalAnimation(
                     arrivals,
                     frame.timeline.takeIf { trackPlacement && arrivals.movesRows },
-                    frame.hasFollowup,
                 )
             }
         } else null
@@ -265,7 +308,7 @@ internal fun rememberConversationMotion(
         presented.record(frame)
         if (!following) playing.clear() else if (starting != null) playing.add(starting)
     }
-    if (!following) return ConversationMotion.Immediate
+    if (!following) return ConversationMotion(emptyList(), null, send)
     val visible = if (starting == null) playing.toList() else playing.toList() + starting
     for (animation in visible) {
         key(animation) {
@@ -277,12 +320,10 @@ internal fun rememberConversationMotion(
     }
     // Even snap placement keeps the previous offset until a frame arrives. In a reverse
     // list that offset combines with the new height and briefly shifts the growing reply.
-    if (!trackPlacement) return ConversationMotion(visible, null)
+    // A send scrolls the list itself while the composer folds under it.
+    if (!trackPlacement || frame.sendCarried) return ConversationMotion(visible, null, send)
     val lastPlacement = visible.lastOrNull { it.placementTimeline != null }
-    val arrivalLayout =
-        lastPlacement != null &&
-            lastPlacement.placementTimeline === frame.timeline &&
-            lastPlacement.hasFollowup == frame.hasFollowup
+    val arrivalLayout = lastPlacement != null && lastPlacement.placementTimeline === frame.timeline
     var clearedPlacement by remember(lastPlacement) { mutableStateOf(false) }
     val interrupt = lastPlacement != null && !arrivalLayout && !clearedPlacement
     LaunchedEffect(lastPlacement, interrupt) {
@@ -300,5 +341,158 @@ internal fun rememberConversationMotion(
             // Register positions for the next arrival without moving rows on ordinary layouts.
             else -> ImmediatePlacement
         }
-    return ConversationMotion(visible, placement)
+    return ConversationMotion(visible, placement, send)
+}
+
+// iOS `OkouThinkingMark`, from Web's textured thinking mark: the brand mark cycles through four
+// grounds (each holds 1.44 s, then blends into the next over 0.56 s), breathes 6 % every 2.8 s and
+// takes a light sweep every 5.6 s.
+private val ThinkingPalette =
+    listOf(
+        Color(0xFFFFA500) to Color(0xFFFF602F),
+        Color(0xFFFF602F) to Color(0xFFFFC6E2),
+        Color(0xFF3363D3) to Color(0xFFB4DEF5),
+        Color(0xFF008D76) to Color(0xFFBFE123),
+    )
+private val ThinkingCurve = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
+/** The common period of the palette (8 s), breath (2.8 s) and sweep (5.6 s) cycles. */
+private const val THINKING_LOOP_NANOS = 56_000_000_000L
+
+/**
+ * The transcript's current activity, as iOS draws it. [frame] is the running clock; a missing or
+ * static frame (reduced motion, or the row off screen) holds the orange mark still.
+ */
+@Composable
+internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Modifier) {
+    val mark = painterResource(UiR.drawable.okou_logomark)
+    val texture = painterResource(R.drawable.thinking_texture)
+    val inkLayer = remember { Paint().apply { blendMode = BlendMode.SrcAtop } }
+    Canvas(
+        modifier.size(OkouIconSize.inline).graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        },
+    ) {
+        val nanos = frame?.longValue ?: STATIC_RUNNING_FRAME
+        val still = nanos == STATIC_RUNNING_FRAME
+        val seconds = if (still) 0.0 else Math.floorMod(nanos, THINKING_LOOP_NANOS).toDouble() / 1e9
+        val phase = (seconds % 8.0) / 2.0
+        val index = phase.toInt().coerceIn(0, ThinkingPalette.lastIndex)
+        val from = ThinkingPalette[index]
+        val to = ThinkingPalette[(index + 1) % ThinkingPalette.size]
+        val blend = ((phase - index - 0.72) / 0.28).coerceIn(0.0, 1.0).toFloat()
+        val halfCycles = ((seconds / 1.4) % 2.0).toFloat()
+        val breath = if (still) 0f else ThinkingCurve.transform(1f - abs(1f - halfCycles))
+        val sweep = ((seconds / 5.6) % 1.0).toFloat()
+
+        // Web centers a 17-unit canvas in the 16-unit slot; the mark spans 39 of its 48 units.
+        val canvas = size.width * 17f / 16f
+        val width = canvas * 39f / 48f
+        val height = width * 803f / 800f
+        val topLeft = Offset((size.width - width) / 2f + canvas / 96f, (size.height - height) / 2f)
+        val markSize = Size(width, height)
+        scale(1f + 0.06f * breath) {
+            translate(topLeft.x, topLeft.y) {
+                val ground = lerp(from.first, to.first, blend)
+                with(mark) { draw(markSize, colorFilter = ColorFilter.tint(ground)) }
+            }
+            val ink = lerp(from.second, to.second, blend)
+            val inkOpacity = if (still) 0.7f else 0.18f + 0.82f * breath
+            // A painter takes no blend mode, so the brush is laid down through a layer that does.
+            drawIntoCanvas { it.saveLayer(Rect(topLeft, markSize), inkLayer) }
+            translate(topLeft.x, topLeft.y) {
+                with(texture) { draw(markSize, inkOpacity, ColorFilter.tint(ink)) }
+            }
+            drawIntoCanvas { it.restore() }
+            if (!still && sweep > 0.12f && sweep < 0.44f) {
+                val position = ThinkingCurve.transform((sweep - 0.12f) / 0.32f)
+                val fade = minOf(1f, (sweep - 0.12f) / 0.06f, (0.44f - sweep) / 0.06f)
+                val shift = width * (2.4f * position - 1.2f)
+                drawRect(
+                    Brush.linearGradient(
+                        0.24f to Color.White.copy(alpha = 0f),
+                        0.48f to Color.White.copy(alpha = 0.72f),
+                        0.52f to Color.White.copy(alpha = 0.9f),
+                        0.76f to Color.White.copy(alpha = 0f),
+                        start = Offset(topLeft.x + shift, topLeft.y),
+                        end = Offset(topLeft.x + shift + width, topLeft.y + height * 0.36f),
+                    ),
+                    topLeft,
+                    markSize,
+                    alpha = 0.65f * ThinkingCurve.transform(fade.coerceIn(0f, 1f)),
+                    blendMode = BlendMode.SrcAtop,
+                )
+            }
+        }
+    }
+}
+
+// iOS `NewChatGreeting` and Web's greeting words: opacity, an 8dp blur and a 14dp rise over 720 ms
+// (cubic-bezier 0.22, 1, 0.36, 1), each word 70 ms after the one before.
+private val GreetingEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/**
+ * The new-chat greeting, stacked and centred: Okou's avatar over [text], whose words arrive one by
+ * one and wrap whole onto centred lines. Reduced motion shows it at rest. TalkBack reads [text] as
+ * one sentence.
+ */
+@Composable
+internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
+    val reduced = rememberReducedMotion()
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+    val words = remember(text) { text.split(' ').filter { it.isNotEmpty() } }
+    val playback = if (reduced) null else rememberReplyAvatarPlayback()
+    Column(
+        if (playback == null) modifier else modifier.layoutBounds(playback.viewport),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
+    ) {
+        OkouAvatar(
+            OkouAvatarSize.greeting,
+            Modifier.greetingEntrance(revealed, 0, reduced),
+            playback = playback,
+        )
+        FlowRow(
+            // Read as the one line of text it was before the words were split for the entrance.
+            Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
+        ) {
+            for ((index, word) in words.withIndex()) {
+                Text(
+                    word,
+                    Modifier.greetingEntrance(
+                        revealed,
+                        (index + 1) * OkouMotion.greetingWordStepMillis,
+                        reduced,
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.greetingEntrance(
+    revealed: Boolean,
+    delayMillis: Int,
+    reduced: Boolean,
+): Modifier {
+    val progress =
+        animateFloatAsState(
+            if (revealed || reduced) 1f else 0f,
+            if (reduced) snap()
+            else tween(OkouMotion.greetingWordMillis, delayMillis, GreetingEasing),
+            label = "greeting-word",
+        )
+    return graphicsLayer {
+        val entered = progress.value
+        alpha = entered
+        translationY = (1f - entered) * OkouMotion.greetingRise.toPx()
+        val blur = (1f - entered) * OkouMotion.greetingBlur.toPx()
+        renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+    }
 }

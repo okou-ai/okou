@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">Mentionner une conversation ou un projet</string>
-    <string name="composer_mention_search">Rechercher des conversations et des projets</string>
-    <string name="composer_mention_empty">Aucune conversation ni aucun projet disponible</string>
-    <string name="composer_mention_no_match">Aucune conversation ni aucun projet correspondant</string>
+    <string name="composer_mention_title">Insérer une référence</string>
+    <string name="composer_mention_search">Rechercher des références</string>
+    <string name="composer_mention_empty">Aucune référence disponible</string>
+    <string name="composer_mention_no_match">Aucune référence correspondante</string>
+    <string name="composer_mention_loading">Chargement des références…</string>
+    <string name="composer_mention_unavailable">Certaines références sont indisponibles</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, conversation</string>
     <string name="composer_mention_project_item">%1$s, projet</string>
+    <string name="inline_reference_chat">Chat</string>
+    <string name="inline_reference_project">Projet</string>
+    <string name="inline_reference_computer">Ordinateur</string>
+    <string name="inline_reference_artifact">Artefact</string>
+    <string name="inline_reference_template">Modèle</string>
+    <string name="inline_reference_file">Fichier</string>
+    <string name="inline_reference_folder">Dossier</string>
+    <string name="inline_reference_skill">Compétence</string>
+    <string name="composer_suggestions_dismiss">Fermer les suggestions</string>
 </resources>

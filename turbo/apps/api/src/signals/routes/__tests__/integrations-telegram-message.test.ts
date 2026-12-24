@@ -20,7 +20,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
 import { integrationsTelegramMessageRoutes } from "../integrations-telegram-message";
@@ -166,7 +165,6 @@ async function linkOfficialTelegram(
     }),
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 describe("official Telegram self delivery", () => {

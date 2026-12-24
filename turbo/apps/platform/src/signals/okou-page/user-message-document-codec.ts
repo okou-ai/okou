@@ -1,6 +1,7 @@
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import { withoutPresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import {
+  restoreDraftMessage,
   userMessageDocumentSchema,
   userMessageInputDocumentSchema,
   artifactMentionSchema,
@@ -23,7 +24,6 @@ import type {
   ComposerDraft,
   FeedbackNotePart,
   GenerationTemplateRequest,
-  ImageAnnotation,
   PersistedAttachment,
   UserMessageDocument,
   UserMessageInputDocument,
@@ -46,13 +46,8 @@ export const TEMPLATE_ATTACHMENT_NODE_NAME = "templateAttachment";
 export const INLINE_TEMPLATE_NODE_NAME = "inlineTemplate";
 const FEEDBACK_ITEM_NODE_NAME = "feedbackItem";
 
-export type MessageDocumentAttachment = PersistedAttachment & {
-  readonly annotatedFileId?: string;
-  readonly annotations?: ImageAnnotation;
-};
-
 export interface EditorDocumentContext {
-  readonly attachments?: readonly MessageDocumentAttachment[];
+  readonly attachments?: readonly PersistedAttachment[];
   readonly voiceClipIds?: readonly string[];
 }
 
@@ -340,7 +335,7 @@ function appendParagraphParts(
 
 function appendFileParts(
   parts: UserMessagePart[],
-  attachments: readonly MessageDocumentAttachment[],
+  attachments: readonly PersistedAttachment[],
 ): void {
   for (const attachment of attachments) {
     parts.push({
@@ -348,12 +343,6 @@ function appendFileParts(
       fileId: attachment.id,
       filenameSnapshot: attachment.filename,
       contentType: attachment.contentType,
-      ...(attachment.annotatedFileId
-        ? { annotatedFileId: attachment.annotatedFileId }
-        : {}),
-      ...(attachment.annotations
-        ? { annotations: attachment.annotations }
-        : {}),
     });
   }
 }
@@ -389,7 +378,7 @@ export function userMessageVoiceClipIds(
 /** Serialize an unmounted draft using its owned document, voice clips, and current files. */
 export function restoredMessageToDraftDocument(
   document: UserMessageDocument,
-  attachments: readonly MessageDocumentAttachment[],
+  attachments: readonly PersistedAttachment[],
   voiceClipIds?: readonly string[],
 ): UserMessageInputDocument | null {
   const parts: UserMessagePart[] = [];
@@ -795,7 +784,7 @@ export function createMessageDocumentSnapshot(
 export function textToMessageDocument(
   text: string,
   template?: TextMessageTemplateSnapshot,
-  attachments: readonly MessageDocumentAttachment[] = [],
+  attachments: readonly PersistedAttachment[] = [],
   voiceClipIds: readonly string[] = [],
 ): UserMessageInputDocument | null {
   const parts: UserMessagePart[] = [];
@@ -1335,47 +1324,12 @@ export interface RestoredDraftState {
   readonly attachments: RestorableAttachment[];
 }
 
-type DraftPart = NonNullable<
-  ComposerDraft["draftUserMessage"]
->["parts"][number];
-function restoreDraftText(
-  part: Extract<DraftPart, { type: "text" }>,
-): FeedbackNotePart {
-  if (!part.remoteDeviceId) {
-    return part;
-  }
-  return {
-    type: "remote_device",
-    deviceId: part.remoteDeviceId,
-    ...(part.chromeProfiles && { chromeProfiles: part.chromeProfiles }),
-    nameSnapshot: part.text.slice(1),
-  };
-}
-
-function restoreDraftPart(part: DraftPart): UserMessageInputPart {
-  if (part.type === "text") {
-    return restoreDraftText(part);
-  }
-  if (part.type !== "feedback") {
-    return part;
-  }
-  return {
-    ...part,
-    note: part.note.map((note) => {
-      return note.type === "text" ? restoreDraftText(note) : note;
-    }),
-  };
-}
-
 /** Restore files in message order, including drafts with no prompt text. */
 export function userMessageDraftState({
   draftUserMessage,
   draftAttachments,
 }: ComposerDraft): RestoredDraftState | null {
-  const userMessage = draftUserMessage && {
-    ...draftUserMessage,
-    parts: draftUserMessage.parts.map(restoreDraftPart),
-  };
+  const userMessage = restoreDraftMessage(draftUserMessage);
   const content = messageDocumentToPrompt(userMessage);
   if (!userMessage || content === null) {
     return null;
@@ -1392,12 +1346,7 @@ export function userMessageDraftState({
     }
     const file = byId.get(part.fileId);
     if (file) {
-      const { annotatedFileId, annotations } = part;
-      attachments.push({
-        ...file,
-        ...(annotatedFileId ? { annotatedFileId } : {}),
-        ...(annotations ? { annotations } : {}),
-      });
+      attachments.push(file);
     }
   }
   return { content, userMessage, attachments };

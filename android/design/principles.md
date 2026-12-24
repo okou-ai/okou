@@ -24,12 +24,23 @@ trade-offs across all shared and feature specifications.
    every shared rule once in `shared/` and document the reason and scope of any
    deliberate exception.
 
-4. **Prefer native Android behavior.**
-   Start with Android platform APIs, official libraries, and Material 3
-   component defaults (colors, dimensions, gestures, haptics, and feedback).
-   Where official defaults fall short, evaluate a maintained community library
-   before building a custom implementation with material complexity or
-   trade-offs.
+4. **Copy the iOS page, use Material for system chrome, brand the signature
+   surfaces.**
+   Page layout and hierarchy follow iOS for the features Android has, without
+   adding features. System chrome and behavior are Material 3, themed with Okou
+   colors, Geist type, shapes, and spacing: switches, checkboxes, radio buttons,
+   sliders, bottom sheets with their drag handle, dialogs, Snackbars, menus,
+   pickers, tabs, top app bars, `arrow-left` Back with predictive Back, the `⋮`
+   overflow, and a dropdown menu where iOS shows a `⌃⌄` pop-up button. Okou's
+   signature surfaces keep the branded iOS look even where Material has an
+   equivalent: the composer, bubbles and Markdown, model and mode chips,
+   floating top buttons, inset grouped rows, chat rows, empty states, banners,
+   cards, avatars, and logo tiles. iOS glass becomes an opaque surface, with no
+   blur. Buttons, chips, fields, the composer, and floating controls are flat;
+   only menus, sheets, and dialogs float with elevation. Start with Android
+   platform APIs and official libraries for behavior (gestures, Back, IME,
+   haptics, accessibility). Record each visible difference from iOS as a
+   platform exception.
 
 5. **Preserve the user's context.**
    Retain usable content, reading position, drafts, selection, and keyboard
@@ -44,7 +55,8 @@ trade-offs across all shared and feature specifications.
 
 7. **Recover automatically where safe.**
    Keep safe retries in the background. Explain required waits, outcomes, or
-   next actions near their origin. Clearly state the object, scope, and impact
+   next actions near their origin. Describe observed effects and omit guesses
+   about causes or hypothetical risks. Clearly state the object, scope, and impact
    before deletion, authorization, or public sharing, and offer Undo where
    reversal is safe.
 

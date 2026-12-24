@@ -27,7 +27,6 @@ import auth
 import firewall_auth_client
 import managed_upload
 import mitm_addon
-import request_streaming
 from body_limits import STREAM_BUFFER_LIMIT
 from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 from tests.managed_openrouter_helpers import PATHS, sandbox
@@ -47,7 +46,6 @@ from tests.request_handler_helpers import _write_github_firewall_registry, _writ
         ("openai-responses", "http2"),
     ],
 )
-@pytest.mark.parametrize("capture_body", [False, True])
 @pytest.mark.parametrize("body_queued", [False, True], ids=["headers-only", "queued-body"])
 @pytest.mark.parametrize(
     ("auth_error", "error_code", "action", "status_code"),
@@ -79,7 +77,6 @@ async def test_failed_header_auth_responds_before_body_eof(
     tmp_path: Path,
     target: str,
     framing: Literal["content-length", "chunked", "http2"],
-    capture_body: bool,
     body_queued: bool,
     auth_error: Exception,
     error_code: str,
@@ -87,13 +84,10 @@ async def test_failed_header_auth_responds_before_body_eof(
     status_code: int,
 ) -> None:
     if target == "connector":
-        registry_path = _write_github_firewall_registry(
-            tmp_path, sandbox_fields={"captureNetworkBodies": capture_body}
-        )
+        registry_path = _write_github_firewall_registry(tmp_path)
         host, path = "api.github.com", "/repos/octocat/hello"
     else:
         info = sandbox(tmp_path, target)
-        info["captureNetworkBodies"] = capture_body
         registry_path = _write_registry(tmp_path, sandbox_info=info)
         host, path = "openrouter.ai", PATHS[target]
     auth_fetch = AsyncMock(side_effect=auth_error)
@@ -240,7 +234,6 @@ async def test_failed_header_auth_responds_before_body_eof(
         assert flow.request.raw_content is None
         assert flow.request.stream is False
         assert "Authorization" not in flow.request.headers
-        assert request_streaming.captured_request_stream_body(flow) is None
         assert managed_upload.get(flow) is None
         assert not http_layer.streams
         auth_fetch.assert_awaited_once()

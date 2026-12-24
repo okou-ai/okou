@@ -1,6 +1,6 @@
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useLoadable, useSet } from "ccstate-react";
 import type { EventImageNavigationSignals } from "../../signals/chat-page/event-image-navigation.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +15,7 @@ export function useArtifactImageNavigation(
   navigation: EventImageNavigationSignals,
 ): ArtifactImageNavigationActions {
   const neighbors = useLoadable(navigation.neighbors$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const navigate = useSet(navigation.navigate$);
   if (neighbors.state !== "hasData") {
     return {};
@@ -23,12 +23,12 @@ export function useArtifactImageNavigation(
   return {
     onNext: neighbors.data.next
       ? () => {
-          detach(navigate("next", pageSignal), Reason.DomCallback);
+          detach(navigate("next", viewSignal), Reason.DomCallback);
         }
       : undefined,
     onPrevious: neighbors.data.previous
       ? () => {
-          detach(navigate("previous", pageSignal), Reason.DomCallback);
+          detach(navigate("previous", viewSignal), Reason.DomCallback);
         }
       : undefined,
   };

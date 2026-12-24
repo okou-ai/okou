@@ -2,12 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.HistoryCheckpoint
-import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.projectHistory
+import ai.okou.android.chat.projectEvents
 import ai.okou.android.state.DirectoryOpeningRow
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -49,7 +46,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -57,22 +53,13 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Rule
+import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp", application = TestOkouApplication::class)
-internal class DirectoryReturnFocusTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+@Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp")
+internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() = compose.withKeyboardInput {
@@ -134,8 +121,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
             }
         }
 
-        compose.runOnIdle { mode = InputMode.Touch }
-        compose.waitForIdle()
+        updateAndSettle { mode = InputMode.Touch }
         compose.runOnIdle {
             mode = InputMode.Keyboard
             loaded = true
@@ -291,7 +277,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
         tag("fallback").assertIsNotFocused()
         compose.runOnIdle { assertNull(returnFocus.pending) }
 
-        compose.runOnIdle {
+        updateAndSettle {
             rows = emptyList()
             returnFocus.returningFrom(
                 "missing",
@@ -300,7 +286,6 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
                 previousIndex = 0,
             )
         }
-        compose.waitForIdle()
         tag("fallback").assertIsNotFocused()
         compose.runOnIdle { assertNull(returnFocus.pending) }
     }
@@ -319,13 +304,10 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
         compose.withKeyboardInput {
             val (rows, transcript) =
                 singleEventTranscript(
-                    HistoryEvent.decode(
-                        historyEventWire(
-                            id = "11111111-1111-4111-8111-111111111111",
-                            seq = 1L,
-                            type = "output.message",
-                            payload = """{"content":"Launch marker 02"}""",
-                        ),
+                    testHistoryEvent(
+                        id = "11111111-1111-4111-8111-111111111111",
+                        seq = 1L,
+                        payload = """{"content":"Launch marker 02"}""",
                     ),
                 )
             val missingHitId = "00000000-0000-4000-8000-000000000099"
@@ -342,14 +324,12 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
             }
 
             compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
-            waitAny(hasText("Launch marker 02", substring = true), 5_000)
-            text("Launch marker 02", substring = true).assertIsFocused()
+            awaitAnyMatch(hasText("Launch marker 02", substring = true), 5_000).assertIsFocused()
 
-            compose.runOnIdle {
+            updateAndSettle {
                 focusManagerRef?.clearFocus()
                 showingFind = false
             }
-            compose.waitForIdle()
             compose.runOnIdle {
                 visit =
                     awaitingFindVisit("Unmatched keyword", missingHitId, DirectoryOpeningRow(1, 0))
@@ -403,8 +383,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
 
         // Changing the search keyword cancels all three return focuses, clears opening rows,
         // and resets scroll positions to index 0.
-        compose.runOnIdle { keyword = "beta" }
-        compose.waitForIdle()
+        updateAndSettle { keyword = "beta" }
         compose.runOnIdle {
             assertEquals(null, workflowFocus.pending)
             assertEquals(null, connectorFocus.pending)
@@ -458,7 +437,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
         val initialDetail = tag("detail_pane").bounds()
         assertEquals(319.dp, initialList.right - initialList.left)
         assertEquals(320.dp, initialDetail.left)
-        text("List content").assertIsDisplayed()
+        assertDisplayed("List content")
 
         compose.runOnIdle { assertTrue(listFocus.requestFocus()) }
         compose.runOnIdle { assertTrue(listHasFocus) }
@@ -468,7 +447,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
         assertTrue(host.expanded)
         assertFalse(listHasFocus)
         assertEquals(0.dp, tag("detail_pane").bounds().left)
-        text("List content").assertDoesNotExist()
+        assertMissing("List content")
 
         tag("detail_pane").performTouchInput { click(Offset(40f, 40f)) }
         compose.runOnIdle {
@@ -476,11 +455,10 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
             assertEquals(1, detailClicks)
         }
 
-        compose.runOnIdle { host.release(token) }
-        compose.waitForIdle()
+        updateAndSettle { host.release(token) }
         assertFalse(host.expanded)
         assertEquals(320.dp, tag("detail_pane").bounds().left)
-        text("List content").assertIsDisplayed()
+        assertDisplayed("List content")
     }
 
     @Test
@@ -510,32 +488,32 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
             )
         }
 
-        text("List 0").assertIsDisplayed()
+        assertDisplayed("List 0")
         tag("list_counter").performClick()
-        text("List 1").assertIsDisplayed()
+        assertDisplayed("List 1")
 
         compose.runOnIdle {
             listWidth = 320
             showList = true
             showDetail = true
         }
-        assertDisplayed(text("List 1"), text("Detail 0"))
+        assertDisplayed("List 1", "Detail 0")
         tag("detail_counter").performClick()
-        text("Detail 1").assertIsDisplayed()
+        assertDisplayed("Detail 1")
 
         compose.runOnIdle {
             listWidth = null
             showList = false
             showDetail = true
         }
-        text("Detail 1").assertIsDisplayed()
+        assertDisplayed("Detail 1")
 
         compose.runOnIdle {
             listWidth = 320
             showList = true
             showDetail = true
         }
-        text("Detail 1").assertIsDisplayed()
+        assertDisplayed("Detail 1")
     }
 
     @Test
@@ -567,13 +545,12 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
         }
 
         tag("expanded_code").assertIsDisplayed()
-        compose.runOnIdle {
+        updateAndSettle {
             back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
             back.backProgressed(
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.60f),
             )
         }
-        compose.waitForIdle()
 
         val frame = compose.onRoot().captureToImage().toPixelMap()
         val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
@@ -582,8 +559,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
             revealed.red > 0.75f && revealed.blue < 0.1f,
         )
 
-        compose.runOnIdle { back.backCompleted() }
-        compose.waitForIdle()
+        updateAndSettle { back.backCompleted() }
         tag("expanded_code").assertDoesNotExist()
         assertDisplayed(tag("list_pane"), tag("detail_pane"))
         assertEquals(319.dp, tag("list_pane").bounds().run { right - left })
@@ -591,14 +567,7 @@ internal class DirectoryReturnFocusTest : ComposeRuleFixture {
     }
 
     private fun singleEventTranscript(event: HistoryEvent) =
-        listOf(event) to
-            projectHistory(
-                HistoryCheckpoint(
-                    event.threadId,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
-            )
+        listOf(event) to projectEvents(event, threadId = event.threadId)
 
     private fun awaitingFindVisit(
         query: String,

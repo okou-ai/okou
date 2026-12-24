@@ -23,7 +23,7 @@
     <string name="chat_more_actions" tools:ignore="UnusedResources">More actions</string>
     <string name="chat_rename_save_failed" tools:ignore="UnusedResources">Couldn’t save. Your changes are kept.</string>
     <string name="chat_search_all" tools:ignore="UnusedResources">All</string>
-    <string name="chat_search_no_results" tools:ignore="UnusedResources">No matching results</string>
+    <string name="chat_search_no_results" tools:ignore="UnusedResources">No results</string>
     <string name="connector_accounts_failed" tools:ignore="UnusedResources">Couldn’t load accounts.</string>
     <string name="instructions_save" tools:ignore="UnusedResources">Save</string>
     <string name="settings_saving" tools:ignore="UnusedResources">Saving…</string>
@@ -92,7 +92,7 @@
     <string name="okou_usage_image_recognition" tools:ignore="UnusedResources">Image Recognition</string>
     <string name="okou_usage_translation" tools:ignore="UnusedResources">Translation</string>
     <string name="okou_usage_unspecified" tools:ignore="UnusedResources">Usage</string>
-    <string name="okou_access_ask_each_time" tools:ignore="UnusedResources">Ask each time</string>
+    <string name="okou_access_ask_each_time" tools:ignore="UnusedResources">Ask every time</string>
     <string name="okou_access_allow_always" tools:ignore="UnusedResources">Allow always</string>
     <string name="okou_access_allow_hour" tools:ignore="UnusedResources">Allow for 1 hour</string>
     <string name="okou_access_allow_day" tools:ignore="UnusedResources">Allow for 24 hours</string>
@@ -114,10 +114,34 @@
     <string name="okou_name_required" tools:ignore="UnusedResources">Enter a name.</string>
     <string name="okou_expanded" tools:ignore="UnusedResources">Expanded</string>
     <string name="okou_collapsed" tools:ignore="UnusedResources">Collapsed</string>
+    <string name="updates_current" tools:ignore="UnusedResources">You are up to date</string>
+    <string name="updates_preparing" tools:ignore="UnusedResources">Preparing…</string>
+    <string name="updates_installing" tools:ignore="UnusedResources">Installing…</string>
+    <string name="updates_check" tools:ignore="UnusedResources">Check for updates</string>
+    <string name="updates_install_failed" tools:ignore="UnusedResources">Install failed</string>
+    <string name="updates_download_failed" tools:ignore="UnusedResources">Download failed</string>
+    <string name="updates_downloading" tools:ignore="UnusedResources">Downloading · %1$s</string>
+    <string name="updates_needed" tools:ignore="UnusedResources">New version</string>
+    <string name="updates_not_needed" tools:ignore="UnusedResources">Up to date</string>
+    <string name="updates_status_check_failed" tools:ignore="UnusedResources">Check failed</string>
+    <string name="updates_error_check" tools:ignore="UnusedResources">Couldn’t check for updates.</string>
+    <string name="updates_error_download" tools:ignore="UnusedResources">The download didn’t finish.</string>
+    <string name="updates_unavailable" tools:ignore="UnusedResources">A suitable update is not available yet.</string>
+    <string name="updates_retry_download" tools:ignore="UnusedResources">Retry download</string>
+    <string name="updates_retry_check" tools:ignore="UnusedResources">Retry check</string>
+    <string name="updates_transfer_size" translatable="false">%1$s / %2$s</string>
+    <string name="updates_downloaded" tools:ignore="UnusedResources">Downloaded</string>
     <string name="updates_title" tools:ignore="UnusedResources">App updates</string>
     <string name="updates_installed" tools:ignore="UnusedResources">Current version: %1$s</string>
+    <string name="updates_fact_installed">Installed</string>
     <string name="updates_toolbar" tools:ignore="UnusedResources">Update</string>
-    <string name="updates_required_short" tools:ignore="UnusedResources">Update required</string>
     <string name="updates_required" tools:ignore="UnusedResources">Update Okou to continue</string>
     <string name="updates_required_description" tools:ignore="UnusedResources">This version is no longer supported. Update to keep working.</string>
+    <string name="settings_support">Support</string>
+    <string name="okou_action_select">Select</string>
+    <string name="conversation_action_done">Done</string>
+    <string name="conversation_approval_waiting">Waiting for your confirmation</string>
+    <string name="conversation_approval_loading">Loading request…</string>
+    <string name="conversation_approval_continues">The chat will continue after confirmation.</string>
+    <string name="conversation_action_cancel_request">Cancel request</string>
 </resources>

@@ -13,12 +13,15 @@ import { array, number, object, string, url, enum as zEnum } from "zod";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import { singleton } from "../../lib/singleton";
 import { env } from "../../lib/env";
+import { logger } from "../../lib/log";
 import {
   safeJsonParse,
   settle,
   settleIncludingAbort,
   startUntrackedBestEffortCleanup,
 } from "../utils";
+
+const L = logger("Clerk");
 
 export interface ClerkOAuthIdentity {
   readonly userId: string;
@@ -654,6 +657,32 @@ export function isClerkResourceNotFound(error: unknown): boolean {
   return isClerkAPIResponseError(error) && error.status === 404;
 }
 
+export function clerkOrganizationLogoRejection(
+  error: unknown,
+): "decode_failed" | "unsupported_type" | "invalid_body" | null {
+  if (
+    !isClerkAPIResponseError(error) ||
+    error.status !== 400 ||
+    error.errors.length !== 1 ||
+    error.errors[0]?.code !== "request_body_invalid"
+  ) {
+    return null;
+  }
+
+  // Clerk uses the same code for both image errors and malformed requests.
+  switch (error.errors[0].message) {
+    case "Image decode error": {
+      return "decode_failed";
+    }
+    case "Unsupported image type": {
+      return "unsupported_type";
+    }
+    default: {
+      return "invalid_body";
+    }
+  }
+}
+
 export function hasClerkMembershipQuotaError(
   errors: readonly { readonly code: string }[],
 ): boolean {
@@ -865,6 +894,7 @@ export interface ClerkSessionIdentity {
 
 export interface ClerkSessionAuthentication {
   readonly identity: ClerkSessionIdentity | null;
+  readonly tokenExpired?: boolean;
 }
 
 /** The only two fields the Clerk webhook route reads off an event. */
@@ -964,22 +994,56 @@ export const clerk$: Computed<ClerkClient> = computed((): ClerkClient => {
   return clerkClient();
 });
 
+// Clerk 3.13.1 throws bare SyntaxErrors from JSON and base64url decoding
+// during cookie selection. Only recognize that path, since a provider response
+// can also fail to parse. Bundling can rename decodeJwt to decodeJwt$1.
+function isMalformedSessionCookie(error: unknown): error is SyntaxError {
+  return (
+    error instanceof SyntaxError &&
+    error.stack?.includes(".usesSuffixedCookies (") === true &&
+    /\bat decodeJwt(?:\$\d+)? \(/u.test(error.stack)
+  );
+}
+
 /**
  * Clerk's `RequestState` is a wide union whose members disagree about what
  * `toAuth()` returns, so it is collapsed here rather than mirrored: callers
- * keep only the signed-in identity.
+ * keep only the signed-in identity and a bounded expiry signal.
  */
 export async function authenticateClerkSession(
   request: Request,
   options?: { readonly authorizedParties: readonly string[] },
 ): Promise<ClerkSessionAuthentication> {
-  const requestState = await clerkSdk().authenticateRequest(request, {
-    acceptsToken: "session_token",
-    ...(options ? { authorizedParties: [...options.authorizedParties] } : {}),
-  });
-
-  if (!requestState.isAuthenticated) {
+  const result = await settle(
+    clerkSdk().authenticateRequest(request, {
+      acceptsToken: "session_token",
+      ...(options ? { authorizedParties: [...options.authorizedParties] } : {}),
+    }),
+  );
+  if (!result.ok) {
+    if (!isMalformedSessionCookie(result.error)) {
+      throw result.error;
+    }
+    // The exception message and stack can contain decoded credential data.
+    L.warn("Rejected malformed Clerk session cookie", {
+      phase: "session_cookie_decode",
+      error_class: result.error.name,
+    });
     return { identity: null };
+  }
+
+  const requestState = result.value;
+  if (!requestState.isAuthenticated) {
+    // Clerk appends the refresh outcome to expired session errors. Never
+    // forward the provider's message, token, or variable reason to the App.
+    const reason = requestState.reason;
+    return {
+      identity: null,
+      tokenExpired:
+        reason === "token-expired" ||
+        reason === "session-token-expired" ||
+        reason?.startsWith("session-token-expired-refresh-") === true,
+    };
   }
 
   const auth = requestState.toAuth();

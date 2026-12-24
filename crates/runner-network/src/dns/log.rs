@@ -1,81 +1,15 @@
 use std::borrow::Cow;
-use std::io::SeekFrom;
-use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use guest_contracts::dns_readiness::DNS_READINESS_HOSTNAME;
-use tokio::io::{AsyncBufRead, AsyncReadExt, AsyncSeekExt};
+use tokio::io::AsyncBufRead;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::network_log_drain::{
     DrainableLineReaderExit, NetworkLogDrainRequest, run_drainable_line_reader,
 };
-use crate::network_log_manager::NetworkLogManager;
-
-const DNS_READINESS_LOG_SCAN_MAX_BYTES: u64 = 64 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// The outcome of inspecting the network-log segment for one DNS readiness attempt.
-///
-/// Counts cover only the readable portion of the segment.
-///
-/// `as_str` exposes these variants as `complete`, `truncated`, `invalid_offset`, `malformed`, and
-/// `unavailable` for the structured `scan_status` warning field.
-pub enum DnsReadinessLogScanStatus {
-    /// The file was missing, or the complete attempt segment was readable within the scan bound
-    /// and contained no malformed non-whitespace rows.
-    Complete,
-    /// The attempt segment was larger than 64 KiB, so only its first 64 KiB were inspected.
-    ///
-    /// This status takes precedence over [`Self::Malformed`] when the inspected prefix also
-    /// contains malformed rows. Matching rows in that prefix still count.
-    Truncated,
-    /// The file was shorter than the attempt-local offset captured before sandbox start.
-    InvalidOffset,
-    /// At least one non-whitespace row in an otherwise bounded readable segment was not valid
-    /// JSON. Valid rows in the same segment still contribute to the counts.
-    Malformed,
-    /// The file could not be opened or inspected because of an I/O failure, or the caller could
-    /// not provide an attempt-local offset.
-    Unavailable,
-}
-
-impl DnsReadinessLogScanStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Complete => "complete",
-            Self::Truncated => "truncated",
-            Self::InvalidOffset => "invalid_offset",
-            Self::Malformed => "malformed",
-            Self::Unavailable => "unavailable",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Counts of readiness log rows in the readable portion of one attachment's log.
-/// Results describe resolver decisions and do not prove delivery to the guest.
-pub struct DnsReadinessLogObservation {
-    pub query_count: u32,
-    pub result_count: u32,
-    pub status: DnsReadinessLogScanStatus,
-}
-
-impl DnsReadinessLogObservation {
-    fn empty(status: DnsReadinessLogScanStatus) -> Self {
-        Self {
-            query_count: 0,
-            result_count: 0,
-            status,
-        }
-    }
-
-    /// No evidence could be read. Zero counts here say nothing about DNS traffic.
-    pub fn unavailable() -> Self {
-        Self::empty(DnsReadinessLogScanStatus::Unavailable)
-    }
-}
+use crate::network_log_manager::{DnsReadinessEvent, NetworkLogManager};
 
 /// Tail dnsmasq stderr and write DNS log entries to per-sandbox network JSONL.
 ///
@@ -124,84 +58,14 @@ async fn handle_dns_line(network_log_manager: &NetworkLogManager, line: &str) {
         // Capture the timestamp before handing the row to the manager so
         // it reflects DNS observation time, not delayed write time.
         let timestamp = Utc::now();
+        if entry.domain == DNS_READINESS_HOSTNAME {
+            let event = match entry.event {
+                DnsEvent::Query { .. } => DnsReadinessEvent::Query,
+                DnsEvent::Result { .. } => DnsReadinessEvent::Result,
+            };
+            network_log_manager.observe_dns_readiness(entry.source_ip, event);
+        }
         append_dns_entry(network_log_manager, &entry, timestamp).await;
-    }
-}
-
-/// Inspect the network-log segment attributable to one sandbox-start attempt.
-///
-/// The production caller captures `start_offset` from the network-log file before starting the
-/// sandbox. After a start failure, it drains and closes the network-log session with
-/// `NetworkLogSession::close_for_upload` and then calls this function, so inspection covers the
-/// bytes from that attempt-local offset through the file length observed at inspection time.
-///
-/// Count query and result (reply, cached, config) rows for the readiness hostname
-/// in at most the first 64 KiB. Skip malformed rows and report the scan status
-/// alongside the counts. A missing file is an empty, complete segment.
-/// These diagnostics never change the sandbox error, cleanup or retry decision.
-pub async fn inspect_readiness_log_segment(
-    path: &Path,
-    start_offset: u64,
-) -> DnsReadinessLogObservation {
-    let mut file = match tokio::fs::File::open(path).await {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return DnsReadinessLogObservation::empty(DnsReadinessLogScanStatus::Complete);
-        }
-        Err(_) => return DnsReadinessLogObservation::unavailable(),
-    };
-    let file_len = match file.metadata().await {
-        Ok(metadata) => metadata.len(),
-        Err(_) => return DnsReadinessLogObservation::unavailable(),
-    };
-    if file_len < start_offset {
-        return DnsReadinessLogObservation::empty(DnsReadinessLogScanStatus::InvalidOffset);
-    }
-    if file.seek(SeekFrom::Start(start_offset)).await.is_err() {
-        return DnsReadinessLogObservation::unavailable();
-    }
-
-    let segment_len = file_len - start_offset;
-    let scan_len = segment_len.min(DNS_READINESS_LOG_SCAN_MAX_BYTES);
-    let mut bytes = Vec::new();
-    if file.take(scan_len).read_to_end(&mut bytes).await.is_err() {
-        return DnsReadinessLogObservation::unavailable();
-    }
-
-    let mut query_count = 0;
-    let mut result_count = 0;
-    let mut malformed = false;
-    for line in bytes.split(|byte| *byte == b'\n') {
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
-            malformed = true;
-            continue;
-        };
-        if row.get("type").and_then(serde_json::Value::as_str) != Some("dns")
-            || row.get("host").and_then(serde_json::Value::as_str) != Some(DNS_READINESS_HOSTNAME)
-        {
-            continue;
-        }
-        match row.get("dns_event").and_then(serde_json::Value::as_str) {
-            Some("query") => query_count += 1,
-            Some("reply" | "cached" | "config") => result_count += 1,
-            _ => {}
-        }
-    }
-
-    let status = if segment_len > DNS_READINESS_LOG_SCAN_MAX_BYTES {
-        DnsReadinessLogScanStatus::Truncated
-    } else if malformed {
-        DnsReadinessLogScanStatus::Malformed
-    } else {
-        DnsReadinessLogScanStatus::Complete
-    };
-    DnsReadinessLogObservation {
-        query_count,
-        result_count,
-        status,
     }
 }
 

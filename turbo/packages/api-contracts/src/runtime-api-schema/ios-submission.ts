@@ -13,7 +13,7 @@ import {
 } from "./schema";
 
 // Only a reviewed audit for this exact build can narrow the submission gate.
-export function auditedUnusedRoutes(
+export function auditedUnreferencedRoutes(
   build: ReturnType<typeof iosBuildIdentitySchema.parse>,
 ): readonly string[] | undefined {
   if (
@@ -24,6 +24,15 @@ export function auditedUnusedRoutes(
     return undefined;
   }
   return usage325.unusedRoutes;
+}
+
+// Build 325 declares ChatRemoteDevices.create(id:displayName:) but no app
+// code calls it. Keep the Swift reference visible in the scanner report.
+export function auditedUnusedRoutes(
+  build: ReturnType<typeof iosBuildIdentitySchema.parse>,
+): readonly string[] | undefined {
+  const unreferenced = auditedUnreferencedRoutes(build);
+  return unreferenced && [...unreferenced, "POST /api/remote-devices"];
 }
 
 // The production check compares the full inventory independently.

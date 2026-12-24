@@ -36,6 +36,7 @@ import type {
   UsagePackMigrationStateResponse,
   UsagePackSubscriptionChangePreviewResponse,
 } from "@okouai/api-contracts/contracts/billing";
+import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import {
   useGet,
   useLastLoadable,
@@ -49,7 +50,6 @@ import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 import { i18n } from "../../../../i18n/index.ts";
-import { publicSiteUrl } from "../../../../lib/public-site-url.ts";
 import { currentUserInfo$ } from "../../../../signals/auth.ts";
 import {
   monthDayYearFormat$,
@@ -72,6 +72,7 @@ import {
   usagePackCatalogResponse$,
   usagePackManagementAsync$,
 } from "../../../../signals/okou-page/billing.ts";
+import { chooseMigrationPlan$ } from "../../../../signals/okou-page/settings/workspace-settings-state.ts";
 import { confirmBillingMigration$ } from "../../../../signals/okou-page/settings/billing-plan-actions.ts";
 import {
   orgMembers$,
@@ -85,7 +86,6 @@ import {
   selectedUsagePackPlan$,
   selectUsagePackPlan$,
   setMemberUsageSelection$,
-  setMemberUsageSelections$,
   setSelectedUsagePackPlan$,
   usagePackSubscriptionChangePreview$,
   usagePackPricingPageRef$,
@@ -350,16 +350,6 @@ function memberUsageTotals(
       return memberUsageSelection(selections, member.id, defaultUsage);
     }),
     catalog,
-  );
-}
-
-function migrationConfigurationSelections(
-  configuration: UsagePackMigrationConfiguration,
-): Readonly<Record<string, MemberUsageSelection>> {
-  return Object.fromEntries(
-    configuration.memberUsagePacks.map((selection) => {
-      return [selection.memberId, selection.usagePackUsd] as const;
-    }),
   );
 }
 
@@ -1605,7 +1595,7 @@ function CheckoutOrderSummary({
 }
 
 function EnterprisePlanCard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const name = t(($) => {
     return $.billing.plans.enterprise.name;
   });
@@ -1713,12 +1703,7 @@ function EnterprisePlanCard() {
 
       <div className="mt-auto pt-6">
         <a
-          href={publicSiteUrl(
-            i18n.resolvedLanguage ?? i18n.language,
-            "support",
-          )}
-          target="_blank"
-          rel="noopener noreferrer"
+          href={`mailto:${BRAND_PRESENTATION.contactEmail}`}
           className={cn(
             buttonVariants({ variant: "outline" }),
             "h-10 w-full text-sm font-medium",
@@ -3115,13 +3100,11 @@ function MigrationReviewStep({
 
 function UsagePackMigrationPlanSelectionPage({
   migration,
-  onSelect,
 }: {
   readonly migration: UsagePackMigrationStateResponse;
-  readonly onSelect: (tier: UsagePackPlanTier) => void;
 }) {
   const { configuration } = migration;
-  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const choosePlan = useSet(chooseMigrationPlan$);
   const catalogLoadable = useLoadable(memberUsagePackOptionsAsync$);
   const catalog =
     catalogLoadable.state === "hasData" ? catalogLoadable.data : null;
@@ -3139,10 +3122,7 @@ function UsagePackMigrationPlanSelectionPage({
       : "convert";
   };
   const selectPlan = (targetTier: UsagePackPlanTier): void => {
-    setMemberUsageSelections(
-      configuration ? migrationConfigurationSelections(configuration) : {},
-    );
-    onSelect(targetTier);
+    choosePlan(targetTier, configuration ?? null);
   };
 
   return (
@@ -3371,13 +3351,11 @@ export function UsagePackMigrationContent({
   migrationOpen,
   migrationTargetTier,
   onBack,
-  onSelect,
 }: {
   readonly migration: UsagePackMigrationStateResponse;
   readonly migrationOpen: boolean;
   readonly migrationTargetTier: UsagePackPlanTier | null;
   readonly onBack: () => void;
-  readonly onSelect: (tier: UsagePackPlanTier) => void;
 }) {
   const migrationPreview = useGet(usagePackMigrationPreview$);
   const closeMigrationPreview = useSet(closeUsagePackMigrationPreview$);
@@ -3428,10 +3406,7 @@ export function UsagePackMigrationContent({
           targetTier={configurationStep.targetTier}
         />
       ) : (
-        <UsagePackMigrationPlanSelectionPage
-          migration={migration}
-          onSelect={onSelect}
-        />
+        <UsagePackMigrationPlanSelectionPage migration={migration} />
       )}
     </PricingStepContent>
   );

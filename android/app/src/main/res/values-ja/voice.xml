@@ -2,23 +2,18 @@
 <resources>
     <string name="voice_record">音声を録音</string>
     <string name="voice_message">音声メッセージ</string>
-    <string name="voice_short">音声</string>
-    <string name="voice_loading">読み込み中</string>
-    <string name="voice_clip_position">%1$d / %2$d</string>
+    <string name="voice_loading">音声を読み込み中</string>
     <string name="voice_recording">録音中</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
-    <string name="voice_seconds">%1$02d 秒</string>
     <string name="voice_text">文字起こし</string>
     <string name="voice_release_draft">離して下書きに保存</string>
     <string name="voice_release_text">離して文字起こし</string>
     <string name="voice_release_send">離して音声を送信</string>
-    <string name="voice_stop">停止して音声の下書きを保存</string>
-    <string name="voice_play">音声メッセージを再生</string>
-    <string name="voice_pause">音声メッセージを一時停止</string>
+    <string name="voice_play">音声を再生</string>
+    <string name="voice_pause">音声を一時停止</string>
     <string name="voice_delete">音声の下書きを削除</string>
     <string name="voice_clip">クリップ %1$d / %2$d</string>
-    <string name="voice_converting">文字起こし中…</string>
-    <string name="voice_dismiss">閉じる</string>
+    <string name="voice_converting">テキストを準備中…</string>
     <string name="voice_permission">録音するにはマイクへのアクセスを許可してください。</string>
     <string name="voice_hold_again">もう一度マイクを長押ししてください。</string>
     <string name="voice_record_failed">録音できませんでした。もう一度お試しください。</string>
@@ -32,4 +27,9 @@
     <string name="dictation_no_speech">音声が検出されませんでした。</string>
     <string name="dictation_failed">文字起こしできませんでした。</string>
     <string name="dictation_changed">テキストが変更されました。</string>
+    <string name="voice_discard">録音を破棄</string>
+    <string name="voice_send_recording">録音を送信</string>
+    <string name="voice_transcribe">録音を文字にする</string>
+    <string name="voice_uploading">録音をアップロード中…</string>
+    <string name="voice_retry">音声を再試行</string>
 </resources>

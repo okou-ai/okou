@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="play_update_store">Buka Google Play</string>
+    <string name="play_update_restart">Instal dan mulai ulang</string>
+    <string name="play_update_waiting">Menunggu Google Play…</string>
+    <string name="play_update_manage_storage">Kosongkan ruang</string>
+    <string name="play_update_storage">Ruang penyimpanan tidak cukup untuk pembaruan ini.</string>
+    <string name="play_update_install_failed">Google Play tidak dapat menginstal pembaruan.</string>
+    <string name="play_update_storage_unavailable">Tidak dapat membuka setelan penyimpanan.</string>
+    <string name="play_update_available">Pembaruan tersedia di Google Play</string>
+    <string name="play_update_store_required">Periksa Google Play untuk memperbarui Okou.</string>
+</resources>

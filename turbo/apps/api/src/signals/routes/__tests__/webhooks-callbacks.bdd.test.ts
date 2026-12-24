@@ -35,7 +35,6 @@ import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
-import { setupRawAppRequestWithRoutes } from "../../../__tests__/test-app";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -46,7 +45,6 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
@@ -61,7 +59,6 @@ import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
-import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -292,11 +289,6 @@ describe("webhooks-callbacks.bdd", () => {
     context,
     routes: webhooksAgentStorageRoutes,
   })(webhookStoragesCommitContract);
-  const webhooksAgentSessionOutputRaw = setupRawAppRequestWithRoutes({
-    context,
-    routes: webhooksAgentSessionOutputRoutes,
-  });
-
   function sandboxHeaders(token: string) {
     return { authorization: `Bearer ${token}` };
   }
@@ -422,7 +414,6 @@ describe("webhooks-callbacks.bdd", () => {
         },
       );
       const cleaned = await settleIncludingAbort(async () => {
-        await flushApiTasksForTest();
         const active = tracked.filter((entry) => {
           return !entry.done;
         });
@@ -446,7 +437,6 @@ describe("webhooks-callbacks.bdd", () => {
             }),
           );
         }
-        await flushApiTasksForTest();
       });
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousGroup);
       if (!cleaned.ok) {
@@ -561,7 +551,6 @@ describe("webhooks-callbacks.bdd", () => {
     ) {
       const before = acceptedOrder.length;
       const sent = await sendChatInput(actor, args);
-      await flushApiTasksForTest();
       const runId = acceptedOrder[before];
       if (!runId) {
         throw new Error("Expected a Runner dispatch for chat run");
@@ -591,7 +580,6 @@ describe("webhooks-callbacks.bdd", () => {
           return sendChatInput(actor, { prompt, model });
         }),
       );
-      await flushApiTasksForTest();
       const newIds = acceptedOrder.slice(before);
       if (newIds.length !== prompts.length) {
         throw new Error(
@@ -763,7 +751,6 @@ describe("webhooks-callbacks.bdd", () => {
     });
     const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
-    await flushApiTasksForTest();
 
     const status = await billing.readBillingStatus(admin);
     expect(status).toMatchObject({
@@ -2277,7 +2264,6 @@ describe("webhooks-callbacks.bdd", () => {
     });
     const deleted = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(deleted.body).toBe("OK");
-    await flushApiTasksForTest();
 
     expect(clerkDeletes).toStrictEqual([]);
     expect(stripeMutations).toStrictEqual([]);
@@ -2346,7 +2332,6 @@ describe("webhooks-callbacks.bdd", () => {
       data: { id: sharedUserOrg1.userId },
     });
     await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushApiTasksForTest();
 
     expect(clerkDeletes).toStrictEqual([]);
     const [otherLoopAfter, otherWebhookAfter, s1LoopAfter, s1WebhookAfter] =
@@ -2427,7 +2412,6 @@ describe("webhooks-callbacks.bdd", () => {
       data: { id: sharedUserOrg2.userId },
     });
     await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushApiTasksForTest();
 
     expect(clerkDeletes).toStrictEqual([]);
     const [s2LoopAfter, s2WebhookAfter] = await Promise.all([
@@ -2615,7 +2599,6 @@ describe("webhooks-callbacks.bdd", () => {
     });
     const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
-    await flushApiTasksForTest();
 
     const [billingStatus, voiceQuota, usagePackCredits, runModels] =
       await Promise.all([
@@ -3079,7 +3062,6 @@ describe("webhooks-callbacks.bdd", () => {
         [200],
       );
       firstRun.trackedEntry.done = true;
-      await flushApiTasksForTest();
 
       const cancelledRun = await runs.readThreadRunOutcome(
         member,
@@ -3132,7 +3114,6 @@ describe("webhooks-callbacks.bdd", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       const afterCancel = await runs.readThreadRunOutcome(
         member,
         launched.threadId,
@@ -3235,7 +3216,6 @@ describe("webhooks-callbacks.bdd", () => {
         [200],
       );
       firstRun.trackedEntry.done = true;
-      await flushApiTasksForTest();
 
       const followUp = await runner.launchRun(member, {
         prompt: "Follow-up run keeping original parent Memory version",
@@ -3282,7 +3262,6 @@ describe("webhooks-callbacks.bdd", () => {
         prompt: "Queued thread waiting for Team capacity",
         model: CLAUDE_MODEL,
       });
-      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
       const teamSubId = stripeId("sub_team_up");
@@ -3366,7 +3345,6 @@ describe("webhooks-callbacks.bdd", () => {
         postFastStripe200(teamInvoiceEvent),
         postFastStripe200(teamInvoiceEvent),
       ]);
-      await flushApiTasksForTest();
 
       expect(canceledSubs.length).toBeGreaterThanOrEqual(1);
       expect(canceledSubs[0]).toMatchObject({
@@ -3565,7 +3543,6 @@ describe("webhooks-callbacks.bdd", () => {
           entry.tracked.done = true;
         }),
       );
-      await flushApiTasksForTest();
       expect((await readRunQueue(member)).concurrency.active).toBe(0);
     },
   );
@@ -3645,7 +3622,6 @@ describe("webhooks-callbacks.bdd", () => {
     });
     async function deliver() {
       await postFastStripe200(concInvoiceEvent);
-      await flushApiTasksForTest();
     }
     return {
       member,
@@ -3731,7 +3707,6 @@ describe("webhooks-callbacks.bdd", () => {
           model: CLAUDE_MODEL,
         }),
       ]);
-      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
       await deliver();
@@ -3778,7 +3753,6 @@ describe("webhooks-callbacks.bdd", () => {
         prompt: "Sixth thread should stay queued at limit 5",
         model: CLAUDE_MODEL,
       });
-      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(5);
 
       // Withdraw the queued input before releasing the five active slots.
@@ -3792,7 +3766,6 @@ describe("webhooks-callbacks.bdd", () => {
         }),
         [201],
       );
-      await flushApiTasksForTest();
     },
   );
 
@@ -4018,7 +3991,6 @@ describe("webhooks-callbacks.bdd", () => {
         prompt: "Peer queued input waiting at org capacity",
         model: CLAUDE_MODEL,
       });
-      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
       context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
@@ -4042,7 +4014,6 @@ describe("webhooks-callbacks.bdd", () => {
       });
       const deleted = await webhooks.requestClerkWebhook("{}", {}, [200]);
       expect(deleted.body).toBe("OK");
-      await flushApiTasksForTest();
 
       await Promise.all(
         adminRuns.map(async (entry) => {
@@ -4060,7 +4031,6 @@ describe("webhooks-callbacks.bdd", () => {
           entry.trackedEntry.done = true;
         }),
       );
-      await flushApiTasksForTest();
 
       expect(runner.acceptedOrder).toHaveLength(4);
       const peerPickedRunId = runner.acceptedOrder[3];
@@ -4110,74 +4080,6 @@ describe("webhooks-callbacks.bdd", () => {
       );
       expect(deletedAdminUsage?.active ?? 0).toBe(0);
       expect(sharedAfter.body).toStrictEqual(sharedBefore.body);
-    },
-  );
-
-  it(
-    "webhooks-agent-session-output-004 rejects body-supplied channel authority",
-    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const startMs = Date.parse("2026-06-01T12:00:00.000Z");
-      mockNow(startMs);
-      const startSec = Math.floor(startMs / 1000);
-      const runner = createDirectRunnerForRunTests();
-      const member = bdd.user({ orgRole: "org:admin" });
-      const other = bdd.user({ orgRole: "org:admin" });
-      if (!other.orgId) {
-        throw new Error("Expected other orgId");
-      }
-      webhooks.configureStripeBillingEnv();
-
-      await Promise.all([
-        runs.grantProEntitlement(member, {
-          periodEndUnix: startSec + 30 * DAY_SECONDS,
-        }),
-        runner.registerRunner(),
-      ]);
-      await runner.addClaudeProvider(member);
-
-      const launched = await runner.launchRun(member, {
-        prompt: "Session output body channel authority rejection",
-        model: CLAUDE_MODEL,
-      });
-
-      const channelGetCallsBefore =
-        context.mocks.ably.channelGet.mock.calls.length;
-      const publishCallsBefore = context.mocks.ably.publish.mock.calls.length;
-      const batchPublishCallsBefore =
-        context.mocks.ably.batchPublish.mock.calls.length;
-
-      const response = await webhooksAgentSessionOutputRaw(
-        "/api/webhooks/run/session-output",
-        {
-          method: "POST",
-          headers: {
-            ...sandboxHeaders(launched.execution.sandboxToken),
-            "content-type": "application/json",
-          },
-          body: JSON.stringify({
-            runId: launched.runId,
-            threadId: launched.threadId,
-            runEventId: `evt-${randomUUID()}`,
-            chunkIndex: 0,
-            delta: "visible delta",
-            userId: other.userId,
-            orgId: other.orgId,
-            channel: `run-output:${other.userId}:${other.orgId}:${launched.runId}`,
-          }),
-        },
-      );
-
-      expect(response.status).toBe(400);
-      expect(context.mocks.ably.channelGet.mock.calls).toHaveLength(
-        channelGetCallsBefore,
-      );
-      expect(context.mocks.ably.publish.mock.calls).toHaveLength(
-        publishCallsBefore,
-      );
-      expect(context.mocks.ably.batchPublish.mock.calls).toHaveLength(
-        batchPublishCallsBefore,
-      );
     },
   );
 });

@@ -28,7 +28,6 @@ import type {
   InitClientReturn,
 } from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
-import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootVersion$ } from "./root-signal.ts";
 
 import { createControlPool } from "@okouai/core/node-tunnel/control-pool";
@@ -54,11 +53,18 @@ export type NodeTunnelOutcome<T> =
     }
   | { readonly kind: "transport-error" };
 
-/** Closes every cached session when the app lifetime that owns them ends. */
+// close() drops every entry and cancels in-flight dials. The pool can then
+// accept a new lease without retaining a session from the previous identity.
+const controlPool$ = computed((get) => {
+  get(rootVersion$);
+  return createControlPool(now);
+});
+export const releaseSessionTunnels$ = command(({ get }) => {
+  get(controlPool$).close();
+});
+
 export const closeNodeTunnelsOnExit$ = command(
   ({ get }, signal: AbortSignal) => {
-    // Agent grant changes must not close an authenticated user's desktop.
-    // On root shutdown close only the sessions owned by this app lifetime.
     const pool = get(controlPool$);
     signal.addEventListener(
       "abort",
@@ -69,11 +75,6 @@ export const closeNodeTunnelsOnExit$ = command(
     );
   },
 );
-const controlPool$ = computed((get) => {
-  get(authenticatedSessionKey$);
-  get(rootVersion$);
-  return createControlPool(now);
-});
 
 const defaultPureBrowserIrohDialer = createIrohWasmDialer();
 const pureBrowserIrohDialerState$ = state<{
@@ -197,14 +198,15 @@ export const listChromeProfiles$ = command(
   },
 );
 
-export const acquireControl$ = command(
-  async ({ get }, connectionId: string, signal: AbortSignal) => {
+function createControlAcquisition(dedicated: boolean) {
+  return command(async ({ get }, connectionId: string, signal: AbortSignal) => {
     const started = monotonicNow();
     signal.throwIfAborted();
     const api = get(apiClient$)(nodeTunnelContract);
     const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
-    const lease = await get(controlPool$).acquire(
+    const pool = dedicated ? createControlPool(now) : get(controlPool$);
+    const lease = await pool.acquire(
       connectionId,
       signal,
       async (owner, existing) => {
@@ -220,11 +222,13 @@ export const acquireControl$ = command(
     );
     signal.throwIfAborted();
     return lease;
-  },
-);
+  });
+}
+export const acquireControl$ = createControlAcquisition(false);
+export const acquireDedicatedControl$ = createControlAcquisition(true);
 
 /** Sends one `svc:fs` GET and returns the decoded JSON body. */
-const requestNodeFs$ = command(
+export const requestNodeFs$ = command(
   async (
     { set },
     connectionId: string,
@@ -260,7 +264,7 @@ const requestNodeFs$ = command(
   },
 );
 
-async function fetchNodeJson(
+export async function fetchNodeJson(
   session: NodeTunnelSession,
   path: string,
   signal: AbortSignal,
@@ -273,7 +277,7 @@ async function fetchNodeJson(
   return { status: response.status, body: await response.json() };
 }
 
-function errorCode(body: unknown): string | undefined {
+export function errorCode(body: unknown): string | undefined {
   if (
     typeof body === "object" &&
     body !== null &&

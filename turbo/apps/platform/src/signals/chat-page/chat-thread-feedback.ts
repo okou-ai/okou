@@ -1,3 +1,4 @@
+import { currentLeftThread$ } from "./chat-thread-pane-state.ts";
 import {
   command,
   computed,
@@ -48,6 +49,7 @@ const SELECTION_INTERACTION_SELECTOR = "[data-chat-selection-interaction]";
 const SELECTION_SCROLL_DISMISS_DISTANCE_PX = 8;
 
 export interface ChatThreadFeedbackSelection {
+  readonly canQuote: boolean;
   readonly rect: {
     readonly top: number;
     readonly left: number;
@@ -340,7 +342,9 @@ function rectFromRange(range: Range): ChatThreadFeedbackSelection["rect"] {
   return { top, left, width: right - left, height: bottom - top };
 }
 
-function readFeedbackSelection(): CapturedFeedbackSelection | null {
+function readFeedbackSelection(
+  artifactOnly: boolean,
+): CapturedFeedbackSelection | null {
   const selection = window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
     return null;
@@ -356,17 +360,8 @@ function readFeedbackSelection(): CapturedFeedbackSelection | null {
   }
   const source = resolveFeedbackSource(sourceElement);
   const threadId = resolveSelectionThreadId(sourceElement);
-  if (source?.type === "artifact") {
-    const owningThread = Array.from(
-      sourceElement.ownerDocument.querySelectorAll<HTMLElement>(
-        THREAD_CONTAINER_SELECTOR,
-      ),
-    ).find((element) => {
-      return element.dataset.chatThreadContainerId === threadId;
-    });
-    if (!owningThread?.querySelector(CHAT_COMPOSER_SELECTOR)) {
-      return null;
-    }
+  if ((source?.type === "artifact") !== artifactOnly) {
+    return null;
   }
   const location =
     source?.type === "artifact" ? undefined : resolveFeedbackLocation(range);
@@ -391,7 +386,7 @@ function isSelectionInteractionTarget(target: EventTarget | null): boolean {
   );
 }
 
-function createSelectionState(threadId: string) {
+function createSelectionState(threadId: string, artifactOnly = false) {
   const internalSelection$ = state<CapturedFeedbackSelection | null>(null);
   const pendingCopyCount$ = state(0);
   const resetToolbarSignal$ = resetSignal();
@@ -399,6 +394,7 @@ function createSelectionState(threadId: string) {
     const selection = get(internalSelection$);
     return selection
       ? {
+          canQuote: !artifactOnly || !!get(currentLeftThread$),
           rect: selection.rect,
           text: selection.text,
           threadId: selection.threadId,
@@ -416,7 +412,7 @@ function createSelectionState(threadId: string) {
   });
   const capture$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const selection = readFeedbackSelection();
+    const selection = readFeedbackSelection(artifactOnly);
     if (!selection || selection.threadId !== threadId) {
       set(close$);
       return;
@@ -435,7 +431,7 @@ function createSelectionState(threadId: string) {
     if (!currentSelection) {
       return;
     }
-    const selection = readFeedbackSelection();
+    const selection = readFeedbackSelection(artifactOnly);
     if (
       !selection ||
       selection.threadId !== threadId ||
@@ -946,6 +942,21 @@ export function createChatThreadFeedbackSignals(
     selection.internalSelection$,
     forward,
   );
+  return {
+    ...selectionControls(selection, start$, isProgrammaticScrollEvent$),
+    forwardSelection$: forward.forwardSelection$,
+    forwardTarget$: forward.forwardTarget$,
+    forwardComposer$: forward.forwardComposer$,
+    startForward$,
+    closeForward$: forward.closeForward$,
+  };
+}
+
+function selectionControls(
+  selection: ReturnType<typeof createSelectionState>,
+  start$: Command<void, []>,
+  isProgrammaticScrollEvent$: Command<boolean, [EventTarget | null]>,
+) {
   const setToolbarRef$ = createToolbarRef({
     resetToolbarSignal$: selection.resetToolbarSignal$,
     pendingCopyCount$: selection.pendingCopyCount$,
@@ -975,16 +986,37 @@ export function createChatThreadFeedbackSignals(
   );
   return {
     selection$: selection.selection$,
-    start$,
     close$: selection.close$,
     copy$: selection.copy$,
-    forwardSelection$: forward.forwardSelection$,
-    forwardTarget$: forward.forwardTarget$,
-    forwardComposer$: forward.forwardComposer$,
-    startForward$,
-    closeForward$: forward.closeForward$,
+    start$,
     setListenersRef$,
     setToolbarRef$,
     setArtifactSourceRef$,
+  };
+}
+
+const manualScroll$ = command(() => {
+  return false;
+});
+const noForward$ = command(() => {
+  return Promise.resolve(false);
+});
+export function createArtifactFeedback(threadId: string) {
+  const selection = createSelectionState(threadId, true);
+  const start$ = command(({ get, set }) => {
+    const passage = get(selection.internalSelection$);
+    const left = get(currentLeftThread$);
+    if (!passage || !left) {
+      return;
+    }
+    set(selection.close$);
+    set(left.composer.feedback.add$, {
+      quote: passage.quote,
+      source: passage.source,
+    });
+  });
+  return {
+    ...selectionControls(selection, start$, manualScroll$),
+    startForward$: noForward$,
   };
 }

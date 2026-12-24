@@ -1,4 +1,3 @@
-import { appendIntegrationMessageFooter } from "../../lib/integration-message-footer";
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import { and, desc, eq, gte, lt, ne } from "drizzle-orm";
@@ -17,7 +16,6 @@ import {
 } from "../services/wechat-config";
 import { requireWechatConnection$ } from "../services/wechat-access.service";
 import { sendArchivedWechatText$ } from "../services/wechat-message-send.service";
-import { integrationMessageSendFooterText$ } from "../services/integration-message-context.service";
 import { notFound, resourceUnavailable } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -173,9 +171,7 @@ const send$ = command(async ({ get, set }, signal: AbortSignal) => {
     return parsed.response;
   }
   const body = parsed.data;
-  const footer = await get(integrationMessageSendFooterText$);
-  signal.throwIfAborted();
-  const text = appendIntegrationMessageFooter(body.text, footer);
+  const text = body.text;
   const requestHash = createHash("sha256").update(text).digest("hex");
   const points = Array.from(text);
   const messages: WechatReceipt[] = [];

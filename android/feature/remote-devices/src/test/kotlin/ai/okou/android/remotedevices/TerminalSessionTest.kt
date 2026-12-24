@@ -26,6 +26,9 @@ internal class TerminalSessionTest {
     private val control = json("""{"type":"control","control":true}""")
     private val watch = json("""{"type":"control","control":false}""")
 
+    private suspend fun TerminalSession.assertNext(expected: String) =
+        assertEquals(json(expected), next())
+
     private suspend fun TerminalSession.next() =
         WireFixture().let {
             writeNext(it)
@@ -95,14 +98,14 @@ internal class TerminalSessionTest {
         selection.receive(shells)
         assertFalse(selection.state.value.pending)
         selection.attach("first")
-        assertEquals(json("""{"type":"attach","id":"first"}"""), selection.next())
+        selection.assertNext("""{"type":"attach","id":"first"}""")
         selection.receive(json("""{"type":"snapshot","id":"first","cols":80,"rows":24}"""))
         selection.receive(control)
         selection.input(checkNotNull(selection.state.value.screen), "old input")
         // Reconnect before a UI frame has observed the snapshot.
         val reconnect = TerminalSession(history)
         reconnect.receive(shells)
-        assertEquals(json("""{"type":"attach","id":"first"}"""), reconnect.next())
+        reconnect.assertNext("""{"type":"attach","id":"first"}""")
         assertNull(reconnect.state.value.inputOwner)
         val missing = TerminalSession(history)
         missing.receive(json("""{"type":"list","ids":["second"]}"""))
@@ -135,7 +138,7 @@ internal class TerminalSessionTest {
             session.state.value.shells,
         )
         session.end(checkNotNull(session.state.value.screen).id)
-        assertEquals(json("""{"type":"end","id":"second"}"""), session.next())
+        session.assertNext("""{"type":"end","id":"second"}""")
     }
 
     @Test
@@ -150,25 +153,22 @@ internal class TerminalSessionTest {
         session.input(screen, "ignored")
         session.resize(screen, 50, 120)
         session.take()
-        assertEquals(json("""{"type":"take","id":"second"}"""), session.next())
+        session.assertNext("""{"type":"take","id":"second"}""")
         session.receive(control)
         session.input(screen, "stale")
         session.receive(watch)
         session.receive(control)
         assertNull(session.next())
         session.input(screen, "ls\r")
-        assertEquals(json("""{"type":"input","id":"second","data":"ls\r"}"""), session.next())
+        session.assertNext("""{"type":"input","id":"second","data":"ls\r"}""")
         session.resize(screen, 500, 800)
-        assertEquals(
-            json("""{"type":"resize","id":"second","rows":160,"cols":400}"""),
-            session.next(),
-        )
+        session.assertNext("""{"type":"resize","id":"second","rows":160,"cols":400}""")
         session.receive(snapshot)
         session.receive(control)
         session.input(screen, "old emulator")
         session.end("old")
         session.end("second")
-        assertEquals(json("""{"type":"end","id":"second"}"""), session.next())
+        session.assertNext("""{"type":"end","id":"second"}""")
         session.receive(json("""{"type":"ended","id":"second"}"""))
         assertNull(session.state.value.screen)
         assertNull(session.state.value.control)
@@ -191,8 +191,8 @@ internal class TerminalSessionTest {
         session.attach("first")
         assertNull(session.state.value.inputOwner)
         session.input(screen, "late")
-        assertEquals(json("""{"type":"input","id":"second","data":"\r"}"""), session.next())
-        assertEquals(json("""{"type":"attach","id":"first"}"""), session.next())
+        session.assertNext("""{"type":"input","id":"second","data":"\r"}""")
+        session.assertNext("""{"type":"attach","id":"first"}""")
         session.receive(json("""{"type":"snapshot","id":"first","cols":80,"rows":24}"""))
         assertEquals("list", session.next()?.string("type"))
     }
@@ -231,28 +231,19 @@ internal class TerminalSessionTest {
         val screen = checkNotNull(session.state.value.screen)
 
         session.resize(screen, 12, 80)
-        assertEquals(
-            json("""{"type":"resize","id":"second","rows":12,"cols":80}"""),
-            session.next(),
-        )
+        session.assertNext("""{"type":"resize","id":"second","rows":12,"cols":80}""")
         session.resize(screen, 24, 80)
         session.receive(json("""{"type":"size","rows":12,"cols":80}"""))
         session.resize(screen, 24, 80)
         session.input(screen, "x")
-        assertEquals(
-            json("""{"type":"resize","id":"second","rows":24,"cols":80}"""),
-            session.next(),
-        )
+        session.assertNext("""{"type":"resize","id":"second","rows":24,"cols":80}""")
         assertEquals("input", session.next()?.string("type"))
 
         session.receive(watch)
         session.receive(control)
         session.resize(screen, 24, 80)
         session.input(screen, "y")
-        assertEquals(
-            json("""{"type":"resize","id":"second","rows":24,"cols":80}"""),
-            session.next(),
-        )
+        session.assertNext("""{"type":"resize","id":"second","rows":24,"cols":80}""")
         assertEquals("input", session.next()?.string("type"))
     }
 

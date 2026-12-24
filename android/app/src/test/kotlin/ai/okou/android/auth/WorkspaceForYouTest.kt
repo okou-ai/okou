@@ -2,10 +2,10 @@ package ai.okou.android.auth
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ProactiveSettingsApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ForYouCards
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.foryou.ForYouService
+import ai.okou.android.runStep
 import ai.okou.android.settings.ProactiveSetting
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -13,13 +13,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceForYouTest : SessionModelTestFixture() {
     @Test
     fun cachedFeedWaitsForVerificationAndFiltersUpdatesByVisibility() {
@@ -32,12 +27,10 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 val cached = session.uiState.value.opening as OpeningWorkspace.Cached
                 val model = checkNotNull(cached.forYou)
                 model.foreground(true)
-                model.visible(true)
-                runCurrent()
+                runStep { model.visible(true) }
                 feed.assertReads(0, 0)
 
-                verification.complete(Unit)
-                runCurrent()
+                runStep { verification.complete(Unit) }
                 val ready = session.readyWorkspace()
                 assertSame(model, ready.forYou)
                 feed.assertReads(1, 1)
@@ -45,38 +38,30 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 assertNotNull(model.state.value.cards)
 
                 model.visible(false)
-                ready.chats.updates.foreground(true)
-                runCurrent()
+                runStep { ready.updates.foreground(true) }
                 val realtime = resources.single().realtime
                 assertEquals(1, realtime.opened.get())
                 feed.assertReads(2, 1)
 
-                realtime.invalidate(ChatChanges(forYou = true))
-                runCurrent()
+                runStep { realtime.invalidate(ChatChanges(forYou = true)) }
                 feed.assertReads(3, 1)
                 assertEquals(3L, model.state.value.unreadCount)
 
-                model.visible(true)
-                runCurrent()
+                runStep { model.visible(true) }
                 feed.assertReads(3, 2)
-                realtime.invalidate(ChatChanges(list = true, indicators = true))
-                runCurrent()
+                runStep { realtime.invalidate(ChatChanges(list = true, indicators = true)) }
                 feed.assertReads(3, 2)
 
-                realtime.invalidate(ChatChanges(resync = true))
-                runCurrent()
+                runStep { realtime.invalidate(ChatChanges(resync = true)) }
                 feed.assertReads(4, 3)
 
-                realtime.invalidate(ChatChanges(forYou = true, resync = true))
-                runCurrent()
+                runStep { realtime.invalidate(ChatChanges(forYou = true, resync = true)) }
                 feed.assertReads(5, 4)
 
                 model.foreground(false)
-                realtime.invalidate(ChatChanges(forYou = true))
-                runCurrent()
+                runStep { realtime.invalidate(ChatChanges(forYou = true)) }
                 feed.assertReads(5, 4)
-                model.foreground(true)
-                runCurrent()
+                runStep { model.foreground(true) }
                 feed.assertReads(6, 5)
             }
         }
@@ -118,8 +103,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 feed.assertReads(2, 0)
                 assertEquals(2L, model.state.value.unreadCount)
 
-                session.chooseWorkspace("org-b", session.uiState.value.generation)
-                runCurrent()
+                runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
                 val second = session.readyWorkspace()
                 assertEquals("org-b", second.identity.workspaceId)
                 assertNull(second.forYou)
@@ -128,17 +112,15 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 next.state.first { it.confirmed?.enabled == false }
                 next.choose(true)
                 next.state.first { it.confirmed?.enabled == true }
-                second.chats.updates.foreground(true)
-                runCurrent()
-                resources.last().realtime.invalidate(ChatChanges(forYou = true))
-                runCurrent()
+                runStep { second.updates.foreground(true) }
+                runStep { resources.last().realtime.invalidate(ChatChanges(forYou = true)) }
                 feed.assertReads(2, 0)
             }
         }
     }
 
     @Test
-    fun retiredWorkspaceSignalsCannotRefreshTheReplacement() {
+    fun retiredWorkspaceSignalsCannotRefreshTheReplacement(): Unit =
         ChatListApiFixture().use { api ->
             val first = Feed(api.service.forYou)
             val second = Feed(api.service.forYou)
@@ -150,31 +132,24 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 runCurrent()
                 val previous = session.readyWorkspace()
                 val oldRealtime = resources.single().realtime
-                previous.chats.updates.foreground(true)
-                runCurrent()
+                runStep { previous.updates.foreground(true) }
                 val oldFeed = checkNotNull(previous.forYou)
-                oldFeed.foreground(true)
-                runCurrent()
+                runStep { oldFeed.foreground(true) }
                 first.assertReads(1, 0)
 
-                session.chooseWorkspace("org-b", session.uiState.value.generation)
-                runCurrent()
+                runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
                 val current = session.readyWorkspace()
-                current.chats.updates.foreground(true)
-                runCurrent()
+                runStep { current.updates.foreground(true) }
                 checkNotNull(current.forYou).foreground(true)
                 runCurrent()
                 oldRealtime.invalidate(ChatChanges(forYou = true))
-                oldFeed.refresh()
-                runCurrent()
+                runStep { oldFeed.refresh() }
                 first.assertReads(1, 0)
                 second.assertReads(1, 0)
-                resources.last().realtime.invalidate(ChatChanges(forYou = true))
-                runCurrent()
+                runStep { resources.last().realtime.invalidate(ChatChanges(forYou = true)) }
                 second.assertReads(2, 0)
             }
         }
-    }
 
     private class Feed(service: ForYouService) : ForYouService by service {
         private var summaries = 0

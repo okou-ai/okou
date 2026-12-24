@@ -13,7 +13,6 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performTextReplacement
@@ -26,13 +25,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
     @Test
@@ -48,7 +43,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         compose.runWithManualClock {
             back.commit()
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose.onAllNodesWithTag("chat_resources_list").fetchSemanticsNodes().isNotEmpty()
+                hasAny(hasTestTag("chat_resources_list"))
             }
             val _ = text(body, substring = true, useUnmergedTree = true).assertExists()
         }
@@ -71,11 +66,10 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         assertUnderlay("conversation")
         back.cancel()
         assertEquals(bounds, preview.bounds())
-        tag("conversation", useUnmergedTree = true).assertDoesNotExist()
+        unmergedTag("conversation").assertDoesNotExist()
         back.assertSlides(preview)
         back.commit()
-        tag("conversation").assertIsDisplayed()
-        text(fixture.summary.title).assertIsDisplayed()
+        assertDisplayed(tag("conversation"), text(fixture.summary.title))
     }
 
     @Test
@@ -113,12 +107,11 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         assertEquals(expanded, code.bounds())
         back.assertSlides(code, progress = 0.5f)
         assertUnderlay("conversation")
-        val listRow =
-            compose.onNode(hasText("Personal chat") and hasAnyAncestor(hasTestTag("chat_list")))
+        val listRow = node(hasText("Personal chat") and inTag("chat_list"))
         compose.runWithManualClock {
             back.commit()
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
+                hasAny(hasTestTag("chat_list"))
             }
             code.assertDoesNotExist()
             // The list is already live and parallaxing back to rest beneath the finishing exit.
@@ -130,13 +123,13 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 (listBounds.left - finishingBounds.left).value in
                     1f..(expanded.width.value * 0.255f),
             )
-            val exitingCode = tag("conversation_full_code", useUnmergedTree = true).bounds()
+            val exitingCode = unmergedTag("conversation_full_code").bounds()
             assertTrue(
                 "Expected exiting code viewer to keep sliding right past $expanded, saw $exitingCode",
                 exitingCode.left > expanded.left,
             )
             val finishing = listRow.captureToImage().toPixelMap()
-            compose.mainClock.advanceTimeBy(250)
+            advance(250)
             assertEquals(listBounds, list.bounds())
             val settled = listRow.captureToImage().toPixelMap()
             assertTrue(
@@ -152,7 +145,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     @Test
     fun backDragPausesTheResourceVideoAndCancellationDoesNotRestartIt() {
         val players = openResourceVideo()
-        compose.waitUntil(10_000) { compose.runOnIdle { players.current?.isPlaying == true } }
+        waitIdle { players.current?.isPlaying == true }
         val player = checkNotNull(players.current)
         val back = PredictiveBackGesture(compose)
         back.assertSlides(tag("artifact_preview_surface"))
@@ -182,7 +175,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         desc("Back to chat resources", useUnmergedTree = true).assertExists()
         compose.runOnIdle { assertEquals(prepared, players.created.size) }
         back.commit()
-        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+        waitIdle { players.current != null }
         assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
     }
 
@@ -199,10 +192,9 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
         val presentation =
-            compose.onNode(
+            unmergedNode(
                 hasTestTag("artifact_preview_surface") and
                     hasAnyAncestor(hasContentDescription(fixture.slides.title)),
-                useUnmergedTree = true,
             )
         presentation.assertExists()
         assertNull(websiteView())
@@ -243,8 +235,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         entry.performClick()
         search.performTextReplacement("personal")
         val findQuery = openFindMessages("checklist")
-        waitUntilMainIdle(10_000) {
-            compose.onAllNodes(hasFindMatchCount(1)).fetchSemanticsNodes().isNotEmpty()
+        waitMainIdle(10_000) {
+            hasAny(hasFindMatchCount(1))
         }
         val findBounds = find.bounds()
         val searchBounds = search.bounds()
@@ -257,9 +249,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.commit()
         search.assertDoesNotExist()
         findQuery.assertTextContains("checklist")
-        compose
-            .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
-            .performClick()
+        node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
         val hit = tag("conversation_find_hit").assertIsDisplayed()
         entry.performClick()
         val hitBounds = hit.bounds()
@@ -287,20 +277,15 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             catchUp(request)
         }
         app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"Peer transcript"}""",
-                ),
-            ),
+        app.fixture.setChatHistory(
+            replyEventWire(text = "Peer transcript", thread = CHAT_IN_PROJECT),
+            thread = CHAT_IN_PROJECT,
         )
         openChat()
         awaitText("Project update", partial = true)
         val list = tag("chat_list")
         val startBounds = list.bounds()
-        text("Project update", substring = true).performFirstLinkClick()
+        partialText("Project update").performFirstLinkClick()
         awaitText("Peer transcript")
         val conversation = tag("conversation")
         val back = PredictiveBackGesture(compose)
@@ -308,8 +293,8 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         assertTrue(before.isNotEmpty())
         back.assertSlides(conversation)
         val source = text("Project update", substring = true, useUnmergedTree = true).assertExists()
-        text("Project update", substring = true).assertDoesNotExist()
-        text("Peer transcript").assertIsDisplayed()
+        partialText("Project update").assertDoesNotExist()
+        assertDisplayed("Peer transcript")
         assertEquals(startBounds, list.bounds())
         back.cancel()
         source.assertDoesNotExist()
@@ -330,17 +315,13 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         image.install(latest = "![${image.readyAlt}]($imageSource)", earlier = false)
         openChat()
         val images = ready.chatArtifacts.inlineImages
-        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
+        waitMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         val beforeImages = image.references.toList()
         desc("Chat actions").performClick()
         text("Chat resources").performClick()
         val resources = tag("chat_artifact_resources").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
-        val cachedImage =
-            compose.onNode(
-                hasContentDescription(image.readyAlt) and hasClickAction(),
-                useUnmergedTree = true,
-            )
+        val cachedImage = unmergedNode(hasContentDescription(image.readyAlt) and hasClickAction())
         back.assertSlides(resources)
         cachedImage.assertExists()
         compose.runOnIdle { images.invalidate(setOf(CHAT_PERSONAL)) }
@@ -353,7 +334,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         assertEquals(beforeImages, image.references.toList())
         back.commit()
         tag("conversation").assertIsDisplayed()
-        waitUntilMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
+        waitMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         assertTrue(image.references.size > beforeImages.size)
     }
 
@@ -362,7 +343,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         app.fixture.historyReply = "[Jump to reply](/chats/$CHAT_PERSONAL#run-$HISTORY_RUN)"
         openChat()
         awaitText("Jump to reply", partial = true)
-        val link = text("Jump to reply", substring = true)
+        val link = partialText("Jump to reply")
         link.performFirstLinkClick()
         val chat = tag("conversation").assertIsDisplayed()
         val bounds = chat.bounds()
@@ -390,7 +371,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val back = PredictiveBackGesture(compose)
         back.assertSlides(chat)
         text(body, substring = true, useUnmergedTree = true).assertExists()
-        text(body, substring = true).assertDoesNotExist()
+        partialText(body).assertDoesNotExist()
         back.commit()
         awaitSource()
         chat.assertDoesNotExist()
@@ -406,21 +387,19 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val settings = text("Settings").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         back.assertSlides(settings)
-        val revealedBounds = tag("chat_list", useUnmergedTree = true).bounds()
+        val revealedBounds = unmergedTag("chat_list").bounds()
         assertParallax(
             bounds,
             revealedBounds,
             "Expected chat list underlay to parallax left of $bounds, saw $revealedBounds",
         )
-        tag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+        unmergedTag("chat_search").assertDoesNotExist()
         back.commit()
         assertEquals(bounds, pane.bounds())
     }
 
-    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
     private fun assertUnderlay(tag: String) {
-        tag(tag, useUnmergedTree = true).assertExists()
+        unmergedTag(tag).assertExists()
         tag(tag).assertDoesNotExist()
     }
 
@@ -447,8 +426,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
         clickAfter(installResourcesFixture(includeVideo = true).video.title)
-        compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
-        desc("Play").performClick()
+        awaitDescription("Play").performClick()
         return players
     }
 
@@ -458,7 +436,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             installInlineHistory()
             openChat(sourceTitle)
             awaitText(summary.title)
-            compose.onNode(hasText(summary.title) and hasClickAction()).performClick()
+            node(hasText(summary.title) and hasClickAction()).performClick()
             awaitText(summaryBody.lineSequence().first().removePrefix("1. "), partial = true)
         }
 
@@ -471,7 +449,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         awaitSource()
         val body = fixture.summaryBody.lineSequence().first().substringAfter(". ")
         if (awaitBody) awaitText(body, partial = true)
-        tag("artifact_source_conversation").performClick()
+        openSource()
         return fixture to body
     }
 
@@ -502,12 +480,11 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         compose.runOnIdle { compose.activity.navigationEventDispatcher.addInput(input) }
     }
 
-    fun start(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f) {
+    fun start(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.8f): Unit =
         compose.runOnIdle {
             input.backStarted(NavigationEvent(swipeEdge = edge))
             input.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
-    }
 
     fun assertSlides(
         page: SemanticsNodeInteraction,

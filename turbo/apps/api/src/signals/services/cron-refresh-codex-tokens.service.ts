@@ -6,10 +6,8 @@ import {
   refreshChatgptToken,
 } from "@okouai/connectors/auth-providers/model-providers/codex-oauth/oauth";
 import { isOAuthProviderHttpError } from "@okouai/connectors/auth-providers/oauth/error";
-import {
-  modelProviderAccounts,
-  modelProviderAccountSecrets,
-} from "@okouai/db/schema/model-provider-account";
+import { modelProviderAccounts } from "@okouai/db/runtime/model-provider-account";
+import { modelProviderAccountSecrets } from "@okouai/db/schema/model-provider-account";
 import { command } from "ccstate";
 import { and, asc, eq, isNull, lte, or } from "drizzle-orm";
 

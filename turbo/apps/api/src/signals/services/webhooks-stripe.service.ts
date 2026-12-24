@@ -1,3 +1,4 @@
+import { pickOrgQueuedChatThreads$ } from "./pick-chat-run.service";
 import {
   billingTaskInvoiceOffers,
   billingPlanGrantReceipts,
@@ -27,6 +28,7 @@ import {
 } from "./stripe-invoice-contract";
 import { syncOrgMemberLimit$ } from "./org-member-limit.service";
 import { getStartedTaskPayments } from "@okouai/db/schema/get-started-task";
+import { publishGetStartedTaskRefresh$ } from "./get-started-task-facts.service";
 import {
   legacyPlanSubscriptionEntitlementPublication,
   trialShorteningWhere,
@@ -3560,10 +3562,19 @@ export const reconcileStripeSubscriptionSnapshot$ = command(
       subscription,
       signal,
     );
-    if (paidInvoice) {
-      await set(handleInvoicePaid$, paidInvoice, signal);
-    }
+    const invoiceOrgId = paidInvoice
+      ? await set(handleInvoicePaid$, paidInvoice, signal)
+      : null;
     signal.throwIfAborted();
+    if (invoiceOrgId?.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          invoiceOrgId.getStartedTaskEventId,
+          signal,
+        ),
+      );
+    }
 
     return null;
   },
@@ -3645,13 +3656,25 @@ export const reconcilePaidStripeCheckoutSession$ = command(
       signal,
     );
     signal.throwIfAborted();
+
+    if (result.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
+      );
+    }
     const orgIds = new Set(result.orgIds);
     if (result.drainOrgId) {
       orgIds.add(result.drainOrgId);
     }
     await set(publishBillingChanges$, orgIds, signal);
     if (result.drainOrgId) {
-      requestIO().enqueue({ kind: "pick-org", orgId: result.drainOrgId });
+      requestIO().join(
+        set(pickOrgQueuedChatThreads$, { orgId: result.drainOrgId }, signal),
+      );
     }
     return [...orgIds];
   },
@@ -3665,13 +3688,22 @@ export const reconcilePaidStripeInvoice$ = command(
   ): Promise<string | null> => {
     const result = await set(handleInvoicePaid$, invoice, signal);
     const { orgId } = result;
+    if (result.getStartedTaskEventId) {
+      requestIO().join(
+        set(
+          publishGetStartedTaskRefresh$,
+          result.getStartedTaskEventId,
+          signal,
+        ),
+      );
+    }
     signal.throwIfAborted();
     if (!orgId) {
       return null;
     }
 
     await set(publishBillingChanges$, new Set([orgId]), signal);
-    requestIO().enqueue({ kind: "pick-org", orgId });
+    requestIO().join(set(pickOrgQueuedChatThreads$, { orgId }, signal));
     return orgId;
   },
 );
@@ -3690,6 +3722,7 @@ export const handleStripeWebhookEvent$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     let drainOrgId: string | null = null;
+    let getStartedTaskEventId: string | undefined;
     const billingChangedOrgIds = new Set<string>();
     L.debug("stripe webhook received", { type: event.type, id: event.id });
 
@@ -3706,6 +3739,7 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         signal.throwIfAborted();
+        getStartedTaskEventId = usagePackInvitation.getStartedTaskEventId;
         if (usagePackInvitation.handled) {
           if (usagePackInvitation.orgId) {
             billingChangedOrgIds.add(usagePackInvitation.orgId);
@@ -3724,6 +3758,7 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         signal.throwIfAborted();
+        getStartedTaskEventId = result.getStartedTaskEventId;
         drainOrgId = result.drainOrgId;
         addBillingChangedOrgIds(billingChangedOrgIds, result.orgIds);
         break;
@@ -3743,6 +3778,7 @@ export const handleStripeWebhookEvent$ = command(
           signal,
         );
         drainOrgId = result.orgId;
+        getStartedTaskEventId = result.getStartedTaskEventId;
         if (drainOrgId) {
           billingChangedOrgIds.add(drainOrgId);
         }
@@ -3795,10 +3831,17 @@ export const handleStripeWebhookEvent$ = command(
     }
 
     signal.throwIfAborted();
+    if (getStartedTaskEventId) {
+      requestIO().join(
+        set(publishGetStartedTaskRefresh$, getStartedTaskEventId, signal),
+      );
+    }
     await set(publishBillingChanges$, billingChangedOrgIds, signal);
 
     if (drainOrgId) {
-      requestIO().enqueue({ kind: "pick-org", orgId: drainOrgId });
+      requestIO().join(
+        set(pickOrgQueuedChatThreads$, { orgId: drainOrgId }, signal),
+      );
     }
   },
 );

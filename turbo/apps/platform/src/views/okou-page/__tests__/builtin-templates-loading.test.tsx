@@ -1,11 +1,20 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
-import { findAction } from "./connector-integrations-test-helpers.ts";
+import {
+  findAction,
+  queryAction,
+} from "./connector-integrations-test-helpers.ts";
+import { deck } from "./template-submission-fixtures.ts";
 
 const context = testContext();
 
@@ -86,4 +95,100 @@ test("built-in template shelves load on demand with two-row skeletons and stay r
   ).resolves.toBeInTheDocument();
   expect(loadedPresentationShelf).not.toHaveAttribute("aria-busy");
   expect(countSkeletons(loadedPresentationShelf)).toBe(0);
+});
+
+test("A failed built-in catalog can be retried in the same session without losing the draft", async () => {
+  const catalog = buildBuiltinTemplatesResponse();
+  const recovery = context.mocks.deferred<void>();
+  let available = false;
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    if (!available) {
+      return respond(500, {
+        error: {
+          code: "REQUEST_FAILED",
+          message: "The catalog is temporarily unavailable",
+        },
+      });
+    }
+    await recovery.promise;
+    return respond(200, catalog);
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
+  });
+  await fill(await screen.findByLabelText("Message"), "Keep this brief.");
+  await clickComposerAddMenuItem("Create");
+  const shelf = await screen.findByRole("group", {
+    name: "Presentation templates",
+  });
+  await within(shelf).findByText("Couldn't load templates.");
+  await fill(await screen.findByLabelText("Search templates"), deck.title);
+  expect(within(shelf).queryByText("No matching templates")).toBeNull();
+
+  available = true;
+  click(await findAction("button", "Retry", shelf));
+  await waitFor(() => {
+    expect(shelf).toHaveAttribute("aria-busy", "true");
+  });
+  expect(queryAction("button", "Retry", shelf)).toBeNull();
+  recovery.resolve();
+  await expect(findAction("button", deck.title, shelf)).resolves.toBeEnabled();
+  expect(screen.getByLabelText("Search templates")).toHaveValue(deck.title);
+  expect(shelf).not.toHaveAttribute("aria-busy");
+
+  available = false;
+  const types = await screen.findByRole("tablist", { name: "Create" });
+  click(await within(types).findByText("Document"));
+  const documents = await screen.findByRole("group", {
+    name: "Document templates",
+  });
+  await expect(
+    findAction("button", catalog.documents[0]!.title, documents),
+  ).resolves.toBeEnabled();
+  expect(screen.getByLabelText("Message")).toHaveTextContent(
+    "Keep this brief.",
+  );
+});
+
+test("Christmas Studio keeps local designs available and cancels a pending retry on app disposal", async () => {
+  const app = createTestRuntime(context);
+  const pending = app.mocks.deferred<AbortSignal>();
+  let retrying = false;
+  app.mocks.api(builtinTemplatesContract.get, ({ request, respond, never }) => {
+    if (!retrying) {
+      return respond(500, {
+        error: { code: "REQUEST_FAILED", message: "Catalog unavailable" },
+      });
+    }
+    pending.resolve(request.signal);
+    return never();
+  });
+  await setupPage({
+    context: app,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.HolidayTemplates]: true },
+  });
+  click(await findAction("button", "Christmas Studio"));
+  const studio = await screen.findByRole("region", {
+    name: "Christmas Studio",
+  });
+  const retry = await findAction("button", "Retry", studio);
+  await expect(
+    findAction("button", "Starlit tree", studio),
+  ).resolves.toBeEnabled();
+  await expect(
+    findAction("button", "Make a card · Winter wishes", studio),
+  ).resolves.toBeEnabled();
+
+  retrying = true;
+  retry.focus();
+  await userEvent.keyboard("{Enter}");
+  const request = await pending.promise;
+  expect(studio).toHaveAttribute("aria-busy", "true");
+  expect(request.aborted).toBeFalsy();
+  app.dispose();
+  expect(request.aborted).toBeTruthy();
 });

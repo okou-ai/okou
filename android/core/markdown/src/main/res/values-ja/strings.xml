@@ -3,9 +3,6 @@
     <string name="markdown_footnote">脚注 %1$d</string>
     <string name="markdown_footnote_back">参照元に戻る</string>
     <string name="markdown_footnote_back_number">%1$d 番目の参照元に戻る</string>
-    <string name="conversation_code_generic">コード</string>
-    <string name="conversation_mermaid_show_source">ソースを表示</string>
-    <string name="conversation_mermaid_hide_source">ソースを非表示</string>
     <string name="conversation_mermaid_unavailable">この図を表示できませんでした</string>
     <string name="conversation_mermaid_diagram">Mermaid 図</string>
     <string name="conversation_mermaid_open">Mermaid 図を開く</string>
@@ -20,4 +17,7 @@
     <string name="conversation_table">表</string>
     <string name="conversation_task_completed">完了</string>
     <string name="conversation_task_incomplete">未完了</string>
+    <string name="conversation_mermaid_caption">図</string>
+    <string name="conversation_mermaid_source">図のソース</string>
+    <string name="conversation_mermaid_copy_source">図のソースをコピー</string>
 </resources>

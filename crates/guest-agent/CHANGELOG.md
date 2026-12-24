@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.146.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.1...guest-agent-v0.146.2) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
+## [0.146.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.146.0...guest-agent-v0.146.1) (2026-12-23)
+
+## [0.146.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.145.0...guest-agent-v0.146.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** run chrome profile commands through agent-browser ([#58899](https://github.com/okou-ai/okou/issues/58899)) ([484a72d](https://github.com/okou-ai/okou/commit/484a72d62f56a4417515a81db849bd3217475928))
+
+## [0.145.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.144.0...guest-agent-v0.145.0) (2026-12-23)
+
+
+### Features
+
+* **runner:** report local session migration failure reasons ([#58824](https://github.com/okou-ai/okou/issues/58824)) ([d04bd51](https://github.com/okou-ai/okou/commit/d04bd51ed2ea665f1418d06165f7975d715c99c9))
+
 ## [0.144.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.143.0...guest-agent-v0.144.0) (2026-12-22)
 
 

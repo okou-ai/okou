@@ -141,13 +141,16 @@ export function shareableEventFromChatEvent(
 
 function shareableGroups(
   groups: readonly ChatEventGroup[],
+  pageByEvent: ReadonlyMap<string, number> | undefined,
 ): ReadonlyMap<string, SelectedGroup> {
   const activeGroups = groups.filter((group) => {
     return group.events.length > 0 && !group.events[0]!.isQueued;
   });
   const shareable = new Map<string, SelectedGroup>();
-  const { visibleGroups, sectionsByAnchorEventId } =
-    buildRunWorkFolding(activeGroups);
+  const { visibleGroups, sectionsByAnchorEventId } = buildRunWorkFolding(
+    activeGroups,
+    pageByEvent,
+  );
   const selectionGroups = visibleGroups.flatMap((group) => {
     return chatGroupsForSharing(
       group,
@@ -495,6 +498,7 @@ export function createChatThreadSharingSignals(
     "autoScroll$" | "readRenderedThreadScrollPosition$"
   >,
   allChatGroups$: Computed<ChatEventGroup[]>,
+  pageByEvent$: Computed<ReadonlyMap<string, number> | undefined>,
   closeFeedbackSelection$: Command<void, []>,
 ): ChatThreadSharingSignals {
   const internalPhase$ = state<SharedThreadSelectionPhase>("idle");
@@ -506,7 +510,7 @@ export function createChatThreadSharingSignals(
   // Selection covers the complete shareable transcript, including messages
   // outside the render window, but never queued messages or hidden run work.
   const shareableGroups$ = computed((get) => {
-    return shareableGroups(get(allChatGroups$));
+    return shareableGroups(get(allChatGroups$), get(pageByEvent$));
   });
   const selectedGroups$ = computed((get) => {
     const selected = get(internalSelectedGroups$);

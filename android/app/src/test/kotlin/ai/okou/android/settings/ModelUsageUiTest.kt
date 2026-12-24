@@ -2,15 +2,16 @@ package ai.okou.android.settings
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MainActivity
+import ai.okou.android.MainActivityFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.closeAndDrainReadyJobs
+import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.MemberPreferences
@@ -22,16 +23,11 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
@@ -43,10 +39,7 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
@@ -82,14 +75,12 @@ class ModelUsageApplication : TestOkouApplication() {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
     application = ModelUsageApplication::class,
 )
-class ModelUsageUiTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal class ModelUsageUiTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ModelUsageApplication
 
@@ -98,21 +89,18 @@ class ModelUsageUiTest {
         app.transport.use { compose.closeAndDrainReadyJobs() }
     }
 
-    private fun text(label: String, substring: Boolean = false) =
-        compose.onNodeWithText(label, substring = substring)
-
     private fun awaitText(
         label: String,
         substring: Boolean = false,
         timeoutMillis: Long = 10_000,
-    ) = compose.waitUntilExactlyOneExists(hasText(label, substring = substring), timeoutMillis)
+    ) = waitExists(hasText(label, substring = substring), timeoutMillis)
 
     private fun recreate() = compose.activityRule.scenario.recreate()
 
-    private fun back() = compose.onNodeWithContentDescription("Back").performClick()
+    private fun back() = desc("Back").performClick()
 
     private fun openSettings() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        waitDesc("Settings")
         compose.openChatListSettings()
     }
 
@@ -135,8 +123,8 @@ class ModelUsageUiTest {
         app.fixture.enabledFeatureSwitches = emptyList()
         recreate()
         openSettings()
-        awaitText("Model accounts")
-        text("Model usage").assertDoesNotExist()
+        awaitText("Subscriptions")
+        assertMissing("Model usage")
         assertTrue(app.fixture.modelUsageReads.isEmpty())
     }
 
@@ -145,10 +133,7 @@ class ModelUsageUiTest {
         compose.withKeyboardInput {
             openModelUsage(keyboard = true)
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
-            text("Total tokens").assertIsDisplayed()
-            text("170K").assertIsDisplayed()
-            text("Cache hit rate").assertIsDisplayed()
-            text("65.5%").assertIsDisplayed()
+            assertDisplayed("Total tokens", "170K", "Cache hit rate", "65.5%")
             text("Claude Sonnet 4").performScrollTo().assertIsDisplayed()
             text("GPT-5.4").performScrollTo().assertIsDisplayed()
 
@@ -159,15 +144,15 @@ class ModelUsageUiTest {
             text("Last 7 days").assertIsSelected()
 
             back()
-            compose.waitUntilExactlyOneExists(hasText("Model usage") and isFocused(), 10_000)
+            waitExists(hasText("Model usage") and isFocused())
         }
 
     @Test
     fun rejectedTimezoneKeepsTodaysTokyoUsageWithoutReloading() {
-        openUsageDuringTimezoneSave { throw ApiFailure.Http(400, "BAD_REQUEST", null, null) }
+        openUsageDuringTimezoneSave { throw httpError(400, "BAD_REQUEST") }
 
         awaitText(app.getString(SettingsR.string.settings_timezone_save_failed))
-        text("170K").assertIsDisplayed()
+        assertDisplayed("170K")
         assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
     }
 
@@ -181,7 +166,7 @@ class ModelUsageUiTest {
     fun savedTimezoneReloadsTodayWhileMorningBriefRepairIsPending() {
         openUsageDuringTimezoneSave { save ->
             val _ = save()
-            throw ApiFailure.Http(409, "CONFLICT", null, null)
+            throw httpError(409, "CONFLICT")
         }
         assertLosAngelesReload()
 
@@ -199,20 +184,17 @@ class ModelUsageUiTest {
             release.await()
             respond(save)
         }
-        try {
+        completeOnExit(release) {
             openModelUsage {
                 val row = hasText("Time zone") and isEnabled()
-                compose.waitUntilExactlyOneExists(row, 10_000)
-                compose.onNode(row).performScrollTo().performClick()
-                compose.onNode(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
+                awaitMatch(row).performScrollTo().performClick()
+                node(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
                 val losAngeles = hasText("Los Angeles", substring = true)
-                compose.onNode(losAngeles and isSelectable()).performClick()
-                compose.onNode(row and losAngeles).assertIsDisplayed()
-                compose.waitUntil(10_000) { compose.runOnIdle { started.isCompleted } }
+                node(losAngeles and isSelectable()).performClick()
+                node(row and losAngeles).assertIsDisplayed()
+                waitIdle { started.isCompleted }
             }
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
-        } finally {
-            release.complete(Unit)
         }
     }
 
@@ -230,31 +212,31 @@ class ModelUsageUiTest {
     fun chartKeyboardSelectionShowsInlineDetailStripAndModelRowHighlights() =
         compose.withKeyboardInput {
             openModelUsage(keyboard = true)
-            val chart = compose.onNodeWithContentDescription("Today: 170K tokens").performScrollTo()
+            val chart = desc("Today: 170K tokens").performScrollTo()
             chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             chart.performKeyInput { pressKey(Key.DirectionRight) }
 
             awaitText("09:00", timeoutMillis = 5_000)
-            text("90K tokens", substring = true).assertIsDisplayed()
+            partialText("90K tokens").assertIsDisplayed()
 
             // Closing the detail strip via keyboard returns focus to the chart.
-            val close = compose.onNodeWithContentDescription("Close")
+            val close = desc("Close")
             close.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             close.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            text("09:00").assertDoesNotExist()
-            compose.onNodeWithContentDescription("Today: 170K tokens").assertIsFocused()
+            assertMissing("09:00")
+            desc("Today: 170K tokens").assertIsFocused()
 
             // Escape while focused inside the detail strip also dismisses and returns focus to the
             // chart.
-            compose.onNodeWithContentDescription("Today: 170K tokens").performKeyInput {
+            desc("Today: 170K tokens").performKeyInput {
                 pressKey(Key.DirectionRight)
             }
             awaitText("09:00", timeoutMillis = 5_000)
-            val closeAgain = compose.onNodeWithContentDescription("Close")
+            val closeAgain = desc("Close")
             closeAgain.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             closeAgain.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-            text("09:00").assertDoesNotExist()
-            compose.onNodeWithContentDescription("Today: 170K tokens").assertIsFocused()
+            assertMissing("09:00")
+            desc("Today: 170K tokens").assertIsFocused()
 
             val claudeRow = text("Claude Sonnet 4").performScrollTo()
             claudeRow.performClick()
@@ -268,7 +250,7 @@ class ModelUsageUiTest {
         app.fixture.modelUsageStatus = 404
         text("Yesterday").performScrollTo().performClick()
         awaitText("Default model")
-        text("Model usage").assertDoesNotExist()
+        assertMissing("Model usage")
     }
 
     @Test
@@ -277,7 +259,7 @@ class ModelUsageUiTest {
         openModelUsage()
         text("Billing period").performScrollTo().performClick()
         awaitText("No active billing period for subscription token usage.")
-        text("By model").assertDoesNotExist()
+        assertMissing("By model")
     }
 
     @Test
@@ -301,7 +283,7 @@ class ModelUsageUiTest {
     fun creditBalanceAndUsageOpenFromOverviewAndMemberBalancesReturnsToBalance() {
         openSettings()
         awaitText("Credit balance")
-        text("Credit usage").assertIsDisplayed()
+        assertDisplayed("Credit usage")
 
         // Open Credit balance -> verify read-only cards and Member balances child route.
         text("Credit balance").performClick()
@@ -312,10 +294,10 @@ class ModelUsageUiTest {
 
         text("Member balances").performScrollTo().performClick()
         awaitText("Alex Chen", substring = true)
-        text("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
+        partialText("Sam Patel").performScrollTo().assertIsDisplayed()
         text("No active usage pack credits").performScrollTo().assertIsDisplayed()
         text("Credit additions (1)").performScrollTo().performClick()
-        text("+800", substring = true).performScrollTo().assertIsDisplayed()
+        partialText("+800").performScrollTo().assertIsDisplayed()
         assertSingleTimeFormatReceiver()
 
         // Back from Member balances returns to Credit balance.
@@ -324,23 +306,20 @@ class ModelUsageUiTest {
         awaitText("2,400", substring = true)
 
         back()
-        awaitText("Credit usage")
-        text("Credit usage").performClick()
+        awaitLabel("Credit usage").performClick()
         awaitText("Quarterly forecast", substring = true)
-        text("Team usage").assertIsDisplayed()
+        assertDisplayed("Team usage")
         back()
         awaitText("Credit balance")
-        text("Credit usage").assertIsDisplayed()
+        assertDisplayed("Credit usage")
     }
 
-    private fun assertSingleTimeFormatReceiver() {
-        compose.runOnIdle {
-            val timeReceivers =
-                Shadows.shadowOf(app).registeredReceivers.count {
-                    it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
-                }
-            assertEquals(1, timeReceivers)
-        }
+    private fun assertSingleTimeFormatReceiver(): Unit = compose.runOnIdle {
+        val timeReceivers =
+            Shadows.shadowOf(app).registeredReceivers.count {
+                it.intentFilter.hasAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+        assertEquals(1, timeReceivers)
     }
 
     @Test
@@ -348,15 +327,14 @@ class ModelUsageUiTest {
         app.fixture.orgMembersResponse = {
             """{"members":[{"userId":"user-1","email":"alex@okou.ai","firstName":"Alex","lastName":"Chen","imageUrl":"","role":"admin","joinedAt":"2026-01-01T00:00:00Z"}]}"""
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
+        waitTag("chat_$CHAT_PERSONAL")
         compose.openChatListSettings()
-        awaitText("Credit balance")
-        text("Credit balance").performClick()
+        awaitLabel("Credit balance").performClick()
         awaitText("860", substring = true)
         awaitText("2,400", substring = true)
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
         compose.waitForIdle()
-        text("Member balances").assertDoesNotExist()
+        assertMissing("Member balances")
         back()
         awaitText("Credit usage")
 
@@ -366,27 +344,23 @@ class ModelUsageUiTest {
         }
         text("Credit usage").performClick()
         awaitText("Deleted sprint", substring = true)
-        text("Deleted sprint", substring = true).performScrollTo().performClick()
-        awaitText("Open chat")
-        text("Open chat").performClick()
+        partialText("Deleted sprint").performScrollTo().performClick()
+        awaitLabel("Open chat").performClick()
         awaitText("This conversation was deleted or is unavailable.")
 
         // Verify accessible thread closes Settings into the conversation.
-        text("Quarterly forecast", substring = true).performScrollTo().performClick()
-        awaitText("Open chat")
-        text("Open chat").performClick()
+        partialText("Quarterly forecast").performScrollTo().performClick()
+        awaitLabel("Open chat").performClick()
         awaitText("Personal chat")
     }
 
     @Test
     fun adminRevocationExitsMemberBalancesBackToCreditBalance() {
         openSettings()
-        awaitText("Credit balance")
-        text("Credit balance").performClick()
+        awaitLabel("Credit balance").performClick()
         awaitText("860", substring = true)
         awaitText("2,400", substring = true)
-        awaitText("Member balances")
-        text("Member balances").performScrollTo().performClick()
+        awaitLabel("Member balances").performScrollTo().performClick()
         awaitText("Alex Chen", substring = true)
 
         // Revoke admin access and trigger foreground refresh via activity recreation.
@@ -394,8 +368,7 @@ class ModelUsageUiTest {
         app.fixture.orgMembersStatus = 403
         recreate()
         awaitText("Personal usage pack")
-        text("Workspace balance").assertDoesNotExist()
-        text("Member balances").assertDoesNotExist()
+        assertMissing("Workspace balance", "Member balances")
     }
 
     @Test
@@ -404,13 +377,11 @@ class ModelUsageUiTest {
             section = "Credit usage",
             open = {
                 openSettings()
-                awaitText("Credit usage")
-                text("Credit usage").performClick()
+                awaitLabel("Credit usage").performClick()
                 awaitText("Quarterly forecast", substring = true)
             },
             selectLast7Days = {
-                text("Last 7 days").performClick()
-                compose.waitForIdle()
+                text("Last 7 days").clickAndSettle()
             },
             awaitRecreated = { awaitText("Quarterly forecast", substring = true) },
             overviewAnchor = "Credit usage",
@@ -438,8 +409,7 @@ class ModelUsageUiTest {
         awaitText(overviewAnchor)
         back()
         openSettings()
-        awaitText(section)
-        text(section).performScrollTo().performClick()
+        awaitLabel(section).performScrollTo().performClick()
         awaitReopened()
         text("Today").assertIsSelected()
     }

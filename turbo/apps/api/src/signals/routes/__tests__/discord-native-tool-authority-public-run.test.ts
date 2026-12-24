@@ -16,7 +16,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsDiscordFileRoutes } from "../integrations-discord-files";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
@@ -83,7 +82,6 @@ async function complete(run: Awaited<ReturnType<typeof openDiscordRun>>) {
     run.headers,
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 test(
@@ -188,7 +186,6 @@ test(
       );
       expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
     }
-    await flushApiTasksForTest();
     const chat = createChatFilesBddApi(context);
     const { events } = await chat.listThreadEvents(run.linked.actor, threadId);
     expect(
@@ -306,6 +303,7 @@ test(
     const run = await openDiscordRun();
     const okouHeaders = runOkouHeaders(run);
     const dmMessageId = uniqueDiscordSnowflake();
+    const note = "a".repeat(2000);
     run.provider.messages.set(dmMessageId, {
       id: dmMessageId,
       channel_id: run.provider.dmChannelId,
@@ -353,7 +351,7 @@ test(
         headers: okouHeaders,
         body: {
           channelId: run.provider.dmChannelId,
-          text: "this organization can still reply",
+          text: note,
         },
       }),
       [200],
@@ -362,9 +360,26 @@ test(
     expect(run.provider.sentMessages).toStrictEqual([
       expect.objectContaining({
         channel_id: run.provider.dmChannelId,
-        content: expect.stringContaining("this organization can still reply"),
+        content: note,
       }),
     ]);
+    const otherDm = uniqueDiscordSnowflake();
+    run.provider.channels.set(otherDm, {
+      id: otherDm,
+      type: 1,
+      recipients: [{ id: uniqueDiscordSnowflake(), username: "recipient" }],
+    });
+    await accept(
+      messageApi.sendMessage({
+        headers: okouHeaders,
+        body: { channelId: otherDm, text: "For the reviewer" },
+      }),
+      [200],
+    );
+    expect(run.provider.sentMessages.at(-1)).toMatchObject({
+      channel_id: otherDm,
+      content: `For the reviewer\n\n-# Triggered by <@${run.linked.discordUserId}>`,
+    });
     await complete(run);
   },
 );

@@ -1139,13 +1139,11 @@ data class UserPreferences(
     val `supportedLocales`: List<UserPreferencesSupportedLocalesItem>,
     val `sendMode`: UserPreferencesSendMode,
     val `cloudBrowserEnabledByDefault`: Boolean,
-    val `chatResourcesEnabledByDefault`: Boolean,
     val `theme`: UserPreferencesTheme?,
     val `colorTheme`: UserPreferencesColorTheme?,
     val `presentationFormat`: UserPreferencesPresentationFormat?,
     val `forYouCoverId`: String?,
     val `debugRunUntil`: String?,
-    val `captureNetworkBodiesRemaining`: Long,
     val `memoryInitialized`: Boolean,
 )
 
@@ -1238,7 +1236,6 @@ data class UpdatePreferencesRequest(
     val `presentationFormat`: UpdatePreferencesRequestPresentationFormat? = null,
     val `forYouCoverId`: CanonicalOptional<String?> = CanonicalOptional.Absent,
     val `debugRunDuration`: UpdatePreferencesRequestDebugRunDuration? = null,
-    val `captureNetworkBodiesRemaining`: Long? = null,
 )
 
 @Serializable

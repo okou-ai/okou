@@ -32,7 +32,7 @@ async function openComputers(
   packages(context);
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     const id = crypto.randomUUID();
-    const displayName = "Work Mac";
+    const displayName = shared ? "Shared Node" : "Work Mac";
     const devices = [
       {
         id,
@@ -43,10 +43,9 @@ async function openComputers(
         connections: [
           {
             id,
-            kind: "desktop" as const,
+            kind: shared ? ("standalone" as const) : ("desktop" as const),
             displayName,
             lastSeenAt: null,
-            sshDependencyIds: [],
           },
         ],
       },
@@ -60,47 +59,52 @@ async function openComputers(
   return await findFastControl("button", "Connect device");
 }
 
-test("phones count toward the limit without offering computer actions", async () => {
+test("owned phones and standalone Nodes count toward the limit but only computers offer chat", async () => {
   context.mocks.data.org({
-    computerLimit: 2,
+    computerLimit: 3,
     role: "admin",
     tier: "limited-free-1",
   });
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    const devices = (["desktop", "android"] as const).map((hostKind) => {
-      const id = crypto.randomUUID();
-      const displayName = hostKind === "android" ? "Pixel" : "Work Mac";
-      return {
-        id,
-        displayName,
-        accessAllowed: false,
-        accessExpiresAt: null,
-        services: [],
-        connections: [
-          {
-            id,
-            displayName,
-            kind: "desktop" as const,
-            hostKind,
-            lastSeenAt: null,
-            sshDependencyIds: [],
-          },
-        ],
-      };
-    });
+    const devices = (["desktop", "standalone", "android"] as const).map(
+      (hostKind) => {
+        const id = crypto.randomUUID();
+        const displayName = {
+          desktop: "Work Mac",
+          standalone: "Linux Node",
+          android: "Pixel",
+        }[hostKind];
+        return {
+          id,
+          displayName,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          services: [],
+          connections: [
+            {
+              id,
+              displayName,
+              kind: hostKind,
+              lastSeenAt: null,
+            },
+          ],
+        };
+      },
+    );
     return respond(200, { devices });
   });
   await setupPage({ context, path: "/computers" });
-  await screen.findByText("2 of 2 registered");
+  await screen.findByText("3 of 3 registered");
   expect(screen.getByText("Pixel")).toBeVisible();
   expect(screen.getByText("Android phone")).toBeVisible();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
+  await expect(findFastControl("link", /Linux Node/)).resolves.toBeVisible();
   expect(queryFastControl("link", /Pixel/)).toBeNull();
   expect(
     queryAllByRoleFast("button").filter((button) => {
       return button.getAttribute("aria-label") === "New chat";
     }),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
 });
 
 test("a Free admin at the computer limit can open the plan chooser", async () => {
@@ -128,9 +132,11 @@ test("members at the Free limit see admin guidance", async () => {
   ).not.toContain("Upgrade to Pro");
 });
 
-test("a shared computer leaves the Free member's slot available", async () => {
+test("a shared standalone Node leaves the Free member's slot available", async () => {
   const connect = await openComputers("member", true);
   await screen.findByText("0 of 1 registered");
+  click(await findFastControl("tab", /Devices shared with me/));
+  await expect(screen.findByText("Shared Node")).resolves.toBeVisible();
   click(connect);
   await expect(screen.findByText("Download for macOS")).resolves.toBeVisible();
 });

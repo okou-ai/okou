@@ -1,10 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
-import ai.okou.android.jsonResponse
+import ai.okou.android.completeOnExit
+import ai.okou.android.errorResponse
+import ai.okou.android.releaseLatches
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -228,7 +232,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             onSessionFailure = { sessionFailures += it },
         ) { api, model, _ ->
             api.continuation.onSend = {
-                throw ApiFailure.Http(401, null, null, retryAfterSeconds = null)
+                throw httpError(401)
             }
             model.continueRequest(request)
             assertTrue(model.settled { it.followup == FollowupState.Failed }.canContinue)
@@ -333,29 +337,25 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
         val continuation = FakeBrowserContinuation()
         modelTest(initialState = ActionState.SUCCEEDED, continuation = continuation) { api, model, _
             ->
-            val entered = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
+            val requestGate = SuspendGate()
             continuation.onSend = {
-                entered.complete(Unit)
-                release.await()
-                throw ApiFailure.Http(503, null, null, retryAfterSeconds = null)
+                requestGate.hold()
+                throw httpError(503)
             }
-            try {
+            completeOnExit(requestGate.release) {
                 model.continueRequest(request)
-                entered.await()
+                requestGate.started.await()
                 continuation.setReceipt(
                     request.threadId,
                     api.response.callbackIds.success.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                release.complete(Unit)
+                requestGate.release.complete(Unit)
                 val settled = model.settled { it.followup == FollowupState.Revoked }
                 assertEquals(FollowupState.Revoked, settled.followup)
                 continuation.clearReceipts()
                 assertEquals(FollowupState.Revoked, model.currentEntry(request)?.followup)
                 assertEquals(FollowupState.Revoked, model.observe(request).first()?.followup)
-            } finally {
-                release.complete(Unit)
             }
         }
     }
@@ -394,7 +394,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     @Test
     fun editorTextInputsFlushOnPreflightAndSubmitReconcileUnchangedAndClearOnClose() = runTest {
         withModel { api, model, _ ->
-            api.response = browserInputResponse(fields = listOf(nameField, passwordField))
+            api.response = browserInputResponse(nameField, passwordField)
             val openedEditor = checkNotNull(model.openEditor().editor)
             val nameInput = checkNotNull(openedEditor.textInputs["name"])
             val secretInput = checkNotNull(openedEditor.textInputs["password"])
@@ -402,7 +402,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             secretInput.input.setTextAndPlaceCursorAtEnd("s3cr3t")
 
             // Preflight drops password field while keeping unchanged name field intact.
-            api.response = browserInputResponse(fields = listOf(nameField))
+            api.response = browserInputResponse(nameField)
             model.preflight(request)
             val reconciled = model.settled { it.editor?.form?.action?.fields?.size == 1 }
             assertEquals(BrowserFieldEdit.Text("Ada"), reconciled.editor?.form?.edits?.get("name"))
@@ -433,7 +433,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
     @Test
     fun invalidSubmitRecordsInvalidFieldsAndValidationAttemptAndPreflightClearsThem() =
         modelTest { api, model, _ ->
-            api.response = browserInputResponse(fields = listOf(passwordField))
+            api.response = browserInputResponse(passwordField)
             val opened = model.openEditor()
             assertEquals(emptySet<String>(), opened.editor?.invalidFields)
             assertEquals(0, opened.editor?.validationAttempt)
@@ -455,7 +455,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertEquals(2, refreshedSame.editor?.validationAttempt)
 
             // Preflight with replaced fields resets validationAttempt back to 0.
-            api.response = browserInputResponse(fields = listOf(nameField))
+            api.response = browserInputResponse(nameField)
             model.preflight(request)
             val refreshedChanged = model.settled {
                 it.editor?.form?.action?.fields?.single()?.key == "name"
@@ -479,7 +479,7 @@ private val passwordField =
     browserInputField("password", FieldKind.PASSWORD, InputType.PASSWORD, label = "Password")
 
 private fun errorJson(code: String, message: String, status: Int) =
-    jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
+    errorResponse(code, message, status)
 
 private fun BrowserUserActionTestFixture.requestCount(suffix: String) = requests.count {
     it.path.orEmpty().endsWith(suffix)
@@ -543,9 +543,7 @@ abstract class BrowserUserActionModelFixture {
     internal fun modelTest(
         initialState: ActionState = ActionState.PENDING,
         onAccepted: (String) -> Unit = {},
-        onSessionFailure: (ApiFailure) -> Unit = { throw it },
         continuation: FakeBrowserContinuation = FakeBrowserContinuation(),
-        configure: (BrowserUserActionTestFixture) -> Unit = {},
         block:
             suspend (
                 BrowserUserActionTestFixture,
@@ -556,9 +554,7 @@ abstract class BrowserUserActionModelFixture {
         withModel(
             initialState = initialState,
             onAccepted = onAccepted,
-            onSessionFailure = onSessionFailure,
             continuation = continuation,
-            configure = configure,
             test = block,
         )
     }
@@ -583,7 +579,7 @@ abstract class BrowserUserActionModelFixture {
         var model: BrowserUserActionModel? = null
         try {
             BrowserUserActionTestFixture(continuation = continuation).use { api ->
-                api.response = browserInputResponse(state = initialState, fields = listOf(password))
+                api.response = browserInputResponse(password, state = initialState)
                 configure(api)
                 val changes = MutableSharedFlow<ChatChanges>()
                 val activeModel =

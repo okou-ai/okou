@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.1](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.3.0...desktop-browser-extension-v0.3.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **browser:** confirm chrome clicks across scrolling and navigation ([#58981](https://github.com/okou-ai/okou/issues/58981)) ([6381b2d](https://github.com/okou-ai/okou/commit/6381b2d6e86e553f23fb7d33603bab16dd2ee7e6))
+
+## [0.3.0](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.2.3...desktop-browser-extension-v0.3.0) (2026-12-23)
+
+
+### Features
+
+* **browser:** unify cloud and chrome page controls on upstream agent-browser ([#58766](https://github.com/okou-ai/okou/issues/58766)) ([54dbc57](https://github.com/okou-ai/okou/commit/54dbc57415efddfa4d91d05da7770c9bc9b4a35d))
+
+
+### Bug Fixes
+
+* **desktop:** connect bundled and Web Store Chrome extensions to the same host ([#58837](https://github.com/okou-ai/okou/issues/58837)) ([24928ec](https://github.com/okou-ai/okou/commit/24928ec9f5b6c4b3f06a39daba4a535b5ea0a89e))
+
 ## [0.2.3](https://github.com/okou-ai/okou/compare/desktop-browser-extension-v0.2.2...desktop-browser-extension-v0.2.3) (2026-12-22)
 
 

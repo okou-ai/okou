@@ -2,18 +2,17 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
-import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.settings.ModelAccountSubscription
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlin.time.Clock
-import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,19 +36,28 @@ internal data class RecoveryResetKey(
 
 /** Each opening has its own identity, even for two links to the same request. */
 internal sealed interface ConversationCardOverlay {
+    data object ConnectorAuthorization : ConversationCardOverlay
+
+    data object MailAuthorization : ConversationCardOverlay
+
+    // The inline card reserves the shared connector without presenting a review sheet.
+    data object GmailAuthorization : ConversationCardOverlay
+
     sealed class Review : ConversationCardOverlay
 
-    class Browser(val request: BrowserUserActionRequest) : Review()
+    sealed class ExternalReview : Review()
+
+    class Browser(val request: BrowserUserActionRequest) : ExternalReview()
 
     class Form(val request: ElicitationActionRequest) : Review()
 
     class Options(val request: OptionsActionRequest) : Review()
 
-    class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : Review()
+    class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : ExternalReview()
 
-    class Permissions(val id: String, val request: ConnectorConversationRequest) : Review()
+    class Permissions(val id: String, val request: ConnectorConversationRequest) : ExternalReview()
 
-    class RemoteBatch(val request: RemoteDeviceRequest) : Review()
+    class RemoteBatch(val request: RemoteDeviceRequest) : ExternalReview()
 
     class Reset(
         val request: ConversationWorkspaceRequest.Reset,
@@ -83,11 +91,30 @@ internal data class ConversationOverlayState(
 }
 
 /** Shared with authorization because its preparation can finish after another card opens. */
-internal class ConversationCardOverlaySlot {
+internal class ConversationCardOverlaySlot : ConnectorCardOverlays {
     private val mutable = MutableStateFlow(ConversationOverlayState())
     val state: StateFlow<ConversationOverlayState> = mutable.asStateFlow()
     val active: ConversationCardOverlay?
         get() = mutable.value.active
+
+    private val ConversationAuthorizationOwner.overlay: ConversationCardOverlay
+        get() =
+            when (this) {
+                ConversationAuthorizationOwner.ConnectorCard ->
+                    ConversationCardOverlay.ConnectorAuthorization
+                ConversationAuthorizationOwner.MailDraft ->
+                    ConversationCardOverlay.MailAuthorization
+                ConversationAuthorizationOwner.Gmail -> ConversationCardOverlay.GmailAuthorization
+            }
+
+    override fun showAuthorization(owner: ConversationAuthorizationOwner) = show(owner.overlay)
+
+    override fun closeAuthorization(owner: ConversationAuthorizationOwner, returnFocus: Boolean) {
+        close(owner.overlay, returnFocus)
+    }
+
+    override fun isReviewingPermissions(id: String): Boolean =
+        (active as? ConversationCardOverlay.Permissions)?.id == id
 
     fun isMailReviewActive(target: ConversationCardOverlay.MailReview): Boolean {
         val current = mutable.value
@@ -104,7 +131,7 @@ internal class ConversationCardOverlaySlot {
                             active = target,
                         )
                     current.active is ConversationCardOverlay.MailReview &&
-                        target === ConversationAuthorizationOwner.MailDraft ->
+                        target === ConversationCardOverlay.MailAuthorization ->
                         ConversationOverlayState(
                             active = target,
                             suspendedMailReview = current.active,
@@ -122,7 +149,7 @@ internal class ConversationCardOverlaySlot {
                 when {
                     current.active === target -> {
                         val restored =
-                            if (target === ConversationAuthorizationOwner.MailDraft) {
+                            if (target === ConversationCardOverlay.MailAuthorization) {
                                 current.suspendedMailReview
                             } else {
                                 null
@@ -145,77 +172,14 @@ internal class ConversationCardOverlaySlot {
     }
 }
 
-internal class ConnectorCardClaims {
-    private val claimed = mutableMapOf<String, ConnectorConversationRequest>()
-
-    @Synchronized
-    fun claim(id: String, request: ConnectorConversationRequest): Boolean {
-        val existing = claimed[id]
-        if (existing != null) return existing == request
-        claimed[id] = request
-        return true
-    }
-
-    @Synchronized
-    fun release(id: String, request: ConnectorConversationRequest) {
-        if (claimed[id] == request) claimed.remove(id)
-    }
-}
-
-internal class ConnectorCardStores(
-    service: ConnectorService,
-    composer: ChatComposerService,
-    overlayAuthorization: ConversationConnectorAuthorization,
-    onAccepted: (String) -> Unit,
-    onSessionFailure: (ApiFailure) -> Unit,
-    scope: CoroutineScope,
-    onConnectorChanged: (ConnectorTarget, String?) -> Unit = { _, _ -> },
-    history: StateFlow<ConversationUiState>? = null,
-    clock: Clock = Clock.System,
-    permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
-    onPermissionsChanged: (String) -> Unit = {},
-    monotonicClock: TimeSource = TimeSource.Monotonic,
-) {
-    private val claims = ConnectorCardClaims()
-    val policy =
-        ConnectorPolicyApprovalStore(
-            service,
-            composer,
-            onAccepted,
-            onSessionFailure,
-            scope,
-            overlayAuthorization.overlays,
-            onConnectorChanged,
-            history,
-            clock,
-            permissionInvalidations,
-            onPermissionsChanged,
-            claims,
-        )
-    val authorization =
-        ConnectorAuthorizationCardStore(
-            service,
-            composer,
-            overlayAuthorization,
-            onAccepted,
-            onSessionFailure,
-            scope,
-            onCustomAuthorized = { connectorId ->
-                policy.refreshCustomMembers(connectorId)
-                onConnectorChanged(ConnectorTarget.Custom(connectorId), null)
-            },
-            history,
-            monotonicClock,
-            claims,
-        )
-}
-
 internal data class ConversationActionCardStores(
     val remoteDeviceActions: RemoteDeviceActionModel? = null,
     val connectors: ConnectorCardStores? = null,
     val browserAuthorizations: BrowserAuthorizationModel? = null,
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
+    val gmailAttachments: ConversationGmailAttachments? = null,
+    val gmailTriggers: GmailTriggerModel? = null,
     val mailDrafts: MailDraftModel? = null,
     val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
@@ -255,6 +219,12 @@ private constructor(
 
     val conversationHandoffs: ConversationHandoffModel?
         get() = stores.conversationHandoffs
+
+    internal val gmailAttachments
+        get() = stores.gmailAttachments
+
+    internal val gmailTriggers
+        get() = stores.gmailTriggers
 
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
@@ -335,17 +305,7 @@ private constructor(
                 closeOverlay(target)
             }
             is ConversationCardOverlay.Permissions -> {
-                val model = connectors?.policy ?: return
-                if (target.request.action !is ConnectorConversationAction.Permissions) {
-                    closeOverlay(target)
-                    return
-                }
-                var seenEntry = model.currentEntry(target.id) != null
-                model.observeEntry(target.id).first { entry ->
-                    if (entry != null) seenEntry = true
-                    (entry == null && seenEntry) ||
-                        (entry != null && !entry.isValidPermissionOverlay(target.request))
-                }
+                connectors?.policy?.awaitReviewInvalidation(target.id, target.request)
                 closeOverlay(target)
             }
             is ConversationCardOverlay.RemoteBatch -> {
@@ -385,8 +345,7 @@ private constructor(
         if (changes.resync || changes.remoteDevices) {
             remoteDeviceActions?.onDirectoryInvalidated()
         }
-        connectors?.authorization?.onChatChanges(changes)
-        connectors?.policy?.onChatChanges(changes)
+        connectors?.onChatChanges(changes)
         browserAuthorizations?.onChatChanges(changes)
         codexResets?.onChatChanges(changes)
         conversationHandoffs?.onChatChanges(changes)
@@ -491,14 +450,12 @@ private constructor(
         conversationId = id
     }
 
-    internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean {
-        val authorization = connectors?.authorization ?: return false
-        val builtin = authorization.authorization.onNativeAuthorizationReturn(attemptId)
-        val custom = authorization.customAuthorization.onNativeAuthorizationReturn(attemptId)
-        return builtin || custom
-    }
+    internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean =
+        connectors?.onAuthorizationReturn(attemptId) == true
 
     internal fun dismissOverlays() {
+        gmailAttachments?.model?.clear()
+        gmailTriggers?.onNavigation()
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
         when (val review = overlays.state.value.activeMailReview?.review) {
@@ -527,6 +484,8 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
+        gmailAttachments?.model?.clear()
+        gmailTriggers?.clear()
         optionsActions?.clear()
     }
 
@@ -534,6 +493,9 @@ private constructor(
         fun workspace(
             owner: WorkspaceSession,
             chats: ChatListModel,
+            history: StateFlow<ConversationUiState>,
+            refreshAfterSend: (String) -> Unit,
+            changes: Flow<ChatChanges>,
             featureSwitches: WorkspaceFeatureSwitches,
             connectorAuthorization: ConnectorModel?,
             permissionInvalidations: Flow<ConnectorPermissionInvalidation>,
@@ -550,8 +512,7 @@ private constructor(
             val overlayAuthorization = connectorAuthorization?.let {
                 ConversationConnectorAuthorization(it, overlays)
             }
-            return ConversationActionCards(chats.chatChanges, overlays) { scope ->
-                val history = chats.history.uiState
+            return ConversationActionCards(changes, overlays) { scope ->
                 val mailConnectors = owner.connectors
                 ConversationActionCardStores(
                     remoteDeviceActions =
@@ -560,7 +521,7 @@ private constructor(
                                 service,
                                 ChatActionContinuation(owner, history),
                                 scope,
-                                onContinuationAccepted = chats::refreshAfterSend,
+                                onContinuationAccepted = refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
                                 clock = clock,
                                 onDirectoryChanged = onRemoteDeviceChanged,
@@ -570,12 +531,11 @@ private constructor(
                         owner.connectors?.let { service ->
                             ConnectorCardStores(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 checkNotNull(overlayAuthorization),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
-                                history = history,
                                 permissionInvalidations = permissionInvalidations,
                                 onPermissionsChanged = onPermissionsChanged,
                                 onConnectorChanged = onConnectorChanged,
@@ -586,7 +546,7 @@ private constructor(
                             BrowserAuthorizationModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                             )
@@ -600,11 +560,40 @@ private constructor(
                             ConversationHandoffModel(
                                 service::handoff,
                                 owner,
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 onPlanChanged = onPlanChanged,
                                 scope = scope,
                                 history = history,
+                            )
+                        },
+                    gmailAttachments =
+                        owner.gmailAttachments?.let { service ->
+                            ConversationGmailAttachments(
+                                service,
+                                history,
+                                featureSwitches.snapshot,
+                                overlayAuthorization,
+                                scope,
+                                refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
+                            )
+                        },
+                    gmailTriggers =
+                        owner.gmailTriggers?.let { service ->
+                            GmailTriggerModel(
+                                service,
+                                owner,
+                                history,
+                                scope,
+                                featureSwitches.snapshot,
+                                { overlayAuthorization.authorizeGmailWithTimeout(it) },
+                                refreshAfterSend,
+                                { error ->
+                                    if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
+                                },
                             )
                         },
                     mailDrafts =
@@ -641,7 +630,7 @@ private constructor(
                             BankingActionModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 clock = clock,
@@ -653,7 +642,7 @@ private constructor(
                             BrowserUserActionModel(
                                 service,
                                 ChatActionContinuation(owner, history),
-                                chats::refreshAfterSend,
+                                refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                             )
@@ -662,7 +651,7 @@ private constructor(
                         ElicitationActionModel(
                             owner,
                             history,
-                            chats::refreshAfterSend,
+                            refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
                             memberConfirmations = owner.memberConfirmations,
@@ -672,7 +661,7 @@ private constructor(
                         OptionsActionModel(
                             owner,
                             history,
-                            chats::refreshAfterSend,
+                            refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
                         ),
@@ -699,12 +688,3 @@ private constructor(
 
 internal val LocalConversationActionCards =
     staticCompositionLocalOf<ConversationActionCards?> { null }
-
-internal fun ConnectorPolicyApprovalStore.Entry.isValidPermissionOverlay(
-    targetRequest: ConnectorConversationRequest,
-): Boolean =
-    request == targetRequest &&
-        followup == FollowupState.Idle &&
-        phase != ConnectorCardPhase.Applied &&
-        phase != ConnectorCardPhase.Unavailable &&
-        (phase != ConnectorCardPhase.ReadFailed || review != null)

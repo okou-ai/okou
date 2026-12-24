@@ -32,17 +32,11 @@ internal class FoldedWorkspaceSearchFixture(chats: ChatListApiFixture) {
                 prompt("interview-input", 40, otherRun, "整理客户访谈"),
                 reply("interview-earlier", 41, otherRun, otherEarlierReply),
                 reply(otherFinalId, 42, otherRun, otherFinalReply),
-                historyEventWire(
-                    lastEvent,
-                    50,
-                    type = "run.completed",
-                    payload = "null",
-                    run = otherRun,
-                ),
+                completedEventWire(lastEvent, 50, run = otherRun),
             ),
         )
         val matches =
-            listOf(searchResult(otherHit, otherHitSequence), searchResult(indexedBody, hitSequence))
+            listOf(searchResult(indexedBody, hitSequence), searchResult(otherHit, otherHitSequence))
                 .joinToString(",")
         chats.searchMessages = { request ->
             if (request.requestUrl?.queryParameter("keyword") == keyword) {
@@ -78,10 +72,5 @@ internal class FoldedWorkspaceSearchFixture(chats: ChatListApiFixture) {
         )
 
     private fun reply(id: String, sequence: Long, run: String, text: String) =
-        historyEventWire(
-            id,
-            sequence,
-            payload = """{"content":${JsonPrimitive(text)}}""",
-            run = run,
-        )
+        replyEventWire(id, sequence, text, run = run)
 }

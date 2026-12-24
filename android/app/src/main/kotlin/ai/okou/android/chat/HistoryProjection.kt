@@ -27,11 +27,6 @@ enum class HistoryBlockKind {
     Error,
 }
 
-enum class HistoryInlineReference {
-    Title,
-    Workspace,
-}
-
 sealed interface HistoryFeedbackSource {
     data object Reply : HistoryFeedbackSource
 
@@ -76,10 +71,13 @@ data class HistoryBlock(
     val inlineReference: HistoryInlineReference? = null,
     val feedback: HistoryFeedback? = null,
     val questionAnswer: HistoryQuestionAnswer? = null,
-    internal val annotatedFileId: String? = null,
+    internal val runOnly: Boolean = false,
     internal val voiceClipIds: List<String> = emptyList(),
     val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
+    internal val isFilenameOnly: Boolean
+        get() = kind == HistoryBlockKind.Attachment && attachment == null
+
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
             "Feedback blocks require a HistoryFeedback payload"
@@ -91,8 +89,15 @@ data class HistoryBlock(
     }
 }
 
-internal fun ChatAttachmentReference.historyBlock(annotatedFileId: String? = null) =
-    HistoryBlock(HistoryBlockKind.Attachment, "", filename, this, annotatedFileId = annotatedFileId)
+// A one-run handle must never reach the gallery, local files or share actions.
+private fun String.isRunOnlyFile() = startsWith("gmail_run_")
+
+private fun filenameBlock(name: String?, runOnly: Boolean = false) =
+    HistoryBlock(HistoryBlockKind.Attachment, "", name, runOnly = runOnly)
+
+internal fun ChatAttachmentReference.historyBlock() =
+    if (id.isRunOnlyFile()) filenameBlock(filename, runOnly = true)
+    else HistoryBlock(HistoryBlockKind.Attachment, "", filename, this)
 
 data class HistoryMessage(
     val id: String,
@@ -112,6 +117,7 @@ data class HistoryMessage(
     internal val inputOriginId: String? = null,
     val streaming: Boolean = false,
     internal val replyAnchorId: String? = null,
+    val visualization: VisualizationSelection? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -230,6 +236,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
+        var visualization: VisualizationSelection? = null
         var runModel: HistoryModelSelection? = null
         var modelChange: HistoryModelChange? = null
         var queuedWorkflow: QueuedWorkflow? = null
@@ -244,6 +251,16 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 "input.automation" -> {
                     val document = row.userMessage
                     val parts = document.messageParts()
+                    visualization =
+                        parts
+                            ?.asSequence()
+                            ?.mapNotNull {
+                                val part = it as? JsonObject
+                                if (part?.stringField("type") == "additional_info")
+                                    part.stringField("text")
+                                else null
+                            }
+                            ?.visualizationSelection()
                     if (row.type == "input.prompt" || row.runId != null)
                         occurredAtMillis = row.timeMillis()
                     if (row.runId != null && row.type != "input.rejected") {
@@ -284,6 +301,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     HistoryRole.User
                 }
                 "output.message" -> {
+                    occurredAtMillis = row.timeMillis()
                     val recap = row.workflowRecap
                     val content = row.content
                     val runId = row.runId
@@ -315,6 +333,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 }
                 "run.failed" -> HistoryRole.System
                 "output.error" -> {
+                    occurredAtMillis = row.timeMillis()
                     if (legacyReason != KnownRunFailureReason.SAFETY_POLICY_REFUSAL) {
                         row.content
                             ?.takeIf { it.isNotBlank() }
@@ -356,6 +375,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 runModel = runModel,
                 modelChange = modelChange,
                 inputOriginId = origin?.id,
+                visualization = visualization,
             )
         // Keep the original list anchor when the first save disappears, only within its turn.
         val skipped = skippedSave ?: return@mapNotNull message
@@ -400,16 +420,8 @@ private fun JsonObject.optionsSelection(
     }
 }
 
-internal fun projectUserMessageBlocks(
-    document: JsonElement?,
-    attachments: List<ChatAttachmentReference> = emptyList(),
-): List<HistoryBlock> {
-    val projected = userBlocks(document, document.messageParts())
-    if (attachments.isEmpty()) return projected
-    val existingIds = projected.mapNotNullTo(hashSetOf()) { it.attachment?.id }
-    val missing = attachments.filter { it.id !in existingIds }
-    return if (missing.isEmpty()) projected else projected + missing.map { it.historyBlock() }
-}
+internal fun projectUserMessageBlocks(document: JsonElement?): List<HistoryBlock> =
+    userBlocks(document, document.messageParts())
 
 internal fun HistoryBlock.isInlineUserContent(): Boolean =
     kind == HistoryBlockKind.Text || kind == HistoryBlockKind.Reference && inlineReference != null
@@ -445,7 +457,7 @@ internal fun List<HistoryBlock>.userSummaryText(): String {
                 block.title?.takeIf { it.isNotBlank() }?.let { attachmentTitles += it }
             block.isInlineUserContent() ->
                 inline.append(
-                    if (block.kind == HistoryBlockKind.Text) block.text else block.title.orEmpty(),
+                    if (block.kind == HistoryBlockKind.Text) block.text else block.referenceLabel(),
                 )
             block.kind == HistoryBlockKind.Feedback -> {
                 flushInline()
@@ -537,17 +549,18 @@ private fun userBlocks(
 
 private fun JsonObject.fileBlock(): HistoryBlock {
     val id = stringField("fileId")
-    val name = stringField("filenameSnapshot")
+    val name = stringField("filenameSnapshot")?.takeIf(String::isNotBlank)
     val mime = stringField("contentType")
-    val annotatedId = stringField("annotatedFileId")
-    if (
-        id.isNullOrBlank() ||
-            name.isNullOrBlank() ||
-            mime.isNullOrBlank() ||
-            ("annotatedFileId" in this && annotatedId.isNullOrBlank())
-    )
-        return reference("filenameSnapshot")
-    return ChatAttachmentReference(id, name, mime).historyBlock(annotatedId)
+    if (id.isNullOrBlank() || name == null || mime.isNullOrBlank()) return filenameBlock(name)
+    if ("annotatedFileId" !in this && "annotations" !in this)
+        return ChatAttachmentReference(id, name, mime).historyBlock()
+
+    // Older events identify both the upload and its rendered PNG. Keep only the latter.
+    if (id.isRunOnlyFile()) return filenameBlock(name, runOnly = true)
+    val copyId = stringField("annotatedFileId")
+    if (copyId.isNullOrBlank() || copyId.equals(id, ignoreCase = true)) return filenameBlock(name)
+    val stem = name.substringBeforeLast('.').ifEmpty { name }
+    return ChatAttachmentReference(copyId, "$stem.annotated.png", "image/png").historyBlock()
 }
 
 private const val SuggestionContextPrefix = "Okou suggestion context v1:\n"
@@ -697,69 +710,15 @@ private fun JsonElement.inlineUserBlock(): HistoryBlock? {
         "text" ->
             fields.stringField("text")?.let { HistoryBlock(HistoryBlockKind.Text, it) }
                 ?: HistoryBlock(HistoryBlockKind.Unsupported, fields.toString())
-        "artifact" -> fields.artifactReference()
-        "chat_thread" -> if ("runId" in fields) null else fields.inlineReference("titleSnapshot")
+        "chat_thread" -> if ("runId" in fields) null else fields.inlineReferenceBlock()
+        "artifact",
         "remote_device",
-        "project" -> fields.inlineReference("nameSnapshot")
-        "template" -> fields.inlineReference("titleSnapshot")
+        "project",
+        "template",
         "workspace_file",
-        "workspace_skill" -> fields.workspaceReference()
+        "workspace_skill" -> fields.inlineReferenceBlock()
         else -> HistoryBlock(HistoryBlockKind.Unsupported, toString())
     }
-}
-
-private fun JsonObject.workspaceReference(): HistoryBlock {
-    val workspaceId = stringField("workspaceId")
-    val path = stringField("path")
-    val name = stringField("name")?.trim(Char::isWebWhitespace)
-    val label =
-        when {
-            !isStrictUuid(workspaceId) || path.isNullOrEmpty() -> null
-            stringField("type") == "workspace_file" ->
-                if (
-                    size == 4 &&
-                        path.hasAtMostCodePoints(4096) &&
-                        stringField("entryKind") in listOf("file", "directory")
-                )
-                    "@$path"
-                else null
-            size == 5 &&
-                path.hasAtMostCodePoints(2048) &&
-                !name.isNullOrEmpty() &&
-                name.hasAtMostCodePoints(120) &&
-                stringField("scope") in listOf("workspace", "personal") -> "/$name"
-            else -> null
-        }
-    return if (label == null) HistoryBlock(HistoryBlockKind.Unsupported, toString())
-    else
-        HistoryBlock(
-            HistoryBlockKind.Reference,
-            toString(),
-            label,
-            inlineReference = HistoryInlineReference.Workspace,
-        )
-}
-
-private fun JsonObject.artifactReference(): HistoryBlock {
-    val id = stringField("artifactId")
-    val title = stringField("titleSnapshot")
-    return if (
-        keys == setOf("type", "artifactId", "titleSnapshot") &&
-            isStrictUuid(id) &&
-            !title.isNullOrEmpty()
-    )
-        inlineReference("titleSnapshot")
-    else HistoryBlock(HistoryBlockKind.Unsupported, toString())
-}
-
-private fun JsonObject.inlineReference(titleKey: String): HistoryBlock {
-    val title = stringField(titleKey)?.takeIf { it.isNotEmpty() }
-    return HistoryBlock(
-        HistoryBlockKind.Reference,
-        toString(),
-        title,
-        inlineReference = title?.let { HistoryInlineReference.Title },
-    )
 }
 
 private fun JsonObject.reference(titleKey: String? = null) =

@@ -122,7 +122,6 @@ describe("submitted iOS build compatibility", () => {
     expect(errors).toEqual([
       expect.stringContaining("GET /api/realtime/token "),
       expect.stringContaining("POST /api/projects "),
-      expect.stringContaining("POST /api/remote-devices "),
       expect.stringContaining("PUT /api/user-model-preference "),
     ]);
     const allRemoved = await checkIosSubmission(
@@ -131,8 +130,44 @@ describe("submitted iOS build compatibility", () => {
       null,
       [],
     );
-    expect(allRemoved).toHaveLength(152);
+    expect(allRemoved).toHaveLength(151);
   });
+
+  it.each([
+    { appStore: null, testFlight: "0.74.0", expected: 1 },
+    { appStore: null, testFlight: "0.105.0", expected: 0 },
+    { appStore: "0.105.0", testFlight: "0.105.0", expected: 1 },
+  ])(
+    "checks the five audited device removals with App Store floor $appStore and TestFlight floor $testFlight",
+    async ({ appStore, testFlight, expected }) => {
+      const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
+      const retired = [
+        "ios.remoteDevicesContract.list",
+        "ios.remoteDevicesContract.create",
+        "ios.remoteDevicesContract.approve",
+        "ios.remoteDevicesContract.moveChannel",
+        "ios.remoteDevicesContract.moveConnection",
+      ];
+      const candidate = original.routes.filter(({ id }) => {
+        return !retired.includes(id);
+      });
+      expect(original.routes.length - candidate.length).toBe(5);
+      const args = await submissionLintArgs(
+        dir,
+        pinned,
+        candidate,
+        original.routes,
+      );
+      await writeFile(
+        join(dir, "floor.json"),
+        JSON.stringify({
+          appStoreMinimumSupportedVersion: appStore,
+          testFlightMinimumSupportedVersion: testFlight,
+        }),
+      );
+      expect(await runRuntimeApiSchemaCli(args)).toBe(expected);
+    },
+  );
 
   it("blocks removal of GET /api/org for production even though build 325 does not use it", async () => {
     const original = await readRuntimeApiSchemaDocument(pinnedSnapshot);
@@ -144,6 +179,13 @@ describe("submitted iOS build compatibility", () => {
       pinned,
       candidate,
       original.routes,
+    );
+    await writeFile(
+      join(dir, "floor.json"),
+      JSON.stringify({
+        appStoreMinimumSupportedVersion: null,
+        testFlightMinimumSupportedVersion: "0.105.0",
+      }),
     );
     const report = join(dir, "report.json");
     expect(
@@ -162,17 +204,23 @@ describe("submitted iOS build compatibility", () => {
     });
   });
 
-  it("protects the same legacy path for a different upload of the same commit", async () => {
-    const legacy = { ...newRoute, path: "/api/remote-devices" };
-    await writeFile(manifest, JSON.stringify({ ...pinnedBuild, build: "326" }));
-    await writeFile(
-      join(dir, `${pinnedBuild.commit}.json.gz`),
-      gzipSync(JSON.stringify({ ...submitted, routes: [legacy] })),
-    );
-    expect(await checkIosSubmission(manifest, submitted, null, [])).toEqual([
-      expect.stringContaining("GET /api/remote-devices "),
-    ]);
-  });
+  it.each(["GET", "POST"] as const)(
+    "protects %s for a different upload of the same commit",
+    async (method) => {
+      const legacy = { ...newRoute, method, path: "/api/remote-devices" };
+      await writeFile(
+        manifest,
+        JSON.stringify({ ...pinnedBuild, build: "326" }),
+      );
+      await writeFile(
+        join(dir, `${pinnedBuild.commit}.json.gz`),
+        gzipSync(JSON.stringify({ ...submitted, routes: [legacy] })),
+      );
+      expect(await checkIosSubmission(manifest, submitted, null, [])).toEqual([
+        expect.stringContaining(`${method} /api/remote-devices `),
+      ]);
+    },
+  );
 
   it("blocks a removed route even after both production and main have dropped it", async () => {
     const args = await submissionLintArgs(dir, manifest, [newRoute]);

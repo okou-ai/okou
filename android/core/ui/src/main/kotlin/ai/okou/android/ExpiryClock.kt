@@ -46,7 +46,11 @@ fun rememberExpiryClock(
     return current
 }
 
-fun formatRemainingDuration(locale: Locale, remaining: Duration): String {
+fun formatRemainingDuration(
+    locale: Locale,
+    remaining: Duration,
+    width: MeasureFormat.FormatWidth = MeasureFormat.FormatWidth.WIDE,
+): String {
     val wholeMinutes = remaining.inWholeMinutes
     val minutes = (wholeMinutes + if (remaining > wholeMinutes.minutes) 1 else 0).coerceAtLeast(1)
     val hours = minutes / 60
@@ -65,6 +69,5 @@ fun formatRemainingDuration(locale: Locale, remaining: Duration): String {
                 )
             else -> listOf(Measure(minutes, MeasureUnit.MINUTE))
         }
-    return MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE)
-        .formatMeasures(*measures.toTypedArray())
+    return MeasureFormat.getInstance(locale, width).formatMeasures(*measures.toTypedArray())
 }

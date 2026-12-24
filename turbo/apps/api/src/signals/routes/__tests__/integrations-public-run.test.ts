@@ -23,7 +23,6 @@ import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsSlackReadRoutes } from "../integrations-slack-read";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
@@ -132,7 +131,6 @@ async function slackDelivery(
     }),
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 async function slackInbox(
@@ -196,7 +194,6 @@ async function slackInbox(
   }
   runs.acceptStorageDownloads();
   integrations.acceptSlackSessionHistoryDownloads();
-  await flushApiTasksForTest();
   integrations.clearSlackCallHistory();
   session(owner.actor);
 
@@ -292,7 +289,6 @@ async function reply(execution: RunnerExecutionInput, text: string) {
     headers,
     [200],
   );
-  await flushApiTasksForTest();
 }
 
 function outboundSlack() {
@@ -940,7 +936,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         { authorization: `Bearer ${first.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
       const next = await inbox.receive(
         inbox.dm("Continue the separate topic", 3, threadTs),
       );
@@ -1167,7 +1162,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
           await chat.deleteThread(inbox.owner.actor, event.chatThreadId);
         }
       }
-      await flushApiTasksForTest();
     },
   );
 
@@ -1264,7 +1258,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         { authorization: `Bearer ${first.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
       await integrations.updateUserModelPreference(
         inbox.owner.actor,
         "claude-fable-5-1",
@@ -1534,7 +1527,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
       expect(JSON.stringify(inbox.messages.at(-1)?.raw)).toContain(
         "/?settings=billing",
       );
@@ -1551,7 +1543,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-058 keeps Telegram outbound attribution and sends one final reply after a preference change",
+    "integrations.bdd-058 delivers a Telegram self DM and one final reply after a preference change",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await telegramInbox();
@@ -1570,10 +1562,7 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         [200],
       );
       expect(sent.body).toMatchObject({ ok: true });
-      expect(inbox.messages.at(-1)?.text).toContain("agent-initiated message");
-      expect(inbox.messages.at(-1)?.text).toContain(
-        `tg://user?id=${inbox.telegramUser}`,
-      );
+      expect(inbox.messages.at(-1)?.text).toBe("agent-initiated message");
       await integrations.updateUserModelPreference(
         inbox.owner.actor,
         "gpt-6-astra",
@@ -1611,7 +1600,6 @@ describe("Slack and Telegram conversations through provider entry points", () =>
         totalCount: 1,
       },
     );
-    await flushApiTasksForTest();
     integrations.clearSlackCallHistory();
 
     const dmEvent = {

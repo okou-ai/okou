@@ -1,5 +1,4 @@
 import { Buffer } from "node:buffer";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import {
   createPrivateKey,
   generateKeyPairSync,
@@ -1249,7 +1248,6 @@ describe("thin MCP Web adapters", () => {
       });
       // The cancel response returns before its background callback records
       // the run.cancelled history row; wait for that tracked work.
-      await flushApiTasksForTest();
 
       const history = object({
         snapshot: zUnknown().nullable(),
@@ -1311,7 +1309,6 @@ describe("thin MCP Web adapters", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
       const runner = await createRunsApi(context).nextReceivedExecution(
         owner.runnerGroup,
       );
@@ -1347,7 +1344,6 @@ describe("thin MCP Web adapters", () => {
         }),
       );
       expect(queued.threadId).toBe(threadId);
-      await flushApiTasksForTest();
 
       mockNow(now());
       const recalled = await mcpCall(
@@ -1389,7 +1385,6 @@ describe("thin MCP Web adapters", () => {
           }),
         ]),
       });
-      await flushApiTasksForTest();
     },
   );
 
@@ -1469,7 +1464,6 @@ describe("thin MCP Web adapters", () => {
         message: "Run cancelled successfully",
       });
 
-      await flushApiTasksForTest();
       const [readBack, repeatWebCancel] = await Promise.all([
         owner.run(() => {
           return fixture.api.readThreadRunOutcome(

@@ -27,6 +27,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.ViewTreeObserver
+import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -124,6 +125,7 @@ class MainActivity : AppCompatActivity() {
         }
         enableEdgeToEdge()
         if (savedInstanceState == null) {
+            openDesignSystemCatalogIfRequested(intent)
             ingestNotificationTap(intent)
             ingestAppEntry(intent)
         } else {
@@ -242,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                                     notificationsRevision,
                                 )
                             },
-                            updateToolbarAction = controls.toolbar,
+                            updateAvailable = controls.updateAvailable,
                             incomingShare =
                                 pendingShare.takeUnless {
                                     updateRequired || sessionState.signingOut
@@ -289,6 +291,8 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         notificationsRevision++
+        // A paused activity can remain visible in split-screen or desktop mode.
+        (application as OkouApplication).hostVisibility.windowStarted()
     }
 
     override fun onResume() {
@@ -304,6 +308,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        (application as OkouApplication).hostVisibility.windowStopped(isChangingConfigurations)
         (application as OkouApplication).composerJournal.flush()
         super.onStop()
     }
@@ -443,3 +448,18 @@ private fun Activity.isDuplicateLauncherLaunch(): Boolean {
         currentIntent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
         !isTaskRoot
 }
+
+/**
+ * Debug builds open the design system catalog for design review, as the iOS
+ * `--mobile-design-system` launch argument does: `adb shell am start -n
+ * ai.okou.android.debug/ai.okou.android.MainActivity --ez okou.design_system true`
+ */
+private fun ComponentActivity.openDesignSystemCatalogIfRequested(intent: Intent?) {
+    if (!BuildConfig.DEBUG || intent?.getBooleanExtra(DESIGN_SYSTEM_EXTRA, false) != true) return
+    intent.removeExtra(DESIGN_SYSTEM_EXTRA)
+    startActivity(Intent().setClassName(this, DESIGN_SYSTEM_CATALOG))
+}
+
+private const val DESIGN_SYSTEM_EXTRA = "okou.design_system"
+private const val DESIGN_SYSTEM_CATALOG =
+    "ai.okou.android.designsystem.catalog.DesignSystemCatalogActivity"

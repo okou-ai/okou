@@ -1,10 +1,12 @@
-import { tracing, WorkerEntrypoint } from "cloudflare:workers";
+import { tracing } from "cloudflare:workers";
 import type {
   ExecutionContext,
   Hyperdrive,
   ScheduledController,
   Span,
+  TraceItem,
 } from "@cloudflare/workers-types";
+import { uuid } from "zod";
 import { trace } from "@opentelemetry/api";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -14,6 +16,7 @@ import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
 import { writeWorkerTelemetry } from "./lib/log";
+import { PgDiagnostics } from "./lib/pg-diagnostics";
 import {
   currentRequestRuntime,
   withRequestRuntime,
@@ -23,21 +26,17 @@ import {
 } from "./lib/request-runtime";
 import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
-import { rpcSignalHandler } from "./signals/context/route";
-import { consumeWorkflowContinuation } from "./signals/services/api-continuation.service";
+import { runInvocation } from "./signals/context/request-io";
+import { dispatchTailSignals } from "./signals/context/route";
+import { CHAT_LAUNCH_CHANNEL } from "./signals/external/chat-launch";
+import { consumeChatLaunch$ } from "./signals/services/chat-launch-tail.service";
 import { getDatasetName } from "./signals/external/axiom";
-import {
-  admitQueueMonitor$,
-  runQueueMonitor$,
-  runWorkflowProgress$,
-} from "./signals/services/api-task.service";
 import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
-  readonly API_TASKS?: {
-    create(options: { params: { apiTask: string } }): Promise<unknown>;
-  };
+  readonly CHAT_LAUNCH_PRODUCER?: string;
+  readonly CHAT_LAUNCH_CONSUMER?: string;
   readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
@@ -71,7 +70,7 @@ function traceWorkerQuery(
 }
 
 // Share the compiled router across the isolate. Resolve the root signal only
-// for each invocation, including private Workflow service requests.
+// for each request.
 const app = createProductionApp(() => {
   const runtime = currentRequestRuntime();
   if (!runtime) {
@@ -86,7 +85,10 @@ function workerRuntime(
   signal: AbortSignal,
 ): RequestRuntime {
   let database: ApiDb | undefined;
+  const dbDiagnostics = new PgDiagnostics();
   return {
+    dbDiagnostics,
+    chatLaunchTail: Boolean(bindings.CHAT_LAUNCH_CONSUMER),
     signal,
     apns: bindings.APNS,
     gcpMtls: bindings.GCP_MTLS,
@@ -104,24 +106,11 @@ function workerRuntime(
           }),
           trace.getTracer("vm0-api/pg"),
         );
-        pool.on("error", activeClientError);
-        pool.on("acquire", (client) => {
-          client.on("error", activeClientError);
-        });
-        pool.on("release", (_error, client) => {
-          client.removeListener("error", activeClientError);
-        });
+        dbDiagnostics.watch(pool, activeClientError);
         database = drizzle(pool);
       }
       return database;
     },
-    ...(bindings.API_TASKS
-      ? {
-          wakeApiTask: async (apiTask: string) => {
-            await bindings.API_TASKS?.create({ params: { apiTask } });
-          },
-        }
-      : {}),
     traceQuery: traceWorkerQuery,
     observeHttp(method, route, status) {
       requestSpan.setAttributes({
@@ -137,75 +126,6 @@ function workerRuntime(
   };
   function activeClientError(error: Error): void {
     requestSpan.setAttribute("okou.db.connection_error", error.name);
-  }
-}
-
-const admitMonitor = rpcSignalHandler(admitQueueMonitor$);
-const consumeMonitor = rpcSignalHandler(runQueueMonitor$);
-const consumeProgress = rpcSignalHandler(runWorkflowProgress$);
-
-// Only the private Workflow service binding reaches this named entrypoint.
-// Every RPC owns its own graph, signal and Hyperdrive clients. No work or
-// connection may escape into a later Workflow step.
-export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
-  #invoke<T extends string>(
-    kind: string,
-    operation: (
-      signal: AbortSignal,
-      wake?: RequestRuntime["wakeApiTask"],
-    ) => Promise<T>,
-    timeoutMs = 40_000,
-  ) {
-    return tracing.enterSpan("api.task", (span) => {
-      span.setAttribute("okou.api.commit_sha", env("GIT_COMMIT_SHA"));
-      span.setAttribute("okou.task.kind", kind);
-      const signal = AbortSignal.timeout(timeoutMs);
-      const runtime = workerRuntime(this.env, span, signal);
-      return withRequestRuntime(runtime, async () => {
-        // A failed RPC can become a persisted Workflow error. Keep SQL and
-        // driver diagnostics out of Workflow history.
-        const result = await settleIncludingAbort(() => {
-          return operation(signal, runtime.wakeApiTask);
-        });
-        if (!result.ok) {
-          span.setAttribute("okou.task.outcome", "error");
-          throw new Error("API task RPC failed");
-        }
-        span.setAttribute("okou.task.outcome", result.value);
-        return result.value;
-      });
-    });
-  }
-
-  async admitMonitor(scheduledTime: number, capabilities = false) {
-    const outcome = await this.#invoke("monitor-chat-event-queue", (signal) => {
-      return admitMonitor(signal, scheduledTime);
-    });
-    // Older Workflows only know the admission outcome. An older API ignores
-    // the extra argument and makes the new Workflow skip the extra RPC.
-    return capabilities
-      ? { outcome, workflowProgress: true, continuations: true }
-      : outcome;
-  }
-
-  consumeContinuation(key?: string) {
-    return this.#invoke(
-      "continuation",
-      (signal, wake) => {
-        return consumeWorkflowContinuation(signal, key, wake);
-      },
-      90_000,
-    );
-  }
-
-  consumeWorkflowProgress() {
-    return this.#invoke("refresh-workflow-progress", consumeProgress);
-  }
-
-  consumeMonitor(scheduledTime?: number) {
-    return this.#invoke("monitor-chat-event-queue", (signal) => {
-      return consumeMonitor(signal, scheduledTime);
-    });
   }
 }
 
@@ -285,4 +205,59 @@ async function scheduled(
   }
 }
 
-export default { fetch: workerFetch, scheduled };
+// Only the private consumer has a producer binding. Ignore ordinary API
+// invocations without constructing a store or opening a database connection.
+async function tail(
+  traces: readonly Pick<TraceItem, "scriptName" | "diagnosticsChannelEvents">[],
+  bindings: WorkerBindings,
+): Promise<void> {
+  const runIds = new Set<string>();
+  for (const item of traces) {
+    if (
+      !bindings.CHAT_LAUNCH_PRODUCER ||
+      item.scriptName !== bindings.CHAT_LAUNCH_PRODUCER
+    ) {
+      continue;
+    }
+    for (const event of item.diagnosticsChannelEvents) {
+      if (event.channel === CHAT_LAUNCH_CHANNEL) {
+        const runId = uuid().safeParse(event.message);
+        if (runId.success) {
+          runIds.add(runId.data);
+        }
+      }
+    }
+  }
+  if (!runIds.size) {
+    return;
+  }
+  await tracing.enterSpan("api.chat_launch_tail", async (span) => {
+    span.setAttributes({
+      "okou.api.commit_sha": env("GIT_COMMIT_SHA"),
+      "okou.chat.launch_count": runIds.size,
+    });
+    const signal = new AbortController().signal;
+    const runtime = workerRuntime(bindings, span, signal);
+    const started = performance.now();
+    const result = await settleIncludingAbort(() => {
+      return withRequestRuntime(runtime, () => {
+        return runInvocation(() => {
+          return dispatchTailSignals(consumeChatLaunch$, runIds, signal);
+        });
+      });
+    });
+    writeWorkerTelemetry(getDatasetName("web-logs"), {
+      _time: nowDate().toISOString(),
+      type: "chat_launch_tail",
+      launch_count: runIds.size,
+      api_commit_sha: env("GIT_COMMIT_SHA"),
+      duration_ms: performance.now() - started,
+      outcome: result.ok ? "completed" : "failed",
+    });
+    if (!result.ok) {
+      throw result.error;
+    }
+  });
+}
+
+export default { fetch: workerFetch, scheduled, tail };

@@ -1,19 +1,27 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
 import ai.okou.android.SettingsRow
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.bounds
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.focus
+import ai.okou.android.politeLiveRegion
+import ai.okou.android.press
+import ai.okou.android.setOkouContent
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.withFixtureScope
 import ai.okou.android.withKeyboardInput
 import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchModeDisabled
+import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -22,13 +30,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -38,22 +42,17 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,8 +76,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-class DefaultModelSettingTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class DefaultModelSettingTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
@@ -90,7 +89,7 @@ class DefaultModelSettingTest {
                 object : WorkspaceSession by api.service {
                     override suspend fun userModels(): UserModelCatalog {
                         finishCatalogRead.await()
-                        throw ApiFailure.Http(400, null, null, null)
+                        throw httpError(400)
                     }
                 }
             },
@@ -100,9 +99,8 @@ class DefaultModelSettingTest {
                 DefaultModelSetting(displayedModel.value, snackbar, onFeedbackInOverlay = {})
             },
         ) {
-            val row = compose.onNodeWithText("Default model")
+            val row = text("Default model")
             row.assertIsNotEnabled().assertHasNoClickAction().assertTextEquals("Default model")
-
             compose.runOnIdle {
                 model.foreground(true)
                 model.showSettings(SettingsDestination.Overview)
@@ -111,23 +109,18 @@ class DefaultModelSettingTest {
             awaitState { record != null && catalogReadStartedAt != null }
             row.assertIsNotEnabled().assertHasNoClickAction().assertTextEquals("Default model")
             finishCatalogRead.complete(Unit)
-            val failure = compose.activity.getString(UiR.string.chat_list_first_load_failed)
-            waitForText(failure)
+            val failure = str(UiR.string.chat_list_first_load_failed)
+            waitAny(hasText(failure), 5_000)
             row.assertIsNotEnabled()
                 .assertHasNoClickAction()
                 .assertTextEquals("Default model", failure)
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.LiveRegion,
-                        LiveRegionMode.Polite,
-                    ),
-                )
+                .assert(politeLiveRegion)
         }
     }
 
     @Test
     fun fastUsesCatalogMultiplierAndResetsWhenSelectingAnotherModelOrAuto() =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             withSettingFixture(
                 gptModel = "gpt-6.2-sol",
                 gptLabel = "GPT 6.2 Sol",
@@ -138,196 +131,66 @@ class DefaultModelSettingTest {
                     ),
             ) {
                 awaitLoaded()
-                compose.onNodeWithText("Default model").performClick()
-                val gpt = selectable("GPT 6.2 Sol")
-                val claude = selectable("Claude Sonnet 5")
-                val auto = selectable("Okou")
-                val fast = compose.onNodeWithText("Fast mode")
-                gpt.assertIsSelected()
+                text("Default model").performClick()
+                val row = tag("chat-model-list")
+                val effort = tag("chat-model-effort")
+                val fast = tag("chat-model-speed")
+                row.assertTextContains("GPT 6.2 Sol")
                 fast.assertDoesNotExist()
-
                 reforeground { gptFastMultiplier = 3.12567 }
                 awaitState("Fast multiplier from the updated catalog is available") {
                     selected?.fastMultiplier == 3.12567
                 }
-                compose
-                    .onNodeWithText(
-                        "When on, uses 3.12567× as much of your ChatGPT subscription as standard mode",
-                    )
+                text("Fast mode uses 3.12567× your ChatGPT subscription allowance.")
                     .assertIsDisplayed()
-                fast.assertIsOff().performClick().assertIsOn()
+                fast.assertTextContains("Standard")
+                chooseValue("chat-model-speed", "Fast")
+                fast.assertTextContains("Fast")
                 awaitSave(1)
                 assertEquals(JsonPrimitive("priority"), fixture.writes.last()["serviceTier"])
-
-                val effort = effortNode()
-                effort.requestFocus().assertIsFocused().performKeyInput {
-                    pressKey(Key.DirectionRight)
-                }
-                effort.assertIsFocused()
+                chooseValue("chat-model-effort", "High")
                 awaitSave(2)
-                effort.assertStateDescription("High")
+                effort.assertTextContains("High")
                 assertEquals(JsonPrimitive("priority"), fixture.writes.last()["serviceTier"])
                 assertEquals(
                     JsonPrimitive("high"),
                     fixture.writes.last()["modelSettingsPatch"]?.jsonObject?.get("effort"),
                 )
-
-                claude.performClick().assertIsSelected()
+                chooseModel("Claude Sonnet 5")
                 awaitSave(3)
                 fast.assertDoesNotExist()
                 assertEquals(JsonNull, fixture.writes.last()["serviceTier"])
-
-                gpt.performClick().assertIsSelected()
+                chooseModel("GPT 6.2 Sol")
                 awaitSave(4)
-                fast.assertIsOff()
-                effort.assertStateDescription("High")
-                auto.performClick().assertIsSelected()
+                fast.assertTextContains("Standard")
+                effort.assertTextContains("High")
+                chooseModel("Okou")
                 awaitSave(5)
                 fast.assertDoesNotExist()
                 assertEquals(JsonNull, fixture.writes.last()["selectedModel"])
                 assertEquals(JsonNull, fixture.writes.last()["serviceTier"])
-
-                gpt.performClick().assertIsSelected()
+                chooseModel("GPT 6.2 Sol")
                 awaitSave(6)
-                fast.assertIsOff()
-                fast.requestFocus().assertIsFocused()
+                fast.assertTextContains("Standard")
+                fast.focus().assertIsFocused()
                 reforeground { gptFastMultiplier = 0.0 }
                 awaitState("Invalid Fast multiplier is ignored") {
                     selected?.fastMultiplier == null
                 }
                 fast.assertDoesNotExist()
-                gpt.assertIsFocused()
-
+                row.assertIsFocused()
                 reforeground { gptFastMultiplier = 2.0 }
                 awaitState("Fast returns with a valid multiplier") {
                     selected?.fastMultiplier == 2.0
                 }
-                fast.requestFocus().assertIsFocused()
+                fast.focus().assertIsFocused()
                 reforeground { planRestricted = true }
                 awaitState("Selected model becomes unavailable") { selected?.canSelect == false }
                 fast.assertDoesNotExist()
-                compose.onNodeWithContentDescription("Back").assertIsFocused()
+                row.assertIsFocused().assertTextContains("Plan restricted")
                 assertEquals(6, fixture.writes.size)
             }
         }
-
-    @Test
-    fun reasoningEffortKeepsFocusAcrossModelsAndReturnsFocusWhenHidden() = withTouchModeDisabled {
-        val model =
-            DefaultModelChoice(
-                "gpt",
-                "GPT 6.2 Sol",
-                canSelect = true,
-                efforts = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
-                defaultEffort = ModelEffort.MEDIUM,
-                fastMultiplier = null,
-            )
-        val other = model.copy(id = "claude", label = "Claude", defaultEffort = ModelEffort.HIGH)
-        val choices = mutableStateOf(listOf(model, other))
-        val selectedId = mutableStateOf(model.id)
-        val changes = mutableStateListOf<Pair<String, ModelEffort>>()
-        setPickerContent(
-            choices = { choices.value },
-            selectedId = { selectedId.value },
-            effort = { changes.lastOrNull { it.first == selectedId.value }?.second },
-            selectEffort = { changes.add(selectedId.value to it) },
-        )
-        val effort = effortNode()
-        val gpt = selectable(model.label)
-        effort.requestFocus().assertIsFocused()
-
-        effort.performKeyInput { keyDown(Key.DirectionLeft) }
-        compose.runOnIdle { selectedId.value = other.id }
-        effort.assertIsFocused().assertStateDescription("High")
-        effort.performKeyInput { keyUp(Key.DirectionLeft) }
-
-        compose.runOnIdle {
-            val levels = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH)
-            choices.value = listOf(model.copy(efforts = levels), other)
-            selectedId.value = model.id
-        }
-        effort.assertIsFocused()
-        effort.performKeyInput { keyDown(Key.DirectionRight) }
-        gpt.requestFocus().performKeyInput { keyUp(Key.DirectionRight) }
-        compose.runOnIdle { assertEquals(listOf(model.id to ModelEffort.HIGH), changes) }
-
-        effort.requestFocus()
-        compose.runOnIdle {
-            choices.value = listOf(model.copy(efforts = listOf(ModelEffort.MEDIUM)))
-        }
-        effort.assertDoesNotExist()
-        compose.onNodeWithText("Medium").assertIsDisplayed()
-        gpt.assertIsFocused()
-
-        compose.runOnIdle { choices.value = listOf(model) }
-        effort.requestFocus().assertIsFocused()
-        compose.runOnIdle { choices.value = listOf(model.copy(canSelect = false)) }
-
-        effort.assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").assertIsFocused()
-    }
-
-    @Test
-    fun reasoningEffortPreviewsTheDragAndCommitsEachCompletedChangeOnce() {
-        val model =
-            DefaultModelChoice(
-                "gpt",
-                "GPT 6.2 Sol",
-                canSelect = true,
-                efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
-                defaultEffort = ModelEffort.LOW,
-                fastMultiplier = null,
-            )
-        val other =
-            model.copy(
-                id = "claude",
-                label = "Claude",
-                efforts = listOf(ModelEffort.LOW, ModelEffort.HIGH, ModelEffort.XHIGH),
-                defaultEffort = ModelEffort.HIGH,
-            )
-        val selectedModel = mutableStateOf(model.id)
-        val selected = mutableStateOf(ModelEffort.LOW)
-        val changes = mutableListOf<ModelEffort>()
-        setPickerContent(
-            choices = { listOf(model, other) },
-            selectedId = { selectedModel.value },
-            effort = { selected.value },
-            selectEffort = {
-                changes.add(it)
-                selected.value = it
-            },
-        )
-        val effort = effortNode()
-        effort.performTouchInput {
-            down(Offset(width * 0.08f, center.y))
-            moveTo(Offset(width * 0.92f, center.y))
-        }
-        effort.assertStateDescription("High")
-        compose.runOnIdle { assertEquals(emptyList<ModelEffort>(), changes) }
-        effort.performTouchInput { up() }
-        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH), changes) }
-        effort.performTouchInput { click(center) }
-        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH, ModelEffort.MEDIUM), changes) }
-
-        effort.performTouchInput {
-            down(center)
-            moveTo(Offset(width * 0.92f, center.y))
-        }
-        effort.assertStateDescription("High")
-        effort.performTouchInput { cancel() }
-        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH, ModelEffort.MEDIUM), changes) }
-        effort.assertStateDescription("Medium")
-
-        effort.performTouchInput {
-            down(center)
-            moveTo(Offset(width * 0.08f, center.y))
-        }
-        effort.assertStateDescription("Low")
-        compose.runOnIdle { selectedModel.value = other.id }
-        effort.assertStateDescription("High")
-        effort.performTouchInput { up() }
-        compose.runOnIdle { assertEquals(listOf(ModelEffort.HIGH, ModelEffort.MEDIUM), changes) }
-    }
 
     @Test
     fun anUnavailableSavedModelCanBeResetToAutoWithoutClosingThePicker() =
@@ -349,7 +212,7 @@ class DefaultModelSettingTest {
                     Column {
                         DefaultModelSetting(model, snackbar, {}, accounts)
                         SettingsRow(
-                            "Model accounts",
+                            "Subscriptions",
                             leading = {},
                             modifier = Modifier.focusRequester(accounts),
                             onClick = {},
@@ -358,108 +221,114 @@ class DefaultModelSettingTest {
                 },
             ) {
                 awaitLoaded()
-                val entry = compose.onNodeWithText("Default model")
-                compose.onNodeWithText("GPT 5.6 Sol").assertIsDisplayed()
-                entry.requestFocus().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-
+                val entry = text("Default model")
+                text("GPT 5.6 Sol").assertIsDisplayed()
+                entry.focus().assertIsFocused().press(Key.Enter)
+                val row = tag("chat-model-list")
+                row.assertIsFocused().assertTextContains("gpt-test").performClick()
                 val auto = selectable("Okou")
-                auto.assertIsNotSelected().assertIsFocused().performClick().assertIsSelected()
+                auto.assertIsNotSelected().assertIsFocused().performClick()
                 awaitSave(1, "Auto preference is confirmed")
                 assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
                 assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
-                auto.assertIsDisplayed().assertIsSelected()
-                compose.onNodeWithContentDescription("Back").performClick()
-
+                row.assertTextContains("Okou").assertIsFocused()
+                clickBack()
                 entry.assertDoesNotExist()
-                compose.onNodeWithText("Model accounts").assertIsFocused()
+                text("Subscriptions").assertIsFocused()
             }
         }
 
     @Test
-    fun pickerKeepsCachedChoicesEditableDuringCatalogRefresh() = withTouchModeDisabled {
-        val initialCatalog = CompletableDeferred<Unit>()
-        val pendingSave = CompletableDeferred<Unit>()
-        var catalogFails = false
-        withSettingFixture(
-            wrapService = { api ->
-                object : WorkspaceSession by api.service {
-                    override suspend fun userModels() =
-                        initialCatalog.await().let {
-                            if (catalogFails) throw ApiFailure.Http(400, null, null, null)
-                            api.service.userModels()
-                        }
+    fun pickerKeepsCachedChoicesEditableDuringCatalogRefresh() =
+        withTouchMode(false) {
+            val initialCatalog = CompletableDeferred<Unit>()
+            val pendingSave = CompletableDeferred<Unit>()
+            var catalogFails = false
+            withSettingFixture(
+                wrapService = { api ->
+                    object : WorkspaceSession by api.service {
+                        override suspend fun userModels() =
+                            initialCatalog.await().let {
+                                if (catalogFails) throw httpError(400)
+                                api.service.userModels()
+                            }
 
-                    override suspend fun updateDefaultModelPreference(
-                        update: DefaultModelPreferenceUpdate,
-                    ) = pendingSave.await().let { api.service.updateDefaultModelPreference(update) }
-                }
-            },
-            onFailure = {
-                if (!catalogFails || it !is ApiFailure.Http || it.status != 400) throw it
-            },
-            content = { model, snackbar ->
-                Column {
-                    PaneFeedback(
-                        listOf(
-                            settingsRefreshError(
-                                snackbar,
-                                model.state
-                                    .collectAsStateWithLifecycle()
-                                    .value
-                                    .settingsCatalogRefreshFailure,
-                                SettingsR.string.settings_model_catalog_refresh_failed,
-                                model::dismissCatalogFailure,
+                        override suspend fun updateDefaultModelPreference(
+                            update: DefaultModelPreferenceUpdate,
+                        ) =
+                            pendingSave.await().let {
+                                api.service.updateDefaultModelPreference(update)
+                            }
+                    }
+                },
+                onFailure = {
+                    if (!catalogFails || it !is ApiFailure.Http || it.status != 400) throw it
+                },
+                content = { model, snackbar ->
+                    Column {
+                        PaneFeedback(
+                            listOf(
+                                settingsRefreshError(
+                                    snackbar,
+                                    model.state
+                                        .collectAsStateWithLifecycle()
+                                        .value
+                                        .settingsCatalogRefreshFailure,
+                                    SettingsR.string.settings_model_catalog_refresh_failed,
+                                    model::dismissCatalogFailure,
+                                ),
                             ),
-                        ),
-                    )
-                    DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                        )
+                        DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
+                    }
+                },
+            ) {
+                val row = text("Default model")
+                row.assertIsDisplayed().assertHasNoClickAction()
+                awaitState { record != null }
+                row.assertTextEquals("Default model")
+                initialCatalog.complete(Unit)
+                awaitState { options != null }
+                row.assertTextEquals("Default model", "GPT 5.6 Sol")
+                row.performClick()
+                tag("chat-model-list").performClick()
+                val gpt = selectable("GPT 5.6 Sol")
+                val claude = selectable("Claude Sonnet 5")
+                gpt.focus().assertIsFocused()
+                val gptTop = gpt.bounds().top
+                // The companies keep their order while the catalog reorders its models.
+                reforeground { gptSortOrder = 3 }
+                awaitState { options?.choices?.lastOrNull()?.id == "gpt-test" }
+                assertEquals(gptTop, gpt.bounds().top)
+                gpt.assertIsFocused()
+                val auto = selectable("Okou")
+                val listTop = auto.bounds().top
+                reforeground { catalogFails = true }
+                awaitState("Cached catalog failure reaches the model") {
+                    settingsCatalogRefreshFailure != null
                 }
-            },
-        ) {
-            val row = compose.onNodeWithText("Default model")
-            row.assertIsDisplayed().assertHasNoClickAction()
-            awaitState { record != null }
-            row.assertTextEquals("Default model")
-            initialCatalog.complete(Unit)
-            awaitState { options != null }
-            row.assertTextEquals("Default model", "GPT 5.6 Sol")
-            row.performClick()
-
-            val gpt = selectable("GPT 5.6 Sol")
-            val claude = selectable("Claude Sonnet 5")
-            gpt.requestFocus().assertIsFocused()
-            assertTrue(gpt.getUnclippedBoundsInRoot().top < claude.getUnclippedBoundsInRoot().top)
-
-            reforeground { gptSortOrder = 3 }
-            awaitState { options?.choices?.lastOrNull()?.id == "gpt-test" }
-            assertTrue(claude.getUnclippedBoundsInRoot().top < gpt.getUnclippedBoundsInRoot().top)
-            gpt.assertIsFocused()
-
-            val auto = selectable("Okou")
-            val listTop = auto.getUnclippedBoundsInRoot().top
-            reforeground { catalogFails = true }
-            awaitState("Cached catalog failure reaches the model") {
-                settingsCatalogRefreshFailure != null
+                val refreshError =
+                    "Couldn’t refresh available models. Showing the last loaded list."
+                text(refreshError).assertIsDisplayed()
+                assertEquals(listTop, auto.bounds().top)
+                gpt.assertIsFocused()
+                compose.runOnIdle { model.foreground(false) }
+                text(refreshError).assertDoesNotExist()
+                assertEquals(listTop, auto.bounds().top)
+                claude.assertIsEnabled().performClick()
+                val chosen = tag("chat-model-list")
+                chosen.assertTextContains("Claude Sonnet 5")
+                assertTrue(fixture.writes.isEmpty())
+                text("Saving…").assertDoesNotExist()
+                val panel = tag("model-picker")
+                val pendingBounds = panel.bounds()
+                compose.runOnIdle { pendingSave.complete(Unit) }
+                awaitState { pending == null }
+                assertEquals(1, fixture.writes.size)
+                chosen.assertTextContains("Claude Sonnet 5")
+                assertEquals(pendingBounds, panel.bounds())
             }
-            val refreshError = "Couldn’t refresh available models. Showing the last loaded list."
-            compose.onNodeWithText(refreshError).assertIsDisplayed()
-            assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)
-            gpt.assertIsFocused()
-            compose.runOnIdle { model.foreground(false) }
-            compose.onNodeWithText(refreshError).assertDoesNotExist()
-            assertEquals(listTop, auto.getUnclippedBoundsInRoot().top)
-            claude.assertIsEnabled().performClick().assertIsSelected()
-            assertTrue(fixture.writes.isEmpty())
-            compose.onNodeWithText("Saving…").assertDoesNotExist()
-            val panel = compose.onNodeWithTag("model-picker")
-            val pendingBounds = panel.getUnclippedBoundsInRoot()
-            compose.runOnIdle { pendingSave.complete(Unit) }
-            awaitState { pending == null }
-            assertEquals(1, fixture.writes.size)
-            claude.assertIsSelected()
-            assertEquals(pendingBounds, panel.getUnclippedBoundsInRoot())
         }
-    }
 
     @Test
     fun reconnectRequiredModelStaysSelectableWithReconnectSupportingText() =
@@ -472,22 +341,19 @@ class DefaultModelSettingTest {
             },
         ) {
             awaitLoaded()
-            compose.onNodeWithText("Default model").performClick()
-
+            text("Default model").performClick()
+            val row = tag("chat-model-list")
+            row.performClick()
             val gemini = selectable("Gemini 4 Neon")
             gemini.assertIsEnabled()
-            compose
-                .onNode(hasText("Gemini 4 Neon") and hasText("Reconnect required"))
-                .assertIsDisplayed()
-            gemini.performClick().assertIsSelected()
+            node(hasText("Gemini 4 Neon") and hasText("Reconnect required")).assertIsDisplayed()
+            gemini.performClick()
+            row.assertTextContains("Gemini 4 Neon").assertTextContains("Reconnect required")
             awaitSave(1, "Reconnect-required model preference confirmed")
-            effortNode().assertIsDisplayed()
-
+            tag("chat-model-effort").assertIsDisplayed()
             reforeground { planRestricted = true }
             awaitState("Plan-restricted state reached picker") { selected?.canSelect == false }
-            compose
-                .onNode(hasText("Gemini 4 Neon") and hasText("Requires a different plan"))
-                .assertIsDisplayed()
+            row.assertTextContains("Plan restricted").assertIsDisplayed()
         }
 
     @Test
@@ -495,23 +361,16 @@ class DefaultModelSettingTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() =
         withEmailSubscriptionSheet(fontScale = 2f) {
-            compose.mainClock.advanceTimeBy(300)
-            val loading =
-                compose.onNodeWithContentDescription(
-                    text(SettingsR.string.settings_email_refreshing),
-                )
-            val description = compose.onNodeWithText(text(SettingsR.string.settings_email_scope))
-            val before = description.assertIsDisplayed().getUnclippedBoundsInRoot()
-            val placeholder = loading.assertIsDisplayed().getUnclippedBoundsInRoot()
-            compose
-                .onNodeWithText(text(SettingsR.string.settings_email_receive))
-                .assertDoesNotExist()
-
+            advance(300)
+            val loading = desc(str(SettingsR.string.settings_email_refreshing))
+            val description = text(str(SettingsR.string.settings_email_scope))
+            val before = description.assertIsDisplayed().bounds()
+            val placeholder = loading.assertIsDisplayed().bounds()
+            text(str(SettingsR.string.settings_email_receive)).assertDoesNotExist()
             compose.runOnIdle { read.complete(Unit) }
-
             val row = switch().assertIsDisplayed().assertIsOff().assertIsEnabled()
-            assertEquals(placeholder, row.getUnclippedBoundsInRoot())
-            assertEquals(before, description.getUnclippedBoundsInRoot())
+            assertEquals(placeholder, row.bounds())
+            assertEquals(before, description.bounds())
             loading.assertDoesNotExist()
         }
 
@@ -520,16 +379,16 @@ class DefaultModelSettingTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactPanelUsesTheFullHeaderWidthAndAlignsTheDescriptionAndSwitch() =
         withEmailSubscriptionSheet(fontScale = 2f, completeRead = true) {
-            val bar = compose.onNodeWithTag("compact-panel-top-app-bar").getUnclippedBoundsInRoot()
+            val bar = tag("compact-panel-top-app-bar").bounds()
             val description =
-                compose
-                    .onNodeWithText(text(SettingsR.string.settings_email_scope))
-                    .assertIsDisplayed()
-                    .getUnclippedBoundsInRoot()
-            val toggle = switch().assertIsDisplayed().getUnclippedBoundsInRoot()
-            assertEquals(bar.left + 16.dp, description.left)
-            assertEquals(description.left, toggle.left)
+                text(str(SettingsR.string.settings_email_scope)).assertIsDisplayed().bounds()
+            val toggle = switch().assertIsDisplayed().bounds()
+            // The card spans the panel's 16dp content edge; the scope is the section note under
+            // it, inset 16dp from the card's edge as a SwiftUI Form insets section text.
+            assertEquals(bar.left + 16.dp, toggle.left)
             assertEquals(bar.right - 16.dp, toggle.right)
+            assertEquals(toggle.left + 16.dp, description.left)
+            assertTrue(description.top >= toggle.bottom)
         }
 
     @Test
@@ -538,21 +397,18 @@ class DefaultModelSettingTest {
     fun optimisticToggleStaysEnabledSilentlyAndShowsPanelSnackbarOnFailure() =
         withEmailSubscriptionSheet(fontScale = 2f, completeRead = true) {
             val row = switch().assertIsOff().assertIsEnabled()
-            val before = row.getUnclippedBoundsInRoot()
-            val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
+            val before = row.bounds()
+            val failed = failedNotice()
             failed.assertDoesNotExist()
-
             row.performClick().assertIsOn().assertIsEnabled()
             failed.assertDoesNotExist()
-            assertEquals(before, row.getUnclippedBoundsInRoot())
-
+            assertEquals(before, row.bounds())
             compose.runOnIdle { write.complete(Unit) }
             row.assertIsOff().assertIsEnabled()
             failed.assertIsDisplayed()
-            assertEquals(before, row.getUnclippedBoundsInRoot())
+            assertEquals(before, row.bounds())
             assertTrue(notices.isEmpty())
-
-            compose.mainClock.advanceTimeBy(5_400)
+            advance(5_400)
             failed.assertDoesNotExist()
             row.assertIsOff().assertIsEnabled()
         }
@@ -561,18 +417,14 @@ class DefaultModelSettingTest {
     fun closingPanelBeforeFailureReportsSettingsNoticeWithoutReplayingOnReopen() =
         withEmailSubscriptionSheet(completeRead = true) {
             val row = switch().assertIsOff().assertIsEnabled()
-            val failed = compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed))
-
+            val failed = failedNotice()
             row.performClick().assertIsOn().assertIsEnabled()
-            compose
-                .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
+            node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                 .performSemanticsAction(SemanticsActions.Dismiss)
             row.assertDoesNotExist()
-
             compose.runOnIdle { write.complete(Unit) }
             assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
-
-            compose.onNodeWithText(text(SettingsR.string.settings_email_updates)).performClick()
+            text(str(SettingsR.string.settings_email_updates)).performClick()
             switch().assertIsOff().assertIsEnabled()
             failed.assertDoesNotExist()
         }
@@ -582,12 +434,10 @@ class DefaultModelSettingTest {
         val write: CompletableDeferred<Unit>,
         val notices: MutableList<SettingsNotice>,
     ) {
-        fun text(id: Int) = compose.activity.getString(id)
-
         fun switch() =
-            compose.onNode(
-                hasText(text(SettingsR.string.settings_email_receive)) and isToggleable(),
-            )
+            node(hasText(str(SettingsR.string.settings_email_receive)) and isToggleable())
+
+        fun failedNotice() = text(str(SettingsR.string.settings_email_save_failed))
     }
 
     private fun withEmailSubscriptionSheet(
@@ -619,7 +469,7 @@ class DefaultModelSettingTest {
                             ): EmailSubscriptionUpdate {
                                 check(subscribed)
                                 write.await()
-                                throw ApiFailure.Http(400, null, null, null)
+                                throw httpError(400)
                             }
                         }
                     val model =
@@ -633,12 +483,8 @@ class DefaultModelSettingTest {
                             nowMillis = System::currentTimeMillis,
                             notice = notices::add,
                         )
-                    compose.setContent {
-                        OkouTheme(dark = false) { EmailSubscriptionSetting(model) {} }
-                    }
-                    compose
-                        .onNodeWithText(sheet.text(SettingsR.string.settings_email_updates))
-                        .performClick()
+                    compose.setOkouContent { EmailSubscriptionSetting(model) {} }
+                    text(str(SettingsR.string.settings_email_updates)).performClick()
                     sheet.block()
                 } finally {
                     owner.cancel()
@@ -663,11 +509,7 @@ class DefaultModelSettingTest {
         fun awaitState(
             description: String = "Model state ready",
             predicate: DefaultModelState.() -> Boolean,
-        ) {
-            compose.waitUntil(description, 10_000) {
-                compose.runOnIdle { model.state.value.predicate() }
-            }
-        }
+        ) = waitIdle(description) { model.state.value.predicate() }
 
         fun awaitLoaded() =
             awaitState("Saved model and catalog are loaded") { options != null && record != null }
@@ -675,12 +517,10 @@ class DefaultModelSettingTest {
         fun awaitSave(count: Int, description: String = "Model preference is confirmed") =
             awaitState(description) { fixture.writes.size == count && pending == null }
 
-        fun reforeground(update: DefaultModelApiFixture.() -> Unit = {}) {
-            compose.runOnIdle {
-                model.foreground(false)
-                fixture.update()
-                model.foreground(true)
-            }
+        fun reforeground(update: DefaultModelApiFixture.() -> Unit = {}): Unit = compose.runOnIdle {
+            model.foreground(false)
+            fixture.update()
+            model.foreground(true)
         }
     }
 
@@ -697,10 +537,9 @@ class DefaultModelSettingTest {
                 DefaultModelSetting(model, snackbar, onFeedbackInOverlay = {})
             },
         block: SettingFixture.() -> Unit,
-    ) {
+    ): Unit =
         ChatListApiFixture().use { api ->
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            try {
+            withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
                 val fixture =
                     DefaultModelApiFixture(api, gptModel = gptModel, gptLabel = gptLabel)
                         .apply(configureFixture)
@@ -723,52 +562,109 @@ class DefaultModelSettingTest {
                     }
                 }
                 val snackbar = SnackbarHostState()
-                compose.setContent { OkouTheme(dark = false) { content(model, snackbar) } }
+                compose.setOkouContent { content(model, snackbar) }
                 SettingFixture(fixture, model).block()
-            } finally {
-                scope.cancel()
             }
         }
-    }
 
     private fun setPickerContent(
         choices: () -> List<DefaultModelChoice>,
         selectedId: () -> String,
         effort: () -> ModelEffort?,
         selectEffort: (ModelEffort) -> Unit,
-    ) {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ModelPickerSheet(
-                    title = "Default model",
-                    choices = choices(),
-                    selectedId = selectedId(),
-                    effort = effort(),
-                    fast = false,
-                    select = {},
-                    selectEffort = selectEffort,
-                    selectFast = {},
-                    dismiss = {},
+    ) = compose.setOkouContent {
+        ModelPickerSheet(
+            title = "Default model",
+            choices = choices(),
+            selectedId = selectedId(),
+            effort = effort(),
+            fast = false,
+            select = {},
+            selectEffort = selectEffort,
+            selectFast = {},
+            dismiss = {},
+        )
+    }
+
+    private fun testChoice(
+        id: String = "gpt",
+        label: String = "GPT 6.2 Sol",
+        efforts: List<ModelEffort> = listOf(ModelEffort.MEDIUM, ModelEffort.HIGH),
+        defaultEffort: ModelEffort = efforts.first(),
+    ) =
+        DefaultModelChoice(
+            id,
+            label,
+            canSelect = true,
+            efforts = efforts,
+            defaultEffort = defaultEffort,
+            fastMultiplier = null,
+        )
+
+    private fun str(@StringRes id: Int) = compose.activity.getString(id)
+
+    private fun selectable(label: String) = node(hasText(label) and isSelectable())
+
+    @Test
+    fun thinkingEffortCommitsEachChoiceOnceAndReturnsFocusWhenHidden() =
+        withTouchMode(false) {
+            val model =
+                DefaultModelChoice(
+                    "gpt",
+                    "GPT 6.2 Sol",
+                    canSelect = true,
+                    efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
+                    defaultEffort = ModelEffort.MEDIUM,
+                    fastMultiplier = null,
                 )
+            val other =
+                model.copy(
+                    id = "claude",
+                    label = "Claude",
+                    efforts = listOf(ModelEffort.HIGH, ModelEffort.XHIGH),
+                    defaultEffort = ModelEffort.HIGH,
+                )
+            val choices = mutableStateOf(listOf(model, other))
+            val selectedId = mutableStateOf(model.id)
+            val changes = mutableStateListOf<Pair<String, ModelEffort>>()
+            setPickerContent(
+                choices = { choices.value },
+                selectedId = { selectedId.value },
+                effort = { changes.lastOrNull { it.first == selectedId.value }?.second },
+                selectEffort = { changes.add(selectedId.value to it) },
+            )
+            val effort = tag("chat-model-effort")
+            val row = tag("chat-model-list")
+            // An unset effort shows the model's own default.
+            effort.assertTextContains("Medium")
+            chooseValue("chat-model-effort", "High")
+            effort.assertTextContains("High")
+            compose.runOnIdle {
+                assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList())
             }
+            compose.runOnIdle { selectedId.value = other.id }
+            effort.assertTextContains("High")
+            chooseValue("chat-model-effort", "Extra high")
+            compose.runOnIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
+            effort.focus().assertIsFocused()
+            compose.runOnIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
+            effort.assertDoesNotExist()
+            row.assertIsFocused().assertTextContains("Plan restricted")
+            compose.runOnIdle { assertEquals(2, changes.size) }
         }
+
+    /** Opens the list, picks [label], and waits for the form that names it. */
+    private fun chooseModel(label: String) {
+        tag("chat-model-list").performClick()
+        selectable(label).performClick()
+        waitAny(hasTestTag("chat-model-list") and hasText(label), 5_000)
     }
 
-    private fun waitForText(text: String) {
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun selectable(label: String) = compose.onNode(hasText(label) and isSelectable())
-
-    private fun effortNode() = compose.onNodeWithContentDescription("Reasoning effort")
-
-    private fun SemanticsNodeInteraction.requestFocus() = apply {
-        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-    }
-
-    private fun SemanticsNodeInteraction.assertStateDescription(expected: String) = apply {
-        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+    private fun chooseValue(row: String, option: String) {
+        tag(row).performClick()
+        val item = hasText(option) and hasAnyAncestor(isPopup())
+        waitAny(item, 5_000)
+        node(item).performClick()
+        waitGone(item, 5_000)
     }
 }

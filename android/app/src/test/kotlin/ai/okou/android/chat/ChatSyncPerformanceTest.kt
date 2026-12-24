@@ -23,7 +23,6 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -39,11 +38,8 @@ import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
@@ -299,7 +295,7 @@ class ChatSyncPerformanceTest {
 
         // HistoryCheckpoint rejects invalid copy mutations and preserves validation on
         // withoutReplaced().
-        val row1 = HistoryEvent.decode(historyEventWire(HISTORY_LAST_EVENT, 10))
+        val row1 = testHistoryEvent(HISTORY_LAST_EVENT, 10)
         val validHistory =
             HistoryCheckpoint(CHAT_PERSONAL, listOf(row1), HistoryCursor(row1.id, row1.seqId), true)
         validHistory.validate()
@@ -369,8 +365,7 @@ class ChatSyncPerformanceTest {
     @Test
     fun conversationHistorySyncPreservesValidatedCheckpointWhenUnchangedAndAppendsIncrementally() =
         runTest {
-            fun row(seq: Long, id: String = uuid(seq.toInt())) =
-                HistoryEvent.decode(historyEventWire(id, seq))
+            fun row(seq: Long, id: String = uuid(seq.toInt())) = testHistoryEvent(id, seq)
             val row1 = row(10)
             val row2 = row(11)
             val cached = HistoryCheckpoint(CHAT_PERSONAL, listOf(row1), HistoryCursor(row1.id, 10))
@@ -407,13 +402,11 @@ class ChatSyncPerformanceTest {
 
             model.toggle("project-a")
             assertEquals(setOf("project-b"), model.state.value.expandedIds)
-            advanceTimeBy(2_999)
-            runCurrent()
+            advanceAndRun(2_999)
             assertEquals(2, preferences.writeAttempts)
 
             preferences.rejectWrites = false
-            advanceTimeBy(1)
-            runCurrent()
+            advanceAndRun(1)
             assertEquals(4, preferences.writeAttempts)
             assertEquals(setOf("project-b"), model.state.value.expandedIds)
             assertEquals(setOf("project-b"), store.observe(identity).first())
@@ -425,22 +418,18 @@ class ChatSyncPerformanceTest {
             model.toggle("project-a")
             val optimistic = model.state.value
             runCurrent()
-            advanceTimeBy(5_999)
-            runCurrent()
+            advanceAndRun(5_999)
             assertEquals(2, preferences.writeAttempts)
             assertEquals(optimistic, model.state.value)
-            advanceTimeBy(1)
-            runCurrent()
+            advanceAndRun(1)
             assertEquals(3, preferences.writeAttempts)
             assertEquals(optimistic, model.state.value)
             assertEquals(emptySet<String>(), store.observe(identity).first())
-            advanceTimeBy(12_000)
-            runCurrent()
+            advanceAndRun(12_000)
             assertEquals(3, preferences.writeAttempts)
 
             preferences.rejectWrites = false
-            model.toggle("project-a")
-            runCurrent()
+            runStep { model.toggle("project-a") }
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
         }
 
@@ -450,16 +439,14 @@ class ChatSyncPerformanceTest {
             runCurrent()
             val write = CompletableDeferred<Unit>()
             preferences.writeBarrier = write
-            model.toggle("project-a")
-            runCurrent()
+            runStep { model.toggle("project-a") }
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
             model.toggle("project-a")
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
             runCurrent()
             assertEquals(1, preferences.writeAttempts)
 
-            write.complete(Unit)
-            runCurrent()
+            runStep { write.complete(Unit) }
             assertEquals(2, preferences.writeAttempts)
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
             assertEquals(emptySet<String>(), store.observe(identity).first())
@@ -472,17 +459,14 @@ class ChatSyncPerformanceTest {
             store,
             model ->
             runCurrent()
-            preferences.rejectReads.value = true
-            runCurrent()
-            advanceTimeBy(3_000)
-            runCurrent()
+            runStep { preferences.rejectReads.value = true }
+            advanceAndRun(3_000)
             assertEquals(2, preferences.readAttempts)
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
 
             preferences.rejectReads.value = false
             store.setExpanded(identity, "project-b", true)
-            advanceTimeBy(3_000)
-            runCurrent()
+            advanceAndRun(3_000)
             assertEquals(3, preferences.readAttempts)
             assertEquals(setOf("project-a", "project-b"), model.state.value.expandedIds)
         }
@@ -491,21 +475,17 @@ class ChatSyncPerformanceTest {
     fun anExhaustedReadPreservesTheVisibleChoicesUntilAPostSaveReadSucceeds() =
         withPreferencesModel(rejectReads = true) { preferences, store, model ->
             runCurrent()
-            advanceTimeBy(6_000)
-            runCurrent()
+            advanceAndRun(6_000)
             assertEquals(3, preferences.readAttempts)
             assertEquals(null, model.state.value.expandedIds)
 
             preferences.rejectReads.value = false
             val readback = CompletableDeferred<Unit>()
             preferences.readBarrier = readback
-            model.toggle("project-a")
-            runCurrent()
+            runStep { model.toggle("project-a") }
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
-            store.setExpanded(identity, "project-a", false)
-            runCurrent()
-            readback.complete(Unit)
-            runCurrent()
+            runStep { store.setExpanded(identity, "project-a", false) }
+            runStep { readback.complete(Unit) }
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
         }
 
@@ -575,18 +555,15 @@ class ChatSyncPerformanceTest {
             }
         val store = ProjectExpansionStore(preferences)
         setup(store)
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        var model: ProjectExpansionModel? = null
-        try {
-            val activeModel = ProjectExpansionModel(store, identity)
-            model = activeModel
-            exercise(preferences, store, activeModel)
-        } finally {
+        withTestMain(StandardTestDispatcher(testScheduler)) {
+            var model: ProjectExpansionModel? = null
             try {
+                val activeModel = ProjectExpansionModel(store, identity)
+                model = activeModel
+                exercise(preferences, store, activeModel)
+            } finally {
                 model?.viewModelScope?.cancel()
                 runCurrent()
-            } finally {
-                Dispatchers.resetMain()
             }
         }
     }

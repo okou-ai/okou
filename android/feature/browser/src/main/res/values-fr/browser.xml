@@ -8,13 +8,11 @@
     <string name="conversation_browser_allow_failed">Impossible d’autoriser l’accès au navigateur cloud.</string>
     <string name="conversation_browser_allowed">Accès au navigateur cloud autorisé</string>
     <string name="conversation_browser_session_title">Navigateur cloud</string>
-    <string name="conversation_browser_session_live">En direct</string>
     <string name="conversation_browser_session_stopped">Arrêté</string>
     <string name="conversation_browser_session_authorization">Autorisation requise</string>
     <string name="conversation_browser_session_read_failed">Impossible de charger les détails du navigateur.</string>
     <string name="conversation_browser_session_loading">Chargement des détails du navigateur…</string>
     <string name="browser_input_title">Demande de saisie dans le navigateur</string>
-    <string name="browser_input_enter">Saisir les données</string>
     <string name="browser_input_apply">Appliquer les données</string>
     <string name="browser_input_expired">Cette demande de saisie a expiré.</string>
     <string name="browser_input_write_failed">Impossible de mettre à jour la demande. Réessayez.</string>
@@ -45,4 +43,8 @@
     <string name="browser_input_choose_date">Choisir une date</string>
     <string name="browser_input_choose_time">Choisir une heure</string>
     <string name="browser_input_picker_confirm">Sélectionner</string>
+    <string name="browser_input_website">Site web</string>
+    <string name="browser_input_private_note">Les valeurs sont saisies directement dans le formulaire du navigateur et ne sont jamais envoyées au chat.</string>
+    <string name="browser_input_requested">Informations demandées</string>
+    <string name="conversation_browser_session_open">En direct · Ouvrir la vue</string>
 </resources>

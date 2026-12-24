@@ -114,15 +114,18 @@ response-scoped selective extractor, including escaped text. The existing 65,536
 budget spans all steps and decoder deliveries. Usage becomes authoritative only
 after complete-document and compression validation; an abandoned inspection
 never finalizes an already valid prefix or reports partial selected fields.
-Buffered model and ordinary X JSON use the same steps after strict complete-capture
-decoding. The normal terminal response hook starts and joins one inspection
-owner before final usage reporting and cleanup; wire callbacks only retain the
-existing capped raw capture. Connection errors also start and join buffered model
-inspection: fully validated JSON can contribute run observation, without granting
-successful-response billing. Connection errors do not start buffered connector inspection.
+For encodings that require a complete model or X JSON response, the usage
+inspector buffers up to 64 KiB of wire data and runs the same steps after
+decoding. If the response exceeds that limit, the inspector discards its
+buffer. The stream continues forwarding and counting bytes. The normal terminal
+response hook starts and joins one inspection owner before final usage reporting
+and cleanup.
+On connection errors the hook runs buffered model inspection for run observation.
+Only fully validated JSON contributes to this observation. Failed requests do
+not qualify for successful-response billing or buffered connector inspection.
 Network latency is sampled before starting buffered terminal inspection, so
 parser work and its scheduling waits do not inflate the network latency field.
-The 64 KiB capture, 5 MiB decoded-body and zstd frame limits remain unchanged.
+Buffered JSON decoding has a 5 MiB output limit.
 X NDJSON steps validate at most 4 KiB of row bytes, including slow escaped
 scalars, while preserving the total-row work budget, trailing-CR policy and
 identity limits. Counts and row reports commit only after a complete accepted
@@ -187,14 +190,14 @@ protocols, partitions, event/fragment bounds and terminal/cancellation handling.
 escaped/UTF-8 partitions, the exact document budget, terminal validation and
 abandonment without partial JSON usage.
 `tests/test_model_json_buffered_inspection.py` covers buffered model parser turns,
-strict zstd/capture admission, interrupted observation, billing separation,
+zstd frame and response buffer limits, interrupted observation, billing separation,
 cancellation/recovery and network timing. `tests/test_model_json_buffered_native.py`
 covers request-admitted personal subscription usage and pinned terminal-hook completion.
 `tests/test_x_json_cooperative_streaming.py` covers ordinary X JSON scheduling,
 document budgets, complete-document counts and identities, request-hint fallback
 and cancellation recovery.
 `tests/test_x_json_buffered_inspection.py` covers bounded terminal JSON steps,
-strict zstd/capture admission, native terminal-hook completion and cancellation,
+zstd frame and response buffer limits, native terminal-hook completion and cancellation,
 and request-admitted usage tracking with explicit encoding constraints.
 `tests/test_mitmproxy_response_inspection.py` uses the real runtime read loop,
 native HTTP stream hooks and fixture-owned TCP peers for these paths to verify
@@ -522,6 +525,26 @@ API-first deployment or mixed Runner/addon protocol fallback is needed. This
 transport does not implement guest RPC, and unit/packaged runtime
 tests do not claim production soak or a measured latency improvement.
 
+### Per-run network observations
+
+`network.snapshot` takes exactly `{"runId":"<run identifier>"}`. It uses the
+same frozen launch, bounded read admission and validated registration lifetime
+as `usage.snapshot`. It returns `{state: unavailable, runId}` for an unknown
+Run or lost launch history. An available response contains `state`, `runId`
+and only the current optional `codex` and `antigravity` recovery decisions.
+Each decision is either `reconnect_required` or `firewall_auth_failed`.
+
+HTTP completion and interruption update these decisions from the original
+target and status before optional logging. Discovery and local auth errors
+can occur outside inference. A later matching terminal outcome supersedes
+earlier evidence. The executor reads this snapshot only for eligible failures
+and preserves the original diagnosis if evidence is unavailable. Neither a
+JSONL flush nor a successful write is required for recovery.
+
+Registered TCP flows drain messages into bounded byte counters on the addon
+loop. Close and error drain the remaining messages before optional logging,
+even when a deferred drain is already scheduled.
+
 ### Cumulative per-run inference observations
 
 `usage.snapshot` takes exactly `{"runId":"<run identifier>"}` and returns an
@@ -767,100 +790,28 @@ parse-error accounting, independent correlation diagnostics, message forwarding,
 and valid usage recovery continue after exhaustion. Each WebSocket flow owns its
 budget, released with its state by the end or connection-error hook.
 
-### Capture header inspection
+### HTTP network logs and usage inspection
 
-Opt-in network capture serializes a header prefix bounded to 512 raw fields
-and 32 KiB of raw name/value bytes per request or response. Header values retain
-the existing redaction rules. `*_headers_truncated` describes only that prefix.
+HTTP network logs contain request metadata and byte counts. The addon never
+adds request or response headers, body content, encodings or truncation markers
+to these rows. The Runner enforces the same exclusions during upload.
+On connection errors, the response size counts only bytes observed by the
+pass-through stream. A declared Content-Length can include bytes that never arrived.
+Billing and usage parsers inspect content in memory within their own limits.
 
-Total capture inspection is capped at 2,048 raw fields per side, including
-unrelated names. Body capture requires complete `Content-Type` and
-`Content-Encoding` discovery within that limit; dependency values retain their
-separate 512-field and 32-KiB budgets, including folding separators. Dependencies
-after the serialized prefix still apply when the complete collection fits.
-
-If the raw field count exceeds 2,048, capture skips dependency discovery and
-only serializes the bounded header prefix. Even an early valid Content-Type
-cannot establish that an unseen duplicate or encoding is absent. Nonempty bodies
-are omitted with `*_body_encoding: "binary"`; empty bodies have neither a body
-nor an encoding field. Empty, absent, and suppressed bodies do not need
-dependency discovery. Existing body truncation and incomplete-stream semantics
-remain independent of header truncation.
-
-This bounds optional capture work after upstream parsing. It does not reject
-traffic or modify status, headers, or wire body bytes. The final network-log row
-still reaches the existing writer. Old runners retain their previous capture
-policy until updated; the log schema and its consumers do not change.
-
-### Request capture compression work
-
-Gzip and zlib-wrapped `deflate` request capture admit at most 128 KiB of retained
-compressed input before constructing a decompressor. A single member can consume
-large gzip metadata or empty DEFLATE blocks without producing decoded bytes;
-neither decoded-output limits nor member counts bound that traversal. Larger
-inputs omit capture with the existing `request_body_encoding: "binary"` failure
-representation, including otherwise valid bodies with an early decoded prefix.
-The allowance leaves headroom for incompressible 64 KiB capture content and
-framing. Within it, ordinary captures, malformed/incomplete-input handling and
-decoded-output overflow retain their existing policies.
-
-Opt-in request body capture inspects at most 64 complete gzip or zlib-wrapped
-`deflate` members, independently of its 64 KiB decoded capture-output limit.
-Empty members count toward the budget, including empty tails after the exact
-output boundary. Exactly 64 complete members with no remaining input can be
-captured; remaining input after member 64 fails capture closed before another
-decompressor is constructed. Normal concatenation and a few empty trailing
-members remain supported.
-
-An exhausted member budget omits the request body rather than persisting a
-plausible decoded prefix. Nonempty wire bodies retain the existing
-`request_body_encoding: "binary"` failure representation. Decoded-output overflow
-still uses the existing truncated-prefix policy. This limit applies to both
-buffered and retained streamed request capture, not request forwarding,
-authorization, signing, billing inspection, response capture, or JSON-usage
-decoding. The log schema and terminal flow cleanup are unchanged. Old runners
-retain their previous embedded-addon policy until updated.
-
-Zstd request capture admits at most 128 KiB of retained compressed input before
-constructing its initial cross-frame decoder or complete-frame validator. Empty
-frames produce no decoded bytes, so the decoded-output limit alone cannot bound
-that initial traversal. Larger inputs omit capture with the same `binary`
-failure representation, even when a decoded prefix could otherwise be retained.
-The allowance includes headroom for incompressible 64 KiB capture content and
-frame overhead. Within it, the existing hard decoded-output limit, strict
-64-frame budget, malformed/truncated classifications, and bounded-prefix policy
-remain effective. Response capture and JSON-usage decoding keep their existing
-policies.
-
-Brotli request capture likewise admits at most 128 KiB of retained compressed
-input before constructing a decoder. Metadata blocks can consume compressed
-input without producing decoded bytes, so decoded-output limits alone do not
-bound their traversal. Larger inputs omit capture with the existing `binary`
-failure representation, even when an early decoded prefix could otherwise be
-retained. This separate Brotli allowance leaves headroom for incompressible
-64 KiB content and framing. Within it, ordinary captures, bounded decoded
-prefixes, malformed/incomplete-input handling and the decoded-output cap retain
-their existing behavior. The shared Brotli decoder, JSON usage, response capture
-and streaming-response policies are unchanged; the input gate does not create a
-byte-exact transient output-allocation guarantee.
+HTTP protocol errors can quote headers or body chunks. Network and proxy logs
+keep only fixed connection reasons and record the message length for other
+errors. The uploader replaces unrecognized HTTP error text with `connection error`.
+An interrupted model request still counts as failed even when its headers
+reported a successful status.
 
 Production zstd decoding uses `compression.zstd` on the pinned standalone's
-Python 3.15.1 interpreter, which is also used by tests and static checks. Every
-`decompress` call supplies a positive `max_length`, bounded by both the remaining
-output allowance and 64 KiB. Buffered output is drained with empty input until
-`needs_input` permits another chunk. Prefix decoding feeds at most 1 KiB at a
-time, and strict validation feeds at most 32 bytes, bounding copied unused tails
-across frame transitions. All prefix decoding and complete validation use a
-64-frame limit, including skippable frames. Best-effort response capture retains
-the decoded prefix when this budget is exhausted, avoiding thousands of decoder
-constructions for tiny empty frames. Strict capture and JSON usage reject frame
-budget exhaustion. Prefix completion alone does not establish complete compressed
-input: capture and JSON usage retain their separate complete-frame validation
-and failure policies.
-
-These budgets bound repeated decoder construction and Brotli/zstd capture input;
-they are not general CPU deadlines for every compression pattern within a frame
-or member.
+Python 3.15.1 interpreter, which is also used by tests and static checks.
+The decoder validates up to 64 complete frames in one pass, including skippable
+frames. It feeds at most 1 KiB at a time to bound unused tails and drains
+buffered output with empty input until `needs_input` permits another chunk.
+Each call requests at most 64 KiB and at most one byte beyond the remaining
+output allowance. That byte detects overflow and is never retained.
 
 ### JSONL append recovery
 
@@ -882,18 +833,16 @@ skip malformed physical lines and upload independently parseable records.
 ## Allowed upload streaming and deferred body admission
 
 Large and unknown-length ordinary, platform API, browser and policy-only requests
-stream after their header-phase authorization, independently of
-`captureNetworkBodies`. Non-public-destination connector requests use the same
-streaming path only after stream-safe credential resolution and current
-registry, connector ownership and TLS/destination checks succeed. The shared
-request stream counts every forwarded byte. Diagnostic capture retains at most
-64 KiB and remains optional. Response/error consumers read the full
-byte count before terminal cleanup releases the stream state. Billable connector
-endpoints requiring request-body pricing inspection retain a prefix through the
-same 64 KiB stream buffer even with capture off. Only complete,
-untruncated bodies refine pricing; inspection never enables persisted body fields.
-Other uncaptured requests retain only byte counters. Small declared
-bodies up to 64 KiB retain their existing buffered path and billing inspection.
+stream after their header-phase authorization. Non-public-destination connector
+requests use the same streaming path only after stream-safe credential resolution
+and current registry, connector ownership and TLS/destination checks succeed. The shared
+request stream counts every forwarded byte. Response and error handlers read
+the full byte count before terminal cleanup releases the stream state. For X
+writes with body-dependent pricing, the connector inspects up to 64 KiB in
+memory. The request hook confirms completion, determines the price category
+and releases the bytes. An early response or an upload over the limit keeps
+the endpoint price. Usage is reported only for successful responses.
+Small declared bodies up to 64 KiB use mitmproxy's buffered request path.
 
 Data Router requests stay buffered and require a valid Content-Length of at most
 1 MiB, except when native framing proves the request ends at headers. Oversized
@@ -926,7 +875,7 @@ No registry, API or network-log schema changes are required. Old Runners retain
 their embedded-addon behavior until replaced. Native dependency coverage in
 `test_mitmproxy_allowed_upload_streaming.py` and
 `test_public_destination_body_admission.py` verifies forwarding, retained bytes,
-byte accounting, capture privacy, admission and terminal release; cryptographic
+byte accounting, content exclusion, admission and terminal release. Cryptographic
 TLS verification remains covered by the native auth-wait suites.
 
 ## Managed policy streaming
@@ -951,9 +900,8 @@ cannot be recalled. Successful body bytes and Content-Length remain exact.
 Managed requests have no count, body-size or aggregate admission reservation.
 Depth 128, work 262,144 units, keys 4,096 raw bytes and numbers 4,300 raw bytes bound
 parser state; long tokens and work accounting can differ from buffered validation.
-Opaque value strings can exceed 32 MiB. Capture remains optional and capped at
-64 KiB per flow. Detector-owned retention does not grow with opaque prompt bytes;
-total memory can scale with active flows and native transport queues. SSE retains
+Opaque value strings can exceed 32 MiB. Detector-owned retention does not grow
+with opaque prompt bytes. Total memory can scale with active flows and native transport queues. SSE retains
 no complete upload or parser in the detector.
 
 The exact-version compatibility owner closes public-stream gaps at native EOF,
@@ -982,13 +930,54 @@ Runner/addon ship together; older artifacts keep their embedded behavior until
 replaced, and normal artifact rollback restores it. No alternate buffered path,
 transparent retry, replay or body worker pool is provided.
 
+## Antigravity authentication
+
+Only the API refreshes the Google grant. The Guest has placeholders and the
+Google token endpoint stays blocked, so AGY cannot repair a 401 itself. A 401 on
+a background Cloud Code request ends the Run too. On the `listExperiments` poll
+that AGY sends every minute, for example, it signs AGY out and the next inference
+fails. The addon therefore keeps a repairable 401 away from AGY. For every
+provider request with a host-injected credential, a provider HTTP 401 at response
+headers can trigger one recovery per active Run, API and auth identity. The addon
+invalidates the consumed entry if it is still current and requests a forced
+refresh on the next auth fetch. An expiry renewal already in flight satisfies
+that request if it returns a different credential.
+
+AGY sends the request again itself. An empty 503 makes it start a new inference
+attempt with its own deadline. It does not retry other requests: without
+`loadCodeAssist` it has no model, and until `listExperiments` succeeds it ignores
+`.agents/hooks.json`, the Guest's tool policy. Those requests get an empty 307 to
+their own path instead. AGY's HTTP client resends them within the original
+deadline, so AGY sees only the final answer. The addon never retains a request
+for replay or interprets an error inside an already-started stream as a retry
+signal.
+
+Concurrent rejections of the same entry share that decision and the existing
+auth fetch. They cannot invalidate its replacement. Switching a connector
+account can change the auth identity of the whole Run. A late rejection from the
+previous identity is still hidden and does not consume the new identity's
+retry. A rejected replacement passes through even after the refresh cooldown.
+The next auth fetch can then refresh it again, but AGY gets no second retry.
+
+For inference, a confirmed reconnect from the auth API reaches AGY as 424
+because AGY retries 502.
+The network log preserves the provider 401 with `antigravity_oauth_retry` or
+the resolver 502 with `antigravity_oauth_reconnect_required` for host diagnosis.
+The proxy error log also records the translated `client_status`, and the
+subscription usage record keeps the provider 401. An interruption after
+translation preserves the original status alongside the connection error.
+The addon treats a marked retry as an intermediate event, so a late terminal
+hook cannot erase the next attempt's reconnect diagnosis. An ordinary 401 remains
+a terminal outcome. Verify these client behaviors with the pinned CLI parity
+job on every AGY upgrade.
+
 ## Header-phase credential-resolution failures
 
 If credential resolution fails while preparing a request for authenticated
-streaming, the addon preserves the existing local HTTP status and JSON error.
+streaming, the addon delivers the local HTTP status and JSON error.
 The exact-version compatibility owner completes that response from the native
 request-header hook before `100 Continue`, body buffering or upstream forwarding.
-It invokes the normal response hooks and serialization, records the actual local
+It invokes the normal response hooks and serialization, records the original
 status and releases the HTTP flow and its parser/inspection state once. No
 credential resolution retry or unauthorized upstream request is introduced.
 
@@ -1011,10 +1000,8 @@ Sibling streams retain native progress and the connection stays usable.
 The existing firewall action, error classification and proxy diagnostic remain
 available. Auth failures first resolved in the normal buffered request hook keep
 their structured responses.
-Successful authenticated streaming retains its bounded capture behavior when
-capture is enabled; capture off retains byte counters and only billing-required
-inspection bytes as described above. The same
-early credential-failure response applies with either capture setting.
+Successful authenticated streaming retains byte counters and only the
+inspection bytes required for billing.
 
 This changes only the addon lifecycle. Runner/API and network-log schemas stay
 unchanged, and old Runner instances keep their previous behavior until replaced.
@@ -1337,9 +1324,7 @@ header data. Upstream errors, non-billable flows, and bodyless responses retain
 their existing pass-through policy. Accepted and pass-through responses
 preserve wire headers and bytes.
 
-Direct terminal JSON decoding returns an error for exhaustion, strict capture
-decoders hide the body, and best-effort capture decompression retains wire bytes
-as it does for unsupported encoding.
+Direct terminal JSON decoding returns an error for exhaustion.
 
 Request billing's Content-Encoding acquisition shares the same raw field and
 aggregate value budgets. Exhaustion makes the request body uninspectable, so

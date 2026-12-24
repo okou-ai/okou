@@ -1,5 +1,5 @@
 import type { ReactNode, Ref } from "react";
-import { cn } from "@okouai/ui";
+import { panelHeaderClassName, cn } from "@okouai/ui";
 import { isStandalonePwa } from "../../lib/keyboard-dismiss-gesture.ts";
 
 /** Shared geometry for discovery pages and conversation panes. */
@@ -33,7 +33,8 @@ export function ChatPageHeader({
   return (
     <header
       className={cn(
-        "flex h-14 shrink-0 items-center justify-between bg-transparent px-6",
+        panelHeaderClassName,
+        "h-14 justify-between gap-0 border-b-0 bg-transparent px-6 py-0",
         className,
       )}
     >

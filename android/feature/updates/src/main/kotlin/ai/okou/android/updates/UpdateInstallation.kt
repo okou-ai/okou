@@ -1,5 +1,6 @@
 package ai.okou.android.updates
 
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.updates.R
 import ai.okou.android.updates.InstallAttempt.Explain
 import android.content.Intent
@@ -41,15 +42,20 @@ internal constructor(
         if (!state.canInstall || state.selectedRelease != current.release) return null
         return when (current) {
             is Installing,
-            is Confirmation -> R.string.updates_installing
+            is Confirmation -> UiR.string.updates_installing
             is PromptShown,
             is Authorizing -> null
             else -> R.string.updates_waiting_to_install
         }
     }
 
-    fun download(release: UpdateRelease, advanceRetry: Boolean = false) {
-        if (updates.download(release, advanceRetry)) attempt = Requested(release)
+    fun download(
+        release: UpdateRelease,
+        advanceRetry: Boolean = false,
+        installWhenReady: Boolean = updates.state.value.required,
+    ) {
+        if (updates.download(release, advanceRetry) && installWhenReady)
+            attempt = Requested(release)
     }
 
     fun install(release: UpdateRelease) {

@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.InitialSystemScale
 import ai.okou.android.OkouColorPalette
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.resolvePalette
 import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
@@ -43,8 +42,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private const val ALPHA_TOLERANCE = 0.01f
+
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class ChatRunningWaveTest {
     private val defaultColors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
@@ -54,93 +55,77 @@ class ChatRunningWaveTest {
         assertEquals(defaultColors.primary.blue, pixel.blue, 0.02f)
     }
 
+    private fun assertDot(pixel: Color, alpha: Float) {
+        assertEquals(alpha, pixel.alpha, ALPHA_TOLERANCE)
+        assertPrimaryRgb(pixel)
+    }
+
+    // The list glyph is iOS `OkouRunningIndicator` (14 dp, 56 px here): a dot of radius 18 px at
+    // 1x, breathing between 0.64x at 34 % and 0.88x at 52 %, and a 1 dp ring that fades in at 45 %
+    // of the 2.4 s cycle, then spreads from 0.8x of 20 px while it fades out.
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun chatListBreathingRingExpandsAndEmitsExhaleRippleWithCleanRestAndWrap() {
-        val trough = renderRipple(0L)
-        val midInhale = renderRipple(504_000_000L)
-        val rippleLaunch = renderRipple(864_000_000L)
-        val inhalePeak = renderRipple(1_008_000_000L)
-        val exhaleRipplePeak = renderRipple(1_560_000_000L)
-        val lateExhale = renderRipple(2_040_000_000L)
-        val rest = renderRipple(2_280_000_000L)
+    fun chatListDotBreathesAndItsRingSpreadsOncePerSharedCycle() {
+        val rest = renderRipple(0L)
+        val midInhale = renderRipple(624_000_000L)
+        val earlyRing = renderRipple(1_440_000_000L)
+        val lateRing = renderRipple(1_824_000_000L)
+        val cycleEnd = renderRipple(2_376_000_000L)
         val wrap = renderRipple(2_400_000_000L)
 
-        // t=0 (u=0.0, inhale trough): hollow center, inner ring at r=11.8px (88% alpha), quiet
-        // outer space with no exhale ripple.
-        assertEquals(0f, trough[32, 32].alpha, 0f)
-        assertEquals(0f, trough[38, 32].alpha, 0f)
-        assertTrue(trough[44, 32].alpha in 0.86f..0.90f)
-        assertPrimaryRgb(trough[44, 32])
-        assertEquals(0f, trough[50, 32].alpha, 0f)
-        assertEquals(0f, trough[57, 32].alpha, 0f)
-
-        // t=0.504s (u=0.21, mid-inhale): inner ring swells to r=13.4px (94% alpha), still no outer
-        // ripple during inhale.
-        assertEquals(0f, midInhale[32, 32].alpha, 0f)
-        assertTrue(midInhale[45, 32].alpha in 0.92f..0.96f)
-        assertEquals(0f, midInhale[52, 32].alpha, 0f)
-        assertEquals(0f, midInhale[57, 32].alpha, 0f)
-
-        // t=0.864s (u=0.36, exhale ripple launch): ripple starts at 0% alpha (no pop-in), inner
-        // ring near peak (~99.4% alpha) at r=14.8px.
-        assertEquals(0f, rippleLaunch[32, 32].alpha, 0f)
-        assertTrue(rippleLaunch[47, 32].alpha >= 0.98f)
-        assertEquals(0f, rippleLaunch[56, 32].alpha, 0f)
-
-        // t=1.008s (u=0.42, inhale peak): inner ring reaches r=15.0px at full 100% opacity.
-        assertEquals(0f, inhalePeak[32, 32].alpha, 0f)
-        assertEquals(defaultColors.primary, inhalePeak[47, 32])
-        assertEquals(defaultColors.primary, inhalePeak[17, 32])
-
-        // t=1.560s (u=0.65, exhale ripple peak p=0.5): inner ring breathes back to r=13.9px (~96%
-        // alpha), separated by a clean empty gap (r=20px) from the outer ripple peaking at 46%
-        // alpha (r=24.9px).
-        assertEquals(0f, exhaleRipplePeak[32, 32].alpha, 0f)
-        assertTrue(exhaleRipplePeak[46, 32].alpha in 0.94f..0.98f)
-        assertEquals(0f, exhaleRipplePeak[52, 32].alpha, 0f)
-        assertTrue(exhaleRipplePeak[57, 32].alpha in 0.44f..0.48f)
-        assertPrimaryRgb(exhaleRipplePeak[57, 32])
-        assertEquals(0f, exhaleRipplePeak[63, 32].alpha, 0f)
-
-        // t=2.040s (u=0.85, late exhale): inner ring contracts to r=12.3px (~90% alpha) while the
-        // outer ripple fades smoothly (~21.5% alpha) at r=28.9px without clipping the outer border.
-        assertEquals(0f, lateExhale[32, 32].alpha, 0f)
-        assertTrue(lateExhale[44, 32].alpha in 0.88f..0.92f)
-        assertEquals(0f, lateExhale[52, 32].alpha, 0f)
-        assertTrue(lateExhale[61, 32].alpha in 0.19f..0.24f)
-        assertEquals(0f, lateExhale[63, 32].alpha, 0f)
-
-        // t=2.280s (u=0.95, quiet rest): outer ripple completely gone, inner ring back near trough.
-        assertEquals(0f, rest[32, 32].alpha, 0f)
-        assertTrue(rest[44, 32].alpha in 0.86f..0.90f)
+        // t=0 (rest): a 0.64x dot (r=11.5px) at 34 %, and no ring.
+        assertDot(rest[32, 32], 0.34f)
+        assertDot(rest[41, 32], 0.34f)
+        assertEquals(0f, rest[45, 32].alpha, 0f)
         assertEquals(0f, rest[52, 32].alpha, 0f)
-        assertEquals(0f, rest[57, 32].alpha, 0f)
-        assertEquals(0f, rest[61, 32].alpha, 0f)
 
-        // Full 2.4s cycle wraps cleanly back to trough.
-        for (x in listOf(32, 38, 44, 50, 57, 61)) {
-            assertEquals("cycle wrap at x=$x", trough[x, 32], wrap[x, 32])
+        // t=0.624s (u=0.26): halfway in, the dot is 0.76x (r=13.7px) at 43 %; no ring yet.
+        assertDot(midInhale[32, 32], 0.43f)
+        assertDot(midInhale[44, 32], 0.43f)
+        assertEquals(0f, midInhale[47, 32].alpha, 0f)
+        assertEquals(0f, midInhale[52, 32].alpha, 0f)
+
+        // t=1.44s (u=0.60): the dot eases back from its peak (r=15.6px, 51 %), and a clear gap
+        // parts it from the ring spreading at r=20.6px and 24 %.
+        assertDot(earlyRing[32, 32], 0.51f)
+        assertEquals(0f, earlyRing[49, 32].alpha, 0f)
+        assertDot(earlyRing[52, 32], 0.24f)
+        assertEquals(0f, earlyRing[56, 32].alpha, 0f)
+
+        // t=1.824s (u=0.76): the ring has spread to r=27.4px and faded to 8.5 % inside the slot.
+        assertDot(lateRing[32, 32], 0.43f)
+        assertEquals(0f, lateRing[51, 32].alpha, 0f)
+        assertEquals(0.085f, lateRing[59, 32].alpha, ALPHA_TOLERANCE)
+        assertEquals(0f, lateRing[63, 32].alpha, 0f)
+
+        // t=2.376s (u=0.99): the dot is back at rest and the ring has faded away.
+        assertDot(cycleEnd[32, 32], 0.34f)
+        assertEquals(0f, cycleEnd[45, 32].alpha, 0f)
+        assertEquals(0f, cycleEnd[61, 32].alpha, 0f)
+
+        // The 2.4 s cycle wraps cleanly, and each row trails the one above by 1/12 of it.
+        val trailing = renderRipple(200_000_000L, row = 1)
+        for (x in listOf(32, 41, 45, 52, 59)) {
+            assertEquals("cycle wrap at x=$x", rest[x, 32], wrap[x, 32])
+            assertEquals("next row at x=$x", rest[x, 32], trailing[x, 32])
         }
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun reducedMotionShowsTwoStaticConcentricHollowRipplesInChatList() {
+    fun reducedMotionHoldsTheDotStillWithoutARingInChatList() {
         val pixels = renderRipple(STATIC_RUNNING_FRAME)
-        // Hollow center (no unread-like dot).
-        assertEquals(0f, pixels[32, 32].alpha, 0f)
-        // Inner static ring: r=3.2dp (12.8px) at full opacity on all four axes.
-        assertEquals(defaultColors.primary, pixels[45, 32])
-        assertEquals(defaultColors.primary, pixels[19, 32])
-        assertEquals(defaultColors.primary, pixels[32, 45])
-        assertEquals(defaultColors.primary, pixels[32, 19])
-        // Clear gap between inner and outer rings (r=19px).
-        assertEquals(0f, pixels[51, 32].alpha, 0f)
-        // Outer static ring: r=6.1dp (24.4px) at 50% opacity, with clean outer margin.
-        assertTrue(pixels[56, 32].alpha in 0.45f..0.55f)
-        assertPrimaryRgb(pixels[56, 32])
-        assertEquals(0f, pixels[63, 32].alpha, 0f)
+        // A still 0.76x dot (r=13.7px) at 50 % on all four axes.
+        assertDot(pixels[32, 32], 0.5f)
+        assertDot(pixels[44, 32], 0.5f)
+        assertDot(pixels[19, 32], 0.5f)
+        assertDot(pixels[32, 44], 0.5f)
+        assertDot(pixels[32, 19], 0.5f)
+        // No ring around it.
+        for (x in listOf(47, 52, 56, 59, 63)) assertEquals(0f, pixels[x, 32].alpha, 0f)
+        // Every row holds the same still frame.
+        val lowerRow = renderRipple(STATIC_RUNNING_FRAME, row = 5)
+        for (x in listOf(32, 44, 47, 59)) assertEquals(pixels[x, 32], lowerRow[x, 32])
     }
 
     @Test
@@ -237,8 +222,8 @@ class ChatRunningWaveTest {
         assertEquals(1f, pixels[43, 37].alpha, 0f)
     }
 
-    private fun renderRipple(frame: Long): PixelMap = renderIndicator {
-        drawRunningWave(defaultColors, frame, row = 0)
+    private fun renderRipple(frame: Long, row: Int = 0): PixelMap = renderIndicator {
+        drawRunningWave(defaultColors, frame, row)
     }
 
     private fun renderConversationMark(frame: Long): PixelMap = renderIndicator {
@@ -261,23 +246,10 @@ class ChatRunningWaveTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+@Config(sdk = [35])
 class ChatRunningWaveComposeTest {
     private val scale = mutableFloatStateOf(0f)
-    private val motion =
-        object : MotionDurationScale {
-            private var observing = false
-
-            override val scaleFactor: Float
-                get() {
-                    if (!observing) {
-                        // Android's first read publishes the initial system value.
-                        scale.floatValue = 1f
-                        observing = true
-                    }
-                    return scale.floatValue
-                }
-        }
+    private val motion = InitialSystemScale(scale, 1f)
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 

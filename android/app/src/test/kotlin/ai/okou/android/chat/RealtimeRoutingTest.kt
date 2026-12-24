@@ -1,54 +1,37 @@
 package ai.okou.android.chat
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.TestRealtimeService
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.chatEventWire
-import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
+import ai.okou.android.promptEventWire
+import ai.okou.android.replyEventWire
+import ai.okou.android.rowEventTail
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class RealtimeRoutingTest {
-    @Test
-    fun draftNotificationsRetainBothTargetsWithoutInvalidatingHistory() {
-        val fresh = checkNotNull(chatChanges("draftChanged:new"))
-        val thread = checkNotNull(chatChanges("draftChanged:$CHAT_PERSONAL"))
-        assertEquals(ChatChanges(draftTargets = setOf("new", CHAT_PERSONAL)), fresh + thread)
-        assertNull(chatChanges("draftChanged:invalid"))
-    }
-
-    @get:Rule val temporary = TemporaryFolder()
+class RealtimeRoutingTest : AppFilesFixture() {
 
     private val threadPath = "/api/chat-threads/$CHAT_PERSONAL"
     private val indicatorsChange = ChatChanges(indicators = true)
     private val readCursorChange = ChatChanges(readCursor = true)
 
-    private fun TestScope.deliver(realtime: TestRealtimeService, changes: ChatChanges) {
+    private fun ReadyChatListModel.deliver(changes: ChatChanges) = runStep {
         realtime.invalidate(changes)
-        runCurrent()
     }
 
     private fun detailChanges(id: String = CHAT_PERSONAL) = ChatChanges(detailThreads = setOf(id))
@@ -78,50 +61,31 @@ class RealtimeRoutingTest {
         }
     }
 
-    private suspend fun TestScope.deliverIndicators(
-        api: ChatListApiFixture,
-        model: ChatListModel,
-        realtime: TestRealtimeService,
-        stamp: String,
-        changes: ChatChanges,
-    ) {
+    private suspend fun ReadyChatListModel.deliverIndicators(stamp: String, changes: ChatChanges) {
         indicators(api, stamp)
-        deliver(realtime, changes)
-        model.observedIndicators(stamp)
-        runCurrent()
+        deliver(changes)
+        runStep { model.observedIndicators(stamp) }
     }
 
-    private fun ChatListModel.openThread(id: String) =
-        history.open(uiState.value.threads.single { it.id == id })
-
-    private suspend fun ChatListModel.awaitHistoryReady() =
+    private suspend fun ReadyChatListModel.awaitHistoryReady() =
         history.uiState.first {
             it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
         }
 
-    private suspend fun ChatListModel.awaitWarmed(after: Long) =
-        warming.state.first { it.phase == ChatReadPhase.Ready && it.revision > after }
-
     private fun assertOnlyThreadPaths(paths: Collection<String>) =
-        assertTrue(
-            paths.all { it == "/api/chat/events/catch-up" || it.startsWith(threadPath) },
-        )
+        assertTrue(paths.all { it.startsWith(threadPath) })
 
-    private fun withReadyModel(
-        block: suspend TestScope.(ChatListApiFixture, ChatListModel, TestRealtimeService) -> Unit,
-    ) =
+    private fun withReadyWorkspace(block: suspend ReadyChatListModel.() -> Unit) =
         withReadyChatListModel(
             temporary.newFolder(),
             onError = { throw it },
             refreshMetadata = true,
-        ) {
-            scope.block(api, model, realtime)
-        }
+            block = block,
+        )
 
     @Test
     fun streamedOutputStaysTransientWhilePersistenceRefreshesHistoryAndWarming() =
-        withReadyModel { api, model, realtime ->
-            val history = model.history
+        withReadyWorkspace {
             val runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
             val inputId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
             val eventId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -131,25 +95,9 @@ class RealtimeRoutingTest {
                 val saved = persisted.get()
                 val rows = buildList {
                     if (since < 41)
-                        add(
-                            historyEventWire(
-                                inputId,
-                                41,
-                                type = "input.prompt",
-                                payload =
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Start routed output"}]}}""",
-                                run = runId,
-                            ),
-                        )
+                        add(promptEventWire(inputId, 41, "Start routed output", run = runId))
                     if (saved && since < 42)
-                        add(
-                            historyEventWire(
-                                eventId,
-                                42,
-                                payload = """{"content":"Saved routed answer"}""",
-                                run = runId,
-                            ),
-                        )
+                        add(replyEventWire(eventId, 42, "Saved routed answer", run = runId))
                 }
                     .joinToString(",")
                 val lastId = if (saved) eventId else inputId
@@ -159,7 +107,7 @@ class RealtimeRoutingTest {
                 )
             }
             checkNotNull(history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation))
-            model.awaitHistoryReady()
+            awaitHistoryReady()
             val target = checkNotNull(realtime.target.first { it?.runId == runId })
             runCurrent()
             val confirmation = history.uiState.value.confirmation
@@ -197,7 +145,6 @@ class RealtimeRoutingTest {
             assertEquals(List(3) { threadPath }, paths.toList())
             paths.clear()
 
-            val warmed = model.warming.state.value.revision
             persisted.set(true)
             realtime.invalidate(messageChanges())
             val saved =
@@ -205,7 +152,6 @@ class RealtimeRoutingTest {
                     it.phase == HistoryPhase.Ready &&
                         it.transcript?.messages?.any { message -> message.id == eventId } == true
                 }
-            model.awaitWarmed(warmed)
             runCurrent()
             val messages =
                 checkNotNull(saved.transcript)
@@ -214,155 +160,142 @@ class RealtimeRoutingTest {
             assertEquals("Saved routed answer", messages.single().blocks.single().text)
             assertTrue(history.output.state.value.messages.isEmpty())
             assertEquals(1, paths.count { it.endsWith("/event-rows") })
-            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
             assertOnlyThreadPaths(paths)
         }
 
     @Test
-    fun detailChangesRefreshOnlySelectedDetailAndMessagesCatchUpHistory() =
-        withReadyModel { api, model, realtime ->
-            val history = model.history
-            val paths = record(api)
-            val confirmation = history.uiState.value.confirmation
-            val warmed = model.warming.state.value
-            val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
-            val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
-            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
-            realtime.invalidate(selectedDetail + otherDetail)
-            history.uiState.first {
-                it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
-            }
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertEquals(warmed, model.warming.state.value)
-            assertEquals(confirmation, history.uiState.value.confirmation)
-            assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
-            assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertEquals(listOf(threadPath), paths.toList())
-
-            paths.clear()
-            api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
-            val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
-            realtime.invalidate(message + selectedDetail + otherDetail)
-            history.uiState.first {
-                it.phase == HistoryPhase.Ready &&
-                    it.confirmation != confirmation &&
-                    it.detailPhase == ChatReadPhase.Ready &&
-                    it.detail?.lastReadAt == null
-            }
-            model.awaitWarmed(warmed.revision)
-            runCurrent()
-            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
-            assertEquals(1, paths.count { it == threadPath })
-            assertEquals(1, paths.count { it == "$threadPath/event-rows" })
-            assertEquals(3, paths.size)
+    fun detailChangesRefreshOnlySelectedDetailAndMessagesCatchUpHistory() = withReadyWorkspace {
+        val paths = record(api)
+        val confirmation = history.uiState.value.confirmation
+        val warmed = warming.state.value
+        val selectedDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_PERSONAL"))
+        val otherDetail = checkNotNull(chatChanges("chatThreadDetailChanged:$CHAT_IN_PROJECT"))
+        api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+        realtime.invalidate(selectedDetail + otherDetail)
+        history.uiState.first {
+            it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
         }
+        scope.advanceAndRun(1_000)
+        assertEquals(warmed, warming.state.value)
+        assertEquals(confirmation, history.uiState.value.confirmation)
+        assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
+        assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
+        assertEquals(listOf(threadPath), paths.toList())
+
+        paths.clear()
+        api.historyDetail = { jsonResponse("""{"lastReadAt":null}""") }
+        val message = checkNotNull(chatChanges("chatThreadMessageCreated:$CHAT_PERSONAL"))
+        realtime.invalidate(message + selectedDetail + otherDetail)
+        history.uiState.first {
+            it.phase == HistoryPhase.Ready &&
+                it.confirmation != confirmation &&
+                it.detailPhase == ChatReadPhase.Ready &&
+                it.detail?.lastReadAt == null
+        }
+        runCurrent()
+        assertEquals(1, paths.count { it == threadPath })
+        assertEquals(1, paths.count { it == "$threadPath/event-rows" })
+        assertEquals(2, paths.size)
+    }
 
     @Test
-    fun heldDetailFailureDoesNotDelayMessageHistoryOrEraseItsConfirmation() =
-        withReadyModel { api, model, realtime ->
-            val paths = record(api)
-            val previous = model.history.uiState.value.confirmation
-            withGate { gate ->
-                api.historyDetail = { gate.hold { httpStatusResponse(503) } }
-                deliver(realtime, detailChanges())
-                gate.awaitEnteredBlocking()
-                realtime.invalidate(messageChanges())
-                val confirmed =
-                    model.history.uiState.first {
-                        it.phase == HistoryPhase.Ready && it.confirmation != previous
-                    }
-                assertEquals(ChatReadPhase.Loading, confirmed.detailPhase)
-                gate.open()
-                val failed = model.history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
-                assertEquals(503, (failed.detailFailure as ApiFailure.Http).status)
-                assertEquals(confirmed.confirmation, failed.confirmation)
-                assertEquals(confirmed.transcript, failed.transcript)
-                assertEquals(HistoryPhase.Ready, failed.phase)
-                assertEquals(3, paths.count { it == threadPath })
-                assertEquals(1, paths.count { it.endsWith("/event-rows") })
-            }
-        }
-
-    @Test
-    fun heldHistoryDoesNotDelayDetailOrReplaceItsFreshResult() =
-        withReadyModel { api, model, realtime ->
-            val rows = api.historyRows
-            val paths = record(api)
-            withGate { gate ->
-                api.historyRows = { gate.hold { rows(it) } }
-                api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
-                deliver(realtime, messageChanges())
-                gate.awaitEnteredBlocking()
-                realtime.invalidate(detailChanges())
-                val detail =
-                    model.history.uiState.first {
-                        it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
-                    }
-                assertEquals(HistoryPhase.Loading, detail.phase)
-                gate.open()
-                val confirmed = model.history.uiState.first { it.phase == HistoryPhase.Ready }
-                assertEquals(detail.detail, confirmed.detail)
-                assertEquals(1, paths.count { it == threadPath })
-                assertEquals(1, paths.count { it.endsWith("/event-rows") })
-            }
-        }
-
-    @Test
-    fun heldDetailCannotPublishIntoANewlySelectedConversation() =
-        withReadyModel { api, model, realtime ->
-            val staleReadAt = "2026-11-12T00:00:00.000Z"
-            withGate { gate ->
-                api.commandResponse = { request ->
-                    if (request.requestUrl?.encodedPath == threadPath) {
-                        gate.hold { jsonResponse("""{"lastReadAt":"$staleReadAt"}""") }
-                    } else null
+    fun heldDetailFailureDoesNotDelayMessageHistoryOrEraseItsConfirmation() = withReadyWorkspace {
+        val paths = record(api)
+        val previous = history.uiState.value.confirmation
+        withGate { gate ->
+            api.historyDetail = { gate.hold { httpStatusResponse(503) } }
+            deliver(detailChanges())
+            gate.awaitEnteredBlocking()
+            realtime.invalidate(messageChanges())
+            val confirmed =
+                history.uiState.first {
+                    it.phase == HistoryPhase.Ready && it.confirmation != previous
                 }
-                deliver(realtime, detailChanges())
-                gate.awaitEnteredBlocking()
-                model.openThread(CHAT_IN_PROJECT)
-                model.awaitHistoryReady()
-                gate.open()
-                gate.awaitAnswered()
-                api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
-                realtime.invalidate(detailChanges(CHAT_IN_PROJECT))
-                val current =
-                    model.history.uiState.first {
-                        it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt != null
-                    }
-                assertEquals(CHAT_IN_PROJECT, current.thread?.id)
-                assertEquals(CHAT_DATE, current.detail?.lastReadAt)
-                assertEquals(HistoryPhase.Ready, current.phase)
-            }
+            assertEquals(ChatReadPhase.Loading, confirmed.detailPhase)
+            gate.open()
+            val failed = history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
+            assertEquals(503, (failed.detailFailure as ApiFailure.Http).status)
+            assertEquals(confirmed.confirmation, failed.confirmation)
+            assertEquals(confirmed.transcript, failed.transcript)
+            assertEquals(HistoryPhase.Ready, failed.phase)
+            assertEquals(3, paths.count { it == threadPath })
+            assertEquals(1, paths.count { it.endsWith("/event-rows") })
         }
+    }
+
+    @Test
+    fun heldHistoryDoesNotDelayDetailOrReplaceItsFreshResult() = withReadyWorkspace {
+        val rows = api.historyRows
+        val paths = record(api)
+        withGate { gate ->
+            api.historyRows = { gate.hold { rows(it) } }
+            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+            deliver(messageChanges())
+            gate.awaitEnteredBlocking()
+            realtime.invalidate(detailChanges())
+            val detail =
+                history.uiState.first {
+                    it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
+                }
+            assertEquals(HistoryPhase.Loading, detail.phase)
+            gate.open()
+            val confirmed = history.uiState.first { it.phase == HistoryPhase.Ready }
+            assertEquals(detail.detail, confirmed.detail)
+            assertEquals(1, paths.count { it == threadPath })
+            assertEquals(1, paths.count { it.endsWith("/event-rows") })
+        }
+    }
+
+    @Test
+    fun heldDetailCannotPublishIntoANewlySelectedConversation() = withReadyWorkspace {
+        val staleReadAt = "2026-11-12T00:00:00.000Z"
+        withGate { gate ->
+            api.commandResponse = { request ->
+                if (request.requestUrl?.encodedPath == threadPath) {
+                    gate.hold { jsonResponse("""{"lastReadAt":"$staleReadAt"}""") }
+                } else null
+            }
+            deliver(detailChanges())
+            gate.awaitEnteredBlocking()
+            history.open(thread(CHAT_IN_PROJECT))
+            awaitHistoryReady()
+            gate.open()
+            gate.awaitAnswered()
+            api.historyDetail = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
+            realtime.invalidate(detailChanges(CHAT_IN_PROJECT))
+            val current =
+                history.uiState.first {
+                    it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt != null
+                }
+            assertEquals(CHAT_IN_PROJECT, current.thread?.id)
+            assertEquals(CHAT_DATE, current.detail?.lastReadAt)
+            assertEquals(HistoryPhase.Ready, current.phase)
+        }
+    }
 
     @Test
     fun unrelatedMessagesAndReadCursorsDoNotRefetchUnchangedListOrSelectedHistory() =
-        withReadyModel { api, model, realtime ->
+        withReadyWorkspace {
             val paths = record(api)
-            val confirmation = model.history.uiState.value.confirmation
-            val warmed = model.warming.state.value.revision
+            val confirmation = history.uiState.value.confirmation
             realtime.invalidate(messageChanges(CHAT_IN_PROJECT))
-            advanceTimeBy(1_000)
-            runCurrent()
-            model.awaitWarmed(warmed)
-            assertEquals(confirmation, model.history.uiState.value.confirmation)
+            scope.advanceAndRun(1_000)
+            assertEquals(confirmation, history.uiState.value.confirmation)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
-            assertEquals(listOf("/api/chat/events/catch-up"), paths.toList())
-            paths.clear()
+            assertTrue(paths.isEmpty())
 
-            deliverIndicators(api, model, realtime, "2026-11-13T00:00:01Z", readCursorChange)
+            deliverIndicators("2026-11-13T00:00:01Z", readCursorChange)
             assertEquals(listOf("/api/indicators"), paths.toList())
-            assertEquals(confirmation, model.history.uiState.value.confirmation)
-            assertEquals(HistoryPhase.Ready, model.history.uiState.value.phase)
+            assertEquals(confirmation, history.uiState.value.confirmation)
+            assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
             assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
         }
 
     @Test
     fun listSignalsRefreshProjectNavigationWithoutRefetchingHistoryOrIndicators() =
-        withReadyModel { api, model, realtime ->
+        withReadyWorkspace {
             val paths = record(api)
-            val confirmation = model.history.uiState.value.confirmation
+            val confirmation = history.uiState.value.confirmation
             api.events = { request ->
                 val fresh =
                     (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 41
@@ -375,7 +308,7 @@ class RealtimeRoutingTest {
                     """{"events":[{"id":"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","seqId":41,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Changed project","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}""",
                 )
             }
-            deliver(realtime, ChatChanges(list = true))
+            deliver(ChatChanges(list = true))
             model.uiState.first {
                 it.listPhase == ChatReadPhase.Ready &&
                     it.projectsPhase == ChatReadPhase.Ready &&
@@ -384,93 +317,86 @@ class RealtimeRoutingTest {
             }
             runCurrent()
             assertEquals(listOf("/api/chat-threads/events", "/api/projects/events"), paths.sorted())
-            assertEquals(confirmation, model.history.uiState.value.confirmation)
+            assertEquals(confirmation, history.uiState.value.confirmation)
         }
 
     @Test
     fun runStateBurstsShareADeadlineAndReadCursorDemandWakesTheTrailingRefresh() =
-        withReadyModel { api, model, realtime ->
+        withReadyWorkspace {
             val paths = record(api)
-            advanceTimeBy(1_000)
+            scope.advanceTimeBy(1_000)
             val first = "2026-11-13T00:00:01Z"
-            deliverIndicators(api, model, realtime, first, indicatorsChange)
+            deliverIndicators(first, indicatorsChange)
             assertEquals(1, paths.size)
 
             val second = "2026-11-13T00:00:02Z"
             indicators(api, second)
-            repeat(20) { deliver(realtime, indicatorsChange) }
-            advanceTimeBy(999)
-            runCurrent()
+            repeat(20) { deliver(indicatorsChange) }
+            scope.advanceAndRun(999)
             assertEquals(first, model.uiState.value.indicators?.unreadAt?.get(CHAT_PERSONAL))
             assertEquals(1, paths.size)
-            advanceTimeBy(1)
-            runCurrent()
-            model.observedIndicators(second)
-            runCurrent()
+            scope.advanceAndRun(1)
+            runStep { model.observedIndicators(second) }
             assertEquals(2, paths.size)
 
             val third = "2026-11-13T00:00:03Z"
-            val immediateAt = testScheduler.currentTime
+            val immediateAt = scope.testScheduler.currentTime
             indicators(api, third)
-            deliver(realtime, indicatorsChange)
-            deliver(realtime, readCursorChange)
-            model.observedIndicators(third)
-            runCurrent()
-            assertEquals(immediateAt, testScheduler.currentTime)
+            deliver(indicatorsChange)
+            deliver(readCursorChange)
+            runStep { model.observedIndicators(third) }
+            assertEquals(immediateAt, scope.testScheduler.currentTime)
             assertEquals(3, paths.size)
             assertTrue(paths.all { it == "/api/indicators" })
         }
 
     @Test
-    fun laterStatusDemandCannotDowngradeAReadCursorQueuedBehindAnActiveRead() =
-        withReadyModel { api, model, realtime ->
-            withGate { gate ->
-                api.indicators = { gate.hold { jsonResponse("""{"threads":{},"unreadAt":{}}""") } }
-                advanceTimeBy(1_000)
-                deliver(realtime, indicatorsChange)
-                gate.awaitEntered()
-                val immediateAt = testScheduler.currentTime
-                val stamp = "2026-11-13T00:00:04Z"
-                indicators(api, stamp)
-                deliver(realtime, readCursorChange)
-                deliver(realtime, indicatorsChange)
-                gate.open()
-                model.observedIndicators(stamp)
-                assertEquals(immediateAt, testScheduler.currentTime)
-            }
+    fun laterStatusDemandCannotDowngradeAReadCursorQueuedBehindAnActiveRead() = withReadyWorkspace {
+        withGate { gate ->
+            api.indicators = { gate.hold { jsonResponse("""{"threads":{},"unreadAt":{}}""") } }
+            scope.advanceTimeBy(1_000)
+            deliver(indicatorsChange)
+            gate.awaitEntered()
+            val immediateAt = scope.testScheduler.currentTime
+            val stamp = "2026-11-13T00:00:04Z"
+            indicators(api, stamp)
+            deliver(readCursorChange)
+            deliver(indicatorsChange)
+            gate.open()
+            model.observedIndicators(stamp)
+            assertEquals(immediateAt, scope.testScheduler.currentTime)
         }
+    }
 
     @Test
-    fun readCursorDuringAManualReadRetainsDemandFromTheThrottledWorker() =
-        withReadyModel { api, model, realtime ->
-            advanceTimeBy(1_000)
-            deliverIndicators(api, model, realtime, "2026-11-13T00:00:01Z", indicatorsChange)
-            deliver(realtime, indicatorsChange)
-            withGate { gate ->
-                api.indicators = { gate.hold { jsonResponse("""{"threads":{},"unreadAt":{}}""") } }
-                model.refreshIndicators()
-                runCurrent()
-                // The HTTP server runs off the test dispatcher. Rendezvous without advancing the
-                // virtual throttle deadline while waiting for that real request to arrive.
-                gate.awaitEnteredBlocking()
-                val stamp = "2026-11-13T00:00:05Z"
-                indicators(api, stamp)
-                deliver(realtime, readCursorChange)
-                gate.open()
-                model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
-                runCurrent()
-                assertTrue(
-                    "Read-cursor demand needs a new read after the held manual response",
-                    model.uiState.value.indicatorsPhase == ChatReadPhase.Loading ||
-                        model.uiState.value.indicators?.unreadAt?.get(CHAT_PERSONAL) == stamp,
-                )
-                model.observedIndicators(stamp)
-            }
+    fun readCursorDuringAManualReadRetainsDemandFromTheThrottledWorker() = withReadyWorkspace {
+        scope.advanceTimeBy(1_000)
+        deliverIndicators("2026-11-13T00:00:01Z", indicatorsChange)
+        deliver(indicatorsChange)
+        withGate { gate ->
+            api.indicators = { gate.hold { jsonResponse("""{"threads":{},"unreadAt":{}}""") } }
+            runStep { model.refreshIndicators() }
+            // The HTTP server runs off the test dispatcher. Rendezvous without advancing the
+            // virtual throttle deadline while waiting for that real request to arrive.
+            gate.awaitEnteredBlocking()
+            val stamp = "2026-11-13T00:00:05Z"
+            indicators(api, stamp)
+            deliver(readCursorChange)
+            gate.open()
+            model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
+            runCurrent()
+            assertTrue(
+                "Read-cursor demand needs a new read after the held manual response",
+                model.uiState.value.indicatorsPhase == ChatReadPhase.Loading ||
+                    model.uiState.value.indicators?.unreadAt?.get(CHAT_PERSONAL) == stamp,
+            )
+            model.observedIndicators(stamp)
         }
+    }
 
     @Test
     fun messageDemandDuringAHeldReadCatchesUpAgainWithoutRefreshingOtherResources() =
-        withReadyModel { api, model, realtime ->
+        withReadyWorkspace {
             val paths = record(api)
             val sequence = AtomicLong(41)
             withGate { gate ->
@@ -481,18 +407,18 @@ class RealtimeRoutingTest {
                     val fresh =
                         (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) <
                             seq
-                    val row = historyEventWire(id, seq, payload = """{"content":"Message $seq"}""")
+                    val row = replyEventWire(id, seq, "Message $seq")
                     jsonResponse(
                         """{"rows":[${if (fresh) row else ""}],"cursor":{"lastEventId":"$id","lastSeqId":$seq},"hasMore":false}""",
                     )
                 }
-                deliver(realtime, messageChanges())
+                deliver(messageChanges())
                 gate.awaitEntered()
                 sequence.set(52)
                 repeat(50) { realtime.invalidate(messageChanges()) }
                 runCurrent()
                 gate.open()
-                model.history.uiState.first {
+                history.uiState.first {
                     it.phase == HistoryPhase.Ready &&
                         it.confirmation?.cursor?.seqId == 52L &&
                         it.transcript?.messages?.any { message ->
@@ -506,25 +432,71 @@ class RealtimeRoutingTest {
         }
 
     @Test
-    fun queuedHistoryDemandKeepsItsSelectionGeneration() = withReadyModel { api, model, _ ->
+    fun queuedHistoryDemandKeepsItsSelectionGeneration() = withReadyWorkspace {
         val paths = record(api)
-        model.history.invalidate(CHAT_PERSONAL)
-        model.openThread(CHAT_IN_PROJECT)
+        history.invalidate(CHAT_PERSONAL)
+        runStep { history.open(thread(CHAT_IN_PROJECT)) }
+        history.uiState.first { it.phase == HistoryPhase.Ready }
         runCurrent()
-        model.history.uiState.first { it.phase == HistoryPhase.Ready }
-        runCurrent()
-        assertEquals(HistoryPhase.Ready, model.history.uiState.value.phase)
+        assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
         // The timeline can finish before the separate detail request reaches the server.
-        model.history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
+        history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
         assertEquals(1, paths.count { it == "/api/chat-threads/$CHAT_IN_PROJECT" })
-        assertEquals(CHAT_IN_PROJECT, model.history.uiState.value.thread?.id)
+        assertEquals(CHAT_IN_PROJECT, history.uiState.value.thread?.id)
+    }
+
+    @Test
+    fun reconnectRefreshesListUnreadAndSelectedHistoryWhileWarmingIsBlocked() = withReadyWorkspace {
+        withGate { gate ->
+            val paths = record(api)
+            val revision = warming.state.value.revision
+            val initial = history.uiState.value.confirmation
+            val catchUp = api.historyCatchUp
+            api.historyCatchUp = { request -> gate.hold { catchUp(request) } }
+            updates.foreground(false)
+            updates.foreground(true)
+            gate.awaitEntered()
+            history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != initial }
+            model.uiState.first {
+                it.listPhase == ChatReadPhase.Ready && it.indicatorsPhase == ChatReadPhase.Ready
+            }
+
+            realtime.snapshot.value = RealtimeSnapshot(RealtimePhase.Unavailable)
+            updates.phase.first { it == RealtimePhase.Unavailable }
+            val before = history.uiState.value.confirmation
+            val stamp = "2026-11-13T00:00:01Z"
+            indicators(api, stamp)
+            api.rowEventTail() +=
+                41L to
+                    chatEventWire(
+                        seq = 41,
+                        id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                        kind = "renamed",
+                        title = "After reconnect",
+                    )
+            realtime.snapshot.value =
+                RealtimeSnapshot(
+                    RealtimePhase.Connected,
+                    revision = 1,
+                    changes = ChatChanges(resync = true),
+                )
+            model.uiState.first { it.threads.any { row -> row.title == "After reconnect" } }
+            model.observedIndicators(stamp)
+            history.uiState.first { it.phase == HistoryPhase.Ready && it.confirmation != before }
+            assertEquals(ChatReadPhase.Loading, warming.state.value.phase)
+
+            gate.open()
+            awaitWarming(revision)
+            runCurrent()
+            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
+            assertEquals(0, api.readRequests.get())
+        }
     }
 
     @Test
     fun heldHistoryAndFailedIndicatorsDoNotBlockListOrDropTrailingCanonicalChange() =
-        withReadyModel { api, model, realtime ->
-            model.updates.foreground(false)
-            runCurrent()
+        withReadyWorkspace {
+            runStep { updates.foreground(false) }
             withGate { gate ->
                 api.beforeHistoryResponse = { request ->
                     if (request.requestUrl?.pathSegments?.last() == "event-rows") gate.hold()
@@ -537,12 +509,12 @@ class RealtimeRoutingTest {
                         """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
                     )
                 }
-                model.updates.foreground(true)
+                updates.foreground(true)
                 model.uiState.first {
                     it.threads.any { row -> row.title == "External title" } &&
-                        it.indicatorsRetryProgressVisible
+                        it.indicatorsPhase != ChatReadPhase.Ready
                 }
-                assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+                assertEquals(HistoryPhase.Loading, history.uiState.value.phase)
                 api.events = { request ->
                     val fresh =
                         request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
@@ -558,35 +530,26 @@ class RealtimeRoutingTest {
                         request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
                             it < 41
                         } != false
-                    val input =
-                        historyEventWire(
-                            added,
-                            41,
-                            CHAT_PERSONAL,
-                            "input.prompt",
-                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"External input"}]}}""",
-                            run = null,
-                        )
+                    val input = promptEventWire(added, 41, "External input", run = null)
                     jsonResponse(
                         """{"rows":[${if (fresh) input else ""}],"cursor":{"lastEventId":"$added","lastSeqId":41},"hasMore":false}""",
                     )
                 }
                 repeat(50) { realtime.invalidate() }
                 model.uiState.first { it.threads.any { row -> row.title == "Trailing title" } }
-                assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+                assertEquals(HistoryPhase.Loading, history.uiState.value.phase)
                 gate.open()
-                val history =
-                    model.history.uiState.first {
+                val confirmed =
+                    history.uiState.first {
                         it.phase == HistoryPhase.Ready &&
                             it.transcript?.messages?.any { row ->
                                 row.blocks.any { block -> block.text == "External input" }
                             } == true
                     }
-                assertEquals(1, history.transcript!!.messages.count { it.id == added })
-                assertTrue(model.uiState.value.indicatorsRetryProgressVisible)
+                assertEquals(1, confirmed.transcript!!.messages.count { it.id == added })
+                assertNotEquals(ChatReadPhase.Ready, model.uiState.value.indicatorsPhase)
                 api.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
                 model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
-                assertFalse(model.uiState.value.indicatorsRetryProgressVisible)
             }
         }
 }

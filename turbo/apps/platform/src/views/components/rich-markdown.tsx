@@ -37,9 +37,11 @@ import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact
 import {
   openThreadMailBatch$,
   openThreadMailDraft$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+} from "../../signals/chat-page/panel-coordinator.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { isPresentationUpgradeLink } from "../../signals/chat-page/plan-upgrade-block.ts";
+import { openSettingsBillingPlansDialog$ } from "../../signals/okou-page/settings/settings-dialog.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { browserExactDateTimeFormat$ } from "../../signals/locale-formatters.ts";
 import type { MarkdownCardRef } from "../../signals/chat-page/markdown-card-ref.ts";
 import type { HostedSiteCard } from "../../signals/hosted-site-card.ts";
@@ -57,6 +59,7 @@ import {
 import type { SharedThreadArtifactSignals } from "../../signals/shared-thread-page/shared-thread-rich-content.ts";
 import { FilePreviewIcon } from "../okou-page/file-preview-icon.tsx";
 import { ArtifactLinkHoverCard } from "../okou-page/artifact-link-hover-card.tsx";
+import { ChatMediaGalleryView } from "../okou-page/chat-media-gallery.tsx";
 import {
   fallbackHtmlPreviewTitle,
   shouldUseNativeAnchorNavigation,
@@ -289,6 +292,33 @@ function ArtifactLinkIcon({
   );
 }
 
+function PresentationUpgradeLink({ children, ...props }: MarkdownAnchorProps) {
+  const { t } = useTranslation();
+  const viewSignal = useViewSignal();
+  const openPlans = useSet(openSettingsBillingPlansDialog$);
+  return (
+    <PlainLink
+      {...props}
+      onClick={(event) => {
+        if (shouldUseNativeAnchorNavigation(event)) {
+          return;
+        }
+        event.preventDefault();
+        detach(
+          openPlans("presentation_prompt_limit", viewSignal),
+          Reason.DomCallback,
+        );
+      }}
+    >
+      {children === props.href
+        ? t(($) => {
+            return $.chat.billing.comparePlans;
+          })
+        : children}
+    </PlainLink>
+  );
+}
+
 function MailDraftBatchLink({
   card,
   ...props
@@ -296,7 +326,7 @@ function MailDraftBatchLink({
   readonly card: Extract<MarkdownCardRef, { kind: "mail-draft-batch" }>;
 }) {
   const batch = useLoadable(card.signals.storedBatch$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const open = useSet(openThreadMailBatch$);
   return (
     <PlainLink
@@ -310,7 +340,7 @@ function MailDraftBatchLink({
           return;
         }
         event.preventDefault();
-        detach(open(card.signals, pageSignal), Reason.DomCallback);
+        open(card.signals.threadId, card.signals.batchId, viewSignal);
       }}
     />
   );
@@ -326,7 +356,7 @@ function ArtifactTextLink({
 }: MarkdownAnchorProps & {
   card: Extract<MarkdownCardRef, { kind: "artifact" }>;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifact = useSet(openMarkdownArtifact$);
   const display = useLastResolved(card.signals.descriptor$) ?? card.signals;
   const download = useAttachmentLink(
@@ -344,7 +374,7 @@ function ArtifactTextLink({
         }
         if (!shouldUseNativeAnchorNavigation(event)) {
           event.preventDefault();
-          detach(openArtifact(card, pageSignal), Reason.DomCallback);
+          detach(openArtifact(card, viewSignal), Reason.DomCallback);
         }
       }}
     >
@@ -361,6 +391,13 @@ function MediaLink({
 }: MediaLinkProps) {
   const openMailDraft = useSet(openThreadMailDraft$);
   const card = rest.node?.data?.card;
+  if (!card && href && isPresentationUpgradeLink(href)) {
+    return (
+      <PresentationUpgradeLink href={href} {...rest}>
+        {children}
+      </PresentationUpgradeLink>
+    );
+  }
   if (card?.kind === "mail-draft-batch") {
     return (
       <MailDraftBatchLink card={card} href={href} {...rest}>
@@ -379,7 +416,7 @@ function MediaLink({
             !shouldUseNativeAnchorNavigation(event)
           ) {
             event.preventDefault();
-            openMailDraft(card.signals);
+            openMailDraft(card.signals.threadId, card.signals.mailDraftId);
           }
         }}
       >
@@ -422,7 +459,7 @@ function ArtifactImage({
   insideLink?: boolean;
 }) {
   const src = useLastResolved(card.signals.thumbnailUrl$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const openArtifact = useSet(openMarkdownArtifact$);
   return (
     <MediaImage
@@ -432,7 +469,7 @@ function ArtifactImage({
       load={card.signals.previewImageLoad}
       insideLink={insideLink}
       onActivate={() => {
-        detach(openArtifact(card, pageSignal), Reason.DomCallback);
+        detach(openArtifact(card, viewSignal), Reason.DomCallback);
       }}
     />
   );
@@ -616,7 +653,7 @@ function LinkedArtifactImage({
 }) {
   const thumbnail = useLoadable(signals.thumbnailUrl$);
   const openPreview = useSet(signals.openPreview$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <MediaImage
       src={thumbnail.state === "hasData" ? thumbnail.data : undefined}
@@ -625,7 +662,7 @@ function LinkedArtifactImage({
       load={signals.previewImageLoad}
       insideLink={insideLink}
       onActivate={() => {
-        openPreview(alt, pageSignal);
+        openPreview(alt, viewSignal);
       }}
       resolutionFailed={thumbnail.state === "hasError"}
     />
@@ -666,7 +703,7 @@ function SharedThreadArtifactLink({
   readonly children?: ReactNode;
 } & MarkdownAnchorProps) {
   const openPreview = useSet(signals.openPreview$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <PlainLink
       {...rest}
@@ -675,7 +712,7 @@ function SharedThreadArtifactLink({
           return;
         }
         event.preventDefault();
-        openPreview(label, pageSignal);
+        openPreview(label, viewSignal);
       }}
     >
       {children}
@@ -695,7 +732,7 @@ export function SharedThreadArtifactCard({
   const { t } = useTranslation();
   const resourceUrl = useLoadable(signals.resourceUrl$);
   const openPreview = useSet(signals.openPreview$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const title =
     signals.kind === "html"
       ? fallbackHtmlPreviewTitle(label.trim() || signals.filename, signals.url)
@@ -715,7 +752,7 @@ export function SharedThreadArtifactCard({
         )}
         filename={signals.filename}
         onPreview={() => {
-          openPreview(title, pageSignal);
+          openPreview(title, viewSignal);
         }}
         testId="markdown-artifact-preview-video"
         unavailableLabel={
@@ -750,7 +787,7 @@ export function SharedThreadArtifactCard({
           return;
         }
         event.preventDefault();
-        openPreview(title, pageSignal);
+        openPreview(title, viewSignal);
       }}
     >
       {signals.kind === "html" ? (
@@ -907,6 +944,9 @@ function MarkdownDivRenderer(props: MarkdownDivProps) {
   // A card slot enters the tree as a paragraph and leaves it as this div, so it
   // carries the block spacing the paragraph would have had — without it two
   // consecutive cards sit border-to-border.
+  if (data?.mediaGallery) {
+    return <ChatMediaGalleryView gallery={data.mediaGallery} />;
+  }
   if (data?.workflowRecap) {
     return (
       <div

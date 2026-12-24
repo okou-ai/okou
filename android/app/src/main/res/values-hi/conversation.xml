@@ -2,24 +2,20 @@
 <resources>
     <string name="conversation_queue_count">कतार (%1$d)</string>
     <string name="conversation_queue_empty">कतार में कोई आइटम नहीं</string>
-    <string name="conversation_run_queued">शुरू होने की प्रतीक्षा में</string>
-    <string name="conversation_welcome">आज आप किस काम पर आगे बढ़ना चाहते हैं?</string>
-    <string name="conversation_welcome_detail">Okou को बताएँ कि आप क्या करना चाहते हैं।</string>
+    <string name="conversation_run_queued">कतार में है…</string>
     <string name="conversation_jump_latest">नवीनतम संदेश पर जाएँ</string>
     <string name="conversation_new_reply">नया जवाब</string>
     <string name="conversation_view_progress">प्रगति देखें</string>
-    <string name="conversation_processing">काम जारी है…</string>
+    <string name="conversation_processing">सोच रहा है…</string>
     <string name="conversation_reply_summary">जवाब का सारांश</string>
     <string name="conversation_turn_continued">अगली बारी में जारी</string>
     <string name="conversation_replying">जवाब दिया जा रहा है…</string>
     <string name="conversation_turn_done">पूरा हुआ</string>
-    <string name="conversation_work_ongoing">काम जारी है</string>
     <string name="conversation_work_elapsed">%1$s से काम जारी है</string>
     <string name="conversation_work_total">कुल %1$s काम किया</string>
     <string name="conversation_work_seconds">%1$d से॰</string>
     <string name="conversation_work_minutes">%1$d मि॰</string>
     <string name="conversation_work_hours">%1$d घं॰</string>
-    <string name="conversation_work_minutes_seconds">%1$d मि॰ %2$d से॰</string>
     <string name="conversation_work_hours_minutes">%1$d घं॰ %2$d मि॰</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d चरण</item>
@@ -47,7 +43,8 @@
         <item quantity="other">%d मेल खाते मैसेज</item>
     </plurals>
     <string name="conversation_link_unavailable">यह बातचीत लिंक उपलब्ध नहीं है</string>
-    <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
+    <string name="chat_model_save_failed">इस चैट के मॉडल में बदलाव सेव नहीं हो पाया।</string>
+    <string name="chat_model_save_unconfirmed">इस चैट के मॉडल में बदलाव की पुष्टि नहीं हो पाई।</string>
     <string name="conversation_feedback_suggestion">सुझाव</string>
     <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
     <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>
@@ -89,4 +86,50 @@
     <string name="response_feedback_submit">फ़ीडबैक भेजें</string>
     <string name="response_feedback_load_failed">फ़ीडबैक लोड नहीं हो सका।</string>
     <string name="response_feedback_save_failed">फ़ीडबैक सेव नहीं हो सका।</string>
+    <string-array name="conversation_taglines">
+        <item>वापसी पर स्वागत है।</item>
+        <item>अगला कदम क्या है?</item>
+        <item>आपको देखकर अच्छा लगा।</item>
+        <item>आपके मन में क्या है?</item>
+        <item>शुरू करने के लिए तैयार हैं?</item>
+        <item>कुछ बनाने के लिए तैयार हैं?</item>
+        <item>हम किस पर काम कर रहे हैं?</item>
+    </string-array>
+    <string-array name="conversation_taglines_named">
+        <item>पुनः स्वागत है, %1$s।</item>
+        <item>अगला कदम क्या है, %1$s?</item>
+        <item>आपको देखकर अच्छा लगा, %1$s।</item>
+        <item>आपके मन में क्या है, %1$s?</item>
+        <item>आज एक और जीत, %1$s?</item>
+        <item>कुछ बनाने के लिए तैयार हैं, %1$s?</item>
+        <item>%1$s चैट में आ गए हैं।</item>
+        <item>आपकी सीट बचा ली, %1$s।</item>
+        <item>आइए आज का दिन सार्थक बनाएँ, %1$s।</item>
+        <item>कॉफ़ी तैयार है, %1$s।</item>
+        <item>पता था कि आप वापस आएँगे, %1$s।</item>
+        <item>क्या चल रहा है, %1$s?</item>
+        <item>आज कोई नया विचार, %1$s?</item>
+        <item>ठीक समय पर, %1$s।</item>
+        <item>हम किस पर काम कर रहे हैं, %1$s?</item>
+        <item>हमेशा की तरह, %1$s?</item>
+    </string-array>
+    <string-array name="conversation_finish_phrases">
+        <item>%1$s पर पूरा हुआ</item>
+        <item>सब हो गया — %1$s</item>
+        <item>%1$s पर सौंपा गया</item>
+        <item>%1$s पर पूरा, आपकी सेवा में</item>
+        <item>काम समाप्त — %1$s</item>
+        <item>मिशन पूरा, %1$s</item>
+        <item>%1$s पर काम समाप्त</item>
+        <item>पूरी तरह निपट गया — %1$s</item>
+    </string-array>
+    <string name="conversation_run_paused">रन रुका हुआ है — जब चाहें फिर शुरू करें।</string>
+    <string name="conversation_reply_more">जवाब के लिए और कार्रवाइयाँ</string>
+    <string name="conversation_delivery_retry">जाँचें और फिर कोशिश करें</string>
+    <string name="conversation_stop_unconfirmed">रोकने की पुष्टि नहीं हुई है।</string>
+    <string name="conversation_stop_check">स्थिति देखें</string>
+    <string name="conversation_stop_again">फिर से रोकें</string>
+    <string name="conversation_load_failed">चैट लोड नहीं हो सकी</string>
+    <string name="conversation_load_failed_detail">अपना कनेक्शन जांचें और फिर से कोशिश करें। आपका ड्राफ़्ट अभी भी यहीं है।</string>
+    <string name="conversation_share_chat">चैट शेयर करें</string>
 </resources>

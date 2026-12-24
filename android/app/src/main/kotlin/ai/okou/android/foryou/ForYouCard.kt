@@ -116,6 +116,7 @@ internal data class AutomationContent(
     val automationDescription: String? = null,
     val consecutiveFailures: Int,
     val recoveryScheduled: Boolean,
+    val disabledAt: String? = null,
 )
 
 internal fun ForYouCardSnapshot.toForYouCard(): ForYouCard? {

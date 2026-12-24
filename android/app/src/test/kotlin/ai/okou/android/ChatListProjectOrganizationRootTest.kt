@@ -13,7 +13,9 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -37,12 +39,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ChatListApplication::class)
 internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     @Test
     fun sideEffectFreeArchiveAndRestoreKeepExpansionAndReturnFocusToTheList() =
@@ -102,28 +100,27 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             val before = checkNotNull(currentList()).threads
             assertTrue(before.first { it.id == CHAT_PERSONAL }.pinnedAt != null)
             assertTrue(before.first { it.id == archivedChat }.archived)
-            text("Pinned chat").assertIsDisplayed()
-            text("Archived chat").assertDoesNotExist()
+            assertDisplayed("Pinned chat")
+            assertMissing("Archived chat")
 
             openProjectMenu("Research")
-            text("Archive Project").performClick()
+            text("Archive project").performClick()
             awaitOrganizingSettled { it.rows.single().archived == true }
-            text("Research").assertDoesNotExist()
+            assertMissing("Research")
             tag("chat_list").assertIsFocused()
             assertEquals(before, currentList()?.threads)
 
             openFilter("Archived")
-            text("Pinned chat").assertIsDisplayed()
-            text("Archived chat").assertIsDisplayed()
+            assertDisplayed("Pinned chat", "Archived chat")
             openProjectMenu("Research")
-            text("Move Project up").assertDoesNotExist()
-            text("Restore Project").performClick()
+            assertMissing("Move up")
+            text("Restore project").performClick()
             awaitOrganizingSettled { it.rows.single().archived == false }
-            text("Pinned chat").assertDoesNotExist()
-            text("Archived chat").assertIsDisplayed()
-            text("Back to Inbox").performClick()
-            text("Pinned chat").assertIsDisplayed()
-            text("Archived chat").assertDoesNotExist()
+            assertMissing("Pinned chat")
+            assertDisplayed("Archived chat")
+            text("Show all chats").performClick()
+            assertDisplayed("Pinned chat")
+            assertMissing("Archived chat")
             assertEquals(before, currentList()?.threads)
             assertEquals(
                 listOf(true, false),
@@ -177,22 +174,22 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             val operations = text("Operations")
 
             openProjectMenu("Research")
-            text("Move Project up").assertIsNotEnabled()
-            text("Move Project down").performClick()
+            text("Move up").assertIsNotEnabled()
+            text("Move down").performClick()
             awaitOrganizingSettled {
                 it.rows.map { project -> project.id } == listOf(hidden, second, CHAT_PROJECT)
             }
             research.assertIsFocused()
             assertTrue(operations.bounds().top < research.bounds().top)
             openProjectMenu("Research")
-            text("Move Project down").assertIsNotEnabled()
+            text("Move down").assertIsNotEnabled()
             releaseLatches(releaseRejection) {
-                text("Move Project up").performClick()
+                text("Move up").performClick()
                 waitFor { writes.size == 2 }
                 research.assertIsFocused()
                 assertTrue(research.bounds().top < operations.bounds().top)
             }
-            waitOne(hasText("Couldn’t update the Project."))
+            waitExists(hasText("Couldn’t update the project."))
             research.assertIsFocused()
             assertTrue(operations.bounds().top < research.bounds().top)
             assertEquals(listOf("after", "before"), writes.map { it.str("side") })
@@ -262,7 +259,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         startList()
         waitFor { currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true }
         text("Operations").performSemanticsAction(SemanticsActions.Expand)
-        text("Operations chat 16").assertIsDisplayed()
+        assertDisplayed("Operations chat 16")
         val rows = tag("chat_list")
         if (startAtProject) {
             rows.performScrollToIndex(1)
@@ -270,7 +267,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             assertEquals(rows.bounds().top, firstRow.top)
         }
         openProjectMenu("Research")
-        text("Move Project down").performClick()
+        text("Move down").performClick()
         awaitOrganizingSettled { it.rows.first().id == operations }
 
         val research = text("Research").assertIsDisplayed().assertIsFocused()
@@ -283,7 +280,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         assertTrue(row.bottom <= list.bottom)
 
         openProjectMenu("Research")
-        text("Move Project up").performClick()
+        text("Move up").performClick()
         awaitOrganizingSettled { it.rows.first().id == CHAT_PROJECT }
         val movedBack = research.assertIsDisplayed().assertIsFocused().bounds()
         assertTrue(movedBack.top < (list.top + list.bottom) / 2)
@@ -293,12 +290,10 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     @Test
     fun pendingArchiveKeepsThePreviousUnreadOutOfTheProjectSummary() {
         val fixture = chatApp.fixture
-        val requested = CountDownLatch(1)
-        val commit = CountDownLatch(1)
+        val requestGate = LatchGate()
         val events = fixture.projectEventTail()
         fixture.interceptCommandPath("/api/projects/$CHAT_PROJECT", "PATCH") { request ->
-            requested.countDown()
-            check(commit.await(10, TimeUnit.SECONDS))
+            requestGate.hold(10)
             events +=
                 1L to
                     projectEventJson(
@@ -311,16 +306,16 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                     )
             jsonResponse(projectJson(CHAT_PROJECT, "Research", "a0", archived = true))
         }
-        releaseLatches(commit) {
+        releaseLatches(requestGate.release) {
             startList()
             waitFor { currentList()?.projectList?.canOrganize(CHAT_PROJECT) == true }
             val research = text("Research")
             research.assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread 1"),
+                stateDesc("Unread 1"),
             )
             research.performSemanticsAction(SemanticsActions.OnLongClick)
-            text("Archive Project").performClick()
-            waitFor { requested.count == 0L }
+            text("Archive project").performClick()
+            waitFor { requestGate.started.count == 0L }
 
             openFilter("Archived")
             research
@@ -329,7 +324,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             research.performSemanticsAction(SemanticsActions.Expand)
             text("Project chat")
                 .assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unread"),
+                    stateDesc("Unread"),
                 )
         }
     }
@@ -346,10 +341,10 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         fixture.commandResponse = { request ->
             if (request.method == "POST" && request.path == "/api/projects") {
                 val body = request.jsonCommandBody()
-                val id = body.str("id")
-                check(body.str("eventId") == id)
-                check(body.str("fromThreadId") == CHAT_PERSONAL)
-                check(body.str("name") == "Field notes")
+                val id = body.getValue("id").jsonPrimitive.content
+                check(body.getValue("eventId").jsonPrimitive.content == id)
+                check(body.getValue("fromThreadId").jsonPrimitive.content == CHAT_PERSONAL)
+                check(body.getValue("name").jsonPrimitive.content == "Field notes")
                 events +=
                     24L to
                         chatEventWire(
@@ -366,10 +361,9 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val chat = chatRow()
         fun openMoveCreation() {
             chat.performTouchInput { longClick() }
-            text("Manage chat").performClick()
-            text("Move chat").performClick()
-            node(hasText("Outside Projects") and hasAnyAncestor(isDialog())).assertDoesNotExist()
-            node(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()
+            clickThrough("Manage chat", "Move to project")
+            node(hasText("Outside projects") and hasAnyAncestor(isDialog())).assertDoesNotExist()
+            node(hasText("New project") and hasAnyAncestor(isDialog())).performClick()
         }
         openMoveCreation()
         text("Cancel").performClick()
@@ -384,24 +378,23 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             currentList()?.confirmedThreads?.any { it.id == CHAT_PERSONAL && it.projectId == id } ==
                 true
         }
-        waitOne(createdProject())
+        waitExists(createdProject())
         chat.assertIsDisplayed()
     }
 
     @Test
     fun longPressingNewChatOpensProjectCreationAndTappingStillStartsAChat() {
         startList()
-        text("New chat").performTouchInput { longClick() }
-        waitTag("create_project_sheet")
+        text("New Message").performTouchInput { longClick() }
+        waitExists(hasContentDescription("Project name"))
         desc("Project name").assertIsFocused()
         confirmCreate().assertIsNotEnabled()
         text("Cancel").performClick()
-        waitGone(hasTestTag("create_project_sheet"))
+        waitGone(hasContentDescription("Project name"))
         chatRow().assertIsDisplayed()
 
-        text("New chat").performTouchInput { click() }
-        waitTag("message_input")
-        tag("message_input").assertIsDisplayed()
+        text("New Message").performTouchInput { click() }
+        awaitTagNode("message_input").assertIsDisplayed()
     }
 
     @Test
@@ -429,9 +422,9 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             releaseLatches(releaseWrite, releaseRefresh) {
                 val _ = startList()
                 chatRow().performClick()
-                waitOne(hasText("Native history reply"))
+                waitExists(hasText("Native history reply"))
                 openFilter("Archived")
-                tag("chat_filter_heading").assertTextContains("Archived")
+                text("Show all chats").assertExists()
                 val name = openCreate()
                 name.assertIsFocused().performTextReplacement("  Field notes  ")
                 val action = confirmCreate()
@@ -448,15 +441,15 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 node(createdProject()).assertDoesNotExist()
 
                 releaseWrite.countDown()
-                waitOne(createdProject())
+                waitExists(createdProject())
                 node(createdProject()).assertIsDisplayed().assertIsFocused()
-                text("New chat in this Project").assertIsDisplayed()
-                tag("chat_filter_heading").assertDoesNotExist()
-                text("Native history reply").assertIsDisplayed()
+                text("No chats yet").assertIsDisplayed()
+                text("Show all chats").assertDoesNotExist()
+                assertDisplayed("Native history reply")
 
                 openFilter("Archived")
-                tag("chat_filter_heading").assertTextContains("Archived")
-                text("Native history reply").assertIsDisplayed()
+                text("Show all chats").assertExists()
+                assertDisplayed("Native history reply")
             }
         }
 
@@ -488,8 +481,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             text(warning).assertDoesNotExist()
             field.performTextReplacement("Field notes")
             confirmCreate().performClick()
-            val failure = "Couldn’t create the Project. Your name is kept."
-            waitOne(hasText(failure))
+            val failure = "Couldn’t create the project. Your name is kept."
+            waitExists(hasText(failure))
             field.assertTextContains("Field notes").performTextReplacement("Revised")
             text("Cancel").performClick()
             filter.assertIsFocused()
@@ -525,7 +518,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             name.performTextReplacement("Field notes")
             confirmCreate().performClick()
             waitFor { projectId.get() != null }
-            text("Creating…").assertIsDisplayed()
+            assertDisplayed("Creating…")
 
             val id = checkNotNull(projectId.get())
             publishedEvents.set(
@@ -536,11 +529,11 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                     .trimIndent(),
             )
             refreshWorkspaceChats()
-            waitGone(hasTestTag("create_project_sheet"))
-            tag("chat_filter_heading").assertTextContains("Archived")
+            waitGone(hasTestTag("name_dialog_field"))
+            text("Show all chats").assertExists()
             filter.assertIsFocused()
-            openFilter("Inbox")
-            text("Field notes").assertDoesNotExist()
+            openFilter("Chats")
+            assertMissing("Field notes")
         }
     }
 
@@ -574,12 +567,12 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             }
         }
         val _ = startList()
-        text("Research").assertIsDisplayed()
+        assertDisplayed("Research")
         val field = openCreate()
         field.performTextReplacement("Field notes")
         confirmCreate().performClick()
-        val failed = hasText("Couldn’t create the Project. Your name is kept.")
-        waitOne(failed)
+        val failed = hasText("Couldn’t create the project. Your name is kept.")
+        waitExists(failed)
         assertEquals(1, writes.get())
         assertEquals(1, lookups.get())
         field.assertTextContains("Field notes")
@@ -593,14 +586,14 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         committed.set(true)
         releaseLatches(releaseReceipt) {
             confirmCreate().performClick()
-            text("Checking whether the Project was created.").assertIsDisplayed()
+            assertDisplayed("Checking whether the project was created.")
             text("Checking…").assertIsNotEnabled()
             text("Cancel").assertIsNotEnabled()
             node(failed).assertDoesNotExist()
         }
-        waitOne(createdProject())
+        waitExists(createdProject())
         field.assertDoesNotExist()
-        text("New chat in this Project").assertIsDisplayed()
+        assertDisplayed("No chats yet")
         assertEquals(1, writes.get())
         assertEquals(2, lookups.get())
     }
@@ -634,8 +627,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val field = openCreate()
         field.performTextReplacement("Field notes")
         confirmCreate().performClick()
-        val failed = hasText("Couldn’t create the Project. Your name is kept.")
-        waitOne(failed)
+        val failed = hasText("Couldn’t create the project. Your name is kept.")
+        waitExists(failed)
         field.performTextReplacement("Another draft")
 
         publishCreation.set(true)
@@ -653,8 +646,6 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         waitFor { currentList()?.projectList?.let { !it.organizing && predicate(it) } == true }
     }
 
-    private fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
-
     private fun openProjectMenu(name: String) {
         val row = text(name)
         row.focus(assertSuccess = false).assertIsFocused()
@@ -663,9 +654,9 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
 
     private fun openCreate() =
         desc("Project name").also {
-            openFilter("New Project")
-            waitTag("create_project_sheet")
-            val bounds = it.bounds()
+            openFilter("New project")
+            waitExists(hasTestTag("name_dialog_field"))
+            val bounds = it.getUnclippedBoundsInRoot()
             assertTrue(bounds.bottom - bounds.top >= 56.dp)
         }
 

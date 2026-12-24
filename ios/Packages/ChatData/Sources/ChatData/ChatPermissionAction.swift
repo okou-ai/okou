@@ -48,10 +48,9 @@ public struct ChatPermissionAction: Hashable, Sendable {
     let configuredOrigin =
       configuredHosts.contains(host)
       && url.scheme?.lowercased() == webURL.scheme?.lowercased() && url.port == webURL.port
-    let previewHost = ["vm6.ai", "vm7.ai"].contains { domain in
-      (host == domain || host.hasSuffix(".\(domain)"))
-        && host.range(of: #"(^|-)(platform|app|www|api)\."#, options: .regularExpression) != nil
-    }
+    let previewHost =
+      host.hasSuffix(".vm7.ai")
+      && host.range(of: #"(^|-)(platform|app|www|api)\."#, options: .regularExpression) != nil
     guard configuredOrigin || host == "app.okou.ai" || previewHost
     else { return nil }
     return url

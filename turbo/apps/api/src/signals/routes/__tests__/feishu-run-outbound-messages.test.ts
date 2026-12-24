@@ -19,7 +19,6 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { integrationsFeishuFileRoutes } from "../integrations-feishu-files";
 import { integrationsFeishuMessageRoutes } from "../integrations-feishu-message";
@@ -28,6 +27,7 @@ import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { installHostedUploadTransport } from "./helpers/api-bdd-host-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { createFeishuPublicInbox } from "./helpers/public-feishu-inbox";
 import { createArtifactFeishuInstaller } from "./helpers/feishu-artifact-install";
 import {
   deleteFeatureSwitchesForUser,
@@ -258,7 +258,6 @@ async function feishuSender(options: WorkspaceOptions = {}) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushApiTasksForTest();
     },
     send(body: SendFeishuMessageBody, status: 200 | 400 | 403 | 502 = 200) {
       return accept(
@@ -333,21 +332,17 @@ async function sendCards(platform: "feishu" | "lark") {
       template_variable: { topic: "Release" },
     },
   };
-  await sender.send({
-    user: "me",
-    card: {
-      schema: "2.0",
-      body: { elements: [{ tag: "markdown", content: "Release" }] },
-    },
-  });
-  await sender.send({
-    user: "me",
-    card: {
-      elements: [
-        { tag: "div", text: { tag: "plain_text", content: "Release" } },
-      ],
-    },
-  });
+  const card = {
+    schema: "2.0",
+    body: { elements: [{ tag: "markdown", content: "Release" }] },
+  };
+  const legacyCard = {
+    elements: [{ tag: "div", text: { tag: "plain_text", content: "Release" } }],
+  };
+  await sender.send({ user: "me", card });
+  await sender.send({ user: current, card: legacyCard });
+  await sender.send({ user: recipient, card });
+  await sender.send({ user: recipient, card: legacyCard });
   await sender.send({ user: "me", card: template });
   await sender.send({
     replyToMessageId: parent,
@@ -362,6 +357,8 @@ async function sendCards(platform: "feishu" | "lark") {
     ["chat_id", group],
     ["open_id", current],
     ["open_id", current],
+    ["open_id", recipient],
+    ["open_id", recipient],
     ["open_id", current],
   ]);
   const content = object({ content: string() });
@@ -373,7 +370,9 @@ async function sendCards(platform: "feishu" | "lark") {
   ).text;
   expect(groupText).toContain("Release is approved");
   expect(groupText).toContain(`Triggered by <at user_id="${current}"`);
-  expect(JSON.parse(formats[1] ?? "")).toMatchObject({
+  expect(JSON.parse(formats[1] ?? "")).toStrictEqual(card);
+  expect(JSON.parse(formats[2] ?? "")).toStrictEqual(legacyCard);
+  expect(JSON.parse(formats[3] ?? "")).toMatchObject({
     body: {
       elements: [
         { tag: "markdown", content: "Release" },
@@ -382,7 +381,7 @@ async function sendCards(platform: "feishu" | "lark") {
       ],
     },
   });
-  expect(JSON.parse(formats[2] ?? "")).toMatchObject({
+  expect(JSON.parse(formats[4] ?? "")).toMatchObject({
     elements: [
       expect.objectContaining({ tag: "div" }),
       { tag: "hr" },
@@ -392,9 +391,9 @@ async function sendCards(platform: "feishu" | "lark") {
       }),
     ],
   });
-  expect(formats[1]).toContain("Triggered by");
-  expect(formats[2]).toContain("Triggered by");
-  expect(JSON.parse(formats[3] ?? "")).toStrictEqual(template);
+  expect(formats[3]).toContain("Triggered by");
+  expect(formats[4]).toContain("Triggered by");
+  expect(JSON.parse(formats[5] ?? "")).toStrictEqual(template);
   expect(sender.replies).toStrictEqual([
     {
       parent,
@@ -463,6 +462,26 @@ test(
   },
 );
 
+test("sends an unchanged reply to the member's verified Feishu DM", async () => {
+  const inbox = await createFeishuPublicInbox(context);
+  const incoming = inbox.message("Send me my notes");
+  const execution = await inbox.receive(incoming);
+  const text = "Your notes are ready";
+  await accept(
+    setupApp({ context, routes: integrationsFeishuMessageRoutes })(
+      integrationsFeishuMessageContract,
+    ).sendMessage({
+      headers: { authorization: `Bearer ${okouTokenFromExecution(execution)}` },
+      body: { replyToMessageId: incoming.messageId, text },
+    }),
+    [200],
+  );
+  expect(inbox.installation.replies(incoming.messageId)).toContainEqual(
+    expect.objectContaining({ content: JSON.stringify({ text }) }),
+  );
+  await inbox.finish(execution);
+});
+
 test(
   "integrations-feishu-message-007 allows permitted outbound DMs and keeps the recipient's files private",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -476,8 +495,13 @@ test(
     expect(sender.posted[0]).toMatchObject({
       type: "open_id",
       destination: recipient,
+      body: expect.objectContaining({
+        content: expect.stringContaining("Triggered by"),
+      }),
     });
-    expect(sender.replies).toHaveLength(1);
+    expect(sender.replies).toMatchObject([
+      { body: { content: expect.stringContaining("Triggered by") } },
+    ]);
     expect(sender.resources).toStrictEqual([]);
   },
 );

@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.web.AuthenticatedWebOpener
+import ai.okou.android.recordingWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.content.Intent
 import android.os.Looper
@@ -179,9 +179,47 @@ class MailDraftBodyTest {
     }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailDraftBodyReviewTest : MailReviewPanelFixture() {
+    @Test
+    fun missingLinkHandlersReportEachFailureInsideTheOpenReview() {
+        val links =
+            listOf(
+                "https://example.org/" to "Couldn’t open a browser.",
+                "mailto:team@example.org" to "Couldn’t open an email app.",
+                "tel:+1-202-555-0123" to "Couldn’t open a phone app.",
+            )
+        val html =
+            links
+                .mapIndexed { index, (url, _) ->
+                    """<a href="$url">Link $index</a>"""
+                }
+                .joinToString(" ")
+        val draft = mailDraft().copy(bodyHtml = html)
+        withMailFixture(standalone = true, draft = draft) {
+            waitText(draft.subject)
+            openDraft()
+            val body = text("Link 0", substring = true)
+            waitNode(hasText("Link 0", substring = true))
+            body.performScrollTo()
+            val application = shadowOf(compose.activity.application)
+            application.checkActivities(true)
+            try {
+                links.forEach { (url, _) ->
+                    body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == url }
+                }
+                links.forEach { (_, failure) ->
+                    panelText(failure).assertIsDisplayed()
+                    compose.mainClock.advanceTimeBy(5_200)
+                    text(failure).assertDoesNotExist()
+                }
+                assertPanelVisible()
+            } finally {
+                application.checkActivities(false)
+            }
+        }
+    }
+
     @Test
     fun nativeReviewShowsTableAndOrderedLinksAndUsesSystemHandlers() {
         val address = "mailto:team%2Bwork@example.org?subject=Release%20notes"
@@ -200,8 +238,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             waitText(draft.subject)
             openDraft()
             val expected = "Stage | Owner\nLaunch | Morgan\n1. Email the team\n2. Call the team"
-            waitNode(hasText(expected, substring = true))
-            val body = text(expected, substring = true)
+            val body = awaitNode(hasText(expected, substring = true))
             body.performScrollTo().assertIsDisplayed()
 
             body.performFirstLinkClick { (it.item as? LinkAnnotation.Url)?.url == address }
@@ -230,11 +267,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
                             .trimIndent(),
                 )
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
-        val opener =
-            AuthenticatedWebOpener(
-                canOpen = { it.host == "app.okou.ai" },
-                open = { target, title -> openedInApp += target to title },
-            )
+        val opener = recordingWebOpener(openedInApp)
         withMailFixture(draft = draft, mount = false) { fixture ->
             content(
                 fixture,
@@ -244,8 +277,7 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             waitText(draft.subject)
             openDraft()
             val expected = "Open Okou and Read docs"
-            waitNode(hasText(expected, substring = true))
-            val body = text(expected, substring = true)
+            val body = awaitNode(hasText(expected, substring = true))
             body.performScrollTo().assertIsDisplayed()
 
             val activity = shadowOf(compose.activity)

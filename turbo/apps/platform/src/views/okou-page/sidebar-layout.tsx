@@ -1,16 +1,35 @@
-import { workspaceNode } from "../../signals/remote-node.ts";
+import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
+import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
+import {
+  toolPanel$,
+  emptyTarget$,
+  unavailableAttachment$,
+} from "../../signals/chat-page/tool-panel.ts";
+import {
+  mailListPanel$,
+  mailPanelTarget$,
+} from "../../signals/chat-page/mail-panel.ts";
+import { ThreadMailButton, MailListPanel } from "./thread-mail.tsx";
+import {
+  MailPanel,
+  GitPanel,
+  ThreadPanelSlot,
+  ThreadArtifactUnavailable,
+} from "./thread-panel.tsx";
+import { gitProjectId$ } from "../../signals/projects/project-git.ts";
+import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
+import { remotePanel$ } from "../../signals/remote-node.ts";
+import { ImagePanel } from "./image-panel.tsx";
+import { imagePanel$ } from "../../signals/chat-page/image-panel.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
 import { PersonalSubscriptionDialogs } from "./subscription-linking.tsx";
 import {
-  workspaceRemoteTarget$,
-  closeWorkspaceRemote$,
-  activeThreadSidebar$,
-  activeThreadSidebarFullscreen$,
-  threadSidebarLayoutRootRef$,
-} from "../../signals/chat-page/thread-sidebar-coordinator.ts";
-import { PageFrame, type RightSidebar } from "./page-frame.tsx";
+  closeWorkspacePanel$,
+  threadPanelLayoutRootRef$,
+} from "../../signals/chat-page/panel-coordinator.ts";
+import { PageFrame, type WorkspacePanel } from "./page-frame.tsx";
 import type { ReactNode } from "react";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -25,7 +44,9 @@ import {
 import {
   AutomationMenuButton,
   ChatThreadHeaderTitle,
-  ChatThreadSidebarPane,
+  ChatThreadFeedbackSlot,
+  SideChatPanel,
+  ThreadAutomationsSidebarSlot,
   SettledChatThreadActions,
 } from "./chat-thread-page.tsx";
 
@@ -35,7 +56,9 @@ import {
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
 
-import { QueueDrawer } from "../queue-page/queue-drawer.tsx";
+import { queuePanelOpen$ } from "../../signals/queue-page/queue-panel-state.ts";
+import { QueuePlanUpgradeDialog } from "../queue-page/queue-plan-upgrade-dialog.tsx";
+import { QueuePanel } from "../queue-page/queue-panel.tsx";
 import { isChatRoute } from "../../signals/okou-page/nav.ts";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { mobileBreadcrumb$ } from "../../signals/okou-page/mobile-breadcrumb.ts";
@@ -60,7 +83,7 @@ import { skillImportDialogOpen$ } from "../../signals/skill-import/skill-import-
 import { SkillImportDialog } from "../skill-import/skill-import-dialog.tsx";
 import { paletteColorTheme$ } from "../../signals/theme.ts";
 import { MobileChatThreadMoreMenu } from "./chat-thread-header-actions.tsx";
-import { ThreadMailButton } from "./thread-mail.tsx";
+
 import { ChatHeaderIconButton } from "./chat-header-icon-button.tsx";
 import { ChatResourcesButton } from "./chat-resources.tsx";
 import {
@@ -79,18 +102,16 @@ import { ChatForwardDialogMount } from "./chat-feedback-selection.tsx";
 function ThreadComposerDialogs({ thread }: { thread: ChatPanelSignals }) {
   return (
     <>
+      <ChatThreadFeedbackSlot thread={thread} />
       <ChatForwardDialogMount feedback={thread.feedback} />
     </>
   );
 }
 
 function ThreadComposerDialogsMount() {
-  const route = useGet(activeRoute$);
   const left = useGet(currentLeftThread$);
   const right = useGet(currentRightThread$);
-  if (route !== "chat") {
-    return null;
-  }
+
   return (
     <>
       {left && <ThreadComposerDialogs key={left.threadId} thread={left} />}
@@ -320,55 +341,125 @@ function SkillImportDialogMount() {
   return open ? <SkillImportDialog /> : null;
 }
 
-export function ChatWorkspace({ children }: { readonly children: ReactNode }) {
-  const route = useGet(activeRoute$);
-  const threadSidebar = useGet(activeThreadSidebar$);
-  const threadFullscreen = useGet(activeThreadSidebarFullscreen$);
-  // A route can change before its setup releases the previous thread graph.
-  const active = route === "chat" ? threadSidebar : null;
-  const fullscreen = active !== null && threadFullscreen;
-  const target = useGet(workspaceRemoteTarget$);
-  const close = useSet(closeWorkspaceRemote$);
-  const node = route === "home" || route === "project" ? target : null;
+export function Workspace({
+  children,
+  chat: hasList,
+}: {
+  children: ReactNode;
+  chat: boolean;
+}) {
+  const panel = useWorkspacePanel();
   return (
     <PageLayout
-      leftSidebar={<ChatListColumn />}
-      rightSidebar={{
-        open: active !== null || node !== null,
-        content: active ? (
-          <ChatThreadSidebarPane />
-        ) : node ? (
-          <RemoteNodeSidebar
-            key={node.connectionId + node.type}
-            slot={workspaceNode}
-            initial={node.type}
-            name={node.name}
-            connectionId={node.connectionId}
-            cwd={node.cwd}
-            onClose={close}
-          />
-        ) : null,
-        widthKey: active?.target.type ?? node?.type,
-        animateEntry: active?.animateEntry,
-        fullscreen,
-      }}
+      sidebar={hasList ? <ChatListColumn /> : undefined}
+      panel={panel}
     >
       {children}
     </PageLayout>
   );
 }
+function useWorkspacePanel(): WorkspacePanel {
+  const tools = useGet(toolPanel$);
+  const unavailable = useGet(unavailableAttachment$);
+  const target = useGet(tools?.panel.target$ ?? emptyTarget$);
+  const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
+  const library = useGet(artifactCatalogSidebar.open$);
+  const list = useGet(mailListPanel$);
+  const mail = useGet(mailPanelTarget$);
 
-export function PageLayout({
+  const node = useGet(remotePanel$);
+  const git = useGet(gitProjectId$);
+  const close = useSet(closeWorkspacePanel$);
+
+  const chat = useGet(sideChatVisible$);
+  const queue = useGet(queuePanelOpen$);
+  if (unavailable) {
+    return {
+      open: true,
+      widthKey: "artifact",
+      content: <ThreadArtifactUnavailable thread={unavailable} />,
+    };
+  }
+  if (library) {
+    return {
+      open: true,
+      content: <ArtifactCatalogSidebar />,
+      widthKey: "artifacts",
+      animateEntry: false,
+    };
+  }
+  if (list) {
+    return {
+      open: true,
+      content: <MailListPanel key={list.threadId} thread={list} />,
+      widthKey: "email-list",
+    };
+  }
+  if (tools && target) {
+    return {
+      open: true,
+      fullscreen,
+      widthKey: target.type,
+      content:
+        target.type === "automations" ? (
+          <ThreadAutomationsSidebarSlot key={tools.threadId} thread={tools} />
+        ) : (
+          <ThreadPanelSlot
+            key={tools.threadId}
+            thread={tools}
+            target={target}
+          />
+        ),
+    };
+  }
+  if (mail) {
+    return {
+      open: true,
+      widthKey: mail.type,
+      content: <MailPanel target={mail} />,
+    };
+  }
+  if (queue) {
+    return { open: true, widthKey: "queue", content: <QueuePanel /> };
+  }
+  if (chat) {
+    return { open: true, widthKey: "chat", content: <SideChatPanel /> };
+  }
+  if (git) {
+    return {
+      open: true,
+      widthKey: "git",
+      content: <GitPanel projectId={git} onClose={close} />,
+    };
+  }
+  if (node) {
+    return {
+      open: true,
+      widthKey: node.type,
+      content: (
+        <RemoteNodeSidebar
+          key={node.connectionId}
+          connectionId={node.connectionId}
+          onClose={close}
+        />
+      ),
+    };
+  }
+  return { open: false, content: null };
+}
+
+function PageLayout({
   children,
-  leftSidebar,
-  rightSidebar,
+  sidebar,
+  panel,
 }: {
   readonly children: ReactNode;
-  readonly leftSidebar?: ReactNode;
-  readonly rightSidebar?: RightSidebar;
+  readonly sidebar?: ReactNode;
+  readonly panel?: WorkspacePanel;
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
   const chatListVisible = useGet(pwaChatListVisible$);
+  const image = useGet(imagePanel$);
   const activeRoute = useGet(activeRoute$);
 
   const agentChatPage = activeRoute === "home";
@@ -397,8 +488,17 @@ export function PageLayout({
   const workspaceFooter = pwaNavigation ? <PwaBottomNavigation /> : null;
   return (
     <PageFrame
-      leftSidebar={leftSidebar}
-      rightSidebar={rightSidebar}
+      sidebar={sidebar}
+      panel={
+        image
+          ? {
+              open: true,
+              widthKey: "artifact",
+              fullscreen: image.fullscreen,
+              content: <ImagePanel panel={image} />,
+            }
+          : panel
+      }
       header={workspaceHeader}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
@@ -410,7 +510,7 @@ export function PageLayout({
 
 function AppLayoutInner({ children }: { children: ReactNode }) {
   const paletteColorTheme = useGet(paletteColorTheme$);
-  const shellRef = useSet(threadSidebarLayoutRootRef$);
+  const shellRef = useSet(threadPanelLayoutRootRef$);
   const pwaNavigation = useGet(mobileChatViewport$);
 
   return (
@@ -439,7 +539,7 @@ function AppLayoutInner({ children }: { children: ReactNode }) {
       <MarkdownTableConnectionDialog />
       <SkillImportDialogMount />
 
-      <QueueDrawer />
+      <QueuePlanUpgradeDialog />
       {/* Keep in-flight remote permission actions with the workspace owner. */}
       <ThreadComposerDialogsMount />
       {pwaNavigation ? (

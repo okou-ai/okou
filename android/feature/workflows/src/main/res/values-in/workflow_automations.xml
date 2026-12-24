@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="workflow_actions">Tindakan untuk %1$s</string>
+    <string name="workflow_cron">Cron kustom</string>
+    <string name="workflow_date">Tanggal</string>
+    <string name="workflow_once">Sekali</string>
+    <string name="workflow_future_time">Pilih tanggal dan waktu mendatang yang valid.</string>
+    <string name="workflow_time_gap">Waktu ini tidak ada di zona waktu ini. Pilih waktu atau zona lain.</string>
+    <string name="workflow_time_overlap">Waktu ini terjadi dua kali. Pilih selisih waktu dari UTC.</string>
+    <string name="workflow_interval">Interval</string>
+    <string name="workflow_interval_summary">Interval · %1$d dtk</string>
+    <string name="workflow_interval_help">Proses pertama dapat langsung dimulai. Interval dihitung setelah setiap proses selesai.</string>
+    <string name="workflow_duration_error">Masukkan durasi bulat 1 hingga 2.147.483.647 detik.</string>
+    <string name="workflow_unit">Satuan</string>
+    <string name="workflow_seconds">Detik</string>
+    <string name="workflow_minutes">Menit</string>
+    <string name="workflow_hours">Jam</string>
+    <string name="workflow_add_condition">Tambah kondisi</string>
+    <string name="workflow_add_term">Tambah istilah</string>
+    <string name="workflow_remove">Hapus</string>
+    <string name="workflow_all_mail">Semua email masuk</string>
+    <string name="workflow_choose_condition">Pilih filter</string>
+    <string name="workflow_mail_help">Semua kondisi harus cocok. Kosongkan subjek untuk melewatinya.</string>
+    <string name="workflow_change_failed">Tindakan belum dikonfirmasi. Periksa hasil sebelum mencoba lagi.</string>
+    <string name="workflow_delete_automation">Hapus otomatisasi</string>
+    <string name="workflow_delete_rule_note">Hapus “%1$s” dan batalkan pemicu tertunda? Chat dan proses yang telah dimulai akan tetap ada.</string>
+</resources>

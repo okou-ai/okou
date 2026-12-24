@@ -1,8 +1,8 @@
 package ai.okou.android.settings
 
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
@@ -15,8 +15,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -24,17 +22,11 @@ import kotlin.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
-class CreditBalanceLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
 
     private val fixedNow = Instant.parse("2026-12-20T00:00:00Z").toEpochMilliseconds()
 
@@ -52,27 +44,21 @@ class CreditBalanceLayoutTest {
             )
         }
 
-        compose.onNodeWithText("Personal usage pack").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("860", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Bonus credits").assertTextEquals("Bonus credits", "60")
-        compose.onNodeWithText("Workspace balance").performScrollTo().assertIsDisplayed()
+        text("Personal usage pack").performScrollTo().assertIsDisplayed()
+        text("860", substring = true).performScrollTo().assertIsDisplayed()
+        text("Bonus credits").assertTextEquals("Bonus credits", "60")
+        text("Workspace balance").performScrollTo().assertIsDisplayed()
         assertTeamPlanRow(stacked = false)
-        compose.onNodeWithText("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText("Leftover credits from previous plan", substring = true)
+        text("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
+        text("Leftover credits from previous plan", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        compose.onNodeWithText("Paused", substring = true).performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText("Paused after consecutive payment failures.", substring = true)
+        text("Paused", substring = true).performScrollTo().assertIsDisplayed()
+        text("Paused after consecutive payment failures.", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        compose
-            .onNodeWithText("Never expires", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        compose
-            .onNodeWithText("25 credits covered a previous overdraft.", substring = true)
+        text("Never expires", substring = true).performScrollTo().assertIsDisplayed()
+        text("25 credits covered a previous overdraft.", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
 
@@ -88,28 +74,21 @@ class CreditBalanceLayoutTest {
     @Test
     fun memberBalancesShowsZeroCreditMemberAndExpandsAdditionsWithoutDuplicateHeading() {
         compose.setScaledContent {
-            MemberCreditBalancesPage(
-                workspace = "Acme",
-                state = sampleState(pausedAutoRecharge = false),
-                waitingForWorkspace = false,
-                nowMillis = { fixedNow },
-            )
+            MemberBalances()
         }
 
-        compose.onNodeWithText("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("林 明", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("No active usage pack credits").performScrollTo().assertIsDisplayed()
-        compose
-            .onNodeWithText("Credit additions (1)")
+        text("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
+        text("林 明", substring = true).performScrollTo().assertIsDisplayed()
+        text("No active usage pack credits").performScrollTo().assertIsDisplayed()
+        text("Credit additions (1)")
             .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
             .performClick()
-        compose
-            .onNodeWithText("Credit additions (1)")
+        text("Credit additions (1)")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
-        compose.onNodeWithText("+800", substring = true).performScrollTo().assertIsDisplayed()
+        text("+800", substring = true).performScrollTo().assertIsDisplayed()
         // Expanded disclosure must not repeat a standalone "Credit additions" heading inside.
-        compose.onNodeWithText("Credit additions").assertDoesNotExist()
+        text("Credit additions").assertDoesNotExist()
     }
 
     @Test
@@ -118,18 +97,13 @@ class CreditBalanceLayoutTest {
         val cardWidth = mutableStateOf(312.dp)
         compose.setScaledContent {
             Column(Modifier.width(cardWidth.value)) {
-                MemberCreditBalancesPage(
-                    workspace = "Acme",
-                    state = sampleState(pausedAutoRecharge = false),
-                    waitingForWorkspace = false,
-                    nowMillis = { fixedNow },
-                )
+                MemberBalances()
             }
         }
 
-        compose.onNodeWithText("Credit additions (1)").performScrollTo().performClick()
-        val label = compose.onNodeWithText("Purchased", useUnmergedTree = true)
-        val amount = compose.onNodeWithText("+800", useUnmergedTree = true)
+        text("Credit additions (1)").performScrollTo().performClick()
+        val label = text("Purchased", useUnmergedTree = true)
+        val amount = text("+800", useUnmergedTree = true)
         assertEquals(label.getUnclippedBoundsInRoot().top, amount.getUnclippedBoundsInRoot().top)
 
         compose.runOnIdle { cardWidth.value = 311.dp }
@@ -144,38 +118,30 @@ class CreditBalanceLayoutTest {
         val sample = sampleState(pausedAutoRecharge = false)
         val unavailable = mutableStateOf(false)
         compose.setScaledContent {
-            MemberCreditBalancesPage(
-                workspace = "Acme",
-                state =
-                    sample.copy(
-                        memberCredits = SettingsRead(value = null, unavailable = unavailable.value),
-                    ),
-                waitingForWorkspace = false,
-                nowMillis = { fixedNow },
+            MemberBalances(
+                sample.copy(
+                    memberCredits = SettingsRead(value = null, unavailable = unavailable.value),
+                ),
             )
         }
 
-        compose.onNodeWithText("Alex Chen", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("No active usage pack credits").assertDoesNotExist()
+        text("Alex Chen", substring = true).assertDoesNotExist()
+        text("No active usage pack credits").assertDoesNotExist()
 
         compose.runOnIdle { unavailable.value = true }
-        compose.onNodeWithText("Couldn’t load", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("No active usage pack credits").assertDoesNotExist()
+        text("Couldn’t load", substring = true).assertIsDisplayed()
+        text("No active usage pack credits").assertDoesNotExist()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun narrowWidthAndLargeTextStackCleanlyInLightAndDarkThemes() {
-        assertNarrowBalanceLayout()
-    }
+    fun narrowWidthAndLargeTextStackCleanlyInLightAndDarkThemes() = assertNarrowBalanceLayout()
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-392dpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun stackedBalancesAlignAtFractionalDensityWithLargeText() {
-        assertNarrowBalanceLayout()
-    }
+    fun stackedBalancesAlignAtFractionalDensityWithLargeText() = assertNarrowBalanceLayout()
 
     private fun assertNarrowBalanceLayout() {
         val dark = mutableStateOf(false)
@@ -198,10 +164,9 @@ class CreditBalanceLayoutTest {
     }
 
     private fun assertNavigationTitleFits(title: String) {
-        compose.onNodeWithText(title).assertHasClickAction()
+        text(title).assertHasClickAction()
         val layout = compose.textLayouts(title).single()
-        val visible =
-            compose.onNodeWithText(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val visible = text(title, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         // Compose can reconstruct a wider semantics paragraph. Check the lines and viewport.
         assertFalse("$title overflowed vertically", layout.didOverflowHeight)
         for (line in 0 until layout.lineCount) {
@@ -222,12 +187,7 @@ class CreditBalanceLayoutTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun memberBalancesStackCleanlyAndKeepMonogramInsideCircleAtLargeFontScale() {
         compose.setScaledContent {
-            MemberCreditBalancesPage(
-                workspace = "Acme",
-                state = sampleState(pausedAutoRecharge = false),
-                waitingForWorkspace = false,
-                nowMillis = { fixedNow },
-            )
+            MemberBalances()
         }
         compose.assertNoVisualOverflow(
             "Alex Chen",
@@ -242,14 +202,12 @@ class CreditBalanceLayoutTest {
     private fun assertTeamPlanRow(stacked: Boolean, dark: Boolean = false) {
         val description = "Monthly plan credits, resets each billing cycle"
         val row =
-            compose
-                .onNodeWithText("Team plan")
+            text("Team plan")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertTextEquals("Team plan", description, "2,000")
 
-        fun bounds(text: String) =
-            compose.onNodeWithText(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
+        fun bounds(text: String) = text(text, useUnmergedTree = true).getUnclippedBoundsInRoot()
 
         val label = bounds("Team plan")
         val value = bounds("2,000")
@@ -273,6 +231,17 @@ class CreditBalanceLayoutTest {
             assertEquals(label.top, value.top)
         }
     }
+
+    @Composable
+    private fun MemberBalances(
+        state: CreditBalanceState = sampleState(pausedAutoRecharge = false),
+    ) =
+        MemberCreditBalancesPage(
+            workspace = "Acme",
+            state = state,
+            waitingForWorkspace = false,
+            nowMillis = { fixedNow },
+        )
 
     private fun sampleState(pausedAutoRecharge: Boolean): CreditBalanceState {
         val packGrant =

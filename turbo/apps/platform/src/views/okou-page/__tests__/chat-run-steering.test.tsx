@@ -25,7 +25,10 @@ import {
   findModelOption,
   closeModelPanel,
 } from "./chat-model-panel-test-helpers.ts";
-import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  findFastControl,
+  queryFastControl,
+} from "./chat-message-experience-test-helpers.ts";
 
 const context = testContext();
 
@@ -328,10 +331,32 @@ test.each([
       context,
       path: RUN_PATH,
     });
-    await screen.findByText(status);
+    const label = await screen.findByText(status);
     await click(await findFastControl("button", "View usage"));
+    expect(new URLSearchParams(location.search).get("pnl_type")).toBe("queue");
     await expect(
       findFastControl("link", "View computers and devices"),
     ).resolves.toHaveAttribute("href", "/computers");
+    window.history.back();
+    await waitFor(() => {
+      expect(queryFastControl("link", "View computers and devices")).toBeNull();
+    });
+    expect(label).toBeInTheDocument();
+    window.history.forward();
+    const computers = await findFastControl(
+      "link",
+      "View computers and devices",
+    );
+    expect(label).toBeInTheDocument();
+    await click(computers);
+    await screen.findByRole("heading", { name: "Computer" });
+    expect(location.pathname + location.search).toBe("/computers");
+    expect(computers).not.toBeInTheDocument();
+    window.history.back();
+    await screen.findByText(status);
+    expect(location.pathname + location.search).toBe(
+      RUN_PATH + "?pnl_type=queue",
+    );
+    await findFastControl("link", "View computers and devices");
   },
 );

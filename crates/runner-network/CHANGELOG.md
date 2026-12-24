@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.15.16](https://github.com/okou-ai/okou/compare/runner-network-v0.15.15...runner-network-v0.15.16) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** decouple runtime behavior from network logs ([#59066](https://github.com/okou-ai/okou/issues/59066)) ([c44461b](https://github.com/okou-ai/okou/commit/c44461b513a4e651de7d48ba8d188915f5162da5))
+
+## [0.15.15](https://github.com/okou-ai/okou/compare/runner-network-v0.15.14...runner-network-v0.15.15) (2026-12-23)
+
+
+### Refactoring
+
+* **runner:** remove http header and body capture from network logs ([#58978](https://github.com/okou-ai/okou/issues/58978)) ([371bd82](https://github.com/okou-ai/okou/commit/371bd82682bd6faf4f44267b83af02f34b3250d6))
+
+## [0.15.14](https://github.com/okou-ai/okou/compare/runner-network-v0.15.13...runner-network-v0.15.14) (2026-12-23)
+
 ## [0.15.13](https://github.com/okou-ai/okou/compare/runner-network-v0.15.12...runner-network-v0.15.13) (2026-12-22)
 
 ## [0.15.12](https://github.com/okou-ai/okou/compare/runner-network-v0.15.11...runner-network-v0.15.12) (2026-12-22)

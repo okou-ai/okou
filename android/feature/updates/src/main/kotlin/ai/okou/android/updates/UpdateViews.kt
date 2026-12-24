@@ -1,223 +1,130 @@
 package ai.okou.android.updates
 
-import ai.okou.android.LaunchedWhenInteractive
-import ai.okou.android.OkouActionButton
-import ai.okou.android.OkouActionTreatment
 import ai.okou.android.RequiredUpdateLayout
-import ai.okou.android.SettingsIcon
-import ai.okou.android.SettingsRow
-import ai.okou.android.SettingsSheet
-import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.UpdateControl
+import ai.okou.android.UpdateDetails
+import ai.okou.android.UpdateFeedback
+import ai.okou.android.UpdatePanel
+import ai.okou.android.UpdateProgress
+import ai.okou.android.UpdateSettingsRow
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.updates.R
-import ai.okou.android.isShortWindowHeight
+import ai.okou.android.sizeLabel
 import ai.okou.android.state.rememberUpdateWorkspaceState
-import ai.okou.android.updateFocusOutline
+import ai.okou.android.updateDownloadLabel
+import ai.okou.android.updatePercent
 import android.text.format.Formatter
-import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import java.text.NumberFormat
 
-data class UpdateToolbarAction(
-    val label: String,
-    val activate: (() -> Unit)?,
-    val progress: String? = null,
-    val installsPackage: Boolean = false,
-    @DrawableRes val icon: Int = UiR.drawable.okou_ic_update,
-    val opensDetails: Boolean = false,
-    val detailsOpen: Boolean = false,
-)
-
-private fun UpdateTransfer.Downloading.percent(): Int? = downloadedBytes?.let {
-    (it.coerceIn(0L, release.size) * 100 / release.size).toInt()
-}
-
-@Composable
-private fun updatePercent(percent: Int): String {
-    val locale = LocalConfiguration.current.locales[0]
-    val format = remember(locale) { NumberFormat.getPercentInstance(locale) }
-    return format.format(percent / 100.0)
-}
-
-@Composable
-private fun downloadLabel(percent: Int?): String =
-    if (percent == null) stringResource(R.string.updates_preparing)
-    else stringResource(R.string.updates_downloading, updatePercent(percent))
-
-private val UpdateUiState.interrupted
-    get() = transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
-
-private val UpdateUiState.requiresNewerAndroid
-    get() = offeredRelease?.let { it.minimumSdk > sdk } == true
-
-@Composable
-fun updateToolbarAction(
-    state: UpdateUiState,
-    download: (UpdateRelease) -> Unit,
-    install: (UpdateRelease) -> Unit,
-    @StringRes installProgress: Int?,
-    openDetails: () -> Unit,
-): UpdateToolbarAction? {
-    if (state.preparing || state.required || !state.available) return null
-    val transfer = state.transfer
-    return when {
-        transfer is UpdateTransfer.Downloading -> {
-            val percent = updatePercent(transfer.percent() ?: 0)
-            UpdateToolbarAction(
-                stringResource(R.string.updates_downloading, percent),
-                openDetails,
-                progress = percent,
-                opensDetails = true,
-            )
+// The row, notice and both panels use the same package and check result.
+private class ApkPresentation(val state: UpdateUiState, @StringRes installProgress: Int?) {
+    private val transfer = state.transfer
+    private val canInstall = state.canInstall
+    private val canDownload = state.canDownload
+    val available = state.available
+    private val interrupted =
+        transfer is UpdateTransfer.Failed || transfer is UpdateTransfer.Interrupted
+    private val checkFailed =
+        state.check == UpdateCheck.Failed || state.check == UpdateCheck.Waiting
+    private val installFailed = state.problem == UpdateProblem.Install
+    val transferring = transfer is UpdateTransfer.Downloading || transfer is UpdateTransfer.Waiting
+    val progress =
+        (transfer as? UpdateTransfer.Downloading)?.let { download ->
+            download.downloadedBytes?.let { UpdateProgress(it, download.release.size) }
         }
-        transfer is UpdateTransfer.Ready && state.canInstall ->
-            UpdateToolbarAction(
-                stringResource(installProgress ?: R.string.updates_ready),
-                if (installProgress == null) ({ install(transfer.release) }) else null,
-                installsPackage = true,
-            )
-        state.interrupted || transfer is UpdateTransfer.Waiting ->
-            UpdateToolbarAction(
-                stringResource(
-                    if (transfer is UpdateTransfer.Interrupted) R.string.updates_error_interrupted
-                    else R.string.updates_download_failed,
-                ),
-                openDetails,
-                icon = UiR.drawable.okou_ic_download,
-                opensDetails = true,
-            )
-        state.canDownload -> {
-            val release = checkNotNull(state.candidate)
-            UpdateToolbarAction(
-                stringResource(R.string.updates_download),
-                { download(release) },
-                icon = UiR.drawable.okou_ic_download,
-            )
-        }
-        else ->
-            UpdateToolbarAction(
-                stringResource(
-                    if (state.requiresNewerAndroid) R.string.updates_android_unsupported
-                    else UiR.string.updates_toolbar,
-                ),
-                openDetails,
-                opensDetails = true,
-            )
-    }
-}
+    val requiresNewerAndroid = state.offeredRelease?.let { it.minimumSdk > state.sdk } == true
+    val checking =
+        state.check == UpdateCheck.Checking && !transferring && !canInstall && !canDownload
+    val installing = installProgress.takeIf { canInstall }
+    val ready =
+        (transfer as? UpdateTransfer.Ready)?.release?.takeIf { canInstall && !installFailed }
 
-@Composable
-fun UpdateToolbarButton(action: UpdateToolbarAction, height: Dp) {
-    val shape = RoundedCornerShape(12.dp)
-    val colors = MaterialTheme.colorScheme
-    val focus = rememberUpdateControlFocus(away = action.activate == null || action.detailsOpen)
-    val detailsLabel = stringResource(UiR.string.updates_title)
-    val inputMode = LocalInputModeManager.current
-    val maxTextSize = with(LocalDensity.current) { 16.dp.toSp() }
-    WithButtonFocusOutline(if (action.activate != null) colors.onPrimary else colors.onSurface) {
-        FilledIconButton(
-            onClick = {
-                if (
-                    action.installsPackage ||
-                        (action.opensDetails && inputMode.inputMode == InputMode.Keyboard)
-                )
-                    focus.rememberTrigger()
-                action.activate?.invoke()
-            },
-            enabled = action.activate != null,
-            modifier =
-                Modifier.size(width = 48.dp, height = height).then(focus.modifier).semantics {
-                    contentDescription = action.label
-                    if (action.opensDetails) onClick(label = detailsLabel, action = null)
-                },
-            shape = shape,
-        ) {
-            if (action.progress == null) {
-                Icon(
-                    painterResource(action.icon),
-                    contentDescription = null,
-                    Modifier.size(24.dp),
-                )
-            } else {
-                Text(
-                    action.progress,
-                    style =
-                        MaterialTheme.typography.labelMedium.copy(
-                            fontSize = minOf(12f, maxTextSize.value).sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.sp,
-                            fontFeatureSettings = "tnum",
-                        ),
-                    maxLines = 1,
-                )
+    // Rechecking a rejected package can fail independently of the verification.
+    val showCheckError = state.problem == UpdateProblem.Identity && checkFailed
+    val problem =
+        when (state.problem) {
+            UpdateProblem.Check -> UiR.string.updates_error_check
+            UpdateProblem.Download -> UiR.string.updates_error_download
+            UpdateProblem.Integrity -> R.string.updates_error_integrity
+            UpdateProblem.Identity -> R.string.updates_error_identity
+            UpdateProblem.Storage -> R.string.updates_error_storage
+            UpdateProblem.Interrupted -> R.string.updates_error_interrupted
+            UpdateProblem.Install -> R.string.updates_error_install
+            null ->
+                when {
+                    checkFailed && transfer !is UpdateTransfer.Downloading ->
+                        UiR.string.updates_error_check
+                    !requiresNewerAndroid &&
+                        state.check != UpdateCheck.Checking &&
+                        (state.required || available) &&
+                        state.displayedRelease?.let(state::isEligible) != true ->
+                        UiR.string.updates_unavailable
+                    else -> null
+                }
+        }
+
+    val row =
+        when {
+            transfer is UpdateTransfer.Downloading -> UiR.string.updates_preparing
+            installFailed -> UiR.string.updates_install_failed
+            canInstall -> installing ?: UiR.string.updates_downloaded
+            transfer is UpdateTransfer.Waiting || (interrupted && !checking && !showCheckError) ->
+                UiR.string.updates_download_failed
+            state.check == UpdateCheck.Checking -> UiR.string.chat_project_checking
+            checkFailed -> UiR.string.updates_status_check_failed
+            available -> UiR.string.updates_needed
+            state.check == UpdateCheck.Checked -> UiR.string.updates_not_needed
+            else -> null
+        }
+
+    val notice =
+        when {
+            ready != null -> UiR.string.updates_downloaded
+            installFailed || interrupted -> problem
+            else -> null
+        }
+
+    fun action(
+        check: () -> Unit,
+        download: (UpdateRelease) -> Unit,
+        install: (UpdateRelease) -> Unit,
+    ): Pair<Int, () -> Unit> =
+        when {
+            transfer is UpdateTransfer.Ready && canInstall ->
+                R.string.updates_ready to { install(transfer.release) }
+            transfer is UpdateTransfer.Waiting ->
+                UiR.string.updates_retry_download to { download(transfer.release) }
+            canDownload -> {
+                val label =
+                    if (interrupted) UiR.string.updates_retry_download
+                    else R.string.updates_download
+                label to { download(checkNotNull(state.candidate)) }
             }
+            state.problem == UpdateProblem.Identity || checkFailed ->
+                UiR.string.updates_retry_check to check
+            state.required || requiresNewerAndroid -> R.string.updates_check_compatible to check
+            else -> UiR.string.updates_check to check
         }
-    }
 }
 
 @Composable
@@ -240,11 +147,8 @@ fun UpdateHost(
         }
         RequiredUpdateScreen(state, check, download, install, installProgress)
     } else {
-        Box(
-            Modifier.fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .safeDrawingPadding(),
-        ) {
+        // Each page insets its own content, so its ground reaches the window's edges.
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             // Retain navigation metadata while the required screen owns the task.
             savedUi.SaveableStateProvider("workspace") {
                 content { details = true }
@@ -273,46 +177,28 @@ fun AppUpdateSettings(
     state: UpdateUiState,
     open: () -> Unit,
     detailsOpen: Boolean = false,
+    snackbar: SnackbarHostState? = null,
+    install: (UpdateRelease) -> Unit = { open() },
+    @StringRes installProgress: Int? = null,
 ) {
+    val ui = ApkPresentation(state, installProgress)
     val status =
-        when (state.check) {
-            UpdateCheck.Checking -> UiR.string.chat_project_checking
-            UpdateCheck.Waiting,
-            UpdateCheck.Failed -> R.string.updates_status_check_failed
-            UpdateCheck.Unknown -> R.string.updates_needed.takeIf { state.available }
-            UpdateCheck.Checked ->
-                if (state.available) R.string.updates_needed else R.string.updates_not_needed
-        }
-    val focus = remember { FocusRequester() }
-    var focused by remember { mutableStateOf(false) }
-    var restoreFocus by remember { mutableStateOf(false) }
-    LaunchedWhenInteractive(detailsOpen, restoreFocus) {
-        if (!detailsOpen && restoreFocus) {
-            restoreFocus = false
-            focus.requestFocus()
+        ui.progress?.percent?.let { updatePercent(it) } ?: ui.row?.let { stringResource(it) }
+    UpdateSettingsRow(state.installedVersion, status, ui.available, detailsOpen, open)
+    if (snackbar != null) {
+        UpdateFeedback(
+            snackbar,
+            detailsOpen,
+            ui.transferring,
+            ui.notice?.let { stringResource(it) },
+            stringResource(
+                if (ui.ready != null) R.string.updates_ready else UiR.string.okou_action_open,
+            ),
+            ready = ui.ready != null,
+        ) {
+            if (ui.ready != null) install(ui.ready) else open()
         }
     }
-    SettingsRow(
-        stringResource(UiR.string.updates_title),
-        leading = { SettingsIcon(UiR.drawable.okou_ic_update) },
-        modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
-        value = status?.let { stringResource(it) },
-        valueMaxLines = 1,
-        reserveValueSpace = true,
-        onClick = {
-            restoreFocus = focused
-            open()
-        },
-        valueLeading =
-            if (status == R.string.updates_needed) {
-                {
-                    Box(
-                        Modifier.size(8.dp)
-                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                    )
-                }
-            } else null,
-    )
 }
 
 @Composable
@@ -324,76 +210,10 @@ fun UpdateSheet(
     @StringRes installProgress: Int?,
     close: () -> Unit,
 ) {
-    val compactHeight = isShortWindowHeight(currentWindowSizeDp().height)
-    val release = state.offeredRelease
-    val measureActions = updateActionSizer(required = false)
-    val resultSpacing = 4.dp
-    // Match the rounding of each text row and the gap.
-    val resultMinHeight =
-        with(LocalDensity.current) {
-            val bodyLineHeight = MaterialTheme.typography.bodyMedium.lineHeight.toDp()
-            (bodyLineHeight.roundToPx() * 2 + resultSpacing.roundToPx()).toDp()
-        }
-    SettingsSheet(
-        title = stringResource(UiR.string.updates_title),
-        onDismiss = close,
-        modifier = Modifier.testTag("update-sheet"),
-        actions = {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val actions = measureActions(maxWidth)
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(updateSheetActionGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ActionText(
-                        stringResource(UiR.string.updates_close),
-                        close,
-                        Modifier.width(actions.dismissWidth).heightIn(min = actions.height),
-                    )
-                    UpdateAction(
-                        state,
-                        check,
-                        download,
-                        install,
-                        installProgress = installProgress,
-                        Modifier.weight(1f).heightIn(min = actions.height),
-                    )
-                }
-            }
-        },
-        pinActions = true,
-        actionSpacing = if (compactHeight) 12.dp else 16.dp,
-        keyboardReadingBody = true,
-        compactActionHeight = { measureActions(it).height },
-    ) {
-        UpdateCopy(
-            stringResource(UiR.string.updates_installed, state.installedVersion),
-            muted = true,
-        )
-        Column(
-            Modifier.heightIn(min = resultMinHeight),
-            verticalArrangement = Arrangement.spacedBy(resultSpacing),
-        ) {
-            if (release != null) {
-                FlowRow(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(if (compactHeight) 12.dp else 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    UpdateMetadata(release, compact = compactHeight)
-                }
-            } else if (state.check == UpdateCheck.Checked) {
-                UpdateStatusText(R.string.updates_current)
-            }
-            val requiresNewerAndroid = state.requiresNewerAndroid
-            if (requiresNewerAndroid) {
-                UpdateStatusText(R.string.updates_android_unsupported)
-            }
-            state.updateProblemMessage(requiresNewerAndroid)?.let {
-                UpdateStatusText(it)
-            }
-        }
+    val ui = ApkPresentation(state, installProgress)
+    val labels = updateLabels()
+    UpdatePanel(labels, close, action = { UpdateAction(ui, check, download, install, labels) }) {
+        ApkDetails(ui)
     }
 }
 
@@ -405,108 +225,62 @@ private fun RequiredUpdateScreen(
     install: (UpdateRelease) -> Unit,
     @StringRes installProgress: Int?,
 ) {
-    val requiresNewerAndroid = state.requiresNewerAndroid
+    val ui = ApkPresentation(state, installProgress)
     RequiredUpdateLayout(
-        title = { short ->
+        title =
             stringResource(
-                when {
-                    requiresNewerAndroid && short -> R.string.updates_required_incompatible_short
-                    requiresNewerAndroid -> R.string.updates_required_incompatible
-                    short -> UiR.string.updates_required_short
-                    else -> UiR.string.updates_required
-                },
+                if (ui.requiresNewerAndroid) R.string.updates_required_incompatible
+                else UiR.string.updates_required,
+            ),
+        description =
+            stringResource(
+                if (ui.requiresNewerAndroid) R.string.updates_required_incompatible_description
+                else UiR.string.updates_required_description,
+            ),
+        action = {
+            UpdateAction(
+                ui,
+                check,
+                download,
+                install,
+                updateLabels(),
+                Modifier.fillMaxWidth().heightIn(min = OkouControl.largeHeight),
             )
         },
-        details = { shortTitle ->
-            if (requiresNewerAndroid) {
-                UpdateStatusText(
-                    R.string.updates_newer_android_required,
-                    Modifier.padding(bottom = 8.dp),
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Text(
-                stringResource(
-                    if (requiresNewerAndroid) R.string.updates_required_incompatible_description
-                    else UiR.string.updates_required_description,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(if (shortTitle) 12.dp else 16.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                UpdateCopy(
-                    stringResource(UiR.string.updates_installed, state.installedVersion),
-                    muted = true,
-                )
-                state.offeredRelease?.let { UpdateMetadata(it) }
-            }
-            // New feedback follows the existing content so it cannot shift what is being read.
-            state.updateProblemMessage(requiresNewerAndroid)?.let {
-                UpdateStatusText(it, Modifier.padding(top = 8.dp), textAlign = TextAlign.Center)
-            }
-        },
-    ) { width ->
-        val actionHeight = updateActionSizer(required = true)(width).height
-        UpdateAction(
-            state,
-            check,
-            download,
-            install,
-            installProgress,
-            Modifier.fillMaxWidth().heightIn(min = actionHeight),
-        )
+    ) {
+        ApkDetails(ui)
     }
 }
 
 @Composable
-private fun UpdateMetadata(release: UpdateRelease, compact: Boolean = false) {
-    UpdateCopy(stringResource(R.string.updates_version, release.version), muted = true)
-    val size = Formatter.formatShortFileSize(LocalContext.current, release.size)
-    val packageSize = stringResource(R.string.updates_package_size, size)
-    UpdateCopy(
-        if (compact) size else packageSize,
-        muted = true,
-        modifier =
-            if (compact) Modifier.clearAndSetSemantics { contentDescription = packageSize }
-            else Modifier,
-    )
-}
-
-@StringRes
-private fun UpdateUiState.updateProblemMessage(requiresNewerAndroid: Boolean): Int? {
-    val latestProblem =
-        when (problem) {
-            UpdateProblem.Check -> R.string.updates_error_check
-            UpdateProblem.Download -> R.string.updates_error_download
-            UpdateProblem.Integrity -> R.string.updates_error_integrity
-            UpdateProblem.Identity -> R.string.updates_error_identity
-            UpdateProblem.Storage -> R.string.updates_error_storage
-            UpdateProblem.Interrupted -> R.string.updates_error_interrupted
-            UpdateProblem.Install -> R.string.updates_error_install
-            null -> null
-        }
-    return when {
-        latestProblem != null -> latestProblem
-        (check == UpdateCheck.Failed || check == UpdateCheck.Waiting) &&
-            transfer !is UpdateTransfer.Downloading -> R.string.updates_error_check
-        !requiresNewerAndroid &&
-            check != UpdateCheck.Checking &&
-            (required || available) &&
-            displayedRelease?.let(::isEligible) != true -> R.string.updates_unavailable
-        else -> null
+private fun ApkDetails(ui: ApkPresentation) {
+    val state = ui.state
+    val release = state.offeredRelease
+    val facts =
+        if (release == null) emptyList()
+        else
+            listOf(
+                R.string.updates_fact_available to release.version,
+                R.string.updates_fact_size to
+                    (ui.progress?.sizeLabel()
+                        ?: Formatter.formatShortFileSize(LocalContext.current, release.size)),
+            )
+    UpdateDetails(state.installedVersion, state.required, facts) {
+        if (!state.required && release == null && state.check == UpdateCheck.Checked)
+            UpdateStatusText(UiR.string.updates_current)
+        if (ui.requiresNewerAndroid)
+            UpdateStatusText(
+                if (state.required) R.string.updates_newer_android_required
+                else R.string.updates_android_unsupported,
+            )
+        ui.problem?.let { UpdateStatusText(it) }
+        if (ui.showCheckError) UpdateStatusText(UiR.string.updates_error_check)
     }
 }
 
 @Composable
 private fun UpdateStatusText(
     @StringRes message: Int,
-    modifier: Modifier = Modifier,
-    textAlign: TextAlign = TextAlign.Unspecified,
 ) {
     val colors = MaterialTheme.colorScheme
     Text(
@@ -519,261 +293,62 @@ private fun UpdateStatusText(
                 R.string.updates_error_identity,
                 R.string.updates_error_storage,
                 R.string.updates_error_install -> colors.error
-                R.string.updates_current -> colors.onSurface
+                UiR.string.updates_current -> colors.onSurface
                 else -> colors.onSurfaceVariant
             },
         style = MaterialTheme.typography.bodyMedium,
-        textAlign = textAlign,
-        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}
-
-@Composable
-private fun UpdateCopy(label: String, modifier: Modifier = Modifier, muted: Boolean = false) {
-    Text(
-        label,
-        modifier = modifier,
-        color =
-            if (muted) MaterialTheme.colorScheme.onSurfaceVariant
-            else MaterialTheme.colorScheme.onSurface,
-        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
 @Composable
 private fun UpdateAction(
-    state: UpdateUiState,
+    ui: ApkPresentation,
     check: () -> Unit,
     download: (UpdateRelease) -> Unit,
     install: (UpdateRelease) -> Unit,
-    @StringRes installProgress: Int?,
-    modifier: Modifier,
+    labels: List<String>,
+    modifier: Modifier = Modifier,
 ) {
-    val transfer = state.transfer
-    val colors = MaterialTheme.colorScheme
-    val shape = ButtonDefaults.shape
-    val contentPadding =
-        if (state.required)
-            PaddingValues(requiredUpdateActionHorizontalPadding, updateActionVerticalPadding)
-        else updateActionPadding
-    val focus = remember { UpdateControlFocus() }
-    val checking =
-        state.check == UpdateCheck.Checking &&
-            transfer !is UpdateTransfer.Downloading &&
-            transfer !is UpdateTransfer.Waiting &&
-            !state.canInstall &&
-            !state.canDownload
-    val downloadPercent = (transfer as? UpdateTransfer.Downloading)?.percent()
+    val transfer = ui.state.transfer
+    val percent = ui.progress?.percent
     val progress =
         when {
-            transfer is UpdateTransfer.Downloading -> downloadLabel(downloadPercent)
+            transfer is UpdateTransfer.Downloading -> updateDownloadLabel(percent)
             transfer is UpdateTransfer.Recovering && transfer.release != null ->
-                stringResource(R.string.updates_preparing)
-            state.canInstall && installProgress != null -> stringResource(installProgress)
-            checking -> stringResource(UiR.string.chat_project_checking)
+                stringResource(UiR.string.updates_preparing)
+            ui.installing != null -> stringResource(ui.installing)
+            ui.checking -> stringResource(UiR.string.chat_project_checking)
             else -> null
         }
-    val showingProgress = progress != null
-    // Capture focus before the button and the progress target replace each other.
-    val retainFocus = remember(showingProgress) { focus.isFocused }
-    LaunchedWhenInteractive(showingProgress) {
-        if (retainFocus) focus.requestFocus()
-    }
-    val controlModifier = modifier.heightIn(min = updateActionMinHeight).then(focus.modifier)
-    if (progress != null) {
-        val fraction = downloadPercent?.let { it / 100f }
-        val disabledColors = ButtonDefaults.buttonColors()
-        val installing = state.canInstall && installProgress != null
-        val waitingToInstall = installing && installProgress == R.string.updates_waiting_to_install
-        val useDisabledColors = checking || waitingToInstall || (state.required && installing)
-        Box(
-            controlModifier
-                .updateFocusOutline(shape, colors.onSurface)
-                .focusable()
-                .clip(shape)
-                .background(
-                    if (useDisabledColors) disabledColors.disabledContainerColor
-                    else colors.surfaceContainerHigh,
-                )
-                .semantics(
-                    mergeDescendants = true,
-                ) {
-                    if (waitingToInstall) {
-                        disabled()
-                    } else {
-                        progressBarRangeInfo =
-                            if (fraction == null) ProgressBarRangeInfo.Indeterminate
-                            else ProgressBarRangeInfo(fraction, 0f..1f)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                progress,
-                modifier = Modifier.padding(contentPadding),
-                color =
-                    if (useDisabledColors) disabledColors.disabledContentColor
-                    else colors.onSurface,
-                style = updateProgressStyle(),
-                textAlign = TextAlign.Center,
-            )
-            if (fraction != null) {
-                Box(Modifier.align(Alignment.BottomStart).matchParentSize()) {
-                    Box(
-                        Modifier.align(Alignment.BottomStart)
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(colors.secondaryContainer),
-                    ) {
-                        Box(
-                            Modifier.fillMaxWidth(fraction)
-                                .fillMaxSize()
-                                .background(colors.primary),
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
-    val (label, action) =
-        when {
-            transfer is UpdateTransfer.Ready && state.canInstall ->
-                R.string.updates_ready to { install(transfer.release) }
-            transfer is UpdateTransfer.Waiting ->
-                R.string.updates_retry_download to { download(transfer.release) }
-            state.canDownload -> {
-                val label =
-                    if (state.interrupted) R.string.updates_retry_download
-                    else R.string.updates_download
-                label to { download(checkNotNull(state.candidate)) }
-            }
-            state.check == UpdateCheck.Waiting || state.check == UpdateCheck.Failed ->
-                R.string.updates_retry_check to check
-            state.required || state.requiresNewerAndroid ->
-                R.string.updates_check_compatible to check
-            else -> R.string.updates_check to check
-        }
-    OkouActionButton(
-        label = stringResource(label),
-        onClick = action,
-        modifier = controlModifier,
-        contentPadding = contentPadding,
+    val (label, action) = ui.action(check, download, install)
+    // Keep a single composition slot so the focus requester survives progress changes.
+    UpdateControl(
+        modifier,
+        progress ?: stringResource(label),
+        onClick = action.takeIf { progress == null },
+        labels = labels,
+        primary =
+            label == R.string.updates_ready ||
+                label == R.string.updates_download ||
+                label == UiR.string.updates_retry_download,
+        percent = percent,
+        waitingToInstall = ui.installing == R.string.updates_waiting_to_install,
     )
 }
 
-private class UpdateControlFocus {
-    private val requester = FocusRequester()
-    private var restore = false
-    var isFocused = false
-        private set
-
-    val modifier = Modifier.focusRequester(requester).onFocusChanged { isFocused = it.isFocused }
-
-    fun requestFocus() {
-        requester.requestFocus()
-    }
-
-    fun rememberTrigger() {
-        restore = isFocused
-    }
-
-    fun restoreTrigger() {
-        if (restore) requestFocus()
-        restore = false
-    }
-}
-
 @Composable
-private fun rememberUpdateControlFocus(away: Boolean): UpdateControlFocus {
-    val focus = remember { UpdateControlFocus() }
-    val windowFocused = LocalWindowInfo.current.isWindowFocused
-    LaunchedWhenInteractive(away, windowFocused) {
-        if (!away && windowFocused) focus.restoreTrigger()
-    }
-    return focus
-}
-
-@Composable
-private fun ActionText(label: String, action: () -> Unit, modifier: Modifier = Modifier) {
-    OkouActionButton(
-        label = label,
-        onClick = action,
-        modifier = modifier.heightIn(min = updateActionMinHeight),
-        treatment = OkouActionTreatment.Text,
-        contentPadding = updateActionPadding,
+private fun updateLabels() =
+    listOf(
+        stringResource(R.string.updates_download),
+        stringResource(UiR.string.updates_check),
+        stringResource(R.string.updates_check_compatible),
+        stringResource(UiR.string.updates_retry_check),
+        stringResource(UiR.string.updates_retry_download),
+        stringResource(R.string.updates_ready),
+        updateDownloadLabel(null),
+        updateDownloadLabel(100),
+        stringResource(UiR.string.chat_project_checking),
+        stringResource(UiR.string.updates_installing),
+        stringResource(R.string.updates_waiting_to_install),
     )
-}
-
-private val updateActionMinHeight = 48.dp
-private val updateActionHorizontalPadding = 12.dp
-private val requiredUpdateActionHorizontalPadding = 16.dp
-private val updateActionVerticalPadding = 8.dp
-private val updateSheetActionGap = 8.dp
-private val updateActionPadding =
-    PaddingValues(updateActionHorizontalPadding, updateActionVerticalPadding)
-
-@Composable
-private fun updateProgressStyle() =
-    MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
-
-private data class UpdateActionSize(val dismissWidth: Dp, val height: Dp)
-
-// Reserve room for both buttons and progress so localized wrapping cannot move the footer.
-@Composable
-private fun updateActionSizer(required: Boolean): (Dp) -> UpdateActionSize {
-    val measurer = rememberTextMeasurer(cacheSize = 16)
-    val dismissLabel = if (required) null else stringResource(UiR.string.updates_close)
-    val horizontalPadding =
-        if (required) requiredUpdateActionHorizontalPadding else updateActionHorizontalPadding
-    val mainLabels =
-        listOf(
-            stringResource(R.string.updates_download),
-            stringResource(R.string.updates_check),
-            stringResource(R.string.updates_check_compatible),
-            stringResource(R.string.updates_retry_check),
-            stringResource(R.string.updates_retry_download),
-            stringResource(R.string.updates_ready),
-        )
-    val progressLabels =
-        listOf(
-            downloadLabel(null),
-            downloadLabel(100),
-            stringResource(UiR.string.chat_project_checking),
-            stringResource(R.string.updates_installing),
-            stringResource(R.string.updates_waiting_to_install),
-        )
-    val labelStyle = MaterialTheme.typography.labelLarge
-    val progressStyle = updateProgressStyle()
-    val density = LocalDensity.current
-    return { width ->
-        with(density) {
-            val dismissWidth =
-                dismissLabel?.let {
-                    (measurer.measure(it, labelStyle, softWrap = false).size.width.toDp() +
-                            horizontalPadding * 2)
-                        .coerceAtLeast(72.dp)
-                        .coerceAtMost((width - updateSheetActionGap - 48.dp).coerceAtLeast(0.dp))
-                } ?: 0.dp
-            val mainWidth = if (required) width else width - dismissWidth - updateSheetActionGap
-            fun textHeight(label: String, style: TextStyle, slotWidth: Dp): Dp {
-                val available = (slotWidth - horizontalPadding * 2).roundToPx().coerceAtLeast(0)
-                return measurer
-                    .measure(label, style, constraints = Constraints(maxWidth = available))
-                    .size
-                    .height
-                    .toDp()
-            }
-            val textHeight =
-                maxOf(
-                    dismissLabel?.let { textHeight(it, labelStyle, dismissWidth) } ?: 0.dp,
-                    mainLabels.maxOf { textHeight(it, labelStyle, mainWidth) },
-                    progressLabels.maxOf { textHeight(it, progressStyle, mainWidth) },
-                )
-            UpdateActionSize(
-                dismissWidth,
-                (textHeight + updateActionVerticalPadding * 2).coerceAtLeast(updateActionMinHeight),
-            )
-        }
-    }
-}

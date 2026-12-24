@@ -122,10 +122,6 @@ def is_firewall_billable(meta: Mapping[str, object]) -> bool:
     return _metadata_bool(meta, metadata_keys.FIREWALL_BILLABLE)
 
 
-def should_capture_body(meta: Mapping[str, object]) -> bool:
-    return _metadata_bool(meta, metadata_keys.CAPTURE_BODY)
-
-
 def model_usage_provider(meta: Mapping[str, object]) -> str:
     return _metadata_str(meta, metadata_keys.MODEL_USAGE_PROVIDER)
 

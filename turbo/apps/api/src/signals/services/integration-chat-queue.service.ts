@@ -1,3 +1,4 @@
+import { notifyRunningChatRunOfPendingInput$ } from "./pending-input-notification.service";
 import {
   threadModelReplacementWritePlan,
   resolveEnqueuedChatInputModel$,
@@ -36,7 +37,6 @@ import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.serv
 import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 import {
   enqueuedChatQueueWaitReason$,
-  notifyRunningChatRunOfPendingInput$,
   pickEnqueuedChatThread$,
 } from "./chat-thread-queue-drain.service";
 import { touchNativeChatThread$ } from "./native-chat-event-write.service";

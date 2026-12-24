@@ -409,7 +409,11 @@ object SqliteDatabaseReader {
     }
 
     private fun openHardenedReadOnly(file: File): SQLiteConnection {
-        val uri = "file:${encodeSqliteUriPath(file.absolutePath)}?immutable=1"
+        // NOFOLLOW refuses a link anywhere in the path, and an app's own storage can be reached
+        // through one (/data/user/0). Resolve the folder, so only a linked file is refused.
+        val source = file.absoluteFile
+        val resolved = source.parentFile?.let { File(it.canonicalFile, source.name) } ?: source
+        val uri = "file:${encodeSqliteUriPath(resolved.path)}?immutable=1"
         val conn = driver.open(uri, SQLITE_OPEN_FLAGS)
         try {
             conn.execSQL("PRAGMA query_only = ON")

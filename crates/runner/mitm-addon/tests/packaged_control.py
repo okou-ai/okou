@@ -395,7 +395,6 @@ def test_packaged_blocked_delivery_independent_progress_and_failure_outcome(
                         "127.0.0.1": {
                             "runId": run_id,
                             "cliAgentType": "codex",
-                            "captureNetworkBodies": True,
                             "sandboxToken": "synthetic-run-token",
                             "firewallToken": "host-firewall-token",
                             "modelUsageProvider": "gpt-5.5",
@@ -483,8 +482,13 @@ def test_packaged_blocked_delivery_independent_progress_and_failure_outcome(
                 for line in log_path.read_text().splitlines()
                 if (entry := json.loads(line)).get("status") == 200
             ]
-            assert entry["response_body"] == payload.decode()
-            assert entry["response_body_encoding"] == "utf-8"
+            assert entry["response_size"] == len(wire_body)
+            assert not any(
+                key.startswith(
+                    ("request_headers", "request_body", "response_headers", "response_body")
+                )
+                for key in entry
+            )
             # Publication/application and enforcement still progress before API delivery returns.
             path.write_text(json.dumps({"sandboxes": {}, "updatedAt": 2}))
             digest = hashlib.sha256(path.read_bytes()).hexdigest()

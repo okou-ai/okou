@@ -99,6 +99,26 @@ internal fun rememberForYouFocusReturn(): MutableState<ForYouFocusReturn?> = rem
     mutableStateOf(null)
 }
 
+/** The greeting drawn for a new chat, kept while the page is. */
+@Composable internal fun rememberTaglineDraw(draw: () -> Int): Int = rememberSaveable { draw() }
+
+/** Whether a message has been sending long enough to say so. */
+@Composable
+internal fun rememberSlowSendShown(messageId: String): MutableState<Boolean> =
+    rememberSaveable(messageId) { mutableStateOf(false) }
+
+/** The id of the shared link that was last copied. */
+@Composable
+internal fun rememberCopiedShareLink(): MutableState<String?> = rememberSaveable {
+    mutableStateOf(null)
+}
+
+/** Whether a reply lists every result it made. */
+@Composable
+internal fun rememberAllReplyArtifacts(): MutableState<Boolean> = rememberSaveable {
+    mutableStateOf(false)
+}
+
 @Composable
 internal fun rememberForYouEntryReturn(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
@@ -268,10 +288,7 @@ private fun <T : Any> rememberPendingResult(fallback: Saver<T?, Any>): MutableSt
     return rememberSaveable(stateSaver = saver) { mutableStateOf(null) }
 }
 
-internal data class AttachmentPickerSelection(
-    val draft: DraftInput,
-    val replacing: String?,
-)
+internal data class AttachmentPickerSelection(val draft: DraftInput, val replacing: String?)
 
 @Composable
 internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerSelection?> =
@@ -356,14 +373,16 @@ internal enum class ComposerOptionsPage {
     Closed,
     Options,
     Model,
-    Workflow,
+    ModelList,
+    Visualization,
 }
 
 internal data class ComposerOptionsPresentation(
     val page: ComposerOptionsPage = ComposerOptionsPage.Closed,
     val restoreEditor: Boolean = false,
     val restoreKeyboard: Boolean = false,
-    val directModel: Boolean = false,
+    val direct: Boolean = false,
+    val blockId: String? = null,
 )
 
 @Composable
@@ -377,15 +396,18 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.page.name,
                         value.restoreEditor,
                         value.restoreKeyboard,
-                        value.directModel,
+                        value.direct,
+                        value.blockId.orEmpty(),
                     )
                 },
                 restore = { values ->
                     ComposerOptionsPresentation(
-                        ComposerOptionsPage.valueOf(values[0] as String),
+                        ComposerOptionsPage.entries.firstOrNull { it.name == values[0] }
+                            ?: ComposerOptionsPage.Closed,
                         values[1] as Boolean,
                         values[2] as Boolean,
                         values.getOrNull(3) == true,
+                        (values.getOrNull(4) as? String)?.ifEmpty { null },
                     )
                 },
             ),
@@ -490,16 +512,16 @@ internal class ChatSearchState(
         private set
 
     val returnFocus = DirectoryReturnFocus()
-
-    var directoryCardReturnType by mutableStateOf<WorkspaceSearchType?>(null)
+    /** Keyboard focus goes to the selected category's chip, whose page it just returned to. */
+    var typeFocusRequested by mutableStateOf(false)
         private set
 
-    fun rememberDirectoryCard(type: WorkspaceSearchType) {
-        directoryCardReturnType = type
+    fun requestTypeFocus() {
+        typeFocusRequested = true
     }
 
-    fun clearDirectoryCardReturn() {
-        directoryCardReturnType = null
+    fun typeFocusHandled() {
+        typeFocusRequested = false
     }
 
     val readAnnouncements = PaneReadAnnouncements()
@@ -518,7 +540,6 @@ internal class ChatSearchState(
         val nextKeyword = value.trim()
         if (keyword != nextKeyword) {
             scope = scope.copy(keyword = nextKeyword, startedAt = markScopeStart())
-            clearDirectoryCardReturn()
             resetPosition()
         }
     }
@@ -526,7 +547,6 @@ internal class ChatSearchState(
     fun selectType(value: WorkspaceSearchType) {
         if (type == value) return
         scope = scope.copy(type = value, startedAt = markScopeStart())
-        if (value != WorkspaceSearchType.All) clearDirectoryCardReturn()
         resetPosition()
     }
 
@@ -662,8 +682,8 @@ internal fun rememberChatSearchHost(
                             type =
                                 WorkspaceSearchType.entries.firstOrNull {
                                     it.name == fields["type"]
-                                } ?: initialType,
-                            // The workspace's in-flight read can outlive this Activity.
+                                } ?: initialType, // The workspace's in-flight read can outlive
+                            // this Activity.
                             restoredScopeStartMillis =
                                 (fields["scopeStartMillis"] as? Long)?.takeIf {
                                     it in 0L..uptimeMillis()
@@ -739,11 +759,7 @@ private fun ArtifactDocumentChatOrigin.savedFields(): HashMap<String, Any>? {
     val focus = openingFocus?.takeIf {
         it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
     }
-    return savedRecord(
-        "id" to artifactId,
-        "rev" to revHex,
-        "focus" to focus,
-    )
+    return savedRecord("id" to artifactId, "rev" to revHex, "focus" to focus)
 }
 
 private fun restoreDocumentChatOrigin(raw: Any?): ArtifactDocumentChatOrigin? {
@@ -760,11 +776,7 @@ private fun restoreDocumentChatOrigin(raw: Any?): ArtifactDocumentChatOrigin? {
         (fields["focus"] as? String)?.takeIf {
             it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
         }
-    return ArtifactDocumentChatOrigin(
-        artifactId = id,
-        revision = revision,
-        openingFocus = focus,
-    )
+    return ArtifactDocumentChatOrigin(artifactId = id, revision = revision, openingFocus = focus)
 }
 
 @Composable
@@ -867,8 +879,10 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
                 ?.ifEmpty { null }
                 ?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
         searchMessageAnchor = searchMessageAnchor,
-        forYouReturnThread = (fields["forYouReturnThread"] as? String)?.ifEmpty { null },
-        // Older usage screens could inherit a direct return to chat from Credit balance.
+        forYouReturnThread =
+            (fields["forYouReturnThread"] as? String)?.ifEmpty {
+                null
+            }, // Older usage screens could inherit a direct return to chat from Credit balance.
         settingsReturnDirectly =
             destination != SettingsDestination.CreditUsage &&
                 fields["settingsReturnDirectly"] == true,
@@ -1285,9 +1299,7 @@ internal data class WorkflowsRoute(
 internal data class WorkflowChatReturn(val origin: WorkspaceNavigation, val route: WorkflowsRoute)
 
 @Composable
-internal fun rememberWorkflowsRoute(
-    initialId: String? = null,
-): MutableState<WorkflowsRoute> =
+internal fun rememberWorkflowsRoute(initialId: String? = null): MutableState<WorkflowsRoute> =
     rememberSaveable(
         stateSaver =
             Saver<WorkflowsRoute, Map<*, *>>(
@@ -1502,9 +1514,7 @@ private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false)
     }
 }
 
-internal class JournalEditor(
-    val state: TextFieldState,
-) {
+internal class JournalEditor(val state: TextFieldState) {
     // A first-send receipt can rename the draft while this editor is waiting for focus.
     var keyboardRequested by mutableStateOf(false)
     internal var attached = false
@@ -1513,7 +1523,6 @@ internal class JournalEditor(
         private set
 
     private var lastSyncedText: String? = null
-
     val text: String
         get() = state.text.toString()
 
@@ -1555,10 +1564,7 @@ internal class JournalEditor(
                     saved[2] == text.length &&
                     saved[3] == text.hashCode()
             ) {
-                TextRange(
-                    saved[0].coerceIn(0, text.length),
-                    saved[1].coerceIn(0, text.length),
-                )
+                TextRange(saved[0].coerceIn(0, text.length), saved[1].coerceIn(0, text.length))
             } else {
                 clampSelection(replacementSelection, text.length)
             }

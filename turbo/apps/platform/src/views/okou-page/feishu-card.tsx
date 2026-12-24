@@ -43,7 +43,6 @@ import {
   buttonVariants,
   cn,
   IconButton,
-  Badge,
 } from "@okouai/ui";
 import {
   Dialog,
@@ -70,18 +69,14 @@ import {
 } from "../../lib/static-assets.ts";
 import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { brandName$ } from "../../signals/branding.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { ROUTES, type RoutePath } from "../../signals/route-paths.ts";
 import { writeToClipboard } from "../../signals/okou-page/clipboard.ts";
 import {
-  LarkOfficialPopupBlockedError,
   feishuCustomEnabled$,
-  larkOfficialEnabled$,
-  larkOfficialData$,
-  connectLarkOfficial$,
-  disconnectLarkOfficial$,
   FEISHU_SETUP_STEPS,
   feishuPlatform$,
+  feishuAppConnectUrl,
   feishuPlatformName,
   feishuRevealedCredentials$,
   toggleFeishuCredentialVisibility$,
@@ -338,7 +333,7 @@ function canSubmitFeishuSetup(
 function FeishuCreateStep() {
   const brandName = useGet(brandName$);
   const downloadAttachment = useSet(downloadAttachment$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const { t } = useTranslation();
   const platform = useGet(feishuPlatform$);
   const provider = feishuPlatformName(platform);
@@ -1065,7 +1060,7 @@ function FeishuSetupWizard({
   const [completionLoadable, completeSetup] = useLoadableSet(
     completeFeishuInstallationSetup$,
   );
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const saving =
     appIdCheckLoadable.state === "loading" ||
     setupLoadable.state === "loading" ||
@@ -1287,7 +1282,7 @@ function FeishuBotMenu({
   const platform = useGet(feishuPlatform$);
   const setUninstallInstallationId = useSet(setFeishuUninstallInstallationId$);
   const [disconnectLoadable, disconnect] = useLoadableSet(disconnectFeishuOrg$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const disconnecting = disconnectLoadable.state === "loading";
   if (!isAdmin && !bot.isConnected) {
     return null;
@@ -1447,9 +1442,7 @@ function FeishuBotRow({
               if (typeof connectUrl !== "string") {
                 return;
               }
-              const url = new URL(connectUrl);
-              url.searchParams.set("callbackTarget", "app");
-              window.open(url.toString(), "_blank");
+              window.open(feishuAppConnectUrl(connectUrl), "_blank");
             }}
           >
             {t(($) => {
@@ -1533,10 +1526,6 @@ function FeishuBotsCard({
   const platform = useGet(feishuPlatform$);
   const provider = feishuPlatformName(platform);
   const customEnabled = useLastResolved(feishuCustomEnabled$) ?? false;
-  const officialEnabled = useLastResolved(larkOfficialEnabled$) ?? false;
-  const showCustomBots =
-    customEnabled &&
-    (!officialEnabled || loading || hasError || bots.length > 0);
   return (
     <section className={surfaceVariants({ className: "overflow-hidden" })}>
       <div className="flex items-center justify-between gap-3 border-b border-border/50 px-4 py-3">
@@ -1568,11 +1557,7 @@ function FeishuBotsCard({
           </Link>
         ) : null}
       </div>
-      {officialEnabled ? <LarkOfficialRow /> : null}
-      {officialEnabled && showCustomBots ? (
-        <div className="mx-5 border-t border-t-gray-400" />
-      ) : null}
-      {showCustomBots ? (
+      {customEnabled ? (
         hasError ? (
           <p
             role="alert"
@@ -1590,156 +1575,6 @@ function FeishuBotsCard({
         ) : (
           <FeishuBotList bots={bots} isAdmin={isAdmin} />
         )
-      ) : null}
-    </section>
-  );
-}
-
-function LarkOfficialMenu({ title }: { title: string }) {
-  const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
-  const [disconnectLoadable, disconnect] = useLoadableSet(
-    disconnectLarkOfficial$,
-  );
-  const disconnecting = disconnectLoadable.state === "loading";
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            showTooltip
-            type="button"
-            disabled={disconnecting}
-            variant="quiet"
-            size="icon-sm"
-            className="shrink-0"
-            aria-label={t(
-              ($) => {
-                return $.connectors.providerSettings.feishuLark.moreOptions;
-              },
-              { bot: title },
-            )}
-          >
-            <EllipsisVertical size={16} />
-          </Button>
-        }
-      />
-      <PopoverContent align="end" className="flex w-40 flex-col gap-0.5 p-2">
-        <button
-          type="button"
-          disabled={disconnecting}
-          className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm transition-colors hover:bg-state-hover hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
-          onClick={() => {
-            detach(disconnect(signal), Reason.DomCallback);
-          }}
-        >
-          {disconnecting
-            ? t(($) => {
-                return $.connectors.actions.disconnecting;
-              })
-            : t(($) => {
-                return $.connectors.actions.disconnect;
-              })}
-        </button>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function LarkOfficialRow() {
-  const { t } = useTranslation();
-  const title = t(($) => {
-    return $.connectors.providerSettings.lark.official.name;
-  });
-  const enabled = useLastResolved(larkOfficialEnabled$) ?? false;
-  const data = useLastLoadable(larkOfficialData$);
-  const signal = useGet(pageSignal$);
-  const [connecting, connect] = useLoadableSet(connectLarkOfficial$);
-  if (!enabled) {
-    return null;
-  }
-  if (data.state === "hasData" && !data.data) {
-    return null;
-  }
-  if (data.state === "hasError") {
-    return (
-      <p role="alert" className="px-4 py-4 text-sm text-destructive sm:px-5">
-        {t(
-          ($) => {
-            return $.connectors.providerSettings.feishuLark.loadError;
-          },
-          { provider: feishuPlatformName("lark") },
-        )}
-      </p>
-    );
-  }
-  if (data.state !== "hasData") {
-    return (
-      <div className="px-4 py-4 sm:px-5">
-        <Skeleton className="h-10 w-full" />
-      </div>
-    );
-  }
-  const status = data.data;
-  if (!status) {
-    return null;
-  }
-  const pending = connecting.state === "loading";
-  return (
-    <section aria-label={title}>
-      <div className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px]">
-            <img
-              src={platformFeishuAppIconImg}
-              alt=""
-              className="h-10 w-10 rounded-[10px] object-cover"
-            />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-medium text-foreground">{title}</h3>
-              {status.isConnected ? (
-                <Badge className="min-w-0 text-xs font-medium text-secondary-foreground">
-                  <CircleCheck className="text-green-600" />
-                  {status.connectedUserName ??
-                    t(($) => {
-                      return $.connectors.providerSettings.works.connected;
-                    })}
-                </Badge>
-              ) : null}
-            </div>
-          </div>
-        </div>
-        {status.isConnected ? (
-          <div className="flex items-center justify-end">
-            <LarkOfficialMenu title={title} />
-          </div>
-        ) : (
-          <Button
-            type="button"
-            variant="neutral"
-            size="sm"
-            className="h-9 justify-center"
-            disabled={pending || !status.isConfigured}
-            onClick={() => {
-              detach(connect(signal), Reason.DomCallback);
-            }}
-          >
-            {pending ? <Loader2 size={14} className="animate-spin" /> : null}
-            {t(($) => {
-              return $.connectors.actions.connect;
-            })}
-          </Button>
-        )}
-      </div>
-      {connecting.state === "hasError" &&
-      connecting.error instanceof LarkOfficialPopupBlockedError ? (
-        <p role="alert" className="px-5 pb-4 text-sm text-destructive">
-          {t(($) => {
-            return $.connectors.providerSettings.lark.official.popupBlocked;
-          })}
-        </p>
       ) : null}
     </section>
   );
@@ -2048,7 +1883,7 @@ function FeishuUninstallDialog({ bots }: { bots: FeishuBotInstallation[] }) {
   const [uninstallLoadable, uninstallInstallation] = useLoadableSet(
     uninstallFeishuInstallation$,
   );
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const uninstalling = uninstallLoadable.state === "loading";
   const title =
     bot?.tenantName ??

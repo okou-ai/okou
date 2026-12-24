@@ -5,32 +5,41 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouHaptic
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
-import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberOkouHaptics
+import ai.okou.android.rememberReducedMotion
+import ai.okou.android.retainLivePageContent
+import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.ComposerDestinationPanel
 import ai.okou.android.state.JournalEditor
 import ai.okou.android.state.UploadedAttachmentReturn
 import ai.okou.android.state.rememberComposerDestinationPanel
+import ai.okou.android.state.rememberComposerOptions
 import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workspaceListPaneWidth
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.content.ReceiveContentListener
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -41,10 +50,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
@@ -53,10 +62,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +80,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -83,12 +90,10 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -104,16 +109,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -124,13 +128,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class ComposerDraftPosition(val text: String, val selection: TextRange)
 
-internal data class ComposerSnapshot(
-    val text: String,
+private data class ComposerSnapshot(
+    val content: ComposerInlineContent,
     val selection: TextRange,
     val composition: TextRange?,
     val revision: Int,
@@ -154,50 +159,57 @@ internal class ComposerTextController(
     var editingEnabled: Boolean = true
     var currentShortWindow: Boolean = false
     var textLayout: () -> TextLayoutResult? = { null }
-
-    private var pendingMentions: List<ComposerInlineMention>? = null
+    private var pending: ComposerInputEdit? = null
     private var editRevision by mutableIntStateOf(0)
     private var liveMentionsRevision by mutableIntStateOf(0)
-    private var dirty: Boolean = false
-    private var dirtyText: String? = null
-    private var dirtyExternalRevision: Int = editor.externalRevision
 
-    val revision: Int
-        get() = editRevision
+    // A refresh can bind existing text without changing the text or selection.
+    suspend fun observeEdits(
+        mentions: State<List<ComposerInlineMention>>,
+        onPositionChanged: (ComposerDraftPosition) -> Unit,
+    ) =
+        withContext(Dispatchers.Main.immediate) {
+            snapshotFlow {
+                ComposerSnapshot(
+                    ComposerInlineContent(editor.text, mentions.value),
+                    editor.selection,
+                    editor.composition,
+                    editRevision,
+                )
+            }
+                .collect {
+                    val current = snapshot(composition = editor.composition) ?: return@collect
+                    if (editingEnabled && current.selection != editor.selection)
+                        editor.select(current.selection)
+                    onPositionChanged(editor.draftPosition())
+                }
+        }
 
-    internal fun committedText(
-        state: ComposerState,
-        target: ComposerTarget = this.target,
-    ): String =
-        if (blockId == null) state.entry(target).text
-        else state.draft(target)?.blockContent(blockId)?.first.orEmpty()
-
-    internal fun committedMentions(
-        state: ComposerState,
-        target: ComposerTarget = this.target,
-    ): List<ComposerInlineMention> =
-        if (blockId == null) state.mentions(target)
-        else state.draft(target)?.blockContent(blockId)?.second.orEmpty()
-
-    internal fun commitEdit(
-        text: String,
-        mentions: List<ComposerInlineMention>,
-        target: ComposerTarget = this.target,
-    ) {
-        if (blockId == null) model.edit(target, text, mentions)
-        else model.editBlock(target, blockId, text, mentions)
+    private fun committedContent(destination: ComposerTarget = target): ComposerInlineContent? {
+        val state = model.uiState.value
+        if (blockId != null) return state.draft(destination)?.blockContent(blockId)
+        if (state.hasFeedback(destination)) return null
+        return state.inlineContent(destination)
     }
 
-    private fun hasPendingUserEdit(): Boolean =
-        dirty && dirtyExternalRevision == editor.externalRevision
+    // Never combine the native selection with another block or a newer version of the text.
+    fun snapshot(
+        destination: ComposerTarget = target,
+        composition: TextRange? = null,
+    ): ComposerTextEdit? {
+        synchronize()
+        val content = committedContent(destination) ?: return null
+        if (content.text != editor.text) return null
+        return content.atSelection(editor.selection, composition)
+    }
+
+    private fun pendingEdit() = pending?.takeIf { it.externalRevision == editor.externalRevision }
 
     fun liveMentions(committed: List<ComposerInlineMention>): List<ComposerInlineMention> {
         liveMentionsRevision
-        if (hasPendingUserEdit() && editor.text == dirtyText) {
-            return pendingMentions ?: committed
-        }
-        val current = model.uiState.value
-        return if (committedText(current) == editor.text) committedMentions(current) else committed
+        pendingEdit()?.content?.let { if (it.text == editor.text) return it.mentions }
+        val current = committedContent()
+        return if (current?.text == editor.text) current.mentions else committed
     }
 
     fun handleMentionArrow(event: KeyEvent): Boolean {
@@ -207,9 +219,21 @@ internal class ComposerTextController(
         if (spans.isEmpty()) return false
         val selection = editor.selection
         val layout = textLayout() ?: return false
-        if (selection.end > layout.layoutInput.text.length) return false
+        // Display prefixes change UTF-16 offsets but never add a paragraph. Resolve the
+        // direction at the corresponding visual paragraph, even after earlier mentions.
+        val visual = layout.layoutInput.text.text
+        var paragraph = 0
+        if (!currentShortWindow) {
+            val raw = editor.text
+            for (i in 0 until selection.end) {
+                if (raw[i] == '\n') {
+                    paragraph = visual.indexOf('\n', paragraph) + 1
+                    if (paragraph == 0) return false
+                }
+            }
+        }
         val backwardKey =
-            if (layout.getParagraphDirection(selection.end) == ResolvedTextDirection.Rtl)
+            if (layout.getParagraphDirection(paragraph) == ResolvedTextDirection.Rtl)
                 Key.DirectionRight
             else Key.DirectionLeft
         val next =
@@ -225,46 +249,59 @@ internal class ComposerTextController(
                 return@InputTransformation
             }
             if (this.changes.changeCount == 0) return@InputTransformation
-            val baseMentions =
-                if (hasPendingUserEdit()) pendingMentions.orEmpty()
-                else committedMentions(model.uiState.value)
-            val nextMentions = applyMentionInputTransform(this, editor.composition, baseMentions)
-            pendingMentions = nextMentions
-            dirty = true
-            dirtyText = toString()
-            dirtyExternalRevision = editor.externalRevision
+            val edit =
+                pendingEdit()
+                    ?: committedContent()?.let { ComposerInputEdit(it, editor.externalRevision) }
+            // A refresh can reach the model one frame before the field adopts its text.
+            if (edit == null || !edit.content.text.contentEquals(originalText)) {
+                revertAllChanges()
+                return@InputTransformation
+            }
+            val previous = edit.content.mentions
+            edit.transform(this, editor.composition)
+            pending = edit
             editRevision++
-            if (nextMentions != baseMentions) liveMentionsRevision++
+            if (edit.content.mentions != previous) liveMentionsRevision++
         }
 
-    fun recordProgrammaticEdit(text: String) {
-        dirty = false
-        dirtyText = null
-        pendingMentions = null
-        dirtyExternalRevision = editor.externalRevision
-        editor.recordCommittedText(text)
+    fun applyEdit(edit: ComposerTextEdit, destination: ComposerTarget = target) {
+        pending = null
+        val content = edit.content
+        if (editor.text == content.text && committedContent(destination) == content) {
+            editor.select(edit.selection)
+            return
+        }
+        editor.replace(content.text, edit.selection)
+        model.edit(destination, content, blockId)
         liveMentionsRevision++
     }
 
+    fun insertFollowup(prompt: String): Boolean {
+        // A follow-up appends to the latest draft regardless of the caret.
+        synchronize()
+        val content = committedContent() ?: return false
+        applyEdit(content.insertConversationFollowup(prompt))
+        return true
+    }
+
     fun synchronize() {
-        if (!dirty) return
-        val expectedText = dirtyText
-        val expectedExternalRevision = dirtyExternalRevision
-        val mentions = pendingMentions.orEmpty()
-        dirty = false
-        dirtyText = null
-        pendingMentions = null
-        val text = editor.text
-        if (editor.externalRevision != expectedExternalRevision || text != expectedText) {
-            if (mentions.isNotEmpty() || committedMentions(model.uiState.value).isNotEmpty()) {
+        val edit = pending ?: return
+        pending = null
+        val current = committedContent() ?: return
+        val content = edit.resolve(current)
+        if (
+            content == null ||
+                editor.externalRevision != edit.externalRevision ||
+                editor.text != content.text
+        ) {
+            if (edit.content.mentions.isNotEmpty() || current.mentions.isNotEmpty())
                 liveMentionsRevision++
-            }
             return
         }
-        val previousMentions = committedMentions(model.uiState.value)
-        editor.recordCommittedText(text)
-        commitEdit(text, mentions)
-        if (mentions != previousMentions) liveMentionsRevision++
+        editor.recordCommittedText(content.text)
+        model.edit(target, content, blockId)
+        if (content.mentions != current.mentions || content.mentions != edit.content.mentions)
+            liveMentionsRevision++
     }
 }
 
@@ -309,6 +346,9 @@ internal fun ChatComposerField(
     hostDraftPreviewInRoute: Boolean = false,
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
+    horizontalInset: Dp = composerHorizontalInset(currentWindowSizeDp()),
+    onVoiceBusy: (Boolean) -> Unit = {},
+    conversationLink: ConversationComposerLink? = null,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
     val state by
@@ -328,26 +368,22 @@ internal fun ChatComposerField(
             model.checkFailedUploads(draftKey, stagedFailures)
         }
     }
-    val input =
-        rememberJournalEditor(
-            state.openingText,
-            editorKey,
-        )
+    val input = rememberJournalEditor(state.openingText, editorKey)
     val window = currentWindowSizeDp()
     val shortWindow = isShortWindowHeight(window.height)
     val compactAttachments = shortWindow || compactForIme
     val listPaneWidth = workspaceListPaneWidth(window.width, window.height)
     val wide = listPaneWidth != null
-    val horizontalInset = composerHorizontalInset(window)
     val bottomInset =
         when {
             compactForIme -> 0.dp
             shortWindow -> 8.dp
             wide -> ChatPaneBottomInset
-            else -> 14.dp
+            // iOS: 6 dp under the resting capsule, 8 dp once it is open.
+            else -> OkouSpace.six
         }
     val colors = MaterialTheme.colorScheme
-    val cardShape = RoundedCornerShape(20.dp)
+    val okouColors = LocalOkouColors.current
     val label = stringResource(inputLabel)
     val placeholder =
         if (inputLabel == R.string.composer_message) stringResource(R.string.composer_empty_prompt)
@@ -369,6 +405,11 @@ internal fun ChatComposerField(
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val imeVisible = WindowInsets.isImeVisible
+    // The open surface needs room above the keyboard for the page's bar and some transcript (and
+    // its feedback); in less, it keeps the one-line capsule while typing.
+    val imeHeight = with(LocalDensity.current) { WindowInsets.ime.getBottom(this).toDp() }
+    val roomAboveIme =
+        !imeVisible || window.height.dp - imeHeight >= OpenSurfaceMinimumVisibleHeight
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     val selectedDestination = entry.sendDestination ?: DraftSendDestination(target.projectId)
@@ -379,28 +420,19 @@ internal fun ChatComposerField(
         remember(target.key) { mutableStateOf<Pair<ComposerDraftPosition, Boolean>?>(null) }
     val controller = remember(input, model, target) { ComposerTextController(input, model, target) }
     DisposableEffect(controller) { onDispose { controller.synchronize() } }
-    val latestController by rememberUpdatedState(controller)
-    val activeBlockId =
-        if (!state.hasFeedback) null
-        else
-            focusedBlockId?.takeIf { it in blockHandles }
-                ?: lastActiveBlockId?.takeIf { it in blockHandles }
-                ?: state.editorBlocks
-                    .lastOrNull { it.isFeedback }
-                    ?.id
-                    ?.takeIf { it in blockHandles }
-    val activeBlockHandle = activeBlockId?.let(blockHandles::get)
+    val options = rememberComposerOptions(target.key)
+    // The menu takes focus, but a just-emptied gap still owns the pending edit.
+    val retainedBlockId = options.value.blockId ?: focusedBlockId
+    val activeBlock =
+        state.editorBlocks.firstOrNull {
+            it.id == (retainedBlockId ?: lastActiveBlockId) && it.isVisible(retainedBlockId)
+        } ?: state.editorBlocks.lastOrNull { it.isFeedback }
+    val activeBlockHandle = activeBlock?.id?.let(blockHandles::get)
     val activeEditorReady = !state.hasFeedback || activeBlockHandle != null
     val activeController = activeBlockHandle?.controller ?: controller
-    val activeInput = activeBlockHandle?.editor ?: input
+    val activeInput = activeController.editor
     val activeFocus = activeBlockHandle?.focusRequester ?: editorFocus
-    val activeMentions =
-        if (activeBlockHandle != null) {
-            state.editorBlocks
-                .firstOrNull { it.id == activeBlockHandle.blockId }
-                ?.mentions
-                .orEmpty()
-        } else mentions
+    val activeMentions = activeBlock?.content?.mentions ?: mentions
     val anyEditorFocused = if (state.hasFeedback) focusedBlockId != null else inputFocused
     val latestActiveController by rememberUpdatedState(activeController)
     val latestActiveInput by rememberUpdatedState(activeInput)
@@ -450,7 +482,7 @@ internal fun ChatComposerField(
                     val name =
                         selectedDestination.projectName
                             ?: if (projectId == null) {
-                                stringResource(R.string.chat_project_outside)
+                                stringResource(R.string.composer_no_project)
                             } else
                                 projects.firstOrNull { it.id == projectId }?.name
                                     ?: stringResource(R.string.chat_project_name)
@@ -464,6 +496,7 @@ internal fun ChatComposerField(
                         },
                         onSelect = openDestination,
                         selectionEnabled = !workspaceSendPending && state.hasDraft,
+                        isProject = projectId != null || selectedDestination.projectName != null,
                     )
                 }
     if (
@@ -490,7 +523,7 @@ internal fun ChatComposerField(
                     },
                 )
             is ComposerDestinationPanel.NewProject ->
-                CreateProjectSheet(
+                CreateProjectDialog(
                     panel.editor,
                     phase = null,
                     create = {
@@ -504,56 +537,25 @@ internal fun ChatComposerField(
         }
     }
     val editorDescription =
-        destination?.let { stringResource(R.string.composer_project_destination, label, it.name) }
-            ?: label
-    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface)
-    val shortWindowState = rememberUpdatedState(shortWindow)
+        destination
+            ?.takeIf { it.isProject }
+            ?.let { stringResource(R.string.composer_project_destination, label, it.name) } ?: label
+    val textStyle = MaterialTheme.typography.userMessageBody.copy(color = colors.onSurface)
     val activeEffectiveMentions = activeController.liveMentions(activeMentions)
     val committedMentionsState = rememberUpdatedState(mentions)
-    val mentionBgState = rememberUpdatedState(colors.secondaryContainer)
-    val mentionFgState = rememberUpdatedState(colors.onSecondaryContainer)
-    // A new transformation identity restarts Compose's active platform input session.
-    val draftDisplay =
-        remember(editorKey) {
-            OutputTransformation {
-                val currentMentions = latestController.liveMentions(committedMentionsState.value)
-                val rawText =
-                    if (currentMentions.isNotEmpty()) asCharSequence().toString() else null
-                if (shortWindowState.value) {
-                    for (index in 0 until length) {
-                        val ch = charAt(index)
-                        if (ch == '\n' || ch == '\r') replace(index, index + 1, " ")
-                    }
-                }
-                if (rawText != null) {
-                    val style =
-                        SpanStyle(
-                            color = mentionFgState.value,
-                            background = mentionBgState.value,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    for (mention in normalizeMentions(rawText, currentMentions)) {
-                        addStyle(style, mention.start, mention.end)
-                    }
-                }
-            }
-        }
-    val lineHeight = with(LocalDensity.current) { textStyle.lineHeight.toDp() }
+    val lineHeight = LocalDensity.current.messageLineHeight(textStyle)
     val textPadding =
         when {
             compactForIme -> 2.dp
             shortWindow -> 8.dp
             else -> 6.dp
         }
-    val minimumTextHeight =
-        maxOf(48.dp, lineHeight + if (compactAttachments) textPadding * 2 else 22.dp)
-    val maximumTextHeight =
-        if (shortWindow) minimumTextHeight
-        else maxOf(minimumTextHeight, (window.height * 0.3f).dp.coerceIn(48.dp, 160.dp))
     val restoreFocusOnResize = remember(shortWindow) { anyEditorFocused }
     val sendFocus = remember(editorKey) { FocusRequester() }
     val attachmentOptionsFocus = remember(editorKey) { FocusRequester() }
-    var inputBeforeOptions by remember(target.key) { mutableStateOf<ComposerDraftPosition?>(null) }
+    var openVisualization by remember(editorKey) { mutableStateOf(false) }
+    var inputBeforeOptions by
+        remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
     val hasDraft = state.hasDraft
     var uploadedAttachmentReturn by rememberUploadedAttachmentReturn(target.key)
     val openUploaded = openUploadedAttachment?.let { open ->
@@ -619,52 +621,37 @@ internal fun ChatComposerField(
     val workflowCatalog = model.workflowCatalog
     val workflowState =
         key(workflowCatalog) {
-            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: WorkflowDirectoryState()
         }
-    val canSuggest = editingEnabled && anyEditorFocused && !dismissChatOptions
+    // The sheet takes focus. Keep matching its query against the originating editor.
+    var compactWorkflow by
+        remember(activeController) { mutableStateOf<CompactSuggestionVisit<WorkflowToken>?>(null) }
+    var compactMention by
+        remember(activeController) { mutableStateOf<CompactSuggestionVisit<MentionToken>?>(null) }
+    var restoreSuggestionKeyboard by remember(activeController) { mutableStateOf<Boolean?>(null) }
+    val workflowVisit = compactWorkflow
+    val mentionVisit = compactMention
+    val visit = workflowVisit ?: mentionVisit
+    val canSuggest =
+        editingEnabled &&
+            activeEditorReady &&
+            (anyEditorFocused || visit != null) &&
+            !dismissChatOptions
     val mentionToken =
         if (canSuggest && model.mentionSource != null)
             activeInput.state.activeMentionToken(activeEffectiveMentions)
         else null
     val workflowToken =
         if (canSuggest && workflowCatalog != null && mentionToken == null)
-            activeInput.state.activeWorkflowToken()?.takeUnless { token ->
-                activeEffectiveMentions.any {
-                    it.start < token.range.max && it.end > token.range.min
-                }
-            }
+            activeInput.state.activeWorkflowToken(activeEffectiveMentions)
         else null
     var dismissedSuggestionInput by
-        remember(target.key) { mutableStateOf<ComposerDraftPosition?>(null) }
-    LaunchedEffect(controller) {
-        withContext(Dispatchers.Main.immediate) {
-            snapshotFlow {
-                ComposerSnapshot(
-                    controller.editor.text,
-                    controller.editor.selection,
-                    controller.editor.composition,
-                    controller.revision,
-                )
+        remember(activeController) { mutableStateOf<ComposerDraftPosition?>(null) }
+    LaunchedEffect(controller, activeController) {
+        controller.observeEdits(committedMentionsState) { position ->
+            if (controller.editingEnabled && position != dismissedSuggestionInput) {
+                dismissedSuggestionInput = null
             }
-                .collect {
-                    controller.synchronize()
-                    val currentSelection = controller.editor.selection
-                    val currentComposition = controller.editor.composition
-                    val currentMentions = controller.committedMentions(model.uiState.value)
-                    val snapped =
-                        snapMentionSelection(currentSelection, currentComposition, currentMentions)
-                    if (controller.editingEnabled && snapped != currentSelection) {
-                        controller.editor.select(snapped)
-                    }
-                    val position = controller.editor.draftPosition()
-                    if (
-                        controller.editingEnabled &&
-                            dismissedSuggestionInput != null &&
-                            position != dismissedSuggestionInput
-                    ) {
-                        dismissedSuggestionInput = null
-                    }
-                }
         }
     }
     var workflowAnchor by remember(target.key) { mutableStateOf(IntRect.Zero) }
@@ -676,7 +663,7 @@ internal fun ChatComposerField(
     val workflowPresentation =
         if (workflowToken == null || suggestionDismissed) null
         else
-            remember(workflowCatalog, target.key, workflowToken) {
+            remember(workflowCatalog, activeController, workflowToken) {
                 WorkflowSuggestionPresentation()
             }
     val displayedWorkflowState = workflowPresentation?.display(workflowState) ?: workflowState
@@ -686,21 +673,9 @@ internal fun ChatComposerField(
             else displayedWorkflowState.snapshot?.candidates(workflowQuery) ?: WorkflowCandidates()
         }
     val workflowHeight =
-        workflowPanelHeight(
-            workflowAnchor,
-            appBarHeight,
-            workflowCandidates.recent.isNotEmpty(),
-        )
-    var compactWorkflow by
-        remember(model, target.key) { mutableStateOf<CompactSuggestionVisit<WorkflowToken>?>(null) }
-    var compactMention by
-        remember(model, target.key) { mutableStateOf<CompactSuggestionVisit<MentionToken>?>(null) }
-    var restoreSuggestionKeyboard by remember(model, target.key) { mutableStateOf<Boolean?>(null) }
+        workflowPanelHeight(workflowAnchor, appBarHeight, workflowCandidates.recent.isNotEmpty())
     val suggestionsAvailable =
-        !suggestionDismissed &&
-            compactWorkflow == null &&
-            compactMention == null &&
-            conversationSnackbar?.currentSnackbarData == null
+        !suggestionDismissed && visit == null && conversationSnackbar?.currentSnackbarData == null
     val mentionHeight =
         if (mentionToken != null) mentionPanelHeight(workflowAnchor, appBarHeight) else null
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
@@ -709,7 +684,12 @@ internal fun ChatComposerField(
     val inputMode = LocalInputModeManager.current
     val workflowPosition = rememberLazyListState()
     var highlightedWorkflow by
-        remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
+        remember(
+            workflowOpen,
+            workflowPresentation,
+            workflowState.accessGeneration,
+            displayedWorkflowState.snapshot,
+        ) {
             mutableStateOf<String?>(null)
         }
     LaunchedEffect(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
@@ -723,39 +703,23 @@ internal fun ChatComposerField(
             workflowAnchor.width > 0 &&
             activeInput.composition == null
     }
-    LaunchedEffect(compactToken, compactWorkflow) {
-        if (compactToken != null && compactWorkflow == null) {
-            val current = latestActiveInput
-            val position = current.draftPosition()
-            if (
-                current.composition == null &&
-                    current.state.activeWorkflowToken() == compactToken &&
-                    position != dismissedSuggestionInput
-            ) {
-                compactWorkflow = CompactSuggestionVisit(compactToken, position, imeVisible)
-            }
-        }
-    }
     val compactMentionToken = mentionToken.takeIf {
         suggestionsAvailable &&
             mentionHeight == null &&
             workflowAnchor.width > 0 &&
             activeInput.composition == null
     }
-    LaunchedEffect(compactMentionToken) {
-        val token = compactMentionToken ?: return@LaunchedEffect
-        val currentController = latestActiveController
-        currentController.synchronize()
-        val current = currentController.editor
-        val position = current.draftPosition()
-        if (
-            current.composition == null &&
-                current.state.activeMentionToken(
-                    currentController.committedMentions(model.uiState.value),
-                ) == token &&
-                position != dismissedSuggestionInput
-        ) {
-            compactMention = CompactSuggestionVisit(token, position, imeVisible)
+    LaunchedEffect(activeController, compactToken, compactMentionToken) {
+        if (compactToken == null && compactMentionToken == null) return@LaunchedEffect
+        val current = activeController.snapshot() ?: return@LaunchedEffect
+        val position = activeInput.draftPosition()
+        if (activeInput.composition != null || position == dismissedSuggestionInput)
+            return@LaunchedEffect
+        if (compactToken != null && current.workflowToken() == compactToken) {
+            compactWorkflow = CompactSuggestionVisit(compactToken, position, imeVisible)
+        }
+        if (compactMentionToken != null && current.mentionToken() == compactMentionToken) {
+            compactMention = CompactSuggestionVisit(compactMentionToken, position, imeVisible)
         }
     }
     LaunchedWhenInteractive(restoreSuggestionKeyboard) {
@@ -780,77 +744,105 @@ internal fun ChatComposerField(
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) {
-        if (!editingEnabled) return
-        val currentController = latestActiveController
-        currentController.synchronize()
-        val editor = currentController.editor
-        if (token != null && editor.state.activeWorkflowToken() != token) return
-        val previousText = editor.text
-        val previousSelection = editor.selection
-        val updated = insertWorkflow(previousText, previousSelection, item.name, token)
-        dismissedSuggestionInput = ComposerDraftPosition(updated.text, updated.selection)
-        if (updated.text != previousText) {
-            val range = token?.range ?: TextRange(previousSelection.max)
-            val currentMentions = currentController.committedMentions(model.uiState.value)
-            val shifted =
-                currentMentions.afterTextEdit(
-                    range.min,
-                    range.max,
-                    updated.text.length - previousText.length + range.length,
-                )
-            editor.replace(updated.text, updated.selection)
-            currentController.commitEdit(updated.text, shifted)
-            currentController.recordProgrammaticEdit(updated.text)
-        } else {
-            editor.select(updated.selection)
+    fun editFromPicker(change: (ComposerTextEdit) -> ComposerTextEdit?) {
+        if (!editingEnabled || activeController !== latestActiveController) return
+        if (visit != null && visit.draft != activeInput.draftPosition()) return
+        val current = activeController.snapshot() ?: return
+        activeController.applyEdit(change(current) ?: return)
+        dismissedSuggestionInput = activeInput.draftPosition()
+    }
+    fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) = editFromPicker { current ->
+        if (token != null && current.workflowToken() != token) return@editFromPicker null
+        if (workflowCatalog?.state?.value?.snapshot?.matches(item) != true) {
+            dismissSuggestions()
+            return@editFromPicker null
         }
+        current.insertWorkflow(item.name, token)
     }
-    fun chooseMention(item: ComposerMentionTarget, token: MentionToken) {
-        if (!editingEnabled) return
-        val currentController = latestActiveController
-        currentController.synchronize()
-        val editor = currentController.editor
-        val current = model.uiState.value
-        val spans = currentController.committedMentions(current)
-        if (
-            currentController.committedText(current) != editor.text ||
-                editor.state.activeMentionToken(spans) != token
-        )
-            return
-        val updated = insertMention(editor.text, spans, token, item)
-        dismissedSuggestionInput = ComposerDraftPosition(updated.text, updated.selection)
-        editor.replace(updated.text, updated.selection)
-        currentController.commitEdit(updated.text, updated.mentions)
-        currentController.recordProgrammaticEdit(updated.text)
-    }
-    val mentionSource = if (mentionOpen) currentComposerMentionSource(model) else null
+    fun chooseMention(item: ComposerMentionTarget, token: MentionToken) =
+        editFromPicker { current ->
+            if (current.mentionToken() != token) null
+            else current.content.insertMention(token, item)
+        }
+    val workspaceProject = entry.workspaceProject(target)
+    val mentionDestination = entry.mentionDestination(target)
     val mentionQuery = mentionToken?.query.orEmpty()
+    val mentionChoices =
+        if (mentionOpen) {
+            // An IME can mark a committed word again without changing the token.
+            val pathQuery =
+                key(activeController, workspaceProject, mentionToken) {
+                    val composing = activeInput.composition != null
+                    retainSearchResultsWhileComposing(
+                        mentionQuery.takeUnless { composing },
+                        composing,
+                    )
+                }
+            val paths =
+                workspaceMentions(
+                    activeController,
+                    workspaceProject,
+                    mentionToken.range.start,
+                    pathQuery,
+                )
+            currentComposerMentionSource(activeController, mentionDestination, mentionQuery, paths)
+        } else null
+    val mentionSource = mentionChoices?.source
     val mentionCandidates =
         remember(mentionSource, mentionQuery) {
             mentionSource?.candidates(mentionQuery).orEmpty()
         }
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
-        remember(target.key, mentionToken) { mutableStateOf<ComposerMentionTarget?>(null) }
+        remember(activeController, mentionToken, workspaceProject, mentionDestination) {
+            mutableStateOf<ComposerMentionTarget?>(null, referentialEqualityPolicy())
+        }
+    // A reconnect can return the same path from a different computer.
+    fun activeMention() = highlightedMention?.takeIf { item ->
+        item !is ComposerMentionTarget.WorkspaceFile || mentionCandidates.any { it.target === item }
+    }
     if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
         LaunchedEffect(Unit) {
             highlightedWorkflow = null
             highlightedMention = null
         }
     }
-    val workflowVisitToken =
-        compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
-    val workflowStart = workflowVisitToken?.range?.start
-    LaunchedWhenInteractive(target.key, workflowStart, workflowCatalog) {
-        if (workflowStart != null) workflowCatalog?.refresh()
+    val workflowStart = workflowToken?.takeUnless { suggestionDismissed }?.range?.start
+    LaunchedWhileInteractive(target.key, workflowStart, workflowCatalog) {
+        if (workflowStart != null) workflowCatalog?.showSuggestions(target.threadId)
     }
     LaunchedEffect(mentionOpen, mentionQuery) {
         mentionPosition?.requestScrollToItem(0)
     }
+    var voiceActive by remember(target.key) { mutableStateOf(false) }
+    val windowInfo = LocalWindowInfo.current
     var keyboardWasVisible by remember(target.key) { mutableStateOf(false) }
+    // Putting the keyboard away ends editing an empty draft, so the surface folds (iOS resigns the
+    // field with its keyboard). A sheet, a picker or a recording also hides the keyboard, and hands
+    // the editor back when it is done.
+    val foldWithKeyboard = rememberUpdatedState {
+        !suggestionOpen &&
+            interactive &&
+            resumed &&
+            windowInfo.isWindowFocused &&
+            inputMode.inputMode == InputMode.Touch &&
+            latestActiveInput.text.isEmpty() &&
+            !state.hasFeedback &&
+            inputBeforeOptions == null &&
+            destinationPanel == null &&
+            destinationReturn == null &&
+            compactWorkflow == null &&
+            compactMention == null &&
+            uploadedAttachmentReturn == null &&
+            restoreSuggestionKeyboard == null &&
+            attachmentPicker?.active != true &&
+            !voiceActive
+    }
     LaunchedEffect(imeVisible) {
-        if (keyboardWasVisible && !imeVisible && suggestionOpen) dismissSuggestions()
+        if (keyboardWasVisible && !imeVisible) {
+            if (suggestionOpen) dismissSuggestions()
+            else if (foldWithKeyboard.value()) focus.clearFocus()
+        }
         keyboardWasVisible = imeVisible
     }
     LiveDestinationBackHandler(
@@ -884,11 +876,17 @@ internal fun ChatComposerField(
         }
     }
     fun canRequestSend(current: ComposerState): Boolean = sendAvailable && current.canSend(target)
-
+    val haptics = rememberOkouHaptics()
+    val sendMotion = LocalSendMotion.current.takeIf { submitInPlace == null }
     fun send(skip: AttachmentSkip?): Boolean {
         synchronizeAll()
         val current = model.uiState.value
         if (!canRequestSend(current) || current.attachmentSkip(target) != skip) return false
+        sendMotion?.takeOff(
+            plainText = state.attachments.isEmpty() && mentions.isEmpty() && !state.hasFeedback,
+            opensConversation = target.threadId == null,
+        )
+        haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
         if (submitInPlace == null) model.send(target, defaultModel?.state?.value?.options, skip)
@@ -908,19 +906,45 @@ internal fun ChatComposerField(
             entry.voiceKey(draftKey),
             enabled = voiceAvailable,
             sendAvailable = sendAvailable,
-            activeEditor = { latestActiveController },
+            activeEditor = activeController,
             send = { send(null) },
         )
     val voiceBusy = voice?.input?.busy == true
+    val latestVoiceBusy by rememberUpdatedState(onVoiceBusy)
+    LaunchedEffect(voiceBusy) { latestVoiceBusy(voiceBusy) }
+    SideEffect { voiceActive = voiceBusy }
+    val recordingInPlace = voice?.input?.capture?.holding == false
+    LaunchedEffect(recordingInPlace) { if (recordingInPlace) haptics(OkouHaptic.RecordStart) }
+    val problem = (voice?.input?.error ?: 0) != 0 || state.attachments.any { it.failure != null }
+    var problemShown by remember(target.key) { mutableStateOf(problem) }
+    LaunchedEffect(problem) {
+        if (problem && !problemShown) haptics(OkouHaptic.Error)
+        problemShown = problem
+    }
     val micEnabled = voiceAvailable && (!voiceBusy || voice.input.capture?.holding == true)
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
-    val micRequest =
-        voice?.request?.takeIf {
-            state.attachments.isEmpty() &&
-                mentions.isEmpty() &&
-                !state.hasFeedback &&
-                input.state.text.isEmpty() &&
-                !state.canSend
+    val hasText by remember(input) { derivedStateOf { input.state.text.isNotEmpty() } }
+    val draftEmpty =
+        !hasText && mentions.isEmpty() && !state.hasFeedback && state.attachments.isEmpty()
+    // iOS keeps Stop where the thumb already is, until the reader has something to send.
+    val stopping = conversationLink?.stopping == true
+    val runActive = stopping || conversationLink?.canStop == true
+    val suggestion =
+        conversationLink?.followup?.takeIf {
+            !runActive && draftEmpty && editingEnabled && hasDraft && sendAvailable && !voiceBusy
+        }
+    val primaryRole =
+        when {
+            runActive && draftEmpty -> ComposerPrimaryRole.Stop
+            suggestion != null -> ComposerPrimaryRole.AcceptFollowup
+            else -> ComposerPrimaryRole.Send
+        }
+    // Accept becomes Send under the same thumb; a double tap must not send the suggestion.
+    var sendLocked by remember(target.key) { mutableStateOf(false) }
+    if (sendLocked)
+        LaunchedEffect(Unit) {
+            delay(AcceptSendLockMillis)
+            sendLocked = false
         }
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
@@ -982,24 +1006,25 @@ internal fun ChatComposerField(
             input.keyboardRequested = false
         }
     }
+    fun clearDraft() {
+        synchronizeAll()
+        val current = model.uiState.value
+        current.draft(target)?.feedbackBlocks.orEmpty().forEach {
+            model.removeFeedback(target, it.id, focusedBlockId)
+        }
+        current.attachments(target).forEach { model.removeAttachment(it.key, target.key) }
+        controller.applyEdit(ComposerTextEdit(ComposerInlineContent(""), TextRange.Zero))
+        voice?.input?.error = 0
+    }
+    fun insertFollowup(prompt: String): Boolean {
+        if (!latestActiveController.insertFollowup(prompt)) return false
+        latestActiveFocus.requestFocus()
+        return true
+    }
     LaunchedWhenInteractive(target, followup, hasDraft, activeEditorReady) {
         if (followup == null || !hasDraft || !activeEditorReady) return@LaunchedWhenInteractive
-        val currentController = latestActiveController
-        currentController.synchronize()
-        val editor = currentController.editor
-        val previousText = editor.text
-        val spans = currentController.committedMentions(model.uiState.value)
-        val updated = insertConversationFollowup(previousText, followup)
-        if (updated.text == previousText) {
-            val snapped = snapMentionSelection(updated.selection, null, spans)
-            editor.select(snapped)
-        } else {
-            editor.replace(updated.text, updated.selection)
-            currentController.commitEdit(updated.text, spans)
-            currentController.recordProgrammaticEdit(updated.text)
-        }
+        if (!insertFollowup(followup)) return@LaunchedWhenInteractive
         onFollowupInserted()
-        latestActiveFocus.requestFocus()
     }
     val pendingBlockFocus = model.blockFocusRequest?.takeIf { it.targetKey == target.key }
     LaunchedWhenInteractive(
@@ -1028,8 +1053,7 @@ internal fun ChatComposerField(
         if (handle == null) {
             val mountable =
                 state.editorBlocks.any {
-                    it.id == requestedBlockId &&
-                        (it.isFeedback || it.hasContent || it.id == focusedBlockId)
+                    it.id == requestedBlockId && it.isVisible(focusedBlockId)
                 }
             if (!mountable) {
                 model.consumeBlockFocus(request.token)
@@ -1152,27 +1176,71 @@ internal fun ChatComposerField(
         LifecycleResumeEffect(model, target, submitInPlace == null) {
             model.open(target)
             if (submitInPlace == null) model.observe(target)
-            onPauseOrDispose {}
+            onPauseOrDispose { model.pause(target) }
         }
     }
-    val cardOutline = 1.dp
-    val focusOutline = 2.dp
-    // The normal outline is drawn inside the measured card, along with the inner padding.
-    val cardVerticalPadding =
-        when {
-            compactForIme -> 0.dp
-            wide -> cardOutline + 3.dp
-            else -> 5.dp
+    val tray = voice?.input?.tray()
+    // A short window has no room for the open toolbar row and keeps the capsule.
+    val canOpen = !shortWindow && !compactForIme && roomAboveIme
+    // iOS opens the surface while the reader edits or the draft holds text, and folds it back to
+    // the one-line capsule when it is empty and unfocused; attachments sit above it and do not
+    // open it. For You's direction editor stays open, as iOS does for `writesDirection`. A
+    // recording needs only its tray, so it keeps the open surface only over text. Chat Options
+    // opened from the editor hands focus back when it closes, so the surface stays open under it.
+    val surfaceOpen =
+        canOpen &&
+            (hasText ||
+                state.hasFeedback ||
+                tray == null &&
+                    (anyEditorFocused || inputBeforeOptions != null || target.suggestionId != null))
+    val ownExpansion =
+        OkouComposerSurfaceDefaults.expansion(
+            surfaceOpen,
+            if (sendMotion?.flight?.departure != null) OkouMotion.send() else null,
+        )
+    // A send folds the surface on the same progress that carries its text.
+    val surfaceExpansion = {
+        if (sendMotion?.flight == null) ownExpansion.value
+        else sendMotion.composerExpansion(surfaceOpen)
+    }
+    val latestExpansion by rememberUpdatedState(surfaceExpansion)
+    val textAlignment = remember { composerTextAlignment { latestExpansion() } }
+    val reducedMotion = rememberReducedMotion()
+    val trayTarget = if (tray != null) 1f else 0f
+    val trayAnimated = animateFloatAsState(trayTarget, OkouMotion.composer(), label = "Voice tray")
+    val trayProgress = { if (reducedMotion) trayTarget else trayAnimated.value }
+    val trayGone by remember { derivedStateOf { trayAnimated.value == 0f } }
+    val shownTray =
+        retainLivePageContent(tray != null, tray).takeIf {
+            tray != null || !trayGone && !reducedMotion
         }
+    // Open, the editor keeps at least two lines (iOS); at one line it fills the capsule. The
+    // surface moves between the two on its own progress.
+    val compactTextHeight =
+        maxOf(
+            OkouControl.composerCompactHeight,
+            lineHeight + if (compactAttachments) textPadding * 2 else 22.dp,
+        )
+    val openTextHeight = maxOf(OkouControl.minimumTarget, lineHeight * 2 + textPadding * 2)
+    val minimumTextHeight = if (canOpen) openTextHeight else compactTextHeight
+    // The open surface's text rows sit between 17 dp of top padding and the 62 dp toolbar row.
+    val surfaceChrome =
+        if (canOpen)
+            OkouComposerSurfaceDefaults.OpenTop + OkouComposerSurfaceDefaults.OpenBottom -
+                textPadding * 2
+        else 0.dp
+    val maximumTextHeight =
+        if (shortWindow) minimumTextHeight
+        else maxOf(minimumTextHeight, (window.height * 0.3f).dp.coerceIn(48.dp, 160.dp))
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .imePadding()
-            .padding(
-                start = horizontalInset,
-                top = ChatComposerTopInset,
-                end = horizontalInset,
-                bottom = bottomInset,
+            .padding(start = horizontalInset, top = ChatComposerTopInset, end = horizontalInset)
+            .composerBottomGap(
+                surfaceExpansion,
+                compact = bottomInset,
+                open = if (canOpen && !wide) OkouSpace.sm else bottomInset,
             )
             .testTag("chat_composer"),
     ) {
@@ -1184,72 +1252,44 @@ internal fun ChatComposerField(
             else 0.dp
         val viewport =
             (maxHeight - headroom).coerceAtLeast(
-                minOf(maxHeight, minimumTextHeight + cardVerticalPadding * 2),
+                minOf(maxHeight, minimumTextHeight + surfaceChrome),
             )
-        val textSpace = viewport - cardVerticalPadding * 2
-        val recording = voice?.input?.capture?.holding == false
         val overVoiceLimit = clips.voiceOverLimit
-        val voiceStatus =
-            recording ||
-                voice?.input?.converting == true ||
-                (voice?.input?.error ?: 0) != 0 ||
-                overVoiceLimit
-        val useSheetLayout =
-            (target.fork != null || target.suggestionId != null) && clips.isEmpty() && !voiceStatus
-        val layout =
-            // For You and fork editors already have a dedicated compact mode. In regular
-            // height their image thumbnails must remain directly accessible above the IME.
-            if (useSheetLayout) {
-                val display =
-                    if (compactAttachments && attachments.isNotEmpty()) AttachmentDisplay.Count
-                    else AttachmentDisplay.Inline
-                ComposerAttachmentLayout(display, textSpace)
-            } else
-                composerAttachmentLayout(
-                    textSpace = textSpace,
-                    minimumTextHeight = minimumTextHeight,
-                    lineHeight = lineHeight,
-                    compact = compactAttachments,
-                    hasFiles = attachments.isNotEmpty(),
-                    clips = clips.size,
-                    voiceStatus = voiceStatus,
-                )
-        // If only one row fits above the text, let the live recorder replace the
-        // summary until Stop. In compact mode the count already has a permanent slot.
+        val noticeShown = (voice?.input?.error ?: 0) != 0 || overVoiceLimit
+        val rows =
+            (if (noticeShown) NoticeRowHeight else 0.dp) +
+                (if (clips.isNotEmpty()) VoiceRowHeight else 0.dp) +
+                (if (attachments.isNotEmpty()) AttachmentRowHeight else 0.dp)
+        val contentSpace = viewport - surfaceChrome
+        val visualization = state.visualization
+        val visualizationEnabled =
+            editingEnabled && !workspacePreparing && state.canEditVisualization
+        // Without room for its row the choice stays in Chat options, which + announces.
+        val showVisualization =
+            visualization != null &&
+                contentSpace >=
+                    minimumTextHeight +
+                        VisualizationRowHeight +
+                        (if (state.hasFeedback) FeedbackToolbarHeight else 0.dp) +
+                        (if (noticeShown) NoticeRowHeight else 0.dp)
+        val textSpace =
+            if (showVisualization) contentSpace - VisualizationRowHeight else contentSpace
+        // For You and fork editors already have a dedicated compact mode. In regular height
+        // their pictures must remain directly accessible above the IME.
+        val dedicatedEditor = target.fork != null || target.suggestionId != null
         val showAttachmentCount =
-            layout.display == AttachmentDisplay.Count && (!recording || compactAttachments)
+            state.attachments.isNotEmpty() &&
+                (compactAttachments || !dedicatedEditor && textSpace - minimumTextHeight < rows)
+        val editorSpace = if (showAttachmentCount) textSpace else textSpace - rows
         val availableTextHeight =
-            minOf(maximumTextHeight, layout.textSpace).coerceAtLeast(minimumTextHeight)
+            minOf(maximumTextHeight, editorSpace).coerceAtLeast(minimumTextHeight)
         ComposerScroll(
             destination,
             viewport,
             keepEditorAnchored = { anyEditorFocused && textSpace >= minimumTextHeight },
-        ) { cardAnchor ->
-            Column(
-                Modifier.fillMaxWidth()
-                    .then(cardAnchor)
-                    .onGloballyPositioned {
-                        val position = it.positionInWindow()
-                        val x = position.x.roundToInt()
-                        val y = position.y.roundToInt()
-                        workflowAnchor = IntRect(x, y, x + it.size.width, y + it.size.height)
-                        if (workflowOverlay != null) {
-                            val bounds = it.boundsInRoot()
-                            composerBounds = bounds
-                            workflowOverlay.updateComposerBounds(workflowOwner, bounds)
-                        }
-                    }
-                    .testTag("chat_input_card")
-                    .clip(cardShape)
-                    .background(colors.surfaceContainerLow, cardShape)
-                    .border(
-                        width = if (anyEditorFocused) focusOutline else cardOutline,
-                        color = if (anyEditorFocused) colors.primary else colors.outline,
-                        shape = cardShape,
-                    )
-                    .padding(vertical = cardVerticalPadding),
-            ) {
-                val attachmentContent: @Composable (Dp) -> Unit = { horizontalPadding ->
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                val attachmentContent: @Composable () -> Unit = {
                     val progress by
                         remember(inputState, attachments) {
                             derivedStateOf(structuralEqualityPolicy()) {
@@ -1298,7 +1338,6 @@ internal fun ChatComposerField(
                             restoreImage = returnImage,
                             onImageFocusRestored = { returnImage = null },
                             editAvailable = editingEnabled,
-                            horizontalContentPadding = horizontalPadding,
                             dismissToken = dismissOverlaysToken,
                             source = target.key,
                         )
@@ -1311,37 +1350,29 @@ internal fun ChatComposerField(
                     if (dismissOverlaysToken > 0) attachmentsOpen?.value = false
                 }
                 val sheetOpen = attachmentsOpen?.value == true && previewVisit == null
-                val inline = !sheetOpen && layout.display == AttachmentDisplay.Inline
-                val summary = !sheetOpen && layout.display == AttachmentDisplay.Summary
-                val rows = if (inline || summary) clips else emptyList()
-                val overview = state.attachments.takeIf { summary && clips.isNotEmpty() }
-                val voicePanel =
-                    if (voice != null || clips.isNotEmpty())
-                        rememberVoicePanel(voice?.input, rows, overview != null, overVoiceLimit)
-                    else null
-                voicePanel?.VoiceComposerPanel(
-                    voice?.input,
-                    model,
-                    rows,
-                    editingEnabled,
-                    overview,
-                    target.key,
-                ) {
-                    attachmentsOpen?.value = true
+                val inline = !sheetOpen && !showAttachmentCount
+                VoiceNotice(voice?.input, overVoiceLimit)
+                ComposerSlot(clips.takeIf { inline && it.isNotEmpty() }) { shown ->
+                    VoiceDrafts(voice?.input, model, shown, editingEnabled, target.key)
+                }
+                ComposerSlot(Unit.takeIf { inline && attachments.isNotEmpty() }) {
+                    attachmentContent()
+                }
+                ComposerSlot(visualization.takeIf { showVisualization }) { shown ->
+                    VisualizationSummary(
+                        selection = shown,
+                        enabled = visualizationEnabled,
+                        edit = { openVisualization = true },
+                        clear = { model.editVisualization(target) { VisualizationSelection() } },
+                    )
                 }
                 if (sheetOpen)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
                         VoiceDrafts(voice?.input, model, clips, editingEnabled, target.key) {
                             attachmentsOpen.value = false
                         }
-                        if (attachments.isNotEmpty()) attachmentContent(0.dp)
+                        if (attachments.isNotEmpty()) attachmentContent()
                     }
-                else if (summary && clips.isEmpty() && attachmentsOpen != null)
-                    ChatDraftAttachmentSummary(state.attachments, 0) {
-                        attachmentsOpen.value = true
-                    }
-                else if (inline && attachments.isNotEmpty())
-                    Box(Modifier.padding(top = 4.dp, bottom = 4.dp)) { attachmentContent(8.dp) }
                 fun handleEditorKeyEvent(
                     editorController: ComposerTextController,
                     event: KeyEvent,
@@ -1353,20 +1384,21 @@ internal fun ChatComposerField(
                     )
                         return false
                     if (editorController.handleMentionArrow(event)) return true
-                    if (!suggestionOpen) return false
+                    if (!suggestionOpen || editorController !== activeController) return false
                     if (event.key == Key.Escape) {
                         dismissSuggestions()
                         return true
                     }
-                    if (mentionOpen && mentionPosition != null) {
+                    if (mentionOpen && mentionPosition != null && mentionChoices != null) {
                         val index = mentionCandidates.indexOfFirst {
-                            it.target == highlightedMention
+                            it.target == activeMention()
                         }
                         when (event.key) {
                             Key.Enter,
                             Key.NumPadEnter -> {
                                 val item = mentionCandidates.getOrNull(index) ?: return false
-                                chooseMention(item.target, mentionToken)
+                                if (mentionChoices.accepts(item.target))
+                                    chooseMention(item.target, mentionToken)
                             }
                             Key.DirectionDown,
                             Key.DirectionUp -> {
@@ -1401,22 +1433,35 @@ internal fun ChatComposerField(
                     }
                     return true
                 }
+                // Without an open toolbar the model joins the capsule, where a wide window has
+                // room.
+                val modelInCapsule = !canOpen && window.width >= ModelInCapsuleMinimumWidth
+                var modelRequested by remember(target.key) { mutableStateOf(false) }
                 val connectorOptionsButton: @Composable () -> Unit = {
                     ChatConnectorOptionsButton(
                         model,
                         hasDraft,
                         target,
+                        options,
+                        activeBlock?.id,
                         anyEditorFocused,
                         activeFocus,
-                        defaultModel,
-                        modelPicker,
+                        visualization = visualization,
+                        visualizationEnabled = visualizationEnabled,
+                        openVisualizationDirectly = openVisualization,
+                        onDirectVisualizationOpened = { openVisualization = false },
+                        defaultModel = defaultModel,
+                        modelPicker = modelPicker,
                         conversationSnackbar = conversationSnackbar,
                         onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
-                        editAvailable = editingEnabled,
-                        openModelDirectly = openModelDirectly,
-                        onDirectModelOpened = onDirectModelOpened,
+                        editingEnabled = editingEnabled,
+                        openModelDirectly = openModelDirectly || modelRequested,
+                        onDirectModelOpened = {
+                            modelRequested = false
+                            onDirectModelOpened()
+                        },
                         dismissOptionsToken = dismissOverlaysToken,
                         dismissChatOptions = dismissChatOptions,
                         onChatOptionsDismissed = {
@@ -1440,14 +1485,8 @@ internal fun ChatComposerField(
                             inputBeforeOptions = null
                         },
                         attachmentPickerActive = attachmentPicker?.active == true,
-                        recordVoice =
-                            voice
-                                ?.takeIf { voiceAvailable && !voiceBusy }
-                                ?.let { controls ->
-                                    { controls.request(false) }
-                                },
-                        selectWorkflow =
-                            workflowCatalog?.let { { item -> chooseWorkflow(item, null) } },
+                        clearDraft = if (!draftEmpty && editingEnabled) ::clearDraft else null,
+                        showModelRow = !canOpen && !modelInCapsule,
                         pickAttachment =
                             attachmentPicker?.let { picker ->
                                 { photos ->
@@ -1475,100 +1514,89 @@ internal fun ChatComposerField(
                                 },
                     )
                 }
-                val composerActionButton: @Composable () -> Unit = {
-                    ComposerActionButton(
-                        capture = { voice?.input?.capture },
-                        request = micRequest,
-                        enabled = if (micRequest != null) micEnabled else sendEnabled,
-                        modifier = Modifier.focusRequester(sendFocus),
-                        composerSize =
-                            IntSize(
-                                workflowAnchor.width,
-                                workflowAnchor.height +
-                                    with(LocalDensity.current) { headroom.roundToPx() },
-                            ),
-                        onSend = {
-                            synchronizeAll()
-                            val current = model.uiState.value
-                            if (canRequestSend(current)) {
-                                val skip = current.attachmentSkip(target)
-                                if (skip == null) send(null)
-                                else
-                                    attachmentConfirmation =
-                                        AttachmentSendConfirmation(skip, imeVisible)
-                            }
-                        },
-                    )
-                }
-                if (state.hasFeedback) {
-                    val feedbackCap = if (shortWindow || compactForIme) 140.dp else 280.dp
-                    val maxFeedbackHeight =
-                        minOf(
-                            feedbackCap,
-                            (layout.textSpace - 48.dp).coerceAtLeast(minimumTextHeight),
-                        )
-                    ChatComposerFeedbackBlocks(
-                        blocks = state.editorBlocks,
-                        model = model,
-                        target = target,
-                        editorKey = editorKey,
-                        blockHandles = blockHandles,
-                        focusedBlockId = focusedBlockId,
-                        onBlockFocusChanged = { id, focused ->
-                            if (focused) {
-                                focusedBlockId = id
-                                lastActiveBlockId = id
-                            } else {
-                                if (focusedBlockId == id) {
-                                    if (
-                                        compactWorkflow == null &&
-                                            compactMention == null &&
-                                            restoreSuggestionKeyboard == null
-                                    ) {
-                                        dismissedSuggestionInput = null
-                                    }
-                                    focusedBlockId = null
-                                }
-                            }
-                        },
-                        onBlockPositionChanged = { id, position ->
-                            if (
-                                editingEnabled &&
-                                    id == focusedBlockId &&
-                                    dismissedSuggestionInput != null &&
-                                    position != dismissedSuggestionInput
-                            ) {
-                                dismissedSuggestionInput = null
-                            }
-                        },
-                        onRemoveFeedback = { blockId ->
-                            synchronizeAll()
-                            model.removeFeedback(target, blockId, focusedBlockId)
-                        },
-                        editingEnabled = editingEnabled,
-                        textStyle = textStyle,
-                        lineHeight = lineHeight,
-                        maxHeight = maxFeedbackHeight,
-                        gapPlaceholder = placeholder,
-                        editorDescription = editorDescription,
-                        mentionBgState = mentionBgState,
-                        mentionFgState = mentionFgState,
-                        receiveContentActive = receiveContentActive,
-                        receiveContentListener = receiveContentListener,
-                        onPreviewKeyEvent = ::handleEditorKeyEvent,
-                    )
+                val modelButton:
+                    (@Composable
+                    () -> Unit)? = // A workspace still loading keeps the mark's place.
+                    if (modelPicker?.visible != true && !workspacePreparing) null
+                    else
+                        { ->
+                            ComposerModelButton(
+                                composerModelMark(modelPicker),
+                                label = modelPicker?.label().orEmpty(),
+                                onClick = { modelRequested = true },
+                                enabled =
+                                    modelPicker?.opens == true &&
+                                        editingEnabled &&
+                                        !workspacePreparing &&
+                                        !voiceBusy,
+                                needsAttention = modelPicker?.needsAttention == true,
+                            )
+                        }
+                val trailingActions: @Composable () -> Unit = {
                     Row(
-                        Modifier.fillMaxWidth()
-                            .padding(start = focusOutline, end = if (wide) 4.dp else 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (modelInCapsule) modelButton?.invoke()
+                        if (voice != null)
+                            ComposerMicButton(
+                                capture = { voice.input.capture },
+                                request = voice.request,
+                                enabled = micEnabled,
+                                composerSize =
+                                    IntSize(
+                                        workflowAnchor.width,
+                                        workflowAnchor.height +
+                                            with(LocalDensity.current) { headroom.roundToPx() },
+                                    ),
+                            )
+                        ComposerPrimaryButton(
+                            role = primaryRole,
+                            enabled =
+                                when (primaryRole) {
+                                    ComposerPrimaryRole.Send -> sendEnabled && !sendLocked
+                                    ComposerPrimaryRole.Stop -> !stopping
+                                    ComposerPrimaryRole.AcceptFollowup -> true
+                                },
+                            busy = primaryRole == ComposerPrimaryRole.Stop && stopping,
+                            modifier = Modifier.focusRequester(sendFocus),
+                            onClick = {
+                                when (primaryRole) {
+                                    ComposerPrimaryRole.Stop -> {
+                                        haptics(OkouHaptic.Stop)
+                                        conversationLink?.stop()
+                                    }
+                                    ComposerPrimaryRole.AcceptFollowup -> {
+                                        haptics(OkouHaptic.Selection)
+                                        sendLocked = true
+                                        suggestion?.let {
+                                            val _ = insertFollowup(it)
+                                        }
+                                    }
+                                    ComposerPrimaryRole.Send -> {
+                                        synchronizeAll()
+                                        val current = model.uiState.value
+                                        if (canRequestSend(current)) {
+                                            val skip = current.attachmentSkip(target)
+                                            if (skip == null) send(null)
+                                            else
+                                                attachmentConfirmation =
+                                                    AttachmentSendConfirmation(skip, imeVisible)
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+                val leadingActions: @Composable () -> Unit = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         connectorOptionsButton()
-                        if (showAttachmentCount && attachmentsOpen != null) {
+                        if (showAttachmentCount && attachmentsOpen != null)
                             ChatDraftAttachmentCount(state.attachments) {
                                 attachmentsOpen.value = true
                             }
-                        }
-                        if (state.feedbackCount > 1) {
+                        if (state.feedbackCount > 1)
                             Text(
                                 text =
                                     pluralStringResource(
@@ -1576,221 +1604,326 @@ internal fun ChatComposerField(
                                         state.feedbackCount,
                                         state.feedbackCount,
                                     ),
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier =
-                                    Modifier.weight(1f)
-                                        .padding(horizontal = 8.dp)
+                                    Modifier.padding(horizontal = OkouSpace.sm)
                                         .testTag("composer_quote_count"),
                             )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                        composerActionButton()
                     }
-                } else {
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(start = focusOutline, end = if (wide) 4.dp else 5.dp),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        connectorOptionsButton()
-                        if (showAttachmentCount && attachmentsOpen != null)
-                            ChatDraftAttachmentCount(state.attachments) {
-                                attachmentsOpen.value = true
+                }
+                val trayBar: (@Composable () -> Unit)? = shownTray?.let { shown ->
+                    {
+                        ComposerVoiceTray(
+                            shown,
+                            onDiscard = { voice?.input?.capture?.discard() },
+                            onSend = { voice?.input?.capture?.finish(VoiceAction.Send) },
+                            onText = { voice?.input?.capture?.finish(VoiceAction.Text) },
+                            enabled = tray != null && interactive,
+                        )
+                    }
+                }
+                Box(
+                    Modifier.fillMaxWidth()
+                        .onGloballyPositioned {
+                            val position = it.positionInWindow()
+                            val x = position.x.roundToInt()
+                            val y = position.y.roundToInt()
+                            workflowAnchor = IntRect(x, y, x + it.size.width, y + it.size.height)
+                            if (workflowOverlay != null) {
+                                val bounds = it.boundsInRoot()
+                                composerBounds = bounds
+                                workflowOverlay.updateComposerBounds(workflowOwner, bounds)
                             }
-                        // Scroll state saved by Compose belongs to this orientation.
-                        key(shortWindow) {
-                            val branchInputTransformation =
-                                remember(controller, shortWindow) {
-                                    controller.inputTransformationFor(shortWindow)
-                                }
-                            BasicTextField(
-                                state = input.state,
-                                modifier =
-                                    Modifier.weight(1f)
-                                        .heightIn(
-                                            min = minimumTextHeight,
-                                            max = availableTextHeight,
-                                        )
-                                        .voiceEditorMotion(voice?.input, voicePanel)
-                                        .focusRequester(editorFocus)
-                                        .onFocusChanged {
+                        }
+                        .testTag(
+                            "chat_input_card",
+                        ) // The iOS composer surface: a capsule at one line, 28 dp corners open.
+                        .okouComposerSurface(
+                            expansion = surfaceExpansion,
+                            fill = okouColors.composerFill,
+                        ),
+                ) {
+                    if (state.hasFeedback) {
+                        val feedbackCap = if (shortWindow || compactForIme) 140.dp else 280.dp
+                        val maxFeedbackHeight =
+                            minOf(
+                                feedbackCap,
+                                (editorSpace - 48.dp).coerceAtLeast(minimumTextHeight),
+                            )
+                        OkouComposerSurfaceLayout( // Quoted passages always stand above a full
+                            // toolbar row.
+                            expansion = { 1f },
+                            open = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            openTop = 0.dp,
+                            openBottom = FeedbackToolbarHeight,
+                            contentInset = 0.dp,
+                            leading = leadingActions,
+                            trailing = trailingActions,
+                            trailingOpen = modelButton.takeUnless { modelInCapsule },
+                            bottomBar = trayBar,
+                            bottomBarProgress = trayProgress,
+                        ) {
+                            ChatComposerFeedbackBlocks(
+                                blocks = state.editorBlocks,
+                                model = model,
+                                target = target,
+                                editorKey = editorKey,
+                                blockHandles = blockHandles,
+                                retainedBlockId = retainedBlockId,
+                                onBlockFocusChanged = { id, focused ->
+                                    if (focused) {
+                                        focusedBlockId = id
+                                        lastActiveBlockId = id
+                                    } else {
+                                        if (focusedBlockId == id) {
                                             if (
-                                                inputFocused &&
-                                                    !it.isFocused &&
-                                                    compactWorkflow == null &&
+                                                compactWorkflow == null &&
                                                     compactMention == null &&
                                                     restoreSuggestionKeyboard == null
-                                            )
+                                            ) {
                                                 dismissedSuggestionInput = null
-                                            inputFocused = it.isFocused
+                                            }
+                                            focusedBlockId = null
                                         }
-                                        .onPreviewKeyEvent { event ->
-                                            handleEditorKeyEvent(controller, event)
-                                        }
-                                        .then(
-                                            if (receiveContentActive) {
-                                                Modifier.contentReceiver(receiveContentListener)
-                                            } else {
-                                                Modifier
-                                            },
-                                        )
-                                        .testTag("message_input")
-                                        .semantics { contentDescription = editorDescription },
-                                enabled = editingEnabled,
-                                onTextLayout = { controller.textLayout = it },
-                                inputTransformation = branchInputTransformation,
-                                textStyle = textStyle,
-                                cursorBrush = SolidColor(colors.onSurface),
-                                lineLimits =
-                                    when {
-                                        shortWindow -> TextFieldLineLimits.SingleLine
-                                        !useSheetLayout ->
-                                            TextFieldLineLimits.MultiLine(
-                                                maxHeightInLines =
-                                                    ((availableTextHeight - textPadding * 2) /
-                                                            lineHeight)
-                                                        .toInt()
-                                                        .coerceAtLeast(1),
-                                            )
-                                        else -> TextFieldLineLimits.MultiLine()
-                                    },
-                                outputTransformation = draftDisplay,
-                                decorator = { editor ->
-                                    Box(
-                                        Modifier.fillMaxWidth()
-                                            .padding(
-                                                start = if (showAttachmentCount) 4.dp else 0.dp,
-                                                top = textPadding,
-                                                end = 8.dp,
-                                                bottom = textPadding,
-                                            ),
-                                        contentAlignment = Alignment.CenterStart,
-                                    ) {
-                                        if (input.state.text.isEmpty()) {
-                                            Text(
-                                                placeholder,
-                                                modifier = Modifier.clearAndSetSemantics {},
-                                                color = colors.onSurfaceVariant,
-                                                style = textStyle,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        editor()
                                     }
                                 },
+                                onBlockPositionChanged = { id, position ->
+                                    if (
+                                        editingEnabled &&
+                                            id == focusedBlockId &&
+                                            dismissedSuggestionInput != null &&
+                                            position != dismissedSuggestionInput
+                                    ) {
+                                        dismissedSuggestionInput = null
+                                    }
+                                },
+                                onRemoveFeedback = { blockId ->
+                                    synchronizeAll()
+                                    model.removeFeedback(target, blockId, focusedBlockId)
+                                },
+                                editingEnabled = editingEnabled,
+                                textStyle = textStyle,
+                                lineHeight = lineHeight,
+                                maxHeight = maxFeedbackHeight,
+                                gapPlaceholder = placeholder,
+                                editorDescription = editorDescription,
+                                receiveContentActive = receiveContentActive,
+                                receiveContentListener = receiveContentListener,
+                                onPreviewKeyEvent = ::handleEditorKeyEvent,
                             )
-                            if (restoreFocusOnResize) {
-                                LaunchedWhenInteractive(editorFocus) { editorFocus.requestFocus() }
+                        }
+                    } else {
+                        OkouComposerSurfaceLayout(
+                            expansion = surfaceExpansion,
+                            open = surfaceOpen,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth(), // The editor pads its own text; the text keeps
+                            // the iOS 17 / 62 dp.
+                            openTop = OkouComposerSurfaceDefaults.OpenTop - textPadding,
+                            openBottom = OkouComposerSurfaceDefaults.OpenBottom - textPadding,
+                            compactContentHeight = compactTextHeight,
+                            openContentHeight = openTextHeight,
+                            leading = leadingActions,
+                            trailing = trailingActions,
+                            trailingOpen = modelButton.takeUnless { modelInCapsule },
+                            bottomBar = trayBar,
+                            bottomBarProgress = trayProgress,
+                            hidesContent = !hasText,
+                        ) {
+                            // Scroll state saved by Compose belongs to this orientation.
+                            key(shortWindow) {
+                                ComposerReferenceField(
+                                    editorKey = editorKey,
+                                    controller = controller,
+                                    mentions = mentions,
+                                    placeholder = suggestion ?: placeholder,
+                                    textPadding = textPadding,
+                                    modifier =
+                                        Modifier.fillMaxWidth()
+                                            .heightIn(max = availableTextHeight)
+                                            .voiceEditorMotion(voice?.input)
+                                            .focusRequester(editorFocus)
+                                            .onFocusChanged {
+                                                if (
+                                                    inputFocused &&
+                                                        !it.isFocused &&
+                                                        compactWorkflow == null &&
+                                                        compactMention == null &&
+                                                        restoreSuggestionKeyboard == null
+                                                )
+                                                    dismissedSuggestionInput = null
+                                                inputFocused = it.isFocused
+                                            }
+                                            .onPreviewKeyEvent { event ->
+                                                handleEditorKeyEvent(controller, event)
+                                            }
+                                            .then(
+                                                if (receiveContentActive) {
+                                                    Modifier.contentReceiver(receiveContentListener)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .testTag("message_input")
+                                            .semantics { contentDescription = editorDescription },
+                                    enabled = editingEnabled,
+                                    textStyle = textStyle,
+                                    lineLimits =
+                                        when {
+                                            shortWindow -> TextFieldLineLimits.SingleLine
+                                            !(dedicatedEditor && clips.isEmpty()) ->
+                                                TextFieldLineLimits
+                                                    .MultiLine( // Up to six lines, then it scrolls
+                                                        // (iOS).
+                                                        maxHeightInLines =
+                                                            ((availableTextHeight -
+                                                                    textPadding * 2) / lineHeight)
+                                                                .toInt()
+                                                                .coerceIn(1, ComposerMaximumLines),
+                                                    )
+                                            else -> TextFieldLineLimits.MultiLine()
+                                        },
+                                    endPadding = 0.dp,
+                                    alignment = textAlignment,
+                                    placeholderModifier = Modifier.sendHint(sendMotion),
+                                    placeholderLines =
+                                        if (suggestion != null && surfaceOpen) 2 else 1,
+                                    editorModifier =
+                                        Modifier.sendSource(
+                                            sendMotion,
+                                            expansion = { ownExpansion.value },
+                                            text = { controller.textLayout() },
+                                        ),
+                                )
+                                if (restoreFocusOnResize) {
+                                    LaunchedWhenInteractive(editorFocus) {
+                                        editorFocus.requestFocus()
+                                    }
+                                }
                             }
                         }
-                        composerActionButton()
                     }
-                }
-                val activeSuggestion =
-                    when {
-                        workflowOpen ->
-                            ActiveComposerSuggestion.Workflow(
-                                heightLimit = workflowHeight,
-                                state = displayedWorkflowState,
-                                candidates = workflowCandidates,
-                                position = workflowPosition,
-                                highlighted = highlightedWorkflow,
-                                token = workflowToken,
-                            )
-                        mentionOpen && mentionSource != null && mentionPosition != null ->
-                            ActiveComposerSuggestion.Mention(
-                                heightLimit = mentionHeight,
-                                source = mentionSource,
-                                candidates = mentionCandidates,
-                                position = mentionPosition,
-                                highlighted = highlightedMention,
-                                token = mentionToken,
-                            )
-                        else -> null
-                    }
-                key(target.key) {
-                    ComposerSuggestionPopup(
-                        state = activeSuggestion,
-                        anchor = workflowAnchor,
-                        heightLimit = activeSuggestion?.heightLimit,
-                        tag = ActiveComposerSuggestion::tag,
-                    ) { suggestion, interactive ->
-                        when (suggestion) {
-                            is ActiveComposerSuggestion.Workflow ->
-                                ComposerWorkflowRows(
-                                    suggestion.state,
-                                    suggestion.candidates,
-                                    suggestion.position,
-                                    suggestion.highlighted,
-                                    focusableRows = false,
-                                    interactive = interactive,
-                                ) {
-                                    chooseWorkflow(it, suggestion.token)
-                                }
-                            is ActiveComposerSuggestion.Mention ->
-                                ComposerMentionRows(
-                                    suggestion.source,
-                                    suggestion.candidates,
-                                    suggestion.position,
-                                    suggestion.highlighted,
-                                    focusableRows = false,
-                                    interactive = interactive,
-                                ) {
-                                    chooseMention(it, suggestion.token)
-                                }
+                    val activeSuggestion =
+                        when {
+                            workflowOpen ->
+                                ActiveComposerSuggestion.Workflow(
+                                    heightLimit = workflowHeight,
+                                    state = displayedWorkflowState,
+                                    candidates = workflowCandidates,
+                                    position = workflowPosition,
+                                    highlighted = highlightedWorkflow,
+                                    token = workflowToken,
+                                )
+                            mentionOpen && mentionSource != null && mentionPosition != null ->
+                                ActiveComposerSuggestion.Mention(
+                                    heightLimit = mentionHeight,
+                                    includePaths = workspaceProject != null,
+                                    source = mentionSource,
+                                    candidates = mentionCandidates,
+                                    position = mentionPosition,
+                                    highlighted = activeMention(),
+                                    token = mentionToken,
+                                )
+                            else -> null
+                        }
+                    key(activeController) {
+                        ComposerSuggestionPopup(
+                            state = activeSuggestion,
+                            anchor = workflowAnchor,
+                            heightLimit = activeSuggestion?.heightLimit,
+                            tag = ActiveComposerSuggestion::tag,
+                            title = { suggestionPanelTitle(it) },
+                            onDismiss = ::dismissSuggestions,
+                        ) { suggestion, interactive ->
+                            when (suggestion) {
+                                is ActiveComposerSuggestion.Workflow ->
+                                    ComposerWorkflowRows(
+                                        suggestion.state,
+                                        suggestion.candidates,
+                                        suggestion.position,
+                                        suggestion.highlighted,
+                                        focusableRows = false,
+                                        interactive = interactive,
+                                    ) {
+                                        chooseWorkflow(it, suggestion.token)
+                                    }
+                                is ActiveComposerSuggestion.Mention ->
+                                    ComposerMentionRows(
+                                        suggestion.source,
+                                        suggestion.candidates,
+                                        suggestion.position,
+                                        suggestion.highlighted,
+                                        focusableRows = false,
+                                        interactive = interactive,
+                                    ) {
+                                        if (mentionChoices != null && mentionChoices.accepts(it)) {
+                                            chooseMention(it, suggestion.token)
+                                        }
+                                    }
+                            }
                         }
                     }
                 }
             }
         }
     }
-    compactWorkflow?.let { visit ->
+    if (visit != null) {
         fun closePicker() {
+            if (latestActiveController !== activeController) return
             dismissSuggestions()
             compactWorkflow = null
-            restoreSuggestionKeyboard = visit.keyboardVisible
-        }
-        ComposerSuggestionSheet(
-            title = stringResource(R.string.composer_workflow_title),
-            query = visit.token.query,
-            snackbar = conversationSnackbar,
-            onFeedbackInOverlay = onOptionsFeedbackInOverlay,
-            dismiss = ::closePicker,
-        ) { picker ->
-            ComposerWorkflowPickerContent(
-                checkNotNull(workflowCatalog),
-                picker,
-                refreshOnOpen = false,
-            ) {
-                if (latestActiveInput.draftPosition() == visit.draft) {
-                    chooseWorkflow(it, visit.token)
-                }
-                closePicker()
-            }
-        }
-    }
-    compactMention?.let { visit ->
-        fun closePicker() {
-            dismissSuggestions()
             compactMention = null
             restoreSuggestionKeyboard = visit.keyboardVisible
         }
-        ComposerSuggestionSheet(
-            title = stringResource(R.string.composer_mention_title),
-            query = visit.token.query,
-            snackbar = conversationSnackbar,
-            onFeedbackInOverlay = onOptionsFeedbackInOverlay,
-            dismiss = ::closePicker,
-        ) { picker ->
-            ComposerMentionPickerContent(model, picker) {
-                if (latestActiveInput.draftPosition() == visit.draft) chooseMention(it, visit.token)
-                closePicker()
-            }
+        when {
+            visit.draft != currentDraftPosition ||
+                workflowVisit?.token != workflowToken ||
+                mentionVisit?.token != mentionToken -> LaunchedEffect(visit) { closePicker() }
+            workflowVisit != null ->
+                ComposerSuggestionSheet(
+                    title = stringResource(R.string.composer_workflow_title),
+                    query = workflowVisit.token.query,
+                    snackbar = conversationSnackbar,
+                    onFeedbackInOverlay = onOptionsFeedbackInOverlay,
+                    dismiss = ::closePicker,
+                ) { picker ->
+                    ComposerWorkflowPickerContent(
+                        checkNotNull(workflowCatalog),
+                        picker,
+                        refreshOnOpen = false,
+                    ) {
+                        chooseWorkflow(it, workflowVisit.token)
+                        closePicker()
+                    }
+                }
+            mentionVisit != null ->
+                ComposerSuggestionSheet(
+                    title =
+                        stringResource(
+                            if (workspaceProject != null) R.string.composer_paths_title
+                            else R.string.composer_mention_title,
+                        ),
+                    query = mentionVisit.token.query,
+                    snackbar = conversationSnackbar,
+                    onFeedbackInOverlay = onOptionsFeedbackInOverlay,
+                    dismiss = ::closePicker,
+                ) { picker ->
+                    ComposerMentionPickerContent(
+                        activeController,
+                        workspaceProject,
+                        mentionDestination,
+                        mentionVisit.token,
+                        picker,
+                    ) { item ->
+                        chooseMention(item, mentionVisit.token)
+                        closePicker()
+                    }
+                }
         }
     }
     attachmentConfirmation?.let { request ->
@@ -1835,7 +1968,7 @@ internal fun ChatComposerField(
     }
     if (!hostDraftPreviewInRoute && previewVisit != null) {
         val closePreview = { model.closeDraftPreview(restoreFocus = true) }
-        ModalLocalFileViewerDialog(onBack = closePreview) {
+        ModalLocalFileViewerDialog(onBack = closePreview) { dismiss ->
             key(previewVisit) {
                 ChatDraftPreviewViewer(
                     model = model,
@@ -1844,7 +1977,7 @@ internal fun ChatComposerField(
                     attachments = attachments,
                     wide = false,
                     handleSystemBack = false,
-                    onBack = closePreview,
+                    onBack = dismiss,
                 )
             }
         }
@@ -1862,6 +1995,8 @@ internal data class ComposerTargetSlice(
     val canSend: Boolean,
     val feedbackCount: Int = 0,
     val editorBlocks: List<ComposerEditorBlock> = emptyList(),
+    val visualization: VisualizationSelection? = null,
+    val canEditVisualization: Boolean = false,
 ) {
     val hasFeedback: Boolean
         get() = feedbackCount > 0
@@ -1890,6 +2025,8 @@ internal fun rememberComposerTargetSlice(
                 state.canSend(target),
                 feedbackCount = draft?.feedbackBlocks?.size ?: 0,
                 editorBlocks = draft?.editorBlocks().orEmpty(),
+                visualization = state.visualization(target),
+                canEditVisualization = state.canEditVisualization(target),
             )
         }
     }
@@ -1932,21 +2069,28 @@ private fun ComposerSuggestionSheet(
     }
 }
 
-internal fun insertConversationFollowup(text: String, prompt: String): ComposerDraftText {
-    var start = text.indexOf(prompt)
-    while (start in text.indices) {
-        val end = start + prompt.length
-        val wholeLines =
-            (start == 0 || text[start - 1] == '\n') && (end == text.length || text[end] == '\n')
-        if (wholeLines) return ComposerDraftText(text, TextRange(start, end))
-        start = text.indexOf(prompt, start + 1)
-    }
-    val separator = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
-    val result = text + separator + prompt
-    return ComposerDraftText(result, TextRange(result.length))
-}
-
 internal val ChatComposerTopInset = 4.dp
+/** The window height that must show above the keyboard for the composer surface to open. */
+private val OpenSurfaceMinimumVisibleHeight = 360.dp
+/** The editor grows to six lines, then scrolls (iOS `ChatComposerTextInput`). */
+private const val ComposerMaximumLines = 6
+
+/** iOS: the empty query invites a search, and a query names the list it searches. */
+@Composable
+private fun suggestionPanelTitle(suggestion: ActiveComposerSuggestion): String =
+    stringResource(
+        when (suggestion) {
+            is ActiveComposerSuggestion.Workflow ->
+                if (suggestion.token.query.isEmpty()) R.string.composer_workflow_search
+                else R.string.composer_workflow_title
+            is ActiveComposerSuggestion.Mention ->
+                when {
+                    suggestion.includePaths -> R.string.composer_paths_title
+                    suggestion.token.query.isEmpty() -> R.string.composer_mention_search
+                    else -> R.string.composer_mention_title
+                }
+        },
+    )
 
 private sealed interface ActiveComposerSuggestion {
     val heightLimit: Int
@@ -1954,7 +2098,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Workflow(
         override val heightLimit: Int,
-        val state: ComposerWorkflowState,
+        val state: WorkflowDirectoryState,
         val candidates: WorkflowCandidates,
         val position: LazyListState,
         val highlighted: String?,
@@ -1965,6 +2109,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Mention(
         override val heightLimit: Int,
+        val includePaths: Boolean,
         val source: ComposerMentionSource,
         val candidates: List<MentionCandidate>,
         val position: LazyListState,
@@ -1975,42 +2120,23 @@ private sealed interface ActiveComposerSuggestion {
     }
 }
 
-private enum class AttachmentDisplay {
-    Inline,
-    Summary,
-    Count,
-}
+/** Heights the rows above the card take from a crowded window, gap included. */
+private val NoticeRowHeight = 52.dp
+private val VoiceRowHeight = 56.dp
+private val AttachmentRowHeight = 76.dp
+private val VisualizationRowHeight = 56.dp
+/** The toolbar row under quoted passages: a target, its inset, and 6 dp above. */
+private val FeedbackToolbarHeight =
+    OkouControl.minimumTarget + OkouComposerSurfaceDefaults.openToolbarInset + OkouSpace.six
+private const val ModelInCapsuleMinimumWidth = 480
+/** iOS keeps Send locked this long after a suggestion is accepted. */
+private const val AcceptSendLockMillis = 300L
 
-private data class ComposerAttachmentLayout(val display: AttachmentDisplay, val textSpace: Dp)
-
-private fun composerAttachmentLayout(
-    textSpace: Dp,
-    minimumTextHeight: Dp,
-    lineHeight: Dp,
-    compact: Boolean,
-    hasFiles: Boolean,
-    clips: Int,
-    voiceStatus: Boolean,
-): ComposerAttachmentLayout {
-    // Keep the recorder, conversion progress or error within reach above the text.
-    val available = if (voiceStatus) textSpace - 48.dp else textSpace
-    if (!hasFiles && clips == 0)
-        return ComposerAttachmentLayout(AttachmentDisplay.Inline, available)
-    val room = available - minimumTextHeight
-    if (compact || room < 48.dp) return ComposerAttachmentLayout(AttachmentDisplay.Count, available)
-    // Reserve a thumbnail strip with insets and full voice rows. Replace a long list
-    // with one full-width control before it squeezes the editor down to a single line.
-    val rows = (if (hasFiles) 88.dp else 0.dp) + 56.dp * clips
-    return if (clips > 2 || room < rows + lineHeight)
-        ComposerAttachmentLayout(AttachmentDisplay.Summary, available - 48.dp)
-    else ComposerAttachmentLayout(AttachmentDisplay.Inline, available - rows)
-}
-
+/** The iOS page inset (24) is the composer's edge too, so it lines up with the transcript. */
 internal fun composerHorizontalInset(window: IntSize) =
     when {
         isShortWindowHeight(window.height) -> 12.dp
-        isAtLeastMediumWindowWidth(window.width) -> 24.dp
-        else -> 20.dp
+        else -> OkouControl.pageInsetWide
     }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -2019,7 +2145,7 @@ private fun ComposerScroll(
     destination: ComposerDestination?,
     viewport: Dp,
     keepEditorAnchored: () -> Boolean,
-    content: @Composable (Modifier) -> Unit,
+    content: @Composable () -> Unit,
 ) {
     val scroll = rememberScrollState()
     val anchor = rememberUpdatedState(keepEditorAnchored)
@@ -2039,13 +2165,13 @@ private fun ComposerScroll(
                 }
             }
         }
-    ComposerDestinationOverlay(destination) { cardAnchor ->
+    ComposerDestinationOverlay(destination) {
         CompositionLocalProvider(LocalBringIntoViewSpec provides composerSpec) {
             Column(
                 Modifier.heightIn(max = viewport).verticalScroll(scroll, reverseScrolling = true),
             ) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides defaultSpec) {
-                    content(cardAnchor)
+                    content()
                 }
             }
         }

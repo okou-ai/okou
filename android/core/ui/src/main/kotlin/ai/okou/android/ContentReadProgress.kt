@@ -1,8 +1,8 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,8 +30,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
-private val ReadProgressEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
-private val ReadProgressExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+private val ReadProgressEnter = OkouMotion.press<Float>()
+private val ReadProgressExit = OkouMotion.press<Float>()
 
 @Composable
 fun ContentReadProgress(

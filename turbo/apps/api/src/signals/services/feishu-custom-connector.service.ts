@@ -4,8 +4,6 @@ import {
   feishuAccountConnectorId,
   feishuAccountOwnerCondition,
 } from "./feishu-account-owner";
-import { LARK_OFFICIAL_SKILL_MARKDOWN } from "./lark-official-skill";
-import { LARK_OFFICIAL_OAUTH_SCOPES } from "@okouai/api-contracts/validators/lark-official";
 import {
   FEISHU_PLATFORMS,
   type FeishuPlatform,
@@ -76,7 +74,6 @@ interface EnsureFeishuCustomConnectorArgs {
 }
 
 interface FeishuConnectorInstallation {
-  readonly installationType: "custom" | "official";
   readonly platform: FeishuPlatform;
   readonly orgId: string;
   readonly customConnectorId: string | null;
@@ -169,15 +166,11 @@ function feishuCustomConnectorDisplayName(
   return botName ? `${name}-${botName}` : name;
 }
 
-function feishuSkillMarkdown(
-  platform: FeishuPlatform,
-  official = false,
-): string {
-  const markdown = official
-    ? LARK_OFFICIAL_SKILL_MARKDOWN
-    : FEISHU_SKILL_MARKDOWN;
-  return markdown
-    .replaceAll("Feishu", FEISHU_PLATFORMS[platform].name)
+function feishuSkillMarkdown(platform: FeishuPlatform): string {
+  return FEISHU_SKILL_MARKDOWN.replaceAll(
+    "Feishu",
+    FEISHU_PLATFORMS[platform].name,
+  )
     .replaceAll("https://open.feishu.cn", FEISHU_PLATFORMS[platform].apiOrigin)
     .replaceAll("okou feishu ", `okou ${platform} `);
 }
@@ -202,10 +195,7 @@ function desiredConnectorDefinition(installation: FeishuConnectorInstallation) {
     authMode: "oauth" as const,
     enabled: true,
     permissionBundleRef: null,
-    skillMarkdown: feishuSkillMarkdown(
-      installation.platform,
-      installation.installationType === "official",
-    ),
+    skillMarkdown: feishuSkillMarkdown(installation.platform),
   };
 }
 
@@ -222,11 +212,7 @@ function desiredOAuthConfig(
     tokenUrl: `${FEISHU_PLATFORMS[installation.platform].apiOrigin}/open-apis/authen/v2/oauth/token`,
     tokenEndpointAuthMethod: "client_secret_post" as const,
     pkceMethod: "none" as const,
-    scopes: [
-      ...(installation.installationType === "official"
-        ? LARK_OFFICIAL_OAUTH_SCOPES
-        : FEISHU_OAUTH_SCOPES),
-    ],
+    scopes: [...FEISHU_OAUTH_SCOPES],
     authorizationParams: {},
   };
 }
@@ -284,7 +270,10 @@ function feishuCustomConnectorIdColumns(orgId: string) {
 function feishuCustomConnectorIdCondition(
   args: EnsureFeishuCustomConnectorArgs,
 ) {
-  return and(eq(feishuOrgInstallations.id, args.installationId));
+  return and(
+    eq(feishuOrgInstallations.id, args.installationId),
+    eq(feishuOrgInstallations.installationType, "custom"),
+  );
 }
 
 interface ExistingFeishuCustomConnector {
@@ -302,14 +291,13 @@ function feishuSkillBundleArgs(
   args: EnsureFeishuCustomConnectorArgs,
   connectorId: string,
   platform: FeishuPlatform,
-  official: boolean,
 ) {
   return {
     orgId: args.orgId,
     connectorId,
     connectorSlug: getFeishuCustomConnectorSlug(args.installationId, platform),
     displayName: FEISHU_PLATFORMS[platform].name,
-    skillMarkdown: feishuSkillMarkdown(platform, official),
+    skillMarkdown: feishuSkillMarkdown(platform),
     skillName: platform,
     skillDescription:
       FEISHU_CUSTOM_CONNECTOR_SKILL_METADATA.description.replaceAll(
@@ -330,7 +318,6 @@ function feishuReconciliationReadPlan(args: EnsureFeishuCustomConnectorArgs) {
       platform: feishuOrgInstallations.platform,
       setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
       removedAt: feishuOrgInstallations.removedAt,
-      installationType: feishuOrgInstallations.installationType,
       encryptedAppSecret: feishuOrgInstallations.encryptedAppSecret,
       botName: feishuOrgInstallations.botName,
     },
@@ -830,12 +817,7 @@ export const ensureManagedFeishuConnector$ = command(
     while (connectorId) {
       const skill = await set(
         prepareCustomConnectorSkillBundle$,
-        feishuSkillBundleArgs(
-          args,
-          connectorId,
-          installation.platform,
-          installation.installationType === "official",
-        ),
+        feishuSkillBundleArgs(args, connectorId, installation.platform),
         signal,
       );
       signal.throwIfAborted();

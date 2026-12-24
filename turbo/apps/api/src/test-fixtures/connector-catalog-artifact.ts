@@ -2273,12 +2273,12 @@ const connectors = [
     firewall: httpFirewall(
       [
         bearerApi(
-          `https://${variableTemplate("TEST_OAUTH_TENANT_ID")}.{pr}.vm6.ai/api/test/oauth-provider`,
+          `https://${variableTemplate("TEST_OAUTH_TENANT_ID")}.{pr}.example.test/api/test/oauth-provider`,
           "TEST_OAUTH_TOKEN",
           [{ name: "echo", rules: ["GET /echo"] }],
         ),
         bearerApi(
-          "https://{pr}.vm6.ai/api/test/oauth-provider",
+          "https://{pr}.example.test/api/test/oauth-provider",
           "TEST_OAUTH_TOKEN",
           [{ name: "echo", rules: ["GET /echo"] }],
         ),

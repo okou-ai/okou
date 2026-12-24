@@ -303,3 +303,29 @@ async fn superseded_error_reattach_missing_transport_leaves_disconnected_event_p
     );
     assert_event_channel_empty(&mut event_rx);
 }
+
+#[tokio::test]
+async fn failed_auth_write_reconnects_without_committing_the_unsent_token() {
+    let (event_tx, mut event_rx) = crate::event_queue::event_queue();
+    let mut state = test_event_loop_state(event_tx);
+    let (_close_tx, mut close_rx) = oneshot::channel();
+    let unsent = TokenDetails {
+        token: "unsent".into(),
+        expires: i64::MAX,
+        issued: 0,
+        capability: None,
+        client_id: None,
+    };
+    let deadline = Instant::now() + state.timing.connect_timeout;
+    let result = renew_transport_auth(&mut state, &mut close_rx, unsent, deadline).await;
+
+    assert_eq!(
+        result,
+        LoopAction::Reconnect {
+            disconnected_event: DisconnectedEvent::Pending,
+            refresh_token: true,
+        }
+    );
+    assert_eq!(state.session.token(), "token");
+    assert_event_channel_empty(&mut event_rx);
+}

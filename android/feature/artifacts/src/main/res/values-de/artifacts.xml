@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">Mitglieder von %1$s und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_unnamed_hint">Mitglieder des ursprünglichen Arbeitsbereichs und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_role_hint">Wähle eine Rolle, die eine frühere Rolle im Arbeitsbereich ersetzt.</string>
-    <string name="artifact_workspace_legacy_hint">Die frühere Rolle im Arbeitsbereich erlaubt eventuell die Bearbeitung.</string>
     <string name="artifact_private_from_public_viewer_hint">Nur du und eingeladene Personen können diesen Link öffnen. Eingeladene Bearbeiter können wieder Änderungen vornehmen.</string>
     <string name="artifact_public_first_hint">Der Link erlaubt zunächst nur das Lesen, auch für eingeladene Bearbeiter. Nach dem Speichern kannst du „Bearbeiter“ wählen.</string>
     <string name="artifact_workspace_role">Rolle im Arbeitsbereich</string>
@@ -197,4 +196,10 @@
     <string name="artifact_table_sorted_ascending">Aufsteigend sortiert</string>
     <string name="artifact_table_sorted_descending">Absteigend sortiert</string>
     <string name="artifact_table_not_sorted">Nicht sortiert</string>
+    <string name="artifact_details">Details</string>
+    <string name="artifact_details_kind">Art</string>
+    <string name="artifact_details_created">Erstellt</string>
+    <string name="artifact_details_access">Zugriff</string>
+    <string name="artifact_details_source">Ursprungsunterhaltung</string>
+    <string name="artifact_website_no_cover">Für diese Website ist keine Vorschau verfügbar</string>
 </resources>

@@ -31,7 +31,6 @@ import {
 } from "./run-model-changes.ts";
 import {
   buildRunWorkFolding,
-  runWorkExpandedKeys$,
   type RunWorkSection,
 } from "./run-work-folding.ts";
 
@@ -57,6 +56,7 @@ export interface ChatThreadRowSignals {
   readonly model$: Computed<ChatThreadRowModel>;
   /** The row's folded run work is open, by the reader or the held position. */
   readonly runWorkExpanded$: Computed<boolean>;
+  readonly toggleRunWorkExpanded$: Command<void, [string]>;
 }
 
 interface ChatThreadRow extends ChatThreadRowSignals {
@@ -81,12 +81,17 @@ export const idleRunFinished$ = computed((): Promise<boolean> => {
 
 function buildChatThreadRowDrafts(
   activeGroups: readonly ChatEventGroup[],
+  pageByEvent: ReadonlyMap<string, number> | undefined,
   dateDividerFormats: ChatDateDividerFormats,
   includesTail: boolean,
   hasLaterReply: boolean,
 ): ChatThreadRowDraft[] {
   const modelChanges = modelChangesByEventId(activeGroups);
-  const runWorkFolding = buildRunWorkFolding(activeGroups, includesTail);
+  const runWorkFolding = buildRunWorkFolding(
+    activeGroups,
+    pageByEvent,
+    includesTail,
+  );
   const groups = runWorkFolding.visibleGroups;
   const { sectionsByAnchorEventId } = runWorkFolding;
   const { statusRowOwnerId, tailGroup, tailCount } = runWorkFolding;
@@ -297,12 +302,16 @@ function createChatThreadRow(
   const model$ = computed((get) => {
     return get(internalModel$);
   });
+  const expandedKey$ = state<string | null>(null);
+  const toggleRunWorkExpanded$ = command(({ get, set }, key: string) => {
+    set(expandedKey$, get(expandedKey$) === key ? null : key);
+  });
   const runWorkExpanded$ = computed((get): boolean => {
     const section = get(model$).runWorkSection;
     if (section === null) {
       return false;
     }
-    if (get(runWorkExpandedKeys$).has(section.key)) {
+    if (get(expandedKey$) === section.key) {
       return true;
     }
     // A held reading position inside folded work keeps that work open.
@@ -314,7 +323,7 @@ function createChatThreadRow(
       })
     );
   });
-  return { internalModel$, model$, runWorkExpanded$ };
+  return { internalModel$, model$, runWorkExpanded$, toggleRunWorkExpanded$ };
 }
 
 /**
@@ -330,18 +339,21 @@ export function createChatThreadRows({
   syncRun$,
   includesTail$,
   hasLaterReply$,
+  pageByEvent$,
   renderedGroups$,
   threadScrollPosition$,
 }: {
   readonly syncRun$: Command<void, [boolean]>;
   readonly includesTail$: Computed<boolean>;
   readonly hasLaterReply$: Computed<boolean>;
+  readonly pageByEvent$: Computed<ReadonlyMap<string, number> | undefined>;
   readonly renderedGroups$: Computed<readonly ChatEventGroup[]>;
   readonly threadScrollPosition$: Computed<ThreadScrollPosition | null>;
 }) {
   const rowDrafts$ = computed((get): ChatThreadRowDraft[] => {
     return buildChatThreadRowDrafts(
       get(renderedGroups$),
+      get(pageByEvent$),
       {
         relative: get(relativeTimeFormat$),
         monthDay: get(monthDayFormat$),

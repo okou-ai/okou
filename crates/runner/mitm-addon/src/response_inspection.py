@@ -12,6 +12,9 @@ from collections.abc import Callable, Generator, Iterator
 from functools import partial
 from typing import Protocol
 
+from body_limits import STREAM_BUFFER_LIMIT
+from http_stream import BoundedBuffer
+
 # Each step is at most one bounded row/event (including accounting), or a
 # bounded partial/discarded fragment. This is an aggregate quantum across ALL
 # decoded deliveries, not a new allowance for each feed.
@@ -96,25 +99,38 @@ class CooperativeResponseInspection:
 
 
 class BufferedResponseInspection(CooperativeResponseInspection):
-    """Start inspection of a retained HTTP response capture at most once."""
+    """Collect wire bytes until the terminal hook can inspect a complete response."""
 
     def __init__(
         self,
         steps: Callable[[bytes], Generator[None]],
         fail: Callable[[str], None],
         *,
+        on_overflow: Callable[[], None],
         allow_interrupted_start: bool,
     ) -> None:
         super().__init__(steps, fail)
+        self._on_overflow = on_overflow
         self._allow_interrupted_start = allow_interrupted_start
-        self._started = False
+        self._buffer: BoundedBuffer | None = BoundedBuffer(STREAM_BUFFER_LIMIT)
+
+    def feed(self, chunk: bytes) -> None:
+        if self._buffer is not None:
+            self._buffer.append(chunk)
 
     def start(self, *, interrupted: bool) -> None:
-        if self._started or (interrupted and not self._allow_interrupted_start):
+        if self._buffer is None or (interrupted and not self._allow_interrupted_start):
             return
-        self._started = True
-        # The empty delivery triggers inspection of the already-retained capture.
-        self.feed(b"")
+        body = self._buffer.take()
+        self._buffer = None
+        if body is None:
+            self._on_overflow()
+        else:
+            super().feed(body)
+
+    def close(self) -> None:
+        self._buffer = None
+        super().close()
 
 
 def json_steps(inspector: _JsonFeed, chunk: bytes) -> Generator[None]:

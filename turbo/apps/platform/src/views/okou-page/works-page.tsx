@@ -1014,9 +1014,7 @@ export function WorksPage() {
   // over to a newly selected organization or user.
   const owner = useGet(authenticatedSessionKey$) ?? "";
   const features = useLastResolved(featureSwitches$);
-  const larkEnabled =
-    (features?.[FeatureSwitchKey.LarkIntegration] ?? false) ||
-    (features?.[FeatureSwitchKey.LarkOfficialBot] ?? false);
+  const larkEnabled = features?.[FeatureSwitchKey.LarkIntegration] ?? false;
 
   return (
     <div className="flex flex-1 flex-col min-h-0">

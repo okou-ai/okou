@@ -197,6 +197,7 @@ class ArtifactCatalogModel(
 
     private var catalogVisible = false
     private var catalogJob: Job? = null
+    private var catalogRefreshPending = false
     private var catalogWrite: Job? = null
     private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
@@ -235,8 +236,7 @@ class ArtifactCatalogModel(
         actions.detach(this)
         active = false
         catalogVisible = false
-        catalogJob?.cancel()
-        catalogJob = null
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.clear()
@@ -258,22 +258,26 @@ class ArtifactCatalogModel(
         viewModelScope.launch {
             catalogChanges.collect { changes ->
                 if (!isAuthorized()) return@collect
-                if (changes.artifactThreads.isNotEmpty())
-                    inlineImages.invalidate(changes.artifactThreads, discardActive = false)
-                if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
-                val threadId = activeCatalogState.query.chatThreadId ?: return@collect
-                if (
-                    catalogVisible &&
-                        foreground &&
-                        (changes.resync || threadId in changes.artifactThreads)
-                ) {
-                    readCatalog()
-                    previewStore.refreshActivePreviews()
+                if (ownsInlineImages) {
+                    if (changes.artifactThreads.isNotEmpty())
+                        inlineImages.invalidate(changes.artifactThreads, discardActive = false)
+                    if (changes.resync) inlineImages.revalidate(excluding = changes.artifactThreads)
                 }
+                if (!catalogVisible || !foreground) return@collect
+                val threadId = activeCatalogState.query.chatThreadId
+                val artifactsChanged =
+                    if (threadId == null) changes.artifactThreads.isNotEmpty()
+                    else threadId in changes.artifactThreads
+                if (changes.resync || artifactsChanged) {
+                    if (catalogJob?.isActive == true) catalogRefreshPending = true
+                    else readCatalog()
+                    if (threadId != null) previewStore.refreshActivePreviews()
+                }
+                if (threadId == null) return@collect
                 if (changes.resync || changes.list || threadId in changes.messageThreads) {
                     refreshRelatedChats()
                 }
-                if (changes.resync) refreshWorkflows()
+                if (changes.resync || threadId in changes.workflowThreads) refreshWorkflows()
             }
         }
         viewModelScope.launch {
@@ -458,8 +462,14 @@ class ArtifactCatalogModel(
         }
     }
 
-    private fun stopCatalogReads() {
+    private fun cancelCatalogRead() {
         catalogJob?.cancel()
+        catalogJob = null
+        catalogRefreshPending = false
+    }
+
+    private fun stopCatalogReads() {
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         updateCatalog {
@@ -517,7 +527,7 @@ class ArtifactCatalogModel(
 
     fun query(next: ArtifactQuery, debounce: Boolean) {
         if (next == activeCatalogState.query) return
-        catalogJob?.cancel()
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         val threadId = next.chatThreadId
@@ -956,7 +966,12 @@ class ArtifactCatalogModel(
             updateCatalog { it.copy(failedRead = failure, refreshFailure = null) }
             return
         }
-        catalogJob?.cancel()
+        // A queued refresh only rechecks the displayed range. Keep the failed tail until
+        // its cursor changes or a later trigger retries it.
+        val pageFailure =
+            current.failedRead.takeIf { catalogRefreshPending && it == ArtifactCatalogFailure.More }
+        val failedCursor = if (pageFailure != null) current.page?.nextCursor else null
+        cancelCatalogRead()
         val startedAt = wallMillis()
         val initialReadRound =
             if (current.catalog == null)
@@ -964,13 +979,17 @@ class ArtifactCatalogModel(
             else null
         updateCatalog {
             it.copy(
-                failedRead = null,
+                failedRead = pageFailure,
                 reading = catalogRead(append, threadId, current.catalog, startedAt),
                 initialReadRound = initialReadRound,
             )
         }
         catalogJob = viewModelScope.launch {
-            if (debounce) delay(ArtifactCatalogSearchDebounceMillis)
+            if (debounce) {
+                delay(ArtifactCatalogSearchDebounceMillis)
+                // This request already covers changes received while waiting for typing to stop.
+                catalogRefreshPending = false
+            }
             if (!isAuthorized()) return@launch
             var base = current.catalog
             if (base == null && threadId != null && cache != null) {
@@ -997,7 +1016,7 @@ class ArtifactCatalogModel(
             }
             try {
                 val targetSize = if (append) 0 else base?.page?.items?.size ?: 0
-                val fresh = loadPages(query, cursor, targetSize)
+                val fresh = loadPages(query, cursor, targetSize, stopBefore = failedCursor)
                 val snapshot =
                     if (append) {
                         val confirmed = checkNotNull(activeCatalogState.catalog)
@@ -1031,7 +1050,7 @@ class ArtifactCatalogModel(
                 activeCatalogState =
                     activeCatalogState.copy(
                         catalog = snapshot,
-                        failedRead = null,
+                        failedRead = pageFailure.takeIf { fresh.nextCursor == failedCursor },
                         refreshFailure = null,
                         reading = null,
                         initialReadRound = null,
@@ -1049,7 +1068,18 @@ class ArtifactCatalogModel(
                 currentCoroutineContext().ensureActive()
                 val resolved = problem(error)
                 if (!isAuthorized() && resolved != ArtifactProblem.Denied) return@launch
-                failCatalog(query, append, resolved)
+                if (resolved == ArtifactProblem.Denied || error.isWorkspaceSessionFailure()) {
+                    catalogRefreshPending = false
+                }
+                // Defer only refresh feedback. Page failures and eviction take effect immediately.
+                if (!catalogRefreshPending || append || resolved == ArtifactProblem.Missing) {
+                    failCatalog(query, append, resolved)
+                }
+            }
+            if (isActive && catalogRefreshPending) {
+                // An append must finish before we refresh the full displayed range.
+                catalogJob = null
+                readCatalog()
             }
         }
     }
@@ -1094,7 +1124,7 @@ class ArtifactCatalogModel(
         updateCatalog {
             it.copy(
                 catalog = it.catalog.takeUnless { removed },
-                failedRead = failure,
+                failedRead = if (refreshFailure != null) it.failedRead ?: failure else failure,
                 refreshFailure = refreshFailure,
                 reading = null,
                 initialReadRound = null,
@@ -1127,7 +1157,7 @@ class ArtifactCatalogModel(
             }
         }
         if (activeCatalogMatches) {
-            catalogJob?.cancel()
+            cancelCatalogRead()
             relatedRefresh.cancel()
             workflowRefresh.cancel()
             activeCatalogState =
@@ -1142,7 +1172,7 @@ class ArtifactCatalogModel(
     fun evictDeniedCatalogs() {
         workspaceCatalogDenied = true
         actions.clear()
-        catalogJob?.cancel()
+        cancelCatalogRead()
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.evictDenied()
@@ -1214,17 +1244,19 @@ class ArtifactCatalogModel(
         query: ArtifactQuery,
         cursor: String?,
         targetSize: Int,
+        stopBefore: String?,
     ): ArtifactPage {
         val items = LinkedHashMap<String, ArtifactItem>()
         val visited = mutableSetOf<String?>()
         var next = cursor
-        do {
-            if (!isAuthorized()) break
+        while (isAuthorized()) {
             if (!visited.add(next)) throw ApiFailure.IncompatibleResponse()
             val page = readPage(query, next, forPreview = false)
             page.items.forEach { items.putIfAbsent(it.id, it) }
             next = page.nextCursor
-        } while (next != null && items.size < maxOf(1, targetSize) && isAuthorized())
+            // A filtered Favorites page can lose matches without moving its cursor.
+            if (next == null || next == stopBefore || items.size >= maxOf(1, targetSize)) break
+        }
         return ArtifactPage(items.values.toList(), next)
     }
 

@@ -17,7 +17,6 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -727,7 +726,6 @@ describe("workflows", () => {
       name: slug(),
       chatThreadId: thread.body.id,
     });
-    await flushApiTasksForTest();
     const adminChannels = channelsPublishedTo(context.mocks, topic);
     const adminPrepared = await accept(
       detail().chatThread({
@@ -741,7 +739,6 @@ describe("workflows", () => {
       name: slug(),
       chatThreadId: thread.body.id,
     });
-    await flushApiTasksForTest();
     const peerPrepared = await accept(
       detail().chatThread({
         headers: as(peer),
@@ -1067,7 +1064,6 @@ describe("workflows execution", () => {
 
   function registerRunCleanup(actor: ApiTestUser, runnerGroup: () => string) {
     onTestFinished(async () => {
-      await flushApiTasksForTest();
       const cleanedRunIds = new Set<string>();
       for (let round = 0; round < 5; round++) {
         const dispatches = runsApi.receivedDispatches(runnerGroup());
@@ -1088,7 +1084,6 @@ describe("workflows execution", () => {
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushApiTasksForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -1137,7 +1132,6 @@ describe("workflows execution", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
 
       const events = await workflowsBdd.readThreadEvents(
         publicRun.body.chatThreadId,
@@ -1283,7 +1277,6 @@ describe("workflows execution", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       const threadId = firstTrigger.body.chatThreadId;
 
       const secondTrigger = await accept(
@@ -1294,7 +1287,6 @@ describe("workflows execution", () => {
         }),
         [200],
       );
-      await flushApiTasksForTest();
       expect(secondTrigger.body).toStrictEqual({
         chatThreadId: threadId,
         runId: null,
@@ -1324,7 +1316,6 @@ describe("workflows execution", () => {
         [200],
       );
       expect(failComplete.status).toBe(200);
-      await flushApiTasksForTest();
 
       const eventsAfterFail = await workflowsBdd.readThreadEvents(threadId);
       const launchedRunIds = eventsAfterFail.flatMap((event) => {
@@ -1352,7 +1343,6 @@ describe("workflows execution", () => {
         [200],
       );
       expect(successComplete.status).toBe(200);
-      await flushApiTasksForTest();
 
       const [firstRun, secondRun] = await Promise.all([
         runsApi.readThreadRunOutcome(actor, threadId, firstRunId),

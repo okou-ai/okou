@@ -30,10 +30,46 @@ import type {
   ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import type { BuiltinConnectorResponse } from "@okouai/api-contracts/contracts/connector-schemas";
+import { DetachedBrowserContext } from "happy-dom";
+import { vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 
 import { click, queryAllByRoleFast } from "../../../__tests__/page-helper.ts";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
+
+export function captureAuthorizationTabs() {
+  const pages = vi.spyOn(DetachedBrowserContext.prototype, "newPage");
+  const nativeOpen = window.open.bind(window);
+  vi.spyOn(window, "open").mockImplementation((url, target, features) => {
+    const child = nativeOpen(url, target, features);
+    // Happy DOM exposes opener as getter-only. Browsers allow removing it.
+    const page = pages.mock.results.at(-1)?.value;
+    if (child && page) {
+      Object.defineProperty(child, "opener", {
+        value: child.opener,
+        writable: true,
+        configurable: true,
+      });
+      // The WindowProxy stays open across document replacement until its page closes.
+      return new Proxy(child, {
+        get(documentWindow, property) {
+          if (property === "location") {
+            return page.mainFrame.window.location;
+          }
+          if (property === "closed") {
+            return page.closed;
+          }
+          if (property === "close") {
+            return documentWindow.close.bind(documentWindow);
+          }
+          return Reflect.get(documentWindow, property, documentWindow);
+        },
+      });
+    }
+    return child;
+  });
+  return pages;
+}
 
 export function mockOAuthCompletions(
   context: TestContext,

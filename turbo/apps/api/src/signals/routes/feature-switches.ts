@@ -1,5 +1,7 @@
 import {
+  CLIENT_TYPE_ANDROID,
   CLIENT_TYPE_APP,
+  CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -32,31 +34,43 @@ const featureSwitchesAuthOptions = {
   missingOrganizationStatus: 401,
 } as const;
 
+// Web and Android enforce the replacement builds. Sandbox CLIs also ship
+// without the old gates. Keep the existing response for unidentified callers.
+function usesRegisteredSwitchesOnly(clientType: string | undefined) {
+  return (
+    clientType === CLIENT_TYPE_APP ||
+    clientType === CLIENT_TYPE_ANDROID ||
+    clientType === CLIENT_TYPE_CLI
+  );
+}
+
 function featureSwitchResponseBody(params: {
   readonly clientType: string | undefined;
   readonly orgId: string;
   readonly userId: string;
   readonly switches: Record<string, boolean>;
 }) {
+  const { clientType, orgId, userId, switches } = params;
+  const effectiveSwitches = getAllFeatureStates({
+    orgId,
+    userId,
+    overrides: switches,
+  });
+  if (usesRegisteredSwitchesOnly(clientType)) {
+    return { switches, effectiveSwitches };
+  }
   return {
-    switches: params.switches,
+    switches,
     effectiveSwitches: {
-      ...getAllFeatureStates({
-        orgId: params.orgId,
-        userId: params.userId,
-        overrides: params.switches,
-      }),
-      // Surface: old app -> API. Pre-cutover iOS builds (< 0.94.2) still read
-      // remoteDevices to choose Remote Devices controls. Remove once iOS
-      // client-version floors exclude pre-cutover builds (#55971).
+      ...effectiveSwitches,
+      // Retain the installed clients' Lab refresh keys alongside their enabled
+      // list until the iOS floors cover the replacements (#55971, #58189).
       remoteDevices: true,
-      // Older mobile clients merge these responses after changing Lab settings.
-      // Retire with the enabled-list entries once those builds are excluded.
       mailBatchSend: true,
       mailBounceStatus: true,
       // Installed iOS apps also refresh their effective settings from this response.
       // Remove once supported builds show batch approvals and Computers directly.
-      ...(params.clientType === CLIENT_TYPE_IOS
+      ...(clientType === CLIENT_TYPE_IOS
         ? { remoteBatchApproval: true, computers: true }
         : {}),
     },
@@ -98,36 +112,24 @@ const enabledFeatureSwitchesResponse$ = command(
     const enabled: string[] = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
     });
-    // Pre-cleanup Web, native and Runner CLI builds interpret missing mail
-    // keys as disabled. Remove after client floors and Runner drain exclude them.
-    enabled.push("mailBatchSend", "mailBounceStatus");
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
-    // Old Web builds treat missing entries as disabled. Remove after the
-    // replacement App is live and the Web floor refreshes all older tabs.
-    if (clientType === CLIENT_TYPE_APP) {
-      enabled.push("accountSettingsDialog");
+    if (!usesRegisteredSwitchesOnly(clientType)) {
+      enabled.push("mailBatchSend", "mailBounceStatus");
+      if (clientType === CLIENT_TYPE_IOS) {
+        // Installed iOS builds still gate Computers and its composer entries.
+        // Retire these keys when the iOS floors exclude those readers (#58202).
+        enabled.push(
+          "computers",
+          "remoteBatchApproval",
+          "iosComputerMentions",
+          "iosComposerComputers",
+          "remoteDevices",
+        );
+      } else {
+        enabled.push("remoteBatchApproval");
+      }
     }
-    // Older Web tabs and iOS builds still gate the Computers destination.
-    // Remove both markers when their version floors exclude gated clients.
-    if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
-      enabled.push("computers");
-    }
-    // Keep the shared enabled list stable until the Web and mobile floors
-    // exclude builds that still gate batch reviews on this entry.
-    enabled.push("remoteBatchApproval");
-    return {
-      status: 200 as const,
-      body: {
-        enabled:
-          // Surface: old app -> API. Pre-cutover iOS builds (< 0.94.2) still read
-          // remoteDevices to show Remote Devices surfaces instead of retired legacy
-          // controls; new builds ignore unknown keys. Remove once iOS
-          // client-version floors exclude pre-cutover builds (#55971).
-          clientType === CLIENT_TYPE_IOS
-            ? [...enabled, "remoteDevices"]
-            : enabled,
-      },
-    };
+    return { status: 200 as const, body: { enabled } };
   },
 );
 

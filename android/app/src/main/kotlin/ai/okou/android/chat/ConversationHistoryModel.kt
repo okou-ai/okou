@@ -12,6 +12,8 @@ import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.markContentReadStart
 import ai.okou.android.state.KeyedStateStore
 import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlin.time.TimeMark
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -76,7 +78,7 @@ class ConversationHistoryModel
 internal constructor(
     internal val service: ConversationHistoryService,
     private val cache: ConversationHistoryCache,
-    private val scope: CoroutineScope,
+    parentScope: CoroutineScope? = null,
     private val authorized: () -> Boolean,
     private val onFailure: (Exception) -> Unit,
     private val onRead: () -> Unit,
@@ -92,14 +94,15 @@ internal constructor(
     private val recentTimelineBudget: Long = RecentTimelineBudget,
     runUsageService: ConversationRunUsageService? = null,
     remoteAccessVerified: () -> Boolean = { true },
-) {
+) : ViewModel() {
+    private val scope = parentScope ?: viewModelScope
     private val mutable = MutableStateFlow(ConversationUiState())
     val uiState = mutable.asStateFlow()
     private val evictedThreads = mutableSetOf<String>()
     private val unavailable = MutableStateFlow<Set<String>>(emptySet())
     internal val unavailableThreads: StateFlow<Set<String>> = unavailable.asStateFlow()
     private val observed = KeyedStateStore<String, ConversationUiState>(::snapshotFor)
-    val output = RunOutputModel({ mutable.value }, authorized, ::invalidate)
+    val output = RunOutputModel(scope, { mutable.value }, authorized, ::invalidate)
     internal val runUsage = runUsageService?.let {
         ConversationRunUsageStore(
             it,
@@ -461,6 +464,12 @@ internal constructor(
     fun refresh() {
         refreshHistory()
         refreshDetail()
+    }
+
+    /** Reads now, even while a failing read waits for its next attempt. */
+    fun retry() {
+        job?.cancel()
+        refresh()
     }
 
     private fun refreshHistory(liveVisit: ConversationReadSession? = null) {
@@ -1024,6 +1033,8 @@ internal constructor(
     private fun reportAuthorization(error: Exception) {
         if (error.isWorkspaceSessionFailure()) onFailure(error)
     }
+
+    override fun onCleared() = close()
 
     fun close() {
         retired = true

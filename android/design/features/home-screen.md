@@ -7,8 +7,9 @@ Material 3 defaults, honor system light/dark appearance and Android 12+ Dynamic
 Color (falling back to Okou's default palette), protect private conversation
 titles on the lock screen, and reuse existing app capabilities.
 
-For manifest-export and entry-point security boundaries, see
-[Public Android Entry Points](../../../docs/android/android-development.md#public-android-entry-points).
+For manifest-export and entry-point security boundaries, see [Public Android
+Entry
+Points](../../../docs/android/android-development.md#public-android-entry-points).
 
 ## Shared entry routing
 
@@ -28,15 +29,15 @@ For manifest-export and entry-point security boundaries, see
   resumed and ready. If camera hardware or a camera app is unavailable, stay on
   New Chat and show the standard `Couldn’t open a camera app.` Snackbar.
 
-| Quick entry   | Destination and immediate behavior                                                                    |
-| ------------- | ----------------------------------------------------------------------------------------------------- |
-| New chat      | Open New Chat, focus the composer, and show the keyboard.                                             |
-| Voice input   | Open New Chat and start tap-to-record voice capture through the standard permission flow.             |
-| Take photo    | Open New Chat and launch system camera capture attached to the new-chat draft.                        |
-| Photos        | Open New Chat and launch the system photo/video picker.                                               |
-| Files         | Open New Chat and launch the system document picker.                                                  |
-| Search        | Open [Workspace search](workspace-search.md) with the search field focused.                           |
-| Open chat     | Verify workspace access, resolve the thread, and open the conversation (or show shared list error).   |
+| Quick entry | Destination and immediate behavior                                                                  |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| New chat    | Open New Chat, focus the composer, and show the keyboard.                                           |
+| Voice input | Open New Chat and start tap-to-record voice capture through the standard permission flow.           |
+| Take photo  | Open New Chat and launch system camera capture attached to the new-chat draft.                      |
+| Photos      | Open New Chat and launch the system photo/video picker.                                             |
+| Files       | Open New Chat and launch the system document picker.                                                |
+| Search      | Open [Workspace search](workspace-search.md) with the search field focused.                         |
+| Open chat   | Verify workspace access, resolve the thread, and open the conversation (or show shared list error). |
 
 ## App Shortcuts
 
@@ -78,13 +79,16 @@ A stateless, resizable launcher bar for fast capture. Because it shows no
 account or private conversation data, it is allowed on both the home screen and
 lock screen.
 
-| Size                      | Layout and controls                                                                     |
-| ------------------------- | --------------------------------------------------------------------------------------- |
-| `2×1` (`110 × 40dp`)      | Compact pill: `New chat` primary button + `Voice input`.                                |
+The Okou mark is always the brand's amber (`#FFA500`), as on iOS: it does not
+follow Dynamic Color. The other glyphs take the widget's color roles.
+
+| Size                      | Layout and controls                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `2×1` (`110 × 40dp`)      | Compact pill: `New chat` primary button + `Voice input`.                                  |
 | `4×1` (`250 × 40dp`, def) | Full pill: Okou mark + `What can I help with?` (New chat) + `Voice input` + `Take photo`. |
-| `5×1` (`320 × 40dp`)      | Full pill + `Photos` and `Files`.                                                       |
-| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 tonal buttons (`Voice`, `Camera`).                         |
-| `4×2` (`250 × 110dp`)     | Card: prompt pill (New chat) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`). |
+| `5×1` (`320 × 40dp`)      | Full pill + `Photos` and `Files`.                                                         |
+| `2×2` (`110 × 110dp`)     | Card: `New chat` pill over 2 tonal buttons (`Voice`, `Camera`).                           |
+| `4×2` (`250 × 110dp`)     | Card: prompt pill (New chat) over 4 tonal tiles (`Voice`, `Camera`, `Photos`, `Search`).  |
 
 ### Status and Chats widget
 
@@ -116,11 +120,11 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
   Status and Chats widget only, full-width scrollable chat rows use a `36dp`
   minimum height (growing with font scale at `200%` without clipping) and the
   compact header `New chat` pill uses a `48 × 36dp` frame so 3–4 rows remain
-  immediately scannable in default `4×2`
-  ([registered touch-target exceptions](../shared/foundations.md#spacing-shape-and-accessibility)).
-  Quick Capture widgets and signed-out CTAs keep `>= 48 × 48dp`.
+  immediately scannable in default `4×2` ([registered touch-target
+  exceptions](../shared/foundations.md#spacing-shape-and-accessibility)). Quick
+  Capture widgets and signed-out CTAs keep `>= 48 × 48dp`.
 - **Row alignment with Inbox:** Omit redundant chat/pin icons; show leading
-  `edit_note` only for draft rows. Unread rows use SemiBold (`600`) with an
+  `pencil` only for draft rows. Unread rows use SemiBold (`600`) with an
   `8dp` solid `Primary` trailing dot; running rows show a static `8dp` hollow
   `Primary` ring; idle rows show short relative time.
 - **Empty & signed-out states:** Empty workspaces keep the header and invite a

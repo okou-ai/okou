@@ -1,3 +1,4 @@
+import { deliverIngress$ } from "./canonical-ingress.service";
 import {
   verifyFeishuEventSignature,
   decryptFeishuEventPayload,
@@ -311,7 +312,11 @@ const admitInboundFeishuMessage$ = command(
     if (!ingress || ingress.status === "processed") {
       return;
     }
-    requestIO().enqueue({ kind: "feishu-ingress", ingressId: ingress.id });
+    await set(
+      deliverIngress$,
+      { kind: "feishu-ingress", ingressId: ingress.id },
+      signal,
+    );
   },
 );
 
@@ -328,9 +333,7 @@ function validatedFeishuEventEnvelope(
   }
   if (
     v2.data.header.app_id !== config.appId ||
-    v2.data.header.token !== config.verificationToken ||
-    (config.installationType === "official" &&
-      v2.data.header.tenant_key !== config.tenantKey)
+    v2.data.header.token !== config.verificationToken
   ) {
     L.warn("Rejected Feishu event with invalid app credentials", {
       installationId: config.id,
@@ -641,7 +644,7 @@ export const handleFeishuEvents$ = command(
       signal,
       { useWriteDb: true },
     );
-    if (!config || config.installationType === "official") {
+    if (!config) {
       return jsonResponse({ error: "Feishu installation not found" }, 404);
     }
     return set(handleFeishuEventsForConfig$, config, signal);

@@ -1,9 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,9 +34,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 
@@ -87,10 +91,12 @@ internal fun WorkflowRecapCard(
         Column {
             ConversationResourceCardHeader(
                 leading = {
+                    // iOS `ChatCardHeader`'s glyph: 16 dp in muted text, no tile behind it.
                     Icon(
                         painterResource(workflowIcon(recap.icon)),
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(OkouIconSize.inline),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 },
                 trailing = {
@@ -103,20 +109,24 @@ internal fun WorkflowRecapCard(
                 recap.subtitle?.let {
                     Text(
                         it,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = OkouMonoFontFamily,
                     )
                 }
             }
+            // The body shares the heading's 16 dp inset; steps read as the card's details.
             Column(
-                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.padding(
+                    start = OkouSpace.lg,
+                    end = OkouSpace.lg,
+                    bottom = OkouSpace.md,
+                ),
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
             ) {
                 val names = recapConnectorNames(recap.connectors)
                 if (names.isNotEmpty()) RecapLabels(names.values.toList())
                 for ((index, step) in recap.steps.withIndex()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
                         Text(
                             "${index + 1}.",
                             style = MaterialTheme.typography.bodyMedium,
@@ -124,12 +134,13 @@ internal fun WorkflowRecapCard(
                         )
                         Column(
                             Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
                         ) {
                             Text(
                                 step.title,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                             val connectors = step.connectors
                             if (!connectors.isNullOrEmpty()) {
@@ -146,7 +157,10 @@ internal fun WorkflowRecapCard(
                     }
                 }
                 if (recap.outputs.isNotEmpty()) {
-                    HorizontalDivider()
+                    HorizontalDivider(
+                        thickness = OkouSpace.hairline,
+                        color = LocalOkouColors.current.tokens.border,
+                    )
                     RecapLabels(recap.outputs, outputs = true)
                 }
             }
@@ -154,38 +168,40 @@ internal fun WorkflowRecapCard(
     }
 }
 
+/**
+ * The recap's connector and output tags: quiet labels on the neutral `state-hover` fill at the
+ * thumbnail corner, in muted caption text; outputs lead with a check.
+ */
 @Composable
 private fun RecapLabels(values: List<String>, compact: Boolean = false, outputs: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
+    val okou = LocalOkouColors.current
     FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(OkouSpace.six),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
     ) {
         for (value in values) {
             Surface(
-                shape = MaterialTheme.shapes.small,
-                color = colors.surfaceContainerHigh,
-                contentColor = colors.onSurface,
+                shape = RoundedCornerShape(OkouRadius.thumbnail),
+                color = if (outputs) okou.fillSelected else okou.fillHover,
+                contentColor = if (outputs) okou.tokens.foreground else okou.tokens.mutedForeground,
             ) {
                 Row(
                     Modifier.padding(
-                        horizontal = if (compact) 4.dp else 8.dp,
-                        vertical = if (compact) 2.dp else 4.dp,
+                        horizontal = if (compact) OkouSpace.six else OkouSpace.sm,
+                        vertical = if (compact) OkouSpace.two else OkouSpace.xs,
                     ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(OkouSpace.xs),
                 ) {
                     if (outputs)
                         Icon(
                             painterResource(UiR.drawable.okou_ic_check),
                             null,
-                            Modifier.size(16.dp),
+                            Modifier.size(OkouIconSize.badge),
                         )
                     Text(
                         value,
-                        style =
-                            if (compact) MaterialTheme.typography.bodySmall
-                            else MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium,
                     )
                 }
             }

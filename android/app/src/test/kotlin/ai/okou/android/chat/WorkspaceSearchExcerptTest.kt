@@ -63,27 +63,46 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
-    fun imageWithoutADescriptionUsesItsSurroundingParagraph() {
-        val source = "Build passed.\n\nSee the chart below.\n![](/artifacts/release)"
-        val start = source.indexOf("release")
-        val range = start until start + 7
-        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
+    fun matchesInDestinationsKeepReadableContextWithoutFalseEmphasis() {
+        fun checkContext(source: String, expected: String) {
+            val start = source.indexOf("release")
+            val range = start until start + "release".length
+            val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
+            assertEquals(source, expected, excerpt.text)
+            assertEquals(source, emptyList<IntRange>(), excerpt.ranges)
+            assertEquals(source, range, excerpt.sourceRange)
+        }
 
-        assertEquals("See the chart below.", excerpt.text)
-        assertEquals(emptyList<IntRange>(), excerpt.ranges)
-        assertEquals(range, excerpt.sourceRange)
+        checkContext(
+            "Build passed.\n\nSee the chart below.\n![](/artifacts/release)",
+            "See the chart below.",
+        )
+        checkContext(
+            "Inspect the [schedule](https://release.example) before release.",
+            "Inspect the schedule before release.",
+        )
+        checkContext(
+            "Read the [guide][docs].\n\n[docs]: https://example.org/release",
+            "Read the guide.",
+        )
     }
 
     @Test
-    fun htmlInAnImageDescriptionDoesNotOutrankVisibleText() {
-        val source =
-            "![<span title=\"release\">Schedule</span>](/artifacts/chart)\n\nReview release notes."
-        val ranges = Regex("release").findAll(source).map { it.range }.toList()
-        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
+    fun visibleMatchesOutrankHtmlAttributesAndEntityNames() {
+        fun checkVisible(source: String, term: String, expected: String) {
+            val ranges = Regex(term).findAll(source).map { it.range }.toList()
+            val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
+            assertEquals(source, "Review $expected.", excerpt.text)
+            assertEquals(source, listOf(7 until 7 + term.length), excerpt.ranges)
+            assertEquals(source, ranges.last(), excerpt.sourceRange)
+        }
 
-        assertEquals("Review release notes.", excerpt.text)
-        assertEquals(listOf(7..13), excerpt.ranges)
-        assertEquals(ranges.last(), excerpt.sourceRange)
+        checkVisible(
+            "![<span title=\"release\">Schedule</span>](/artifacts/chart)\n\nReview release notes.",
+            "release",
+            "release notes",
+        )
+        checkVisible("&amp; &#97;&#109;&#112;\n\nReview amp settings.", "amp", "amp settings")
     }
 
     @Test
@@ -92,26 +111,6 @@ class WorkspaceSearchExcerptTest {
             "| Phase | Schedule |\n| --- | --- |\n" +
                 "| Review | Mobile \\| Web \\| **approval** owner |"
         assertExcerpt(source, "approval", "Mobile | Web | approval owner", 15)
-    }
-
-    @Test
-    fun linkDestinationMatchKeepsReadableContextWithoutFalseEmphasis() {
-        val source = "Inspect the [schedule](https://release.example) before release."
-        val start = source.indexOf("release")
-        val range = start until start + 7
-        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
-        assertEquals("Inspect the schedule before release.", excerpt.text)
-        assertEquals(emptyList<IntRange>(), excerpt.ranges)
-        assertEquals(range, excerpt.sourceRange)
-    }
-
-    @Test
-    fun referenceDefinitionMatchUsesTheFirstReadablePassage() {
-        val source = "Read the [guide][docs].\n\n[docs]: https://example.org/release"
-        val start = source.indexOf("release")
-        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(start until start + 7))
-        assertEquals("Read the guide.", excerpt.text)
-        assertEquals(emptyList<IntRange>(), excerpt.ranges)
     }
 
     @Test
@@ -126,28 +125,6 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
-    fun decodedEntityNameDoesNotTakeThePlaceOfVisibleText() {
-        val source = "&amp; &#97;&#109;&#112;\n\nReview amp settings."
-        val ranges = Regex("amp").findAll(source).map { it.range }.toList()
-        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-
-        assertEquals("Review amp settings.", excerpt.text)
-        assertEquals(listOf(7..9), excerpt.ranges)
-        assertEquals(ranges.last(), excerpt.sourceRange)
-    }
-
-    @Test
-    fun repeatedTextBetweenEscapedTablePipesKeepsBothMatches() {
-        val source = "| Summary |\n| --- |\n| \\\\| Launch \\| Launch \\| |"
-        val ranges = Regex("Launch").findAll(source).map { it.range }.toList()
-        val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)
-
-        assertEquals("| Launch | Launch |", excerpt.text)
-        assertEquals(listOf(2..7, 11..16), excerpt.ranges)
-        assertEquals(ranges.first(), excerpt.sourceRange)
-    }
-
-    @Test
     fun visibleAutolinkTextKeepsItsLiteralEntityNameInATable() {
         val source = "| Summary |\n| --- |\n| <https://example.org/?q=&amp;> \\| Details |"
         val text = "https://example.org/?q=&amp; | Details"
@@ -155,13 +132,15 @@ class WorkspaceSearchExcerptTest {
     }
 
     @Test
-    fun repeatedTextInMultilineCodeKeepsItsSourceOffsets() {
+    fun repeatedTextInMultilineCodeAndEscapedTableCellsKeepsItsSourceOffsets() {
         val inline = "- Check ` Launch\r\n  and Launch ` now."
         val fenced = "  ```\r\n  Launch\r\n\r\n    and Launch\r\n  ```"
+        val table = "| Summary |\n| --- |\n| \\\\| Launch \\| Launch \\| |"
         for ((source, text, offsets) in
             listOf(
                 Triple(inline, "Check Launch and Launch now.", listOf(6..11, 17..22)),
                 Triple(fenced, "Launch\n\n  and Launch", listOf(0..5, 14..19)),
+                Triple(table, "| Launch | Launch |", listOf(2..7, 11..16)),
             )) {
             val ranges = Regex("Launch").findAll(source).map { it.range }.toList()
             val excerpt = workspaceSearchMarkdownExcerpt(source, ranges)

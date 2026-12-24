@@ -2,6 +2,7 @@ import {
   array,
   boolean,
   discriminatedUnion,
+  email,
   iso,
   literal,
   number,
@@ -1792,7 +1793,88 @@ export type WorkflowWebhookSecretResponse = zInfer<
   typeof workflowWebhookSecretResponseSchema
 >;
 
+const gmailTriggerQuery = object({
+  gmailSourceId: uuid().optional(),
+  gmailConnectionId: uuid().optional(),
+});
+export type GmailTriggerQuery = zInfer<typeof gmailTriggerQuery>;
+
+const gmailTriggerMailbox = object({
+  id: uuid(),
+  email: string(),
+  action: zEnum(["use", "add", "reconnect"]),
+});
+export type GmailTriggerMailbox = zInfer<typeof gmailTriggerMailbox>;
+
+const gmailTriggerCard = {
+  path: "/api/chat-threads/:threadId/events/:sourceEventId/gmail-trigger",
+  headers: authHeadersSchema,
+  pathParams: object({ threadId: uuid(), sourceEventId: uuid() }),
+} as const;
+
+const gmailTriggerErrors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  402: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema,
+};
+
 export const workflowAutomationsContract = c.router({
+  createForMailbox: {
+    method: "POST",
+    path: "/api/workflows/:workflowId/automations/gmail",
+    headers: authHeadersSchema,
+    pathParams: workflowIdParams,
+    body: object({
+      mailbox: email(),
+      eventConfig: gmailAutomationEventConfigSchema,
+    }),
+    responses: { 201: workflowAutomationSummarySchema, ...gmailTriggerErrors },
+    summary: "Create a Gmail trigger only if the requested mailbox matches",
+  },
+  reviewGmailTrigger: {
+    ...gmailTriggerCard,
+    method: "GET",
+    responses: {
+      200: object({
+        sourceUrl: string(),
+        workflowName: string(),
+        eventConfig: gmailAutomationEventConfigSchema,
+        mailbox: email().optional(),
+        mailboxes: array(gmailTriggerMailbox),
+        created: boolean(),
+      }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Review the Gmail trigger requested in this chat",
+  },
+  confirmGmailTrigger: {
+    ...gmailTriggerCard,
+    method: "POST",
+    body: object({
+      sourceUrl: string().min(1).max(8192),
+      gmailConnectionId: uuid(),
+      gmailSourceId: uuid().optional(),
+    }),
+    responses: { 201: object({ id: uuid() }), ...gmailTriggerErrors },
+    summary: "Create the reviewed Gmail trigger with the confirmed mailbox",
+  },
+  gmailMailboxes: {
+    method: "GET",
+    path: "/api/workflow-automations/gmail/mailboxes",
+    headers: authHeadersSchema,
+    responses: {
+      200: object({ mailboxes: array(gmailTriggerMailbox) }),
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "List the current member's Gmail trigger mailboxes",
+  },
   listWorkspace: {
     method: "GET",
     path: "/api/workflow-automations",
@@ -1835,6 +1917,7 @@ export const workflowAutomationsContract = c.router({
     path: "/api/workflows/:workflowId/automations",
     headers: authHeadersSchema,
     pathParams: workflowIdParams,
+    query: gmailTriggerQuery,
     body: workflowAutomationCreateRequestSchema,
     responses: {
       201: workflowAutomationSummarySchema,
@@ -1894,6 +1977,7 @@ export const workflowAutomationsContract = c.router({
   enable: {
     method: "POST",
     path: "/api/workflow-automations/:id/enable",
+    query: gmailTriggerQuery,
     headers: authHeadersSchema,
     pathParams: automationIdParams,
     body: c.noBody(),

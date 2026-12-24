@@ -1,0 +1,522 @@
+import { SESSION_TOKEN_EXPIRED_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import {
+  chatEventsContract,
+  chatThreadByIdContract,
+  chatThreadEventsContract,
+  chatThreadsContract,
+} from "@okouai/api-contracts/contracts/chat-threads";
+import { workflowsCollectionContract } from "@okouai/api-contracts/contracts/workflows";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { act, screen, waitFor } from "@testing-library/react";
+import { HttpResponse } from "msw";
+import { expect, test, vi } from "vitest";
+
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
+import {
+  click,
+  fill,
+  setupPage,
+  startPage,
+} from "../../../__tests__/page-helper.ts";
+import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  composerWorkflow,
+  findComposerEditor,
+} from "./chat-composer-test-helpers.ts";
+import {
+  findEnabledButton,
+  RUN_PATH,
+  RUN_THREAD_ID,
+} from "./chat-run-test-fixtures.ts";
+import {
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
+import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { slashChoice, slashRows } from "./workflow-composer-boundary.ts";
+
+const context = testContext();
+
+function denied(expired = true) {
+  return HttpResponse.json(
+    { error: { code: "UNAUTHORIZED", message: "Not authenticated" } },
+    {
+      status: 401,
+      headers: expired ? { [SESSION_TOKEN_EXPIRED_HEADER]: "1" } : {},
+    },
+  );
+}
+
+function conversation() {
+  mockChatLifecycle(context, {
+    threadId: RUN_THREAD_ID,
+    chatEvents: [
+      {
+        role: "assistant",
+        content: "Release checks completed",
+        runId: "99100000-0000-4000-a000-000000000001",
+        createdAt: "2026-08-11T18:00:00Z",
+      },
+    ],
+  });
+}
+
+test("a delayed read recovers with the current session and keeps the recovered workflow order", async () => {
+  conversation();
+  const alpha = composerWorkflow("alpha", null);
+  const zulu = composerWorkflow("zulu", null);
+  const tokens: (string | null)[] = [];
+  context.mocks.http.get(
+    "*" + workflowsCollectionContract.recent.path,
+    ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      if (tokens.length === 1) {
+        // Clerk has already rotated the token while this request was in flight.
+        mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+        return denied();
+      }
+      return HttpResponse.json({ workflowIds: [zulu.id] });
+    },
+  );
+  context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+    return respond(200, [alpha, zulu]);
+  });
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
+  await fill(editor, "");
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
+  expect(tokens).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+});
+
+test.each([
+  ["an ordinary denial", false, "renewed", 1],
+  ["the same token", true, "test-token", 1],
+  ["a missing token", true, null, 1],
+  ["a second expiry", true, "renewed", 2],
+] as const)(
+  "an indicator read stops after %s",
+  async (_case, expired, token, attempts) => {
+    conversation();
+    const seen: (string | null)[] = [];
+    context.mocks.http.get(
+      "*" + chatThreadsContract.indicators.path,
+      ({ request }) => {
+        seen.push(request.headers.get("authorization"));
+        mockedClerk.sessionGetToken.mockResolvedValue(token);
+        return denied(expired);
+      },
+    );
+    const page = await startPage({ context, path: RUN_PATH });
+    await expect(page.ready).rejects.toMatchObject({ status: 401 });
+    expect(seen).toStrictEqual(
+      ["Bearer test-token", "Bearer renewed"].slice(0, attempts),
+    );
+  },
+);
+
+test.each(["user", "workspace", "session", "sign-out"] as const)(
+  "a changed %s during a token refresh cannot receive the original read",
+  async (change) => {
+    conversation();
+    const refreshing = context.mocks.deferred<void>();
+    const token = context.mocks.deferred<string>();
+    const seen: (string | null)[] = [];
+    context.mocks.http.get(
+      "*" + chatThreadsContract.indicators.path,
+      ({ request }) => {
+        seen.push(request.headers.get("authorization"));
+        mockedClerk.sessionGetToken.mockImplementation(async (options) => {
+          if (options?.skipCache) {
+            refreshing.resolve();
+            return await token.promise;
+          }
+          return "test-token";
+        });
+        return denied();
+      },
+    );
+    const page = await startPage({ context, path: RUN_PATH });
+    await refreshing.promise;
+    const clerk = context.mocks.clerk();
+    if (change === "workspace") {
+      clerk.organization({
+        activeOrg: { id: "org_other", name: "Another workspace" },
+      });
+    } else if (change === "sign-out") {
+      clerk.user(null, null);
+    } else {
+      clerk.user(
+        {
+          id: change === "user" ? "another-user" : "test-user-123",
+          fullName: "Test User",
+        },
+        {
+          token: "changed",
+          id: change === "session" ? "another-session" : "test-session-id",
+        },
+      );
+    }
+    token.resolve("changed");
+    await expect(page.ready).rejects.toMatchObject({ name: "AbortError" });
+    expect(seen).toStrictEqual(["Bearer test-token"]);
+  },
+);
+
+test("a forced upgrade cancels an in-flight indicator retry", async () => {
+  conversation();
+  const retry = context.mocks.deferred<AbortSignal>();
+  const upgrade = context.mocks.deferred<void>();
+  const disconnect = context.mocks.deferred<void>();
+  const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {
+    disconnect.resolve();
+  });
+  context.mocks.http.get(
+    "*" + chatThreadsContract.indicators.path,
+    async ({ request }) => {
+      if (request.headers.get("authorization") === "Bearer renewed") {
+        retry.resolve(request.signal);
+        await disconnect.promise;
+        return HttpResponse.error();
+      }
+      mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+      return denied();
+    },
+  );
+  context.mocks.http.get("*" + orgContract.get.path, async () => {
+    await upgrade.promise;
+    return HttpResponse.json(
+      { error: "Client update required" },
+      { status: 426 },
+    );
+  });
+  const page = await startPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+  });
+  await page.content;
+  const pending = await retry.promise;
+  expect(pending.aborted).toBeFalsy();
+  upgrade.resolve();
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  expect(pending.aborted).toBeTruthy();
+});
+
+test("an unreadable composer response still surfaces the shared request error", async () => {
+  conversation();
+  context.mocks.http.get(
+    "*" + workflowsCollectionContract.composer.path,
+    () => {
+      return HttpResponse.text("{", {
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  await fill(await findComposerEditor(), "/");
+  await waitFor(() => {
+    expect(
+      document.querySelector('[data-sonner-toast][data-type="error"]'),
+    ).toBeInTheDocument();
+  });
+});
+
+test("a burst of expired composer reads shares one fresh token", async () => {
+  conversation();
+  const alpha = composerWorkflow("alpha", null);
+  const zulu = composerWorkflow("zulu", null);
+  const forced = context.mocks.deferred<string>();
+  const reads: string[] = [];
+  const requests: string[] = [];
+  let refreshes = 0;
+  const started = context.mocks.deferred<void>();
+  const both = context.mocks.deferred<void>();
+  mockedClerk.sessionGetToken.mockImplementation(async (options) => {
+    if (options?.skipCache) {
+      refreshes++;
+      if (!started.settled()) {
+        started.resolve();
+      }
+      return await forced.promise;
+    }
+    return "test-token";
+  });
+  for (const route of [
+    workflowsCollectionContract.composer,
+    workflowsCollectionContract.recent,
+  ]) {
+    context.mocks.http.get("*" + route.path, ({ request }) => {
+      if (request.headers.get("authorization") === "Bearer renewed") {
+        reads.push(route.path);
+        return HttpResponse.json(
+          route === workflowsCollectionContract.composer
+            ? [alpha, zulu]
+            : { workflowIds: [zulu.id] },
+        );
+      }
+      requests.push(route.path);
+      if (requests.length === 2) {
+        both.resolve();
+      }
+      return denied();
+    });
+  }
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  await fill(editor, "/");
+  await Promise.all([started.promise, both.promise]);
+  forced.resolve("renewed");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
+  expect(refreshes).toBe(1);
+  expect(new Set(reads)).toStrictEqual(new Set(requests));
+  expect(reads).toHaveLength(2);
+});
+
+test("an expired send retains the failed message for explicit retry without replacing newer edits", async () => {
+  conversation();
+  const sent: string[] = [];
+  context.mocks.http.post(
+    "*" + chatEventsContract.send.path,
+    async ({ request }) => {
+      sent.push(await request.text());
+      mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+      return denied();
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  const message = "Compare both releases";
+  await fill(editor, message);
+  click(await findEnabledButton("Send"));
+  await waitFor(() => {
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain(message);
+  });
+  const retry = await findEnabledButton("Retry sending message");
+  expect(screen.getAllByText(message)).toHaveLength(1);
+  await fill(editor, "Next draft");
+  expect(sent).toHaveLength(1);
+  click(retry);
+  await waitFor(() => {
+    expect(sent).toHaveLength(2);
+  });
+  expect(sent[1]).toBe(sent[0]);
+  expect(editor).toHaveTextContent("Next draft");
+});
+
+test("the read-only catch-up POST reuses the same cursors and pinned workspace", async () => {
+  const chat = continuityThread(956, 1, "Delayed event sync");
+  const ws = installContinuityWorkspace(context, {
+    caseId: 956,
+    threads: [chat],
+  });
+  const { auth } = ws.pageOptions;
+  const orgId = auth.organization?.activeOrg?.id;
+  const bodies: string[] = [];
+  const tokens: (string | null)[] = [];
+  const renewed = context.mocks.deferred<void>();
+  context.mocks.http.post(
+    "*" + chatThreadEventsContract.catchUp.path,
+    async ({ request }) => {
+      bodies.push(await request.text());
+      tokens.push(request.headers.get("authorization"));
+      if (tokens.length === 1) {
+        mockedClerk.sessionGetToken.mockImplementation((options) => {
+          return Promise.resolve(
+            options?.skipCache && options.organizationId === orgId
+              ? "renewed"
+              : "test-token",
+          );
+        });
+        return denied();
+      }
+      if (!renewed.settled()) {
+        renewed.resolve();
+      }
+      return HttpResponse.json({
+        events: { [chat.id]: [] },
+        notFoundThreads: [],
+      });
+    },
+  );
+  await setupPage({ ...ws.pageOptions, context, path: "/chats/" + chat.id });
+  context.mocks.ably.triggerOnChannel(
+    `user-org:${auth.user.id}:${orgId}`,
+    "chatThreadMessageCreated:" + chat.id,
+    { threadId: chat.id },
+  );
+  await renewed.promise;
+  expect(bodies[0]).toContain(chat.id);
+  expect(bodies[1]).toBe(bodies[0]);
+  expect(tokens).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+  await expect(findComposerEditor()).resolves.toBeInTheDocument();
+});
+
+test("a later Clerk update releases expired workflow reads without reloading successful ones", async () => {
+  conversation();
+  const alpha = composerWorkflow("alpha", null);
+  const zulu = composerWorkflow("zulu", null);
+  const seen: string[] = [];
+  const failed = context.mocks.deferred<void>();
+  context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+    return respond(200, [alpha, zulu]);
+  });
+  context.mocks.http.get(
+    "*" + workflowsCollectionContract.recent.path,
+    ({ request }) => {
+      const auth = request.headers.get("authorization") ?? "";
+      seen.push(auth);
+      if (auth === "Bearer renewed") {
+        return HttpResponse.json({ workflowIds: [zulu.id] });
+      }
+      if (!failed.settled()) {
+        failed.resolve();
+      }
+      return denied();
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  await fill(editor, "/");
+  await failed.promise;
+  await slashChoice("alpha");
+  expect(slashRows()[0]).toHaveTextContent("/alpha");
+  await fill(editor, "More text");
+  expect(seen).toStrictEqual(["Bearer test-token"]);
+  mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  await fill(editor, "");
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(seen).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+  await waitFor(() => {
+    expect(slashRows()[0]).toHaveTextContent("/zulu");
+  });
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  await fill(editor, "");
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(seen).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+});
+
+test("a later Clerk update preserves a workflow promoted after an expired history read", async () => {
+  conversation();
+  const alpha = composerWorkflow("alpha", null);
+  const zulu = composerWorkflow("zulu", null);
+  const attempted = context.mocks.deferred<void>();
+  context.mocks.api(workflowsCollectionContract.composer, ({ respond }) => {
+    return respond(200, [alpha, zulu]);
+  });
+  context.mocks.http.get(
+    "*" + workflowsCollectionContract.recent.path,
+    ({ request }) => {
+      return request.headers.get("authorization") === "Bearer renewed"
+        ? HttpResponse.json({ workflowIds: [alpha.id] })
+        : denied();
+    },
+  );
+  context.mocks.api(
+    workflowsCollectionContract.recordRecentUse,
+    ({ respond }) => {
+      attempted.resolve();
+      return respond(500, {
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Recency unavailable",
+        },
+      });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  await fill(editor, "/");
+  await slashChoice("alpha");
+  expect(slashRows()[0]).toHaveTextContent("/alpha");
+  await fill(editor, "/zulu");
+  click(await findEnabledButton("Send"));
+  await attempted.promise;
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
+  await fill(editor, "");
+  mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  await fill(editor, "/");
+  await slashChoice("zulu");
+  expect(slashRows()[0]).toHaveTextContent("/zulu");
+});
+
+test("a failed SDK refresh preserves the original denial and a later session update frees the indicator cache", async () => {
+  conversation();
+  const tokens: (string | null)[] = [];
+  context.mocks.http.get(
+    "*" + chatThreadsContract.indicators.path,
+    ({ request }) => {
+      tokens.push(request.headers.get("authorization"));
+      if (request.headers.get("authorization") === "Bearer renewed") {
+        return HttpResponse.json({ threads: {}, unreadAt: {} });
+      }
+      mockedClerk.sessionGetToken.mockImplementation((options) => {
+        if (options?.skipCache) {
+          return Promise.reject(new Error("Offline"));
+        }
+        return Promise.resolve("test-token");
+      });
+      return denied();
+    },
+  );
+  const page = await startPage({ context, path: RUN_PATH });
+  await expect(page.ready).rejects.toMatchObject({ status: 401 });
+  expect(tokens).toStrictEqual(["Bearer test-token"]);
+  mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+  act(() => {
+    context.mocks.clerk().stateChanged();
+  });
+  await waitFor(() => {
+    expect(tokens).toStrictEqual(["Bearer test-token", "Bearer renewed"]);
+  });
+  await screen.findByText("Release checks completed");
+});
+
+test("an expired draft save preserves the editor and only a new edit issues another save", async () => {
+  conversation();
+  const writes: string[] = [];
+  context.mocks.http.patch(
+    "*" + chatThreadByIdContract.patch.path,
+    async ({ request }) => {
+      writes.push(await request.text());
+      if (writes.length === 1) {
+        mockedClerk.sessionGetToken.mockResolvedValue("renewed");
+        return denied();
+      }
+      return new HttpResponse(null, { status: 204 });
+    },
+  );
+  await setupPage({ context, path: RUN_PATH });
+  const editor = await findComposerEditor();
+  await fill(editor, "Initial notes");
+  await waitFor(() => {
+    expect(writes[0]).toContain("Initial notes");
+  });
+  expect(editor).toHaveTextContent("Initial notes");
+  await fill(editor, "Revised notes");
+  await waitFor(() => {
+    expect(writes[1]).toContain("Revised notes");
+  });
+  expect(writes).toHaveLength(2);
+  expect(editor).toHaveTextContent("Revised notes");
+});

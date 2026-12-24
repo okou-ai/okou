@@ -1,11 +1,14 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
@@ -64,11 +67,9 @@ class ArtifactActionsTest {
             artifactJsonResponse("""{"artifactId":"$artifactId","favorited":true}""")
         }
         val result = async { resolve() }
-        try {
+        releaseLatches(release) {
             requested.await()
             whilePending()
-        } finally {
-            release.countDown()
         }
         result.await()
     }
@@ -163,6 +164,46 @@ class ArtifactActionsTest {
             assertNull(item.isOwner)
             assertEquals(true, model.actions.favorite(item))
         }
+
+    @Test
+    fun queuedRefreshStopsAtTheFailedCursorWhenFavoritesNoLongerMatch() {
+        val query = ArtifactQuery(ArtifactFilter.Favorites, "Notes")
+        val changes = MutableSharedFlow<ArtifactCatalogChanges>()
+        withArtifactCatalogModel(catalogChanges = changes) { api, model, _ ->
+            val catalog = model.observeCatalog(query)
+            val requests = Channel<String>(Channel.UNLIMITED)
+            val release = CountDownLatch(1)
+            api.onPath("/api/artifact-favorites") { request ->
+                val cursor = request.requestUrl?.queryParameter("cursor")
+                check(requests.trySend(cursor ?: "first").isSuccess)
+                if (cursor == null) {
+                    val matches = if (release.count > 0) relation else ""
+                    artifactJsonResponse("""{"favorites":[$matches],"nextCursor":"second"}""")
+                } else {
+                    check(release.await(8, TimeUnit.SECONDS))
+                    MockResponse().setResponseCode(503)
+                }
+            }
+            releaseLatches(release) {
+                model.setActive(true, query)
+                assertEquals("first", requests.receive())
+                assertEquals(id, catalog.first { it.reading == null }.page?.items?.single()?.id)
+                model.loadNext()
+                assertEquals("second", requests.receive())
+                changes.emit(ArtifactCatalogChange(resync = true))
+                release.countDown()
+                repeat(2) { assertEquals("second", requests.receive()) }
+                assertEquals("first", requests.receive())
+
+                val refreshed = catalog.first { it.reading == null }
+                assertTrue(requests.tryReceive().isFailure)
+                assertTrue(checkNotNull(refreshed.page).items.isEmpty())
+                assertEquals("second", refreshed.page?.nextCursor)
+                assertEquals(ArtifactCatalogFailure.More, refreshed.failedRead)
+                assertNull(refreshed.refreshFailure)
+            }
+        }
+    }
 
     @Test
     fun previewPagingClearsRevokedFavoritesFromRetainedSearchResults() =

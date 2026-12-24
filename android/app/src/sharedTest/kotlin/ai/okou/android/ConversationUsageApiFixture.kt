@@ -3,7 +3,6 @@ package ai.okou.android
 import ai.okou.android.api.generated.ChatThreadUsageRequest
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
 
 internal const val USAGE_REPLY = "The release checklist is ready for review."
 
@@ -18,18 +17,12 @@ internal class ConversationUsageApiFixture(
         fixture.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
-                historyEventWire(
+                promptEventWire(
                     "51385000-0000-4000-8000-000000000011",
                     1,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Review the release checklist"}]}}""",
+                    "Review the release checklist",
                 ),
-                historyEventWire(
-                    "51385000-0000-4000-8000-000000000012",
-                    2,
-                    payload = """{"content":${JsonPrimitive(USAGE_REPLY)}}""",
-                ),
+                replyEventWire("51385000-0000-4000-8000-000000000012", 2, USAGE_REPLY),
                 historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
             ),
         )

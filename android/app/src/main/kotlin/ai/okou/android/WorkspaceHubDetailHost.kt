@@ -18,7 +18,6 @@ import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -41,6 +40,10 @@ internal fun WorkspaceDirectConnectorHost(
     )
 }
 
+private fun WorkspaceChromeState.disableWorkflowLink(id: String) {
+    unavailableTriggerLinks += ConversationLink.Workflow(id)
+}
+
 @Composable
 internal fun WorkspaceDirectWorkflowHost(
     route: WorkflowsRoute,
@@ -58,7 +61,7 @@ internal fun WorkspaceDirectWorkflowHost(
         LaunchedWhenInteractive(linkedWorkflowId, failure) {
             if (failure != null) {
                 if (failure == WorkflowReadFailure.Unavailable) {
-                    chrome.unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
+                    chrome.disableWorkflowLink(linkedWorkflowId)
                 }
                 val origin = state.workflowOrigin
                 val threadId =
@@ -75,7 +78,7 @@ internal fun WorkspaceDirectWorkflowHost(
     }
     val id = checkNotNull(route.id)
     chrome.workflowPageState.Content("workflow:$id", retain = { actions.retainWorkflowPage(id) }) {
-        Box(Modifier.fillMaxSize().imePadding()) {
+        Box(Modifier.fillMaxSize()) {
             WorkflowDetailHost(
                 model = models.workflows,
                 state = input,
@@ -103,6 +106,7 @@ internal fun WorkspaceDirectWorkflowHost(
                     )
                 },
                 onBack = { actions.closeWorkflows() },
+                onDeleted = chrome::disableWorkflowLink,
                 onUse = { detail, focused ->
                     actions.workflowDraft(
                         "/${detail.name} ",
@@ -164,6 +168,7 @@ internal fun WorkspaceHubDetailHost(
                         )
                     },
                     onBack = actions::closeHubWorkflowDetail,
+                    onDeleted = chrome::disableWorkflowLink,
                     onUse = { detail, focused ->
                         actions.workflowDraft(
                             "/${detail.name} ",

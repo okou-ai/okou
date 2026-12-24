@@ -25,7 +25,6 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -2295,7 +2294,6 @@ async function setupLinkedPhoneRun(
         success: true,
         status: options.error ? "failed" : "completed",
       });
-      await flushApiTasksForTest();
     };
     await acknowledge();
     return acknowledge;
@@ -3340,6 +3338,21 @@ describe("AgentPhone run reactions and group addressing", () => {
           lastMessageAt: expect.any(String),
         },
       ]);
+      const note = await accept(
+        runPhoneMessages(integrationsPhoneMessageContract).sendMessage({
+          headers,
+          body: { text: "Private note" },
+        }),
+        [200],
+      );
+      expect(phone.replies()).toContainEqual(
+        expect.objectContaining({
+          messageId: note.body.messageId,
+          toNumber: phone.handle,
+          body: "Private note",
+        }),
+      );
+
       const sent = await accept(
         runPhoneMessages(integrationsAgentPhoneContract).groupMessage({
           headers,

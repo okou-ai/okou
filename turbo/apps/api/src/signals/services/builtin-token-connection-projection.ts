@@ -45,6 +45,7 @@ export interface TokenProjectionPublication {
   readonly connectorSlug: string;
   readonly previousId: string | null;
   readonly principalChanged: boolean;
+  readonly pinGmail: boolean;
   readonly projections: readonly TokenAutomationProjection[];
 }
 
@@ -128,7 +129,8 @@ function tokenProjectionPublication(args: TokenProjectionPublication): SQL[] {
   return [
     sql`token_projection_default AS MATERIALIZED (SELECT ${tokenDefaultAccount(args)} AS id)`,
     sql`token_projection_input AS MATERIALIZED (
-      SELECT source.*, CASE WHEN ${isNotNull(chatThreadConnectorSelections.connectorSlug)}
+      SELECT source.*, CASE WHEN ${args.pinGmail} THEN source.previous_connector_id
+        WHEN ${isNotNull(chatThreadConnectorSelections.connectorSlug)}
         THEN ${chatThreadConnectorSelections.connectorId} ELSE fallback.id END AS connector_id
       FROM jsonb_to_recordset(${input}::jsonb) AS source(id uuid, workflow_id uuid, revision text, previous_connector_id uuid,
         config jsonb, configured_connector_id uuid, invalidate_gmail boolean)

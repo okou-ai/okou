@@ -6,26 +6,23 @@ import ai.okou.android.ConversationCopyFeedback
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.WORKFLOW_RELEASE
 import ai.okou.android.WorkspaceChatFeedback
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
-import ai.okou.android.desc
+import ai.okou.android.assertMissing
+import ai.okou.android.auth.WorkspaceChatModels
+import ai.okou.android.bounds
+import ai.okou.android.completeOnExit
+import ai.okou.android.copyTable
+import ai.okou.android.hasTableCopy
 import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
 import ai.okou.android.prepareTestApplicationPermissions
+import ai.okou.android.setChatHistory
+import ai.okou.android.setOkouContent
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.tag
-import ai.okou.android.text
 import ai.okou.android.textLayoutResult
-import ai.okou.android.waitDesc
-import ai.okou.android.waitExists
-import ai.okou.android.waitGone
-import ai.okou.android.waitIdle
-import ai.okou.android.waitTag
 import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.compose.foundation.layout.Column
@@ -34,7 +31,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,16 +43,11 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,16 +61,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() {
     private val releaseSave = CountDownLatch(1)
@@ -84,14 +73,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     private val options =
         DefaultModelOptions(
             listOf(
-                DefaultModelChoice(
-                    "next-model",
-                    "Gemini 4 Carbon",
-                    true,
-                    emptyList(),
-                    null,
-                    null,
-                ),
+                DefaultModelChoice("next-model", "Gemini 4 Carbon", true, emptyList(), null, null),
             ),
         )
 
@@ -101,37 +83,26 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val partial = PlanOptionsFence.substringBeforeLast("```")
         val body = mutableStateOf("Choose\n\n$partial")
         val failure = AtomicInteger()
-        compose.setContent {
-            val message =
-                HistoryMessage(
-                    "reply",
-                    HISTORY_RUN,
-                    HistoryRole.Assistant,
-                    listOf(HistoryBlock(HistoryBlockKind.Text, body.value)),
-                    streaming = true,
+        compose.setOkouContent {
+            val message = testReply(body.value, runId = HISTORY_RUN, streaming = true)
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                ConversationReplyActions(
+                    ResolvedTurnActions(copyReply = listOf(message)),
+                    optionsText = { OptionsText(CHAT_PERSONAL) },
+                    onCopyFeedback = { if (it.isError) failure.set(it.message) },
                 )
-            OkouTheme {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    ConversationReplyActions(
-                        ResolvedTurnActions(copyReply = listOf(message)),
-                        optionsText = { OptionsText(CHAT_PERSONAL) },
-                        onCopyFeedback = { if (it.isError) failure.set(it.message) },
-                    )
-                }
             }
         }
         val copy = desc("Copy reply")
         copy.performClick()
-        compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 1 } }
-        fun clip() = runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text }
-        assertEquals("Choose", clip())
-
+        waitIdle { clipboard.attempts == 1 }
+        assertEquals("Choose", clipboard.clipText())
         compose.runOnIdle { body.value = partial }
         copy.performClick()
         compose.waitUntil(5_000) { failure.get() != 0 }
         assertEquals(R.string.conversation_reply_copy_failed, failure.get())
         assertEquals(1, clipboard.attempts)
-        assertEquals("Choose", clip())
+        assertEquals("Choose", clipboard.clipText())
     }
 
     @Test
@@ -141,63 +112,58 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
-        val model = createListModel()
         val clipboard = ConversationTestClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
         val feedback = SnackbarHostState()
         val listState = mutableStateOf(ChatListUiState())
-        compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
-            OkouTheme {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    WorkspaceChatFeedback(
-                        chats = model,
-                        listState = listState,
-                        listSnackbar = remember { SnackbarHostState() },
-                        conversationSnackbar = feedback,
-                        showChatList = false,
-                        listNavigationError = null,
-                        dismissListNavigationError = {},
-                        onFocusedListUndo = {},
-                        onFocusedConversationUndo = {},
-                        visibleConversationId = thread,
-                        firstSendFailure = null,
-                        dismissFirstSendFailure = {},
-                        navigationError = null,
-                        dismissNavigationError = {},
-                        runControls = null,
-                        copyFeedback = copyFeedback.notices,
-                        dismissCopyFeedback = copyFeedback::dismiss,
-                        visibleWorkflowId = null,
-                        confirmingProjectDelete = null,
-                        dismissProjectDelete = {},
-                        confirmProjectDelete = {},
-                        openRenameId = null,
-                    )
-                    ConversationRoute(
-                        model.history,
-                        thread,
-                        list,
-                        feedback = feedback,
-                        onCopyFeedback = { copyFeedback.report(thread, it) },
-                    )
-                }
+        openOkouRoute(thread) { model, list ->
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                WorkspaceChatFeedback(
+                    chats = model.list,
+                    history = model.history,
+                    listState = listState,
+                    listSnackbar = remember { SnackbarHostState() },
+                    conversationSnackbar = feedback,
+                    showChatList = false,
+                    listNavigationError = null,
+                    dismissListNavigationError = {},
+                    onFocusedListUndo = {},
+                    onFocusedConversationUndo = {},
+                    visibleConversationId = thread,
+                    firstSendFailure = null,
+                    dismissFirstSendFailure = {},
+                    navigationError = null,
+                    dismissNavigationError = {},
+                    runControls = null,
+                    copyFeedback = copyFeedback.notices,
+                    dismissCopyFeedback = copyFeedback::dismiss,
+                    visibleWorkflowId = null,
+                    confirmingProjectDelete = null,
+                    dismissProjectDelete = {},
+                    confirmProjectDelete = {},
+                    openRenameId = null,
+                )
+                ConversationRoute(
+                    model.history,
+                    thread,
+                    list,
+                    feedback = feedback,
+                    onCopyFeedback = { copyFeedback.report(thread, it) },
+                )
             }
         }
-        awaitOpen(model, thread)
         val copy = desc("Copy reply")
-        waitDesc("Copy reply", 5_000)
+        waitDesc("Copy reply")
         copy.performClick()
-        waitIdle(5_000) { clipboard.attempts == 1 }
+        waitIdle { clipboard.attempts == 1 }
         val confirmation = text("Reply copied")
         if (Build.VERSION.SDK_INT == 32) {
             confirmation.assertIsDisplayed()
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         } else {
-            confirmation.assertDoesNotExist()
+            assertMissing(confirmation)
         }
-        assertEquals(reply, runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text })
-
+        assertEquals(reply, clipboard.clipText())
         compose.runOnIdle {
             listState.value =
                 ChatListUiState(
@@ -209,20 +175,18 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         undo.assertIsDisplayed()
         copy.performClick()
         val failure = text("Couldn’t copy reply.")
-        waitExists(hasText("Couldn’t copy reply."), 5_000)
+        waitText("Couldn’t copy reply.")
         failure.assertIsDisplayed()
-        undo.assertDoesNotExist()
+        assertMissing(undo)
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-        waitExists(hasText("Undo"), 5_000)
-
+        waitText("Undo")
         compose.runOnIdle {
             listState.value = ChatListUiState()
             clipboard.rejection = CancellationException("Copy cancelled")
         }
         copy.performClick()
-        waitIdle(5_000) { clipboard.attempts == 3 }
-        failure.assertDoesNotExist()
-        confirmation.assertDoesNotExist()
+        waitIdle { clipboard.attempts == 3 }
+        assertMissing(failure, confirmation)
     }
 
     @Test
@@ -233,7 +197,6 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             thread,
             completedReplyEvents(thread, """| Task |\n| --- |\n| Review |\n\n    ship"""),
         )
-        val model = createListModel()
         val release = CompletableDeferred<Unit>()
         val clipboard =
             object : Clipboard {
@@ -252,30 +215,29 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                     }
                 }
             }
-        compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
-            OkouTheme {
-                CompositionLocalProvider(LocalClipboard provides clipboard) {
-                    ConversationRoute(
-                        model.history,
-                        thread,
-                        list,
-                        codeReading = remember { ConversationCodeReading(mutableStateOf(null)) },
-                    )
-                }
+        openOkouRoute(thread) { model, list ->
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                ConversationRoute(
+                    model.history,
+                    thread,
+                    list,
+                    codeReading = remember { ConversationCodeReading(mutableStateOf(null)) },
+                )
             }
         }
-        awaitOpen(model, thread)
-        try {
-            waitDesc("Copy table", 5_000)
+        completeOnExit(release) {
+            waitExists(hasTableCopy)
             listOf("Copy reply", "Copy table", "Copy code").forEachIndexed { index, label ->
-                desc(label).performClick()
-                waitIdle(5_000) { clipboard.started == index + 1 }
+                if (label == "Copy table") {
+                    val table = node(hasTableCopy)
+                    compose.runOnIdle { table.copyTable() }
+                } else {
+                    desc(label).performClick()
+                }
+                waitIdle { clipboard.started == index + 1 }
             }
-        } finally {
-            release.complete(Unit)
         }
-        waitIdle(5_000) { clipboard.finished == 3 }
+        waitIdle { clipboard.finished == 3 }
         assertEquals("ship", compose.runOnIdle { clipboard.entry?.clipData?.getItemAt(0)?.text })
     }
 
@@ -288,28 +250,26 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 completedReplyEvents(CHAT_IN_PROJECT, "Completed final reply", 13, runId(12))
         fixture.setHistoryEvents(CHAT_IN_PROJECT, events)
         val model = openConversation(CHAT_IN_PROJECT, feedback = feedback)
-        val reply = tag("message_${eventId(13)}").assertIsDisplayed()
+        val reply = tag("message_${scrollEventId(13)}").assertIsDisplayed()
         val finishMark = tag("conversation_finish_mark").assertIsDisplayed()
-        val replyBefore = reply.getUnclippedBoundsInRoot()
-        val finishBefore = finishMark.getUnclippedBoundsInRoot()
+        val replyBefore = reply.bounds()
+        val finishBefore = finishMark.bounds()
         assertNoReadingFade()
-
+        fun assertStationary() {
+            assertEquals(replyBefore, reply.bounds())
+            assertEquals(finishBefore, finishMark.bounds())
+            assertNoReadingFade()
+        }
         val message =
             "Could not complete the operation right now because the workspace service was unavailable."
         showFeedback(model, feedback, message)
-        val snackbarMessage = text(message).assertIsDisplayed()
         assertTrue(
             "Expected wrapped Snackbar message",
-            snackbarMessage.textLayoutResult().lineCount > 1,
+            text(message).assertIsDisplayed().textLayoutResult().lineCount > 1,
         )
-        assertEquals(replyBefore, reply.getUnclippedBoundsInRoot())
-        assertEquals(finishBefore, finishMark.getUnclippedBoundsInRoot())
-        assertNoReadingFade()
-
+        assertStationary()
         dismissFeedback(feedback)
-        assertEquals(replyBefore, reply.getUnclippedBoundsInRoot())
-        assertEquals(finishBefore, finishMark.getUnclippedBoundsInRoot())
-        assertNoReadingFade()
+        assertStationary()
     }
 
     @Test
@@ -319,65 +279,59 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val workflowOverlay = ComposerWorkflowOverlay()
         fixture.setHistoryEvents(CHAT_IN_PROJECT, promptEvents(1..12, CHAT_IN_PROJECT))
         val model = openConversation(CHAT_IN_PROJECT, feedback, workflowOverlay)
-        text("Prompt number 12").assertIsDisplayed()
+        assertDisplayed("Prompt number 12")
         assertNoReadingFade()
-        tag("conversation_jump").assertDoesNotExist()
-
+        assertMissing(tag("conversation_jump"))
         val conversation = tag("conversation")
         conversation.performScrollToIndex(7)
-        waitTag("conversation_jump", 5_000)
-        val anchor = tag("message_${eventId(6)}").assertIsDisplayed()
-        val anchorBounds = anchor.getUnclippedBoundsInRoot()
-        val viewportBottom = conversation.getUnclippedBoundsInRoot().bottom
-
+        waitTag("conversation_jump")
+        val anchor = tag("message_${scrollEventId(6)}").assertIsDisplayed()
+        val anchorBounds = anchor.bounds()
+        val viewportBottom = conversation.bounds().bottom
         fun assertFadeAtBottom() {
             val fade = tagBounds("conversation_reading_fade")
             assertEquals(24f, (fade.bottom - fade.top).value, 1f)
             assertEquals(viewportBottom.value, fade.bottom.value, 1f)
         }
         assertFadeAtBottom()
-        assertEquals(4f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
-
+        assertEquals(8f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         val composer = Any()
         compose.runOnIdle { workflowOverlay.register(composer, Rect.Zero) {} }
-        tag("conversation_jump").assertDoesNotExist()
-        assertEquals(anchorBounds, anchor.getUnclippedBoundsInRoot())
+        assertMissing(tag("conversation_jump"))
+        assertEquals(anchorBounds, anchor.bounds())
         compose.runOnIdle { workflowOverlay.unregister(composer) }
-        waitTag("conversation_jump", 5_000)
-
+        waitTag("conversation_jump")
         showFeedback(model, feedback, "Could not archive chat")
-        assertEquals(anchorBounds, anchor.getUnclippedBoundsInRoot())
+        assertEquals(anchorBounds, anchor.bounds())
         assertEquals(
             8f,
             (tagBounds("conversation_feedback").top - tagBounds("conversation_jump").bottom).value,
             1f,
         )
         assertFadeAtBottom()
-
         dismissFeedback(feedback)
-        assertEquals(anchorBounds, anchor.getUnclippedBoundsInRoot())
-        assertEquals(4f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
+        assertEquals(anchorBounds, anchor.bounds())
+        assertEquals(8f, (viewportBottom - tagBounds("conversation_jump").bottom).value, 1f)
         tag("conversation_reading_fade").assertIsDisplayed()
-
         showFeedback(model, feedback, "Could not archive chat")
         tag("conversation_jump").performClick()
-        waitGone(hasTestTag("conversation_jump"), 5_000)
+        waitGone(hasTestTag("conversation_jump"))
         tag("conversation_feedback").assertIsDisplayed()
         assertNoReadingFade()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h480dp")
-    fun snackbarOverlaysInlineStopWithoutMovingTheActivityRow() {
+    fun snackbarOverlaysTheActivityRowWithoutMovingIt() {
         val feedback = SnackbarHostState()
         val events =
             promptEvents(1..10, CHAT_PERSONAL) +
                 promptEvent(11, CHAT_PERSONAL, "Run active task", HISTORY_RUN)
         fixture.setHistoryEvents(CHAT_PERSONAL, events)
-        val model = createListModel()
+        val model = createChatModels()
         val controlsModel = createRunControlsModel(model.history)
         compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
+            val list = model.list.uiState.collectAsStateWithLifecycle()
             val historyState by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
             val presentation =
@@ -411,84 +365,72 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         awaitOpen(model, CHAT_PERSONAL)
         val workingLabel = compose.activity.getString(R.string.conversation_processing)
-        val stopLabel = compose.activity.getString(R.string.controls_stop)
-        val inlineStop =
-            hasContentDescription(stopLabel) and hasAnyAncestor(hasTestTag("conversation"))
-
-        waitExists(hasText(workingLabel))
+        waitText(workingLabel)
         val activityNode = text(workingLabel).assertIsDisplayed()
-        val lastPrompt = tag("message_${eventId(11)}").assertIsDisplayed()
-        val activityBefore = activityNode.getUnclippedBoundsInRoot()
-        val promptBefore = lastPrompt.getUnclippedBoundsInRoot()
-        val stop = node(inlineStop).assertIsDisplayed().assertHasClickAction()
-        val stopBefore = stop.getUnclippedBoundsInRoot()
+        val lastPrompt = tag("message_${scrollEventId(11)}").assertIsDisplayed()
+        val activityBefore = activityNode.bounds()
+        val promptBefore = lastPrompt.bounds()
         assertNoReadingFade()
-
         showFeedback(model, feedback, "Could not stop the task")
-        val feedbackBounds = tag("conversation_feedback").getUnclippedBoundsInRoot()
-        assertTrue(feedbackBounds.top < stopBefore.bottom && feedbackBounds.bottom > stopBefore.top)
-        assertEquals(activityBefore, activityNode.getUnclippedBoundsInRoot())
-        assertEquals(promptBefore, lastPrompt.getUnclippedBoundsInRoot())
-        assertEquals(stopBefore, stop.assertHasClickAction().getUnclippedBoundsInRoot())
+        val feedbackBounds = tag("conversation_feedback").bounds()
+        assertTrue(
+            feedbackBounds.top < activityBefore.bottom &&
+                feedbackBounds.bottom > activityBefore.top,
+        )
+        assertEquals(activityBefore, activityNode.bounds())
+        assertEquals(promptBefore, lastPrompt.bounds())
         assertNoReadingFade()
-
         dismissFeedback(feedback)
-        assertEquals(activityBefore, activityNode.getUnclippedBoundsInRoot())
-        assertEquals(promptBefore, lastPrompt.getUnclippedBoundsInRoot())
-        stop.assertIsDisplayed().assertHasClickAction()
+        assertEquals(activityBefore, activityNode.bounds())
+        assertEquals(promptBefore, lastPrompt.bounds())
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun confirmedNoticeSitsAboveTheTriggerSourceWithoutExposingModelJson() {
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                input(1, "one", "auto"),
-                noticeEvent(2, "one", "output.message", """{"content":"First reply"}"""),
-                noticeEvent(3, "one", "run.completed"),
-                input(4, "two", "next-model", workflow = true),
-            ),
+        fixture.setChatHistory(
+            input(1, "one", "auto"),
+            noticeEvent(2, "one", "output.message", """{"content":"First reply"}"""),
+            noticeEvent(3, "one", "run.completed"),
+            input(4, "two", "next-model", workflow = true),
         )
-        val _ = openNoticeRoute()
+        openNoticeRoute()
         val notice = tag("conversation_model_change").assertIsDisplayed()
-        text("Model changed to Gemini 4 Carbon").assertIsDisplayed()
+        assertDisplayed("Model: Gemini 4 Carbon")
         val source = tag("trigger_source_${scrollEventId(4)}")
         val bubble = tag("message_body_${scrollEventId(4)}")
         val previous = tag("message_${scrollEventId(2)}")
         val actions = tag("conversation_reply_actions").assertIsDisplayed()
-        val actionBounds = actions.getUnclippedBoundsInRoot()
-        assertEquals(4.dp, actionBounds.top - previous.getUnclippedBoundsInRoot().bottom)
-        assertEquals(20.dp, notice.getUnclippedBoundsInRoot().top - actionBounds.bottom)
-        assertEquals(
-            12.dp,
-            source.getUnclippedBoundsInRoot().top - notice.getUnclippedBoundsInRoot().bottom,
-        )
-        assertEquals(
-            8.dp,
-            bubble.getUnclippedBoundsInRoot().top - source.getUnclippedBoundsInRoot().bottom,
-        )
-        text("Input 4").assertIsDisplayed()
-        text("next-model", substring = false).assertDoesNotExist()
+        val actionBounds = actions.bounds()
+        val noticeBounds = notice.bounds()
+        val sourceBounds = source.bounds()
+        assertEquals(8.dp, actionBounds.top - previous.bounds().bottom)
+        assertEquals(24.dp, noticeBounds.top - actionBounds.bottom)
+        assertEquals(8.dp, sourceBounds.top - noticeBounds.bottom)
+        assertEquals(8.dp, bubble.bounds().top - sourceBounds.bottom)
+        assertDisplayed("Input 4")
+        assertMissing(text("next-model", substring = false))
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun nextRunNoticeUsesHeldOptimisticSaveAndRollsBackWithTheExistingFailureReceipt() {
+    fun changingTheModelOfARunningChatLeavesTheTranscriptAloneWhetherOrNotItSaves() {
         holdModelSave()
-        fixture.setHistoryEvents(CHAT_PERSONAL, listOf(input(1, "one", "auto")))
+        fixture.setChatHistory(input(1, "one", "auto"))
         val model = openNoticeRoute()
-        tag("conversation_next_model").assertDoesNotExist()
+        val prompt = text("Input 1").bounds()
         text("Choose model").performClick()
-        waitExists(hasText("Next run will use Gemini 4 Carbon"), 5_000)
-        tag("conversation_next_model").assertIsDisplayed()
         compose.waitUntil("model save entered HTTP fixture", 5_000) { saves.get() == 1 }
+        partialText("Gemini 4 Carbon").assertDoesNotExist()
+        assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
-        waitIdle("model write rolled back", 5_000) {
-            model.uiState.value.conversationModelEdits[CHAT_PERSONAL]?.failures?.isNotEmpty() ==
-                true
+        waitIdle("model write rolled back") {
+            model.list.uiState.value.conversationModelEdits[CHAT_PERSONAL]
+                ?.failures
+                ?.isNotEmpty() == true
         }
-        tag("conversation_next_model").assertDoesNotExist()
+        partialText("Gemini 4 Carbon").assertDoesNotExist()
+        assertEquals(prompt, text("Input 1").bounds())
         assertEquals(
             "Input 1",
             model.history.uiState.value.transcript?.messages?.first()?.blocks?.first()?.text,
@@ -496,96 +438,14 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun switchBackAndReasoningOnlyEditsKeepTheActiveRunNoticeTruthful() {
-        holdModelSave()
-        fixture.setHistoryEvents(CHAT_PERSONAL, listOf(input(1, "one", "auto")))
-        val model = openNoticeRoute()
-        text("Choose model").performClick()
-        waitExists(hasText("Next run will use Gemini 4 Carbon"), 5_000)
-        text("Use Auto").performClick()
-        tag("conversation_next_model").assertDoesNotExist()
-        // Only the effective effort changes; the model remains captured as Auto.
-        compose.runOnIdle {
-            model.saveConversationModel(
-                CHAT_PERSONAL,
-                "auto",
-                SetThreadModelRequestReasoningEffort.HIGH,
-                null,
-                selectingModel = true,
-            )
-        }
-        tag("conversation_next_model").assertDoesNotExist()
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(input(1, "one", "auto"), noticeEvent(2, "one", "run.completed")),
-        )
-        compose.runOnIdle { model.history.refresh() }
-        waitTag(ConversationCompletionKey, 5_000)
-        tag("conversation_next_model").assertDoesNotExist()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun activeNoticeChangesKeepAnOlderMessageAtItsReadingOffset() {
-        holdModelSave()
-        val rows = buildList {
-            for (run in 1..20) {
-                val seq = (run - 1) * 3L + 1
-                add(input(seq, "run-$run", "auto"))
-                add(
-                    noticeEvent(
-                        seq + 1,
-                        "run-$run",
-                        "output.message",
-                        """{"content":"Reply $run"}""",
-                    ),
-                )
-                if (run < 20) add(noticeEvent(seq + 2, "run-$run", "run.completed"))
-            }
-        }
-        fixture.setHistoryEvents(CHAT_PERSONAL, rows)
-        val _ = openNoticeRoute()
-        val history = tag("conversation")
-        // At the end, the new notice follows into view.
-        text("Choose model").performClick()
-        waitExists(hasText("Next run will use Gemini 4 Carbon"), 5_000)
-        tag("conversation_next_model").assertIsDisplayed()
-        text("Use Auto").performClick()
-        // Just above the end, the activity is the anchor and its size can change.
-        history.performScrollToIndex(1)
-        val latestReply = tag("message_${scrollEventId(59)}")
-        val atEdge = latestReply.getUnclippedBoundsInRoot()
-        text("Choose model").performClick()
-        compose.waitForIdle()
-        assertEquals(atEdge, latestReply.getUnclippedBoundsInRoot())
-        text("Use Auto").performClick()
-        assertEquals(atEdge, latestReply.getUnclippedBoundsInRoot())
-        history.performScrollToNode(hasTestTag("message_${scrollEventId(35)}"))
-        val anchor = tag("message_${scrollEventId(35)}")
-        val before = anchor.getUnclippedBoundsInRoot()
-        text("Choose model").performClick()
-        compose.waitUntil("model save entered HTTP fixture", 5_000) { saves.get() == 1 }
-        compose.waitForIdle()
-        assertEquals(before, anchor.getUnclippedBoundsInRoot())
-        text("Use Auto").performClick()
-        assertEquals(before, anchor.getUnclippedBoundsInRoot())
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w320dp-h892dp")
-    fun longModelLabelWrapsWithinTheNarrowTranscriptAtDoubleFontScale() {
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(input(1, "one", "auto"), input(2, "two", "next-model")),
-        )
-        val _ = openNoticeRoute(fontScale = 2f)
-        val layout =
-            text("Model changed to Gemini 4 Carbon", useUnmergedTree = true).textLayoutResult()
-        assertTrue(layout.lineCount > 1)
-        assertFalse(layout.hasVisualOverflow)
-        val row = tag("conversation_model_change").getUnclippedBoundsInRoot()
-        val viewport = tag("conversation").getUnclippedBoundsInRoot()
+    fun longModelLabelStaysOnOneLineInTheNarrowTranscriptAtDoubleFontScale() {
+        fixture.setChatHistory(input(1, "one", "auto"), input(2, "two", "next-model"))
+        openNoticeRoute(fontScale = 2f)
+        val layout = unmergedText("Model: Gemini 4 Carbon").textLayoutResult()
+        assertEquals(1, layout.lineCount)
+        val row = tag("conversation_model_change").bounds()
+        val viewport = tag("conversation").bounds()
         assertTrue(row.left >= viewport.left && row.right <= viewport.right)
     }
 
@@ -599,49 +459,55 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
     }
 
-    private fun openNoticeRoute(fontScale: Float = 1f): ChatListModel =
-        openRoute(waitForIdle = true) { model, list ->
+    private fun openOkouRoute(
+        threadId: String = CHAT_PERSONAL,
+        waitForIdle: Boolean = false,
+        content: @Composable (WorkspaceChatModels, State<ChatListUiState>) -> Unit,
+    ) = openRoute(threadId, waitForIdle) { model, list -> OkouTheme { content(model, list) } }
+
+    private fun openNoticeRoute(fontScale: Float = 1f) =
+        openOkouRoute(waitForIdle = true) { model, list ->
             CompositionLocalProvider(
                 LocalDensity provides Density(LocalDensity.current.density, fontScale),
             ) {
-                OkouTheme {
-                    Column(Modifier.fillMaxSize()) {
-                        Button({
-                            model.saveConversationModel(
-                                CHAT_PERSONAL,
-                                "next-model",
-                                null,
-                                false,
-                                selectingModel = true,
-                            )
-                        }) {
-                            Text("Choose model")
-                        }
-                        Button({
-                            model.saveConversationModel(
-                                CHAT_PERSONAL,
-                                null,
-                                null,
-                                false,
-                                selectingModel = true,
-                            )
-                        }) {
-                            Text("Use Auto")
-                        }
-                        ConversationRoute(
-                            model.history,
+                Column(Modifier.fillMaxSize()) {
+                    Button({
+                        model.list.saveConversationModel(
                             CHAT_PERSONAL,
-                            list,
-                            Modifier.weight(1f),
-                            modelOptions = options,
+                            "next-model",
+                            null,
+                            false,
+                            selectingModel = true,
                         )
+                    }) {
+                        Text("Choose model")
                     }
+                    ConversationRoute(
+                        model.history,
+                        CHAT_PERSONAL,
+                        list,
+                        Modifier.weight(1f),
+                        modelOptions = options,
+                    )
                 }
             }
         }
 
-    private fun noticeEvent(seq: Long, run: String, type: String, payload: String = "null") =
-        historyEventWire(scrollEventId(seq), seq, type = type, payload = payload, run = run)
+    private fun noticeEvent(
+        seq: Long,
+        run: String,
+        type: String,
+        payload: String = "null",
+        thread: String = CHAT_PERSONAL,
+    ) =
+        historyEventWire(
+            scrollEventId(seq),
+            seq,
+            thread = thread,
+            type = type,
+            payload = payload,
+            run = run,
+        )
 
     private fun input(seq: Long, run: String, model: String, workflow: Boolean = false): String {
         val trigger =
@@ -662,13 +528,12 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         text: String = "Prompt number $sequence",
         run: String = runId(sequence),
     ) =
-        historyEventWire(
-            id = eventId(sequence),
-            seq = sequence.toLong(),
-            thread = thread,
-            type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
-            run = run,
+        noticeEvent(
+            sequence.toLong(),
+            run,
+            "input.prompt",
+            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+            thread,
         )
 
     private fun promptEvents(range: IntRange, thread: String) = range.map {
@@ -682,63 +547,58 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         run: String = HISTORY_RUN,
     ) =
         listOf(
-            historyEventWire(
-                eventId(startSeq),
+            noticeEvent(
                 startSeq.toLong(),
-                thread = thread,
-                payload = """{"content":"$content"}""",
-                run = run,
+                run,
+                "output.message",
+                """{"content":"$content"}""",
+                thread,
             ),
-            historyEventWire(
-                eventId(startSeq + 1),
-                (startSeq + 1).toLong(),
-                thread = thread,
-                type = "run.completed",
-                payload = "null",
-                run = run,
-            ),
+            noticeEvent((startSeq + 1).toLong(), run, "run.completed", thread = thread),
         )
 
-    private fun showFeedback(model: ChatListModel, feedback: SnackbarHostState, message: String) {
+    private fun showFeedback(
+        model: WorkspaceChatModels,
+        feedback: SnackbarHostState,
+        message: String,
+    ) {
         compose.runOnIdle {
-            model.viewModelScope.launch {
+            model.list.viewModelScope.launch {
                 feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
             }
         }
-        waitTag("conversation_feedback", 5_000)
+        waitTag("conversation_feedback")
     }
 
     private fun dismissFeedback(feedback: SnackbarHostState) {
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-        waitGone(hasTestTag("conversation_feedback"), 5_000)
+        waitGone(hasTestTag("conversation_feedback"))
     }
 
-    private fun tagBounds(name: String) = tag(name).assertIsDisplayed().getUnclippedBoundsInRoot()
+    private fun tagBounds(name: String) = tag(name).assertIsDisplayed().bounds()
 
-    private fun assertNoReadingFade() {
-        tag("conversation_reading_fade").assertDoesNotExist()
-    }
+    private fun assertNoReadingFade() = assertMissing(tag("conversation_reading_fade"))
 
     private fun openConversation(
         threadId: String,
         feedback: SnackbarHostState,
         workflowOverlay: ComposerWorkflowOverlay? = null,
-    ): ChatListModel {
+    ): WorkspaceChatModels {
         fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
-        return openRoute(threadId = threadId) { model, list ->
-            OkouTheme {
-                ConversationRoute(
-                    model.history,
-                    threadId,
-                    list,
-                    feedback = feedback,
-                    workflowOverlay = workflowOverlay,
-                )
-            }
+        return openOkouRoute(threadId) { model, list ->
+            ConversationRoute(
+                model.history,
+                threadId,
+                list,
+                feedback = feedback,
+                workflowOverlay = workflowOverlay,
+            )
         }
     }
 
-    private fun eventId(sequence: Int) = scrollEventId(sequence)
+    private fun Clipboard.clipText() = runBlocking { getClipEntry()?.clipData?.getItemAt(0)?.text }
+
+    private fun waitText(label: String) = waitExists(hasText(label))
 
     private fun runId(sequence: Int) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"

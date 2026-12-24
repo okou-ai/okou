@@ -181,11 +181,7 @@ function chatTitleInput(message: ChatEventUserMessage) {
     }
     if (part.type === "file") {
       // Public file references are not private storage UUIDs.
-      const id =
-        part.annotatedFileId && part.annotations
-          ? part.annotatedFileId
-          : part.fileId;
-      return uuid().safeParse(id).success ? [id] : [];
+      return uuid().safeParse(part.fileId).success ? [part.fileId] : [];
     }
     return [];
   });

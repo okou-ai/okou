@@ -52,6 +52,7 @@ data class ArtifactCatalogChange(
     override val list: Boolean = false,
     override val messageThreads: Set<String> = emptySet(),
     override val artifactThreads: Set<String> = emptySet(),
+    override val workflowThreads: Set<String> = emptySet(),
 ) : ArtifactCatalogChanges
 
 interface ArtifactMarkdownContent {
@@ -120,6 +121,7 @@ class ArtifactPreviewVisit(
     cursor: String? = null,
     autoPlayInitial: Boolean = false,
     @param:StringRes val scopeTitleRes: Int? = null,
+    val countMode: ViewerCountMode = ViewerCountMode.Visible,
 ) {
     private val mediaStates = mutableMapOf<String, ArtifactPreviewMediaState>()
     private val webScrollStates = mutableMapOf<String, MutableIntState>()

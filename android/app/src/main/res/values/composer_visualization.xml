@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">Visualization</string>
+    <string name="visualization_format">Output format</string>
+    <string name="visualization_none">No preference</string>
+    <string name="visualization_types">Chart types</string>
+    <string name="visualization_clear">Clear selections</string>
+    <string name="visualization_edit">Edit visualization</string>
+    <string name="visualization_presentation">Presentation</string>
+    <string name="visualization_website">Website</string>
+    <string name="visualization_spreadsheet">Spreadsheet</string>
+    <string name="visualization_report">Report</string>
+    <string name="visualization_bar">Bar chart</string>
+    <string name="visualization_line">Line chart</string>
+    <string name="visualization_pie">Pie chart</string>
+    <string name="visualization_scatter">Scatter plot</string>
+    <string name="visualization_area">Area chart</string>
+    <string name="visualization_stacked_bar">Stacked bar chart</string>
+    <string name="visualization_heatmap">Heatmap</string>
+    <string name="visualization_bubble">Bubble chart</string>
+    <string name="visualization_radar">Radar chart</string>
+    <string name="visualization_sankey">Sankey diagram</string>
+    <string name="visualization_gantt">Gantt chart</string>
+    <string name="visualization_bar_race">Bar chart race</string>
+    <string name="visualization_candlestick">Candlestick chart</string>
+    <string name="visualization_funnel">Funnel chart</string>
+    <string name="visualization_nested_donut">Nested donut chart</string>
+    <string name="visualization_route_map">Route map</string>
+    <string name="visualization_choropleth_map">Choropleth map</string>
+    <string name="visualization_word_cloud">Word cloud</string>
+</resources>

@@ -16,10 +16,12 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSwitchRow
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -74,7 +76,7 @@ private fun EmailSubscriptionSheet(
     val active = rememberDestinationResumed()
     val modelState = model?.state?.collectAsStateWithLifecycle()
     val state = modelState?.value ?: remember { EmailSubscriptionState() }
-    val snackbar = remember(model) { SnackbarHostState() }
+    val snackbar = remember { SnackbarHostState() }
     PaneFeedback(
         listOf(
             model?.let {
@@ -99,6 +101,7 @@ private fun EmailSubscriptionSheet(
                 }
             },
         ),
+        snackbar = snackbar,
     )
     fun close() {
         model?.setPanelOpen(false)
@@ -122,7 +125,6 @@ private fun EmailSubscriptionSheet(
             ContentReadProgress(R.string.settings_email_refreshing, visible = state.read.refreshing)
         },
     ) {
-        SettingsDetailStatus(stringResource(R.string.settings_email_scope))
         val confirmed = state.read.value
         when {
             confirmed == null && (startupReadFailed || state.read.initialFailure) ->
@@ -151,6 +153,8 @@ private fun EmailSubscriptionSheet(
                 }
             }
         }
+        // iOS: what a switch covers is the section note under its card (the sheet has no header).
+        OkouSectionNote(stringResource(R.string.settings_email_scope), Modifier.fillMaxWidth())
         if (confirmed != null) {
             if (!confirmed.canReceive) {
                 SettingsDetailStatus(stringResource(R.string.settings_email_unavailable))

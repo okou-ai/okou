@@ -1,6 +1,8 @@
 package ai.okou.android.settings
 
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.settingsDetailsStacked
@@ -479,10 +481,12 @@ private fun BucketDetailStrip(
             "$tokenSummary · $cacheShort"
         } else tokenSummary
 
+    // A panel nested in the white grouped card: the web's nested fill (iOS `nestedFill`), which
+    // reads on the card in both themes where an opaque container colour matched it.
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surfaceContainer,
+        shape = RoundedCornerShape(OkouRadius.control),
+        color = LocalOkouColors.current.tokens.nestedFill,
     ) {
         Column(
             modifier =

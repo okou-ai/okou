@@ -96,9 +96,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
 
     private fun read(body: String) =
         if (readStatus == 200) jsonResponse(body)
-        else
-            jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unavailable"}}""")
-                .setResponseCode(readStatus)
+        else errorResponse("UNAVAILABLE", "Unavailable", readStatus)
 
     companion object {
         const val FAILURE = "ffffffff-ffff-4fff-8fff-ffffffffffff"
@@ -125,6 +123,16 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                 run = run,
             )
         }
+
+        fun queuedAutomation(id: String = "33333333-3333-4333-8333-333333333333") =
+            historyEventWire(
+                id,
+                3,
+                type = "input.automation",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Queued work"}]}}""",
+                run = null,
+            )
 
         fun failure(
             reason: String = "usage_limit",

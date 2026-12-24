@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceEntryModels
+import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatManagement
@@ -12,15 +13,16 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ForYouEntry
 import ai.okou.android.chat.ProjectExpansionModel
-import ai.okou.android.chat.ProjectMoveFocus
-import ai.okou.android.chat.ProvisionalChat
-import ai.okou.android.chat.WorkspaceRenameTarget
+import ai.okou.android.push.NotificationDestination
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Insets
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
 import android.view.View
 import android.view.WindowInsets
@@ -30,6 +32,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -47,38 +50,51 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.TextUnit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -92,10 +108,42 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+internal class TestBrowser {
+    private val opened = mutableListOf<Intent>()
+    var failure: RuntimeException? = null
+
+    @Composable
+    fun launcher(): Context {
+        val context = LocalContext.current
+        return remember(context) {
+            object : ContextWrapper(context) {
+                override fun startActivity(intent: Intent, options: Bundle?) {
+                    failure?.let { throw it }
+                    opened += intent
+                }
+            }
+        }
+    }
+
+    fun assertCustomTab(url: String) {
+        val intent = opened.single()
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(url, intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertNull(intent.`package`)
+    }
+}
 
 internal fun prepareTestApplicationPermissions(app: Application) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -107,78 +155,268 @@ internal fun prepareTestApplicationPermissions(app: Application) {
 
 internal interface ComposeRuleFixture {
     val compose: ComposeTestRule
+
+    fun node(
+        matcher: SemanticsMatcher,
+        useUnmergedTree: Boolean = false,
+    ) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+
+    fun unmergedNode(matcher: SemanticsMatcher) = node(matcher, useUnmergedTree = true)
+
+    fun tag(tag: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+
+    fun text(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+    ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+    fun desc(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+    ) =
+        compose.onNodeWithContentDescription(
+            label,
+            substring = substring,
+            useUnmergedTree = useUnmergedTree,
+        )
+
+    fun unmergedText(label: String) = text(label, useUnmergedTree = true)
+
+    fun unmergedTag(name: String) = tag(name, useUnmergedTree = true)
+
+    fun partialText(label: String) = text(label, substring = true)
+
+    fun awaitLabel(label: String, timeoutMillis: Long = 10_000) =
+        awaitMatch(hasText(label), timeoutMillis)
+
+    fun awaitTagNode(name: String, timeoutMillis: Long = 10_000) =
+        awaitMatch(hasTestTag(name), timeoutMillis)
+
+    fun awaitDescription(label: String, timeoutMillis: Long = 10_000) =
+        awaitMatch(hasContentDescription(label), timeoutMillis)
+
+    fun clickThrough(vararg labels: String) {
+        for (label in labels) text(label).performClick()
+    }
+
+    fun dismissByDragHandle() {
+        node(
+                hasContentDescription("Drag handle") and
+                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
+            )
+            .performSemanticsAction(SemanticsActions.Dismiss)
+    }
+
+    fun assertSearchCategoriesDisplayed() {
+        for (chipTag in
+            listOf(
+                "search_type_All",
+                "search_type_Chats",
+                "search_type_Messages",
+                "search_type_Artifacts",
+                "search_type_Workflows",
+                "search_type_Connectors",
+            )) {
+            tag(chipTag).performScrollTo().assertIsDisplayed()
+        }
+    }
+
+    fun clickBack() {
+        desc("Back").performClick()
+    }
+
+    fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
+
+    fun assertDisplayed(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
+
+    fun SemanticsNodeInteraction.clickAndSettle() {
+        performClick()
+        compose.waitForIdle()
+    }
+
+    fun advanceAndSettle(millis: Long) {
+        advance(millis)
+        compose.waitForIdle()
+    }
+
+    fun nextFrameAndSettle() {
+        advanceFrame()
+        compose.waitForIdle()
+    }
+
+    fun advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
+
+    fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
+
+    fun nodeCount(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
+        compose.onAllNodes(matcher, useUnmergedTree = useUnmergedTree).fetchSemanticsNodes().size
+
+    fun hasAny(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
+        nodeCount(matcher, useUnmergedTree) != 0
+
+    fun waitExists(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+        useUnmergedTree: Boolean = false,
+    ) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
+
+    fun awaitMatch(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+        useUnmergedTree: Boolean = false,
+    ): SemanticsNodeInteraction {
+        waitExists(matcher, timeoutMillis, useUnmergedTree)
+        return node(matcher, useUnmergedTree)
+    }
+
+    fun waitTag(tag: String, timeoutMillis: Long = 10_000) =
+        waitExists(hasTestTag(tag), timeoutMillis)
+
+    fun waitDesc(label: String, timeoutMillis: Long = 10_000) =
+        waitExists(hasContentDescription(label), timeoutMillis)
+
+    fun waitGone(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+    ) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
+
+    fun waitAny(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+    ) = compose.waitUntil(timeoutMillis) { hasAny(matcher) }
+
+    fun awaitAnyMatch(
+        matcher: SemanticsMatcher,
+        timeoutMillis: Long = 10_000,
+    ): SemanticsNodeInteraction {
+        waitAny(matcher, timeoutMillis)
+        return node(matcher)
+    }
+
+    fun awaitMainMatch(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        waitMainNode(matcher)
+        return node(matcher)
+    }
+
+    fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
+
+    fun TestImeController.runConnection(action: InputConnection.() -> Boolean) = onIdle {
+        assertTrue(checkNotNull(connection).action())
+    }
+
+    fun updateAndSettle(action: () -> Unit) {
+        compose.runOnIdle(action)
+        compose.waitForIdle()
+    }
+
+    fun waitIdle(
+        timeoutMillis: Long = 10_000,
+        condition: () -> Boolean,
+    ) = compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
+
+    fun waitIdle(
+        description: String,
+        timeoutMillis: Long = 10_000,
+        condition: () -> Boolean,
+    ) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
 }
+
+// Cache reads resume on Android's paused main looper, outside the Compose test clock.
+internal fun ComposeRuleFixture.waitMainIdle(
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) =
+    compose.waitUntil(timeoutMillis) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
+    }
+
+internal fun ComposeRuleFixture.waitMainIdle(
+    conditionDescription: String,
+    timeoutMillis: Long = 10_000,
+    condition: () -> Boolean,
+) =
+    compose.waitUntil(conditionDescription, timeoutMillis) {
+        shadowOf(Looper.getMainLooper()).idle()
+        condition()
+    }
 
 internal interface MainActivityComposeFixture : ComposeRuleFixture {
     override val compose: AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
 }
 
-internal fun ComposeRuleFixture.node(
-    matcher: SemanticsMatcher,
-    useUnmergedTree: Boolean = false,
-) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+internal abstract class ActivityComposeFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+}
 
-internal fun ComposeRuleFixture.tag(tag: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+internal abstract class MainActivityFixture : MainActivityComposeFixture {
+    @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+}
 
-internal fun ComposeRuleFixture.text(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+@RunWith(RobolectricTestRunner::class)
+internal abstract class ContentComposeFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createComposeRule()
+}
 
-internal fun ComposeRuleFixture.desc(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) =
-    compose.onNodeWithContentDescription(
-        label,
-        substring = substring,
-        useUnmergedTree = useUnmergedTree,
-    )
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+abstract class AppFilesFixture {
+    @get:Rule val temporary = TemporaryFolder()
+}
 
-internal fun ComposeRuleFixture.advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal abstract class ActivityFileFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
+}
 
-internal fun ComposeRuleFixture.advanceFrame() = compose.mainClock.advanceTimeByFrame()
+@RunWith(RobolectricTestRunner::class)
+internal abstract class EmptyComposeFixture : ComposeRuleFixture {
+    @get:Rule override val compose = createEmptyComposeRule()
+}
 
-internal fun ComposeRuleFixture.hasAny(matcher: SemanticsMatcher) =
-    compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+internal fun AndroidComposeTestRule<*, *>.pressSystemBack() = runOnIdle {
+    activity.onBackPressedDispatcher.onBackPressed()
+}
 
-internal fun ComposeRuleFixture.waitExists(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-    useUnmergedTree: Boolean = false,
-) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
-
-internal fun ComposeRuleFixture.waitTag(tag: String, timeoutMillis: Long = 10_000) =
-    waitExists(hasTestTag(tag), timeoutMillis)
-
-internal fun ComposeRuleFixture.waitDesc(label: String, timeoutMillis: Long = 10_000) =
-    waitExists(hasContentDescription(label), timeoutMillis)
-
-internal fun ComposeRuleFixture.waitGone(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
-
-internal fun ComposeRuleFixture.waitAny(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = compose.waitUntil(timeoutMillis) { hasAny(matcher) }
-
-internal fun ComposeRuleFixture.waitIdle(
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = compose.waitUntil(timeoutMillis) { compose.runOnIdle(condition) }
-
-internal fun ComposeRuleFixture.waitIdle(
-    description: String,
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
+internal fun MainActivity.sessionModel(): SessionModel =
+    ViewModelProvider(this)[SessionModel::class.java]
 
 internal fun MainActivityComposeFixture.recreate() = compose.activityRule.scenario.recreate()
+
+internal fun TestOkouApplication.submitTestNotification(
+    threadId: String,
+    notificationId: String,
+    runId: String = HISTORY_RUN,
+    workspaceId: String = "org-a",
+) {
+    notificationTaps.submit(
+        NotificationDestination(
+            userId = "user-a",
+            workspaceId = workspaceId,
+            threadId = threadId,
+            runId = runId,
+            notificationId = notificationId,
+        ),
+    )
+}
+
+internal fun MainActivityComposeFixture.tapUnavailableWorkspaceNotification() {
+    val app = compose.activity.application as TestOkouApplication
+    compose.runOnIdle {
+        app.submitTestNotification(
+            CHAT_PERSONAL,
+            "unavailable-workspace",
+            workspaceId = "org-unauthorized",
+        )
+    }
+}
 
 internal fun MainActivityComposeFixture.str(@StringRes id: Int, vararg args: Any) =
     compose.activity.getString(id, *args)
@@ -194,36 +432,33 @@ internal fun testInputModeManager(
         override fun requestInputMode(inputMode: InputMode) = acceptRequests(inputMode)
     }
 
-internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
+internal fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
+
+internal fun stateDesc(value: String) =
+    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+
+internal val politeLiveRegion =
+    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+internal val indeterminateProgress =
     SemanticsMatcher.expectValue(
-        SemanticsProperties.StateDescription,
-        if (count == 1) "1 matching message" else "$count matching messages",
+        SemanticsProperties.ProgressBarRangeInfo,
+        ProgressBarRangeInfo.Indeterminate,
     )
 
-internal object WorkspaceKeyboardInputModeManager : InputModeManager {
-    override val inputMode = InputMode.Keyboard
+internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
+    stateDesc(if (count == 1) "1 matching message" else "$count matching messages")
 
-    override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-}
-
-internal inline fun withTouchModeDisabled(block: () -> Unit) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.setInTouchMode(false)
-    try {
-        block()
-    } finally {
-        instrumentation.resetInTouchMode()
-    }
-}
+internal val WorkspaceKeyboardInputModeManager = keyboardInputModeManager()
 
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withKeyboardInput(
     recreate: Boolean = true,
     block: () -> Unit,
-) = withTouchModeDisabled {
-    if (recreate) activityRule.scenario.recreate()
-    block()
-}
+) =
+    withTouchMode(false) {
+        if (recreate) activityRule.scenario.recreate()
+        block()
+    }
 
 internal inline fun withTestFontScale(
     scale: Float,
@@ -240,14 +475,8 @@ internal inline fun withTestFontScale(
     }
 }
 
-internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
-    mainClock.autoAdvance = false
-    try {
-        block()
-    } finally {
-        mainClock.autoAdvance = true
-    }
-}
+internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) =
+    runWithManualClockResult(block)
 
 internal inline fun <T> ComposeTestRule.runWithManualClockResult(block: () -> T): T {
     mainClock.autoAdvance = false
@@ -258,19 +487,16 @@ internal inline fun <T> ComposeTestRule.runWithManualClockResult(block: () -> T)
     }
 }
 
-internal inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) {
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
-    }
-}
-
-internal inline fun <T> releaseLatchesResult(vararg latches: CountDownLatch, block: () -> T): T =
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
+internal fun SemanticsNodeInteraction.assertTypography(
+    fontSize: TextUnit,
+    lineHeight: TextUnit? = null,
+    fontWeight: FontWeight? = null,
+): TextLayoutResult =
+    textLayoutResult().also { layout ->
+        val style = layout.layoutInput.style
+        assertEquals(fontSize, style.fontSize)
+        if (lineHeight != null) assertEquals(lineHeight, style.lineHeight)
+        if (fontWeight != null) assertEquals(fontWeight, style.fontWeight)
     }
 
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
@@ -320,6 +546,10 @@ internal fun testPngBytes(width: Int = 2, height: Int = 2, color: Int? = null): 
     }
 }
 
+internal inline fun <reified T : ViewModel> ViewModelStore.testModel(
+    noinline create: CreationExtras.() -> T,
+): T = ViewModelProvider(this, viewModelFactory { initializer<T>(create) })[T::class.java]
+
 internal fun ViewModelStore.viewModelScopeJobs(): List<Job> =
     keys().mapNotNull { key -> get(key)?.viewModelScope?.coroutineContext?.get(Job) }
 
@@ -361,7 +591,25 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
     return matches
 }
 
+/** A table's copy is an accessibility action on the table itself, not a button of its own. */
+internal val hasTableCopy: SemanticsMatcher =
+    SemanticsMatcher("has the Copy table action") { node ->
+        node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any {
+            it.label == "Copy table"
+        }
+    }
+
+internal fun SemanticsNodeInteraction.copyTable() {
+    val action =
+        fetchSemanticsNode().config[SemanticsActions.CustomActions].single {
+            it.label == "Copy table"
+        }
+    check(action.action())
+}
+
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
+
+internal fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
 
 internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
@@ -380,6 +628,10 @@ internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction 
 
 internal fun SemanticsNodeInteraction.selectionRange(): TextRange =
     fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+internal fun assertExists(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
+    it.assertExists()
+}
 
 internal fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
     it.assertIsDisplayed()
@@ -434,7 +686,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActi
     val jobs = buildList {
         activityRule.scenario.use { scenario ->
             scenario.onActivity { activity ->
-                val session = ViewModelProvider(activity)[SessionModel::class.java]
+                val session = activity.sessionModel()
                 val state = session.uiState.value
                 val models =
                     buildList<ViewModel> {
@@ -499,8 +751,24 @@ internal class TestMotionDurationScale(private val state: MutableFloatState) : M
     constructor(initial: Float = 1f) : this(mutableFloatStateOf(initial))
 
     override var scaleFactor by state
+
     val scaleState: FloatState
         get() = state
+}
+
+/** Simulate the Android recomposer publishing the system scale on first access. */
+internal class InitialSystemScale(private val scale: MutableFloatState, private val system: Float) :
+    MotionDurationScale {
+    private var observing = false
+
+    override val scaleFactor: Float
+        get() {
+            if (!observing) {
+                scale.floatValue = system
+                observing = true
+            }
+            return scale.floatValue
+        }
 }
 
 internal class TestImeController {
@@ -592,9 +860,7 @@ internal fun assertColorClose(
     expected: Color,
     tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
     message: String = "Pixel expected $expected but was $actual",
-) {
-    assertTrue(message, isColorClose(actual, expected, tolerance))
-}
+) = assertTrue(message, isColorClose(actual, expected, tolerance))
 
 internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
     val pixels = row.captureToImage().toPixelMap()
@@ -608,11 +874,8 @@ internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, o
 
 internal fun ComposeContentTestRule.setOkouContent(
     dark: Boolean = false,
-    palette: OkouColorPalette = OkouColorPalette.DEFAULT,
     content: @Composable () -> Unit,
-) {
-    setContent { OkouTheme(dark = dark, palette = palette, content = content) }
-}
+) = setContent { OkouTheme(dark = dark, content = content) }
 
 internal inline fun MainActivityComposeFixture.withLargeText(
     scale: Float = 2f,
@@ -629,13 +892,11 @@ internal fun testConfirmedChat(
     projectId: String? = null,
     sortAt: String = CHAT_DATE,
     createdAt: String = sortAt,
-    updatedAt: String = sortAt,
     pinnedAt: String? = null,
     pinOrder: String? = null,
     archived: Boolean = false,
     hidden: Boolean? = null,
     muted: Boolean? = false,
-    renamedAt: String? = null,
     selectedModel: String? = null,
     serviceTier: ChatArchiveChatThreadsItemServiceTier? = null,
 ): ConfirmedChat =
@@ -645,13 +906,13 @@ internal fun testConfirmedChat(
         title = title,
         sortAt = sortAt,
         createdAt = createdAt,
-        updatedAt = updatedAt,
+        updatedAt = sortAt,
         pinnedAt = pinnedAt,
         pinOrder = pinOrder,
         archived = archived,
         hidden = hidden,
         muted = muted,
-        renamedAt = renamedAt,
+        renamedAt = null,
         selectedModel = selectedModel,
         serviceTier = serviceTier,
     )
@@ -660,34 +921,17 @@ internal fun testConfirmedChat(
 internal fun TestChatListScreen(
     state: ChatListUiState,
     open: (ConfirmedChat) -> Unit = {},
-    provisionalChats: List<ProvisionalChat> = state.acceptedNewChats,
-    openProvisional: (ProvisionalChat) -> Unit = {},
     performRowAction: (String, ChatRowAction) -> Boolean = { _, _ -> false },
-    moveFocus: ProjectMoveFocus? = null,
-    onMoveFocusFinished: (ProjectMoveFocus) -> Unit = {},
-    renameProject: (String, Boolean) -> Unit = { _, _ -> },
-    setProjectArchived: (String, Boolean) -> Boolean = { _, _ -> false },
-    stepProject: (String, Boolean) -> Boolean = { _, _ -> false },
-    renameFocus: WorkspaceRenameTarget? = null,
-    onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit = {},
-    requestDeleteProject: (String) -> Unit = {},
-    confirmingProjectDelete: String? = null,
     projectExpansion: ProjectExpansionModel? = null,
     listState: LazyListState = rememberLazyListState(),
-    undoReturnFocus: DirectoryReturnFocus = remember { DirectoryReturnFocus() },
     newChat: (String?) -> Unit = {},
-    showInbox: () -> Unit = {},
+    selectFilter: (ChatListFilter) -> Unit = {},
     selectedChatId: String? = null,
     wide: Boolean = false,
     newChatEnabled: Boolean = true,
     chatActionsEnabled: Boolean = true,
-    cachedRowsOpen: Boolean = false,
-    startupSyncStale: Boolean = false,
-    startupPending: Boolean = false,
-    startupRecovery: @Composable (() -> Unit)? = null,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
-    feedback: @Composable () -> Unit = {},
 ) {
     var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
     management?.let { active ->
@@ -705,36 +949,35 @@ internal fun TestChatListScreen(
     }
     ChatListScreen(
         state = state,
-        draftIds = rememberChatDraftIds(state.threads, null, selectedChatId),
+        draftIds = rememberChatDraftIds(state.threads, null, state.draftListReadOrder),
         open = open,
-        provisionalChats = provisionalChats,
-        openProvisional = openProvisional,
+        provisionalChats = state.acceptedNewChats,
+        openProvisional = {},
         performRowAction = performRowAction,
-        moveFocus = moveFocus,
-        onMoveFocusFinished = onMoveFocusFinished,
+        moveFocus = null,
+        onMoveFocusFinished = {},
         manageChat = { target, restore -> management = ChatManagement(target, restore) },
-        renameProject = renameProject,
-        setProjectArchived = setProjectArchived,
-        stepProject = stepProject,
-        renameFocus = renameFocus,
-        onRenameFocusFinished = onRenameFocusFinished,
-        requestDeleteProject = requestDeleteProject,
-        confirmingProjectDelete = confirmingProjectDelete,
+        renameProject = { _, _ -> },
+        setProjectArchived = { _, _ -> false },
+        stepProject = { _, _ -> false },
+        renameFocus = null,
+        onRenameFocusFinished = {},
+        requestDeleteProject = {},
+        confirmingProjectDelete = null,
         projectExpansion = projectExpansion,
         listState = listState,
-        undoReturnFocus = undoReturnFocus,
+        undoReturnFocus = remember { DirectoryReturnFocus() },
         newChat = newChat,
-        showInbox = showInbox,
+        selectFilter = selectFilter,
         selectedChatId = selectedChatId,
         wide = wide,
         newChatEnabled = newChatEnabled,
         chatActionsEnabled = chatActionsEnabled,
-        cachedRowsOpen = cachedRowsOpen,
-        startupSyncStale = startupSyncStale,
-        startupPending = startupPending,
-        startupRecovery = startupRecovery,
+        cachedRowsOpen = false,
+        startupPending = false,
+        startupRecovery = null,
         forYou = forYou,
         expandProjects = expandProjects,
-        feedback = feedback,
+        feedback = {},
     )
 }

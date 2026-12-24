@@ -2,12 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.R
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -15,12 +10,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -39,8 +28,9 @@ internal class ConversationRunControls(
     private val stopIntent = pending.lastOrNull {
         it.kind == RunControlKind.Interrupt && it.targetId == currentRunId
     }
-    private val stopPending = stopIntent != null && phase(stopIntent) != RunControlPhase.Retryable
-    val canStop = currentRunId != null && !stopPending
+    /** The request is on its way; the run has not confirmed it yet. */
+    val stopping = stopIntent != null && phase(stopIntent) != RunControlPhase.Retryable
+    val canStop = currentRunId != null && !stopping
 
     fun stop() {
         if (!canStop) return
@@ -187,30 +177,5 @@ internal fun ConversationRunControlVerification(
             model.check(threadId)
             onPauseOrDispose {}
         }
-    }
-}
-
-internal val ConversationStopTouchSize = 48.dp
-internal val ConversationStopGlyphSize = 20.dp
-
-@Composable
-internal fun ConversationStopButton(controls: ConversationRunControls) {
-    if (!controls.canStop) {
-        Spacer(Modifier.size(ConversationStopTouchSize))
-        return
-    }
-    val colors = MaterialTheme.colorScheme
-    val label = stringResource(R.string.controls_stop)
-    IconButton(
-        onClick = controls::stop,
-        modifier =
-            Modifier.size(ConversationStopTouchSize).semantics { contentDescription = label },
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_stop_circle),
-            contentDescription = null,
-            modifier = Modifier.size(ConversationStopGlyphSize),
-            tint = colors.onSurfaceVariant,
-        )
     }
 }

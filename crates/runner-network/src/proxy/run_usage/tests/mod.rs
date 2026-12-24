@@ -22,12 +22,12 @@ fn private_directory() -> tempfile::TempDir {
         .unwrap()
 }
 
-async fn request(stream: &mut UnixStream) -> Value {
+async fn request(stream: &mut UnixStream, method: &str) -> Value {
     let length = stream.read_u32().await.unwrap();
     let mut bytes = vec![0; length as usize];
     stream.read_exact(&mut bytes).await.unwrap();
     let request: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(request["method"], "usage.snapshot");
+    assert_eq!(request["method"], method);
     request
 }
 
@@ -107,7 +107,7 @@ async fn reads_typed_snapshots_and_rejects_incoherent_payloads() {
     let server = tokio::spawn(async move {
         for payload in payloads {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let request = request(&mut stream).await;
+            let request = request(&mut stream, "usage.snapshot").await;
             reply(&mut stream, &request, payload).await;
         }
     });
@@ -139,7 +139,7 @@ async fn reads_valid_partial_snapshots_without_losing_observations() {
         data["outstandingResponses"] = json!(outstanding_responses);
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let request = request(&mut stream).await;
+            let request = request(&mut stream, "usage.snapshot").await;
             reply(&mut stream, &request, data).await;
         });
 
@@ -178,7 +178,7 @@ async fn cancellation_releases_shared_bounded_admission_and_frozen_target() {
         let reader = reader.clone();
         jobs.push(tokio::spawn(async move { reader.snapshot().await }));
         let (mut peer, _) = listener.accept().await.unwrap();
-        request(&mut peer).await;
+        request(&mut peer, "usage.snapshot").await;
         peers.push(peer);
     }
     assert_eq!(
@@ -194,7 +194,7 @@ async fn cancellation_releases_shared_bounded_admission_and_frozen_target() {
     }
     let server = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.unwrap();
-        let request = request(&mut stream).await;
+        let request = request(&mut stream, "usage.snapshot").await;
         let data = json!({"state": "unavailable", "runId": request["params"]["runId"]});
         reply(&mut stream, &request, data).await;
     });
@@ -204,6 +204,28 @@ async fn cancellation_releases_shared_bounded_admission_and_frozen_target() {
     ));
     assert_eq!(reader.generation(), Some("generation-1"));
     server.await.unwrap();
+}
+
+#[tokio::test]
+async fn network_evidence_must_match_the_run_and_closed_set_of_decisions() {
+    let directory = private_directory();
+    let listener = UnixListener::bind(directory.path().join("control.sock")).unwrap();
+    let reader = reader(directory.path());
+    let run = reader.run_id;
+    for data in [
+        json!({"state":"available","runId":RunId::new_v4(),"codex":"reconnect_required"}),
+        json!({"state":"unavailable","runId":RunId::new_v4()}),
+        json!({"state":"available","runId":run,"codex":"other"}),
+        json!({"state":"available","runId":run,"url":"unexpected"}),
+        json!({"state":"unavailable","runId":run,"antigravity":"reconnect_required"}),
+    ] {
+        let (result, ()) = tokio::join!(reader.network_snapshot(), async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let query = request(&mut stream, "network.snapshot").await;
+            reply(&mut stream, &query, data).await;
+        });
+        assert!(result.is_err());
+    }
 }
 
 #[tokio::test]
@@ -230,7 +252,8 @@ path.write_text(json.dumps({'sandboxes': {'10.200.0.1': {
     'billableFirewalls': [], 'usageGeneration': 'generation-1'
 }}}))
 registry.load_registry_state(str(path))
-server = ControlServer(directory, 'generation-1', usage_snapshot=run_usage.snapshot)
+server = ControlServer(directory, 'generation-1', usage_snapshot=run_usage.snapshot,
+                       network_snapshot=run_usage.network_snapshot)
 server.start()
 try:
     print('ready', flush=True)
@@ -265,7 +288,14 @@ finally:
     assert_eq!(observed.totals.total, 0);
     assert_eq!(observed.observed_responses, 0);
     assert!(observed.complete);
+    let network = reader.network_snapshot().await.unwrap().unwrap();
+    assert_eq!(network.codex, None);
+    assert_eq!(network.antigravity, None);
+    let mut unknown = reader.clone();
+    unknown.run_id = RunId::new_v4();
+    assert!(unknown.network_snapshot().await.unwrap().is_none());
     reader.target.as_mut().unwrap().generation = "stale-generation".into();
+    assert!(reader.network_snapshot().await.is_err());
     assert!(reader.snapshot().await.is_err());
     child
         .stdin

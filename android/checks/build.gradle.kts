@@ -16,14 +16,23 @@ val testRoots =
             }
         }
 
+// Debug sources hold the design-system catalog, which shows every component; only `main` counts
+// as a screen using one.
+val mainRoots =
+    rootProject.subprojects.filter { it != project }.map { module -> module.file("src/main") }
+
 tasks.test {
     workingDir(rootDir)
     systemProperty(
         "testSourceRoots",
         testRoots.joinToString(File.pathSeparator) { it.relativeTo(rootDir).path },
     )
+    systemProperty(
+        "mainSourceRoots",
+        mainRoots.joinToString(File.pathSeparator) { it.relativeTo(rootDir).path },
+    )
     inputs
-        .files(testRoots.map { fileTree(it) { include("**/*.kt") } })
+        .files((testRoots + mainRoots).map { fileTree(it) { include("**/*.kt") } })
         .withPathSensitivity(PathSensitivity.RELATIVE)
     testLogging.exceptionFormat = TestExceptionFormat.FULL
 }

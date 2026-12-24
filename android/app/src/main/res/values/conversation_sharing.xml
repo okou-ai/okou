@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="conversation_share_snapshot_hint">Shares a snapshot of selected messages, attachments, and linked artifacts. New messages aren’t included.</string>
-    <string name="conversation_share_incomplete">The link may include content you can’t preview.</string>
-    <string name="conversation_share_title">Share conversation</string>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="conversation_share_snapshot_hint">Shares a snapshot of selected messages, including all choices, attachments, and linked artifacts. New messages aren’t included.</string>
     <string name="conversation_share_all">Select all</string>
     <string name="conversation_share_clear">Deselect all</string>
     <string name="conversation_share_preview">Preview</string>
-    <string name="conversation_share_selected">Selected: %1$d</string>
+    <string name="conversation_share_selected" tools:ignore="PluralsCandidate">%1$d selected</string>
     <string name="conversation_share_empty">No messages can be shared.</string>
     <string name="conversation_share_create">Create link</string>
     <string name="conversation_share_creating">Creating link…</string>
     <string name="conversation_share_link_ready">Link created</string>
-    <string name="conversation_share_workspace">Workspace members</string>
+    <string name="conversation_share_workspace">People in this workspace</string>
     <string name="conversation_share_who_can_view">Who can view</string>
     <string name="conversation_share_named_workspace_hint">Members of %1$s can open this link.</string>
     <string name="conversation_share_private_hint">Only you can open this link.</string>
@@ -21,4 +19,6 @@
     <string name="conversation_share_failed">Couldn’t create the link. Your selection is kept.</string>
     <string name="conversation_share_unconfirmed">Couldn’t confirm link creation. Use Create link to check the original request.</string>
     <string name="conversation_share_access_changed">Access changed. Review who can view this link.</string>
+    <string name="conversation_share_action">Share</string>
+    <string name="conversation_share_only_selected">Only selected messages are included</string>
 </resources>

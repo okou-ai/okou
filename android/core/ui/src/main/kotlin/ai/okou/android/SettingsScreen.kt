@@ -1,6 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -11,7 +13,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,16 +28,22 @@ fun SettingsPage(
 ) {
     val window = currentWindowSizeDp()
     val wide = supportsWorkspacePanes(window.width, window.height)
-    Column(Modifier.fillMaxSize().imePadding()) {
+    val bottomInset = rememberPageBottomInset()
+    Column(Modifier.fillMaxSize().imePadding().then(bottomInset.modifier)) {
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val topPadding = if (wide) 24.dp else 12.dp
             val bottomPadding = 32.dp
-            val viewportHeight = (maxHeight - topPadding - bottomPadding).coerceAtLeast(0.dp)
+            // iOS inset-grouped cards sit 16 dp from a phone's edges; wider windows keep 24 dp.
+            val sideInset = if (wide) OkouControl.pageInsetWide else OkouControl.pageInset
+            val viewportHeight =
+                (maxHeight - topPadding - bottomPadding - bottomInset.height).coerceAtLeast(0.dp)
             Column(
-                Modifier.verticalScroll(scroll)
+                Modifier.topScrollEdge(LocalOkouColors.current.groupedBackground) { scroll.value }
+                    .verticalScroll(scroll)
+                    .pageBottomInset()
                     .padding(
-                        start = 24.dp,
-                        end = 24.dp,
+                        start = sideInset,
+                        end = sideInset,
                         top = topPadding,
                         bottom = bottomPadding,
                     )
@@ -51,8 +58,13 @@ fun SettingsPage(
     }
 }
 
+/**
+ * The Settings home page, in iOS's order: the person and their workspace first, how to reach Okou
+ * near the end, and the account with Sign out last.
+ */
 @Composable
 fun SettingsScreen(
+    profile: @Composable () -> Unit = {},
     appUpdates: @Composable (() -> Unit)? = null,
     workspacePreferences: @Composable () -> Unit,
     workspace: @Composable () -> Unit = {},
@@ -62,8 +74,10 @@ fun SettingsScreen(
     account: @Composable () -> Unit = {},
     notifications: @Composable (() -> Unit)? = null,
     developerOptions: @Composable (() -> Unit)? = null,
+    support: @Composable (() -> Unit)? = null,
     about: @Composable (() -> Unit)? = null,
 ) {
+    profile()
     workspace()
     SettingsSection(stringResource(R.string.settings_models)) { SettingsGroup { models() } }
     if (tools != null) {
@@ -71,19 +85,22 @@ fun SettingsScreen(
     }
     SettingsSection(stringResource(R.string.settings_my_okou)) { SettingsGroup { myOkou() } }
     workspacePreferences()
-    account()
     val deviceRows = listOfNotNull(notifications, appUpdates, developerOptions)
     if (deviceRows.isNotEmpty()) {
         SettingsSection(stringResource(R.string.on_this_device)) {
             SettingsGroup {
                 deviceRows.forEachIndexed { index, row ->
-                    if (index > 0) HorizontalDivider()
+                    if (index > 0) SettingsDivider()
                     row()
                 }
             }
         }
     }
+    if (support != null) {
+        SettingsSection(stringResource(R.string.settings_support)) { SettingsGroup { support() } }
+    }
     if (about != null) {
         SettingsSection(stringResource(R.string.settings_about)) { SettingsGroup { about() } }
     }
+    account()
 }

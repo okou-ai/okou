@@ -11,7 +11,7 @@ import { Button } from "@okouai/ui";
 import { ArrowUpRight } from "lucide-react";
 import type { ComposerWebsitePreview } from "../../signals/okou-page/chat-composer.ts";
 import { websitePreview } from "./composer-template-catalog.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 
@@ -37,7 +37,7 @@ function WebsiteTemplatePreviewDialog({
   const confirmPreview = useSet(
     signals.template.confirmWebsiteTemplatePreview$,
   );
-  const lifetime = useGet(pageSignal$);
+  const lifetime = useViewSignal();
   const { examplePrompt } = item;
   const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
     width: 480,

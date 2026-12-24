@@ -4,11 +4,14 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.httpError
+import ai.okou.android.runStep
+import ai.okou.android.settleAfter
 import java.io.IOException
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
@@ -21,13 +24,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     private suspend fun ConversationHistoryModel.awaitConfirmation() =
         checkNotNull(uiState.first { it.confirmation != null }.confirmation)
@@ -36,11 +34,10 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
 
     private suspend fun TestScope.displayLatest(model: ChatListModel): ConversationReadSession {
         val chat = model.thread(CHAT_IN_PROJECT)
-        val history = model.history
+        val history = workspaceHistory
         history.open(chat)
         val visit = checkNotNull(history.beginVisit(chat.id, history.uiState.value.generation))
-        visit.confirmDisplayed(history.awaitConfirmation())
-        runCurrent()
+        runStep { visit.confirmDisplayed(history.awaitConfirmation()) }
         return visit
     }
 
@@ -61,7 +58,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     private fun ChatListModel.assertNoRowActionFailures() =
         assertTrue(uiState.value.rowActionFailures.isEmpty())
 
-    private fun TestScope.advanceRetry() = advance(3_000)
+    private fun TestScope.advanceRetry() = advanceAndRun(3_000)
 
     private fun gated() = CompletableDeferred<ReadState>().let { it to gatedService(it) }
 
@@ -105,13 +102,12 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
 
     private suspend fun TestScope.syncAndDisplayNext(
         service: HistoryService,
-        model: ChatListModel,
         visit: ConversationReadSession,
         at: String = newerReadAt,
         settle: Boolean = false,
     ) {
         service.followingTerminal = at
-        visit.confirmDisplayed(model.history.synchronizeNextTerminal())
+        visit.confirmDisplayed(workspaceHistory.synchronizeNextTerminal())
         if (settle) advanceUntilIdle() else runCurrent()
     }
 
@@ -166,17 +162,14 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             }
             withCatchUpModel(service, realtime) { model ->
                 model.refresh()
-                model.updates.foreground(true)
-                advanceUntilIdle()
+                settleAfter { updates.foreground(true) }
                 val visit = displayLatest(model)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
                 model.assertProjectUnreadViews(false)
                 service.followingTerminal = newerReadAt
-                val next = model.history.synchronizeNextTerminal()
-                releaseFirst.complete(Unit)
-                runCurrent()
-                realtime.invalidate(ChatChanges(readCursor = true))
-                advanceUntilIdle()
+                val next = workspaceHistory.synchronizeNextTerminal()
+                runStep { releaseFirst.complete(Unit) }
+                settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
                 assertEquals(CHAT_DATE, serverReadAt)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
                 assertEquals(
@@ -184,10 +177,8 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
                     model.uiState.value.indicators?.unreadAt?.get(CHAT_IN_PROJECT),
                 )
                 model.assertProjectUnreadViews(true)
-                visit.confirmDisplayed(next)
-                advanceUntilIdle()
-                realtime.invalidate(ChatChanges(readCursor = true))
-                advanceUntilIdle()
+                settleAfter { visit.confirmDisplayed(next) }
+                settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
                 assertEquals(newerReadAt, serverReadAt)
                 assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
                 assertEquals(emptyMap<String, String>(), model.uiState.value.indicators?.unreadAt)
@@ -201,7 +192,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             assertFalse(model.isProjectChatUnread())
             failRead(
                 receipt,
-                ApiFailure.Http(404, "NOT_FOUND", "Read boundary not found", null),
+                httpError(404, "NOT_FOUND", message = "Read boundary not found"),
                 settle = true,
             )
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
@@ -216,24 +207,22 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertFalse(model.isProjectChatUnread())
             service.followingTerminal = CHAT_DATE
-            val latest = model.history.synchronizeNextTerminal()
+            val latest = workspaceHistory.synchronizeNextTerminal()
             assertEquals(HistoryReadState.Pending, visit.readState.value)
             model.assertProjectUnreadViews(true)
             failRead(
                 receipt,
-                ApiFailure.Http(
+                httpError(
                     400,
                     "BAD_REQUEST",
-                    "Read boundary overlaps a later terminal event",
-                    null,
+                    message = "Read boundary overlaps a later terminal event",
                 ),
             )
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertTrue(model.isProjectChatUnread())
             model.assertNoRowActionFailures()
             service.succeedRead()
-            visit.confirmDisplayed(latest)
-            advanceUntilIdle()
+            settleAfter { visit.confirmDisplayed(latest) }
             assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
             assertFalse(model.isProjectChatUnread())
         }
@@ -271,12 +260,11 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             assertRead(service, model, 1, unread = false)
             publishUnread(service, model)
             service.followingTerminal = newerReadAt
-            val latest = model.history.synchronizeNextTerminal()
+            val latest = workspaceHistory.synchronizeNextTerminal()
             assertTrue(model.isProjectChatUnread())
-            visit.confirmDisplayed(latest)
-            runCurrent()
+            runStep { visit.confirmDisplayed(latest) }
             assertRead(service, model, 1, unread = false)
-            model.history.endVisit(visit)
+            workspaceHistory.endVisit(visit)
             completeRead(oldReceipt)
             assertRead(service, model, 2, unread = false)
             failRead(newReceipt)
@@ -288,7 +276,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     fun leavingTheReaderKeepsTheProjectionUntilSafeRetriesAreExhausted() =
         displayedTest(failingConnectService("Could not connect")) { service, model, visit ->
             assertRead(service, model, 1, unread = false)
-            model.history.endVisit(visit)
+            workspaceHistory.endVisit(visit)
             advanceRetry()
             assertRead(service, model, 2, unread = false)
             advanceRetry()
@@ -303,13 +291,12 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             val historyRows = CompletableDeferred<Unit>()
             assertRead(service, model, 1, unread = false)
             service.beforeHistoryRows = { historyRows.await() }
-            model.history.refresh()
-            runCurrent()
-            assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+            runStep { workspaceHistory.refresh() }
+            assertEquals(HistoryPhase.Loading, workspaceHistory.uiState.value.phase)
             advanceRetry()
             assertRead(service, model, 2, unread = false)
             historyRows.complete(Unit)
-            visit.confirmDisplayed(model.history.awaitConfirmation())
+            visit.confirmDisplayed(workspaceHistory.awaitConfirmation())
             advanceRetry()
             assertRead(service, model, 3, unread = true)
             model.assertNoRowActionFailures()
@@ -319,14 +306,14 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
     fun losingHistoryAccessWithdrawsTheProjectionUntilAReadableDisplayReturns() =
         displayedTest(failingConnectService()) { service, model, visit ->
             assertRead(service, model, 1, unread = false)
-            service.beforeHistoryRows = { throw ApiFailure.Http(403, null, null, null) }
-            model.history.refresh()
-            model.history.uiState.first { it.phase == HistoryPhase.Missing }
+            service.beforeHistoryRows = { throw httpError(403) }
+            workspaceHistory.refresh()
+            workspaceHistory.uiState.first { it.phase == HistoryPhase.Missing }
             assertTrue(model.isProjectChatUnread())
             service.beforeHistoryRows = {}
             service.succeedRead()
-            model.history.refresh()
-            visit.confirmDisplayed(model.history.awaitConfirmation())
+            workspaceHistory.refresh()
+            visit.confirmDisplayed(workspaceHistory.awaitConfirmation())
             assertRead(service, model, 1, unread = false)
             advanceRetry()
             assertEquals(2, service.submissions)
@@ -344,10 +331,10 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             },
         ) { service, model, visit ->
             assertRead(service, model, 1, unread = false)
-            model.history.endVisit(visit)
+            workspaceHistory.endVisit(visit)
             service.followingTerminal = newerReadAt
-            val _ = model.history.synchronizeNextTerminal()
-            model.history.open(model.thread(CHAT_PERSONAL))
+            val _ = workspaceHistory.synchronizeNextTerminal()
+            workspaceHistory.open(model.thread(CHAT_PERSONAL))
             advanceRetry()
             assertRead(service, model, 1, unread = true)
         }
@@ -372,7 +359,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             },
         ) { service, model, visit ->
             assertRead(service, model, 0, unread = true)
-            syncAndDisplayNext(service, model, visit, at = CHAT_DATE, settle = true)
+            syncAndDisplayNext(service, visit, at = CHAT_DATE, settle = true)
             assertRead(service, model, 1, unread = false)
         }
 
@@ -409,12 +396,10 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
                 readback.await()
             }
             manualReceipt.complete(ReadState(CHAT_DATE))
-            readbackStarted.await()
-            runCurrent()
+            runStep { readbackStarted.await() }
             assertEquals(2, service.submissions)
             assertEquals(listOf(null, nextTerminalId), service.readBoundaries)
-            readback.complete(unreadIndicators(CHAT_IN_PROJECT, newerReadAt))
-            runCurrent()
+            runStep { readback.complete(unreadIndicators(CHAT_IN_PROJECT, newerReadAt)) }
             assertFalse(model.isProjectChatUnread())
             failRead(automaticReceipt)
             assertTrue(model.isProjectChatUnread())
@@ -435,9 +420,9 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
             },
         ) { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
-            syncAndDisplayNext(service, model, visit)
+            syncAndDisplayNext(service, visit)
             assertEquals(1, service.submissions)
-            model.history.open(model.thread(CHAT_PERSONAL))
+            workspaceHistory.open(model.thread(CHAT_PERSONAL))
             runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
             assertFalse(markingUnread)
             assertTrue(model.isProjectChatUnread())
@@ -463,7 +448,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             },
         ) { receipt, service, model, visit ->
-            model.history.endVisit(visit)
+            workspaceHistory.endVisit(visit)
             runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
             assertEquals(0, unreadWrites)
 
@@ -505,7 +490,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             },
         ) { service, model, first ->
-            val history = model.history
+            val history = workspaceHistory
             assertEquals(HistoryReadState.Pending, first.readState.value)
             history.endVisit(first)
             assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkUnread))
@@ -520,8 +505,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
                 runCurrent()
                 assertTrue(model.isProjectChatUnread())
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
-                reopened.confirmDisplayed(next)
-                runCurrent()
+                runStep { reopened.confirmDisplayed(next) }
             }
             if (displayBeforeReceipt) displayNextReply()
             assertEquals(listOf(HISTORY_LAST_EVENT), writes)
@@ -542,7 +526,7 @@ internal class ChatListAutomaticReadModelTest : ChatListModelTestFixture() {
         var active = true
         gatedDisplayedTest(authorized = { active }) { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
-            syncAndDisplayNext(service, model, visit)
+            syncAndDisplayNext(service, visit)
             assertEquals(1, service.submissions)
             active = false
             completeRead(receipt)

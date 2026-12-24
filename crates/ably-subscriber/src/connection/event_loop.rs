@@ -14,7 +14,7 @@ use super::errors::{
 use super::handshake::encode_attach_for_channel;
 use super::message::{decode_data, message_targets_channel};
 use super::reconnect::{ReconnectContext, ReconnectOutcome, ReconnectTokens, attempt_reconnect};
-use super::session::{SessionState, TokenRenewalFailure};
+use super::session::SessionState;
 use super::state::{ChannelLifecycleState, reconnect_spacing_delay, retry_delay};
 use super::transport::{
     TransportCloseTracker, WsTransport, close_websocket_sink, websocket_close_frame_reason,
@@ -433,27 +433,22 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                 }
                 ReceiveLoopEvent::TokenAcquired { result, deadline } => {
                     p.pending_token_renewal = None;
-                    let result = match result {
-                        Ok(Ok(token)) => match race_active_write(
-                            &mut close_rx,
-                            tokio::time::timeout_at(deadline, send_auth(&mut p, token)),
-                        )
-                        .await
-                        {
-                            ActiveWrite::CloseRequested(request) => {
-                                tracing::info!("Close requested during token renewal");
-                                complete_close_request(&mut p, request).await;
-                                return;
-                            }
-                            ActiveWrite::Finished(result) => result,
-                        },
-                        Ok(Err(error)) => Ok(Err(error)),
-                        Err(elapsed) => Err(elapsed),
-                    };
-                    if handle_renewal_result(&mut p, &mut close_rx, result).await {
-                        return;
+                    match result {
+                        Ok(token) => {
+                            renew_transport_auth(&mut p, &mut close_rx, token, deadline).await
+                        }
+                        Err(e) if e.is_auth_forbidden() => {
+                            fail_authentication(&mut p, &mut close_rx, e).await;
+                            return;
+                        }
+                        Err(error) => {
+                            // RSA4c3: a token provider failure leaves the live connection usable.
+                            tracing::info!(%error, "Token renewal failed, retrying on the current connection");
+                            p.session
+                                .schedule_token_renewal_retry(p.timing.token_renewal_retry_delay);
+                            LoopAction::Continue
+                        }
                     }
-                    LoopAction::Continue
                 }
                 ReceiveLoopEvent::BacklogWarningDeadline => {
                     p.backlog_warnings.observe(&p.event_tx);
@@ -763,11 +758,15 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                     p.session.commit_reconnect_closed();
                     return;
                 }
+                Err(e) if e.is_auth_forbidden() => {
+                    fail_authentication(&mut p, &mut close_rx, e).await;
+                    return;
+                }
                 Err(e) => {
                     tracing::warn!(reconnect_attempt, resume_requested, connection_id = p.session.connection_id(), event_backlog = p.event_tx.depth(), event_backlog_peak = p.event_tx.peak(), attempt_elapsed_ms = attempt_started_at.elapsed().as_millis(), reconnect_elapsed_ms = reconnect_started_at.elapsed().as_millis(), error = %e, "Reconnect attempt failed");
                 }
             }
-            p.session.mark_reconnect_failed_if_not_suspended();
+            p.session.mark_reconnect_failed();
         }
     }
 }
@@ -777,7 +776,7 @@ enum ReceiveLoopEvent {
     CloseRequested(Result<CloseRequest, oneshot::error::RecvError>),
     TokenRenewal,
     TokenAcquired {
-        result: Result<Result<TokenDetails, Error>, tokio::time::error::Elapsed>,
+        result: Result<TokenDetails, Error>,
         deadline: Instant,
     },
     PresenceData(serde_json::Value),
@@ -1277,59 +1276,49 @@ fn start_token_renewal(p: &mut EventLoopState) {
 async fn wait_for_token_renewal(pending: &mut Option<PendingTokenRenewal>) -> ReceiveLoopEvent {
     match pending {
         Some(renewal) => ReceiveLoopEvent::TokenAcquired {
-            result: renewal.acquisition.as_mut().await,
+            result: renewal.acquisition.as_mut().await.unwrap_or_else(|_| {
+                Err(Error::Protocol {
+                    code: error_code::AUTH_PROVIDER_FAILURE,
+                    message: "Token renewal timed out".into(),
+                })
+            }),
             deadline: renewal.deadline,
         },
         None => std::future::pending().await,
     }
 }
 
-/// Handle the result of a token renewal attempt. Returns `true` if the failure
-/// is fatal (caller should terminate).
-async fn handle_renewal_result(
-    p: &mut EventLoopState,
-    close_rx: &mut CloseReceiver,
-    result: Result<Result<(), Error>, tokio::time::error::Elapsed>,
-) -> bool {
-    let failure_reason = match result {
-        Ok(Ok(())) => {
-            p.session.record_successful_token_renewal();
-            return false;
-        }
-        Ok(Err(e)) => format!("Token renewal failed: {e}"),
-        Err(_) => "Token renewal timed out".to_string(),
-    };
-
-    let failure = p.session.record_failed_token_renewal(
-        p.timing.max_token_renewal_failures,
-        p.timing.token_renewal_retry_delay,
-    );
-    let failures = match failure {
-        TokenRenewalFailure::Retry { failures } => {
-            tracing::info!(
-                "{failure_reason} ({}/{})",
-                failures,
-                p.timing.max_token_renewal_failures,
-            );
-            return false;
-        }
-        TokenRenewalFailure::Fatal { failures } => failures,
-    };
-    tracing::error!(
-        "{failure_reason} ({}/{})",
-        failures,
-        p.timing.max_token_renewal_failures,
-    );
-
+async fn fail_authentication(p: &mut EventLoopState, close_rx: &mut CloseReceiver, error: Error) {
+    p.session.enter_connection_failed();
+    tracing::error!(%error, "Authentication forbidden");
     let event = Event::Error {
-        code: error_code::FAILED,
-        message: format!(
-            "Token renewal failed {} consecutive times",
-            p.timing.max_token_renewal_failures
-        ),
+        code: error_code::AUTH_PROVIDER_FAILURE,
+        message: format!("Authentication forbidden (HTTP 403): {error}"),
     };
     let _ = send_terminal_status_event(p, close_rx, event, "error").await;
-    true
+}
+
+async fn renew_transport_auth(
+    p: &mut EventLoopState,
+    close_rx: &mut CloseReceiver,
+    token: TokenDetails,
+    deadline: Instant,
+) -> LoopAction {
+    let write = tokio::time::timeout_at(deadline, send_auth(p, token));
+    match race_active_write(close_rx, write).await {
+        ActiveWrite::CloseRequested(request) => {
+            complete_close_request(p, request).await;
+            return LoopAction::Stop;
+        }
+        ActiveWrite::Finished(Ok(Ok(()))) => return LoopAction::Continue,
+        ActiveWrite::Finished(Ok(Err(error))) => tracing::warn!(%error, "AUTH write failed"),
+        ActiveWrite::Finished(Err(_)) => tracing::warn!("AUTH write timed out"),
+    }
+    close_websocket_transport(p, "auth-write-failed");
+    LoopAction::Reconnect {
+        disconnected_event: DisconnectedEvent::Pending,
+        refresh_token: true,
+    }
 }
 
 /// Send AUTH and commit the token within the acquisition's original deadline.

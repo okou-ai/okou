@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
+import ai.okou.android.withTouchMode
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
@@ -22,11 +23,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,9 +73,9 @@ internal fun browserSessionWire(
 }
 
 internal fun browserInputResponse(
+    vararg fields: BrowserUserActionField =
+        arrayOf(browserInputField("name", label = "Display name")),
     state: BrowserUserActionState = BrowserUserActionState.PENDING,
-    fields: List<BrowserUserActionField> =
-        listOf(browserInputField("name", label = "Display name")),
 ) =
     BrowserUserAction(
         requestToken = browserInputRequest.token,
@@ -98,7 +97,7 @@ internal fun browserInputResponse(
         title = "Complete your profile",
         reason = "Enter the requested details to continue.",
         siteOrigin = "https://example.test",
-        fields = fields,
+        fields = fields.asList(),
     )
 
 internal fun browserInputField(
@@ -417,24 +416,15 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     scenario.moveToState(Lifecycle.State.RESUMED)
 }
 
-internal inline fun withTouchModeDisabled(block: () -> Unit) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.setInTouchMode(false)
-    try {
-        block()
-    } finally {
-        instrumentation.resetInTouchMode()
-    }
-}
-
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withKeyboardInput(
     recreate: Boolean = true,
     block: () -> Unit,
-) = withTouchModeDisabled {
-    if (recreate) activityRule.scenario.recreate()
-    block()
-}
+) =
+    withTouchMode(false) {
+        if (recreate) activityRule.scenario.recreate()
+        block()
+    }
 
 internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
     mainClock.autoAdvance = false
@@ -442,14 +432,6 @@ internal inline fun ComposeTestRule.runWithManualClock(block: () -> Unit) {
         block()
     } finally {
         mainClock.autoAdvance = true
-    }
-}
-
-internal inline fun releaseLatches(vararg latches: CountDownLatch, block: () -> Unit) {
-    try {
-        block()
-    } finally {
-        latches.forEach(CountDownLatch::countDown)
     }
 }
 

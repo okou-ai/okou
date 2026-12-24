@@ -1,31 +1,38 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CommittedSearchInput
-import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
-import ai.okou.android.OkouMotion
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
+import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.OkouRadius
+import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.workflows.WorkflowRepository
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -41,6 +48,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -156,9 +165,9 @@ internal fun composerSuggestionPanelHeight(
     return with(density) {
         val room =
             (anchor.top - statusBar - (appBarHeight + 16.dp).roundToPx()).coerceAtMost(
-                240.dp.roundToPx(),
+                OkouControl.suggestionListHeight.roundToPx(),
             )
-        val minimum = minimumRowHeight.roundToPx() + 8.dp.roundToPx()
+        val minimum = minimumRowHeight.roundToPx() + OkouControl.minimumTarget.roundToPx()
         room.takeIf { it >= minimum && anchor.width > 0 }
     }
 }
@@ -171,17 +180,17 @@ internal fun workflowPanelHeight(anchor: IntRect, appBarHeight: Dp, grouped: Boo
 
 private fun Density.workflowMinimumHeight(grouped: Boolean): Int =
     maxOf(
-        56.dp.roundToPx(),
-        OkouTypography.labelLarge.lineHeight.roundToPx() +
+        OkouControl.minimumTarget.roundToPx(),
+        OkouTypography.bodyLarge.lineHeight.roundToPx() +
             OkouTypography.bodySmall.lineHeight.roundToPx() +
-            16.dp.roundToPx(),
+            (OkouSpace.two + OkouSpace.sm * 2).roundToPx(),
     ) + if (grouped) OkouTypography.labelMedium.lineHeight.roundToPx() + 8.dp.roundToPx() else 0
 
 private val ComposerSuggestionGap = 8.dp
 private val ComposerSuggestionOffsetY = 6.dp
 private const val ComposerSuggestionMinScale = 0.96f
-private val ComposerSuggestionEnter = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Enter)
-private val ComposerSuggestionExit = tween<Float>(OkouMotion.Short3, easing = OkouMotion.Exit)
+private val ComposerSuggestionEnter = OkouMotion.press<Float>()
+private val ComposerSuggestionExit = OkouMotion.press<Float>()
 private val ComposerSuggestionOpenProperties =
     PopupProperties(
         focusable = false,
@@ -209,6 +218,8 @@ internal fun ComposerSuggestionPopup(
     anchor: IntRect,
     heightLimit: Int,
     tag: String,
+    title: String,
+    onDismiss: () -> Unit,
     expanded: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -217,6 +228,8 @@ internal fun ComposerSuggestionPopup(
         anchor = anchor,
         heightLimit = heightLimit,
         tag = { tag },
+        title = { title },
+        onDismiss = onDismiss,
     ) { _, _ ->
         content()
     }
@@ -228,6 +241,8 @@ internal fun <T : Any> ComposerSuggestionPopup(
     anchor: IntRect,
     heightLimit: Int?,
     tag: (T) -> String,
+    title: @Composable (T) -> String,
+    onDismiss: () -> Unit,
     content: @Composable (state: T, interactive: Boolean) -> Unit,
 ) {
     val resumed = rememberDestinationResumed()
@@ -262,7 +277,6 @@ internal fun <T : Any> ComposerSuggestionPopup(
     if (!resumed) return
     val rendered = current ?: retained.takeUnless { reducedMotion } ?: return
     val density = LocalDensity.current
-    val shape = RoundedCornerShape(12.dp)
     Popup(
         popupPositionProvider =
             remember(rendered.anchor) {
@@ -293,20 +307,71 @@ internal fun <T : Any> ComposerSuggestionPopup(
                 transformOrigin = TransformOrigin(0.5f, 1f)
             },
         ) {
-            Surface(
-                Modifier.width(with(density) { rendered.anchor.width.toDp() })
-                    .heightIn(max = with(density) { rendered.heightLimit.toDp() })
-                    .then(
-                        if (visible) Modifier.testTag(rendered.tag)
-                        else Modifier.clearAndSetSemantics { hideFromAccessibility() },
-                    ),
-                shape = shape,
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 2.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ComposerSuggestionPanel(
+                title = title(rendered.state),
+                onDismiss = { if (visible) onDismiss() },
+                modifier =
+                    Modifier.width(with(density) { rendered.anchor.width.toDp() })
+                        .heightIn(max = with(density) { rendered.heightLimit.toDp() })
+                        .then(
+                            if (visible) Modifier.testTag(rendered.tag)
+                            else Modifier.clearAndSetSemantics { hideFromAccessibility() },
+                        ),
             ) {
-                Box(Modifier.padding(4.dp)) { content(rendered.state, visible) }
+                content(rendered.state, visible)
             }
+        }
+    }
+}
+
+/**
+ * iOS `OkouSuggestionPanel`, drawn flat: the card surface at the card radius with the floating
+ * controls' edge and no shadow. Its title names what the list holds, and ✕ closes it while the
+ * editor keeps focus. The title and the rows' text start 16 dp from the edge.
+ */
+@Composable
+internal fun ComposerSuggestionPanel(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier,
+        shape = RoundedCornerShape(OkouRadius.card),
+        color = LocalOkouColors.current.floatingControl,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = OkouSpace.lg),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    title,
+                    Modifier.weight(1f).semantics { heading() },
+                    color = muted,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The editor stays the keyboard's owner; Escape closes the panel from there.
+                IconButton(
+                    onClick = onDismiss,
+                    modifier =
+                        Modifier.size(OkouControl.minimumTarget)
+                            .focusProperties { canFocus = false }
+                            .testTag("dismiss-suggestions"),
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        stringResource(R.string.composer_suggestions_dismiss),
+                        Modifier.size(OkouIconSize.inline),
+                        tint = muted,
+                    )
+                }
+            }
+            Box(Modifier.weight(1f, fill = false).padding(bottom = OkouSpace.six)) { content() }
         }
     }
 }
@@ -347,14 +412,16 @@ internal fun rememberComposerSuggestionPickerState(
 
 @Composable
 internal fun ComposerWorkflowPickerContent(
-    catalog: ComposerWorkflowCatalog,
+    catalog: WorkflowRepository,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
+    threadId: String? = null,
     select: (ComposerWorkflow) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
-    if (refreshOnOpen) LaunchedWhenInteractive(catalog) { catalog.refresh() }
+    if (refreshOnOpen)
+        LaunchedWhileInteractive(catalog, threadId) { catalog.showSuggestions(threadId) }
     val state = key(catalog) { catalog.state.collectAsStateWithLifecycle().value }
     val presentation =
         remember(catalog, pickerState, committedQuery) {
@@ -427,7 +494,7 @@ internal fun ComposerSuggestionPickerLayout(
 
 @Composable
 internal fun ComposerWorkflowRows(
-    state: ComposerWorkflowState,
+    state: WorkflowDirectoryState,
     candidates: WorkflowCandidates,
     position: LazyListState,
     highlighted: String?,
@@ -437,21 +504,22 @@ internal fun ComposerWorkflowRows(
 ) {
     val grouped = candidates.recent.isNotEmpty()
     if (candidates.rows.isEmpty()) {
+        val snapshot = state.snapshot
         val label =
             when {
-                state.snapshot == null && state.failed -> R.string.composer_workflow_read_failed
-                state.snapshot == null -> R.string.composer_workflow_loading
-                state.snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
+                snapshot == null && state.failed -> R.string.composer_workflow_read_failed
+                snapshot == null -> R.string.composer_workflow_loading
+                snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
                 else -> R.string.composer_workflow_no_match
             }
         Text(
             stringResource(label),
             modifier =
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 12.dp).semantics {
+                Modifier.fillMaxWidth().padding(OkouSpace.lg).semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
         )
         return
     }
@@ -480,7 +548,9 @@ internal fun ComposerWorkflowRows(
 private fun WorkflowHeading(label: Int) {
     Text(
         stringResource(label),
-        Modifier.padding(horizontal = 8.dp, vertical = 4.dp).semantics { heading() },
+        Modifier.padding(horizontal = OkouSpace.lg, vertical = OkouSpace.xs).semantics {
+            heading()
+        },
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium,
     )
@@ -496,15 +566,16 @@ private fun WorkflowCandidate(
 ) {
     val item = match.workflow
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(8.dp)
+    val tokens = LocalOkouColors.current.tokens
+    // iOS highlights a candidate with a `state-selected` fill at the control radius, inset 6 dp
+    // from the panel's sides, as the mention rows do.
+    val shape = RoundedCornerShape(OkouRadius.control)
     var focused by remember { mutableStateOf(false) }
     val active =
         LocalInputModeManager.current.inputMode == InputMode.Keyboard &&
             (highlighted || focusable && focused)
-    val subdued = if (active) colors.onSecondaryContainer else colors.onSurfaceVariant
-    val title = item.displayName?.takeIf { it.isNotBlank() && it != item.name }
-    val details =
-        listOfNotNull(title, item.description?.takeIf(String::isNotBlank)).joinToString(" · ")
+    val title = item.displayName?.takeIf(String::isNotBlank) ?: item.name
+    val detail = item.description?.takeIf(String::isNotBlank)
     val command =
         remember(match) {
             buildAnnotatedString {
@@ -512,7 +583,7 @@ private fun WorkflowCandidate(
                 var offset = 0
                 for (range in match.ranges) {
                     append(item.name.substring(offset, range.first))
-                    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
                         append(item.name.substring(range.first, range.last + 1))
                     }
                     offset = range.last + 1
@@ -520,58 +591,59 @@ private fun WorkflowCandidate(
                 append(item.name.substring(offset))
             }
         }
-    Surface(
-        shape = shape,
-        color = if (active) colors.secondaryContainer else Color.Transparent,
-        contentColor = if (active) colors.onSecondaryContainer else colors.onSurface,
+    // iOS `OkouSuggestionRow`: the title in Body, the command in monospaced Caption at its end,
+    // and the description in Footnote below; all metadata muted.
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = OkouSpace.six)
+            .clip(shape)
+            .background(if (active) tokens.stateSelected else Color.Transparent)
+            .heightIn(min = OkouControl.minimumTarget)
+            .focusProperties { if (!focusable || !interactive) canFocus = false }
+            .onFocusChanged { focused = it.isFocused }
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = settingsRowRipple,
+                        role = Role.Button,
+                    ) {
+                        select(item)
+                    }
+                } else Modifier,
+            )
+            .semantics(mergeDescendants = true) { selected = active && highlighted }
+            // With the 6 dp inset, the text starts 16 dp from the panel's edge (iOS).
+            .padding(horizontal = OkouSpace.ten, vertical = OkouSpace.sm),
+        verticalArrangement = Arrangement.spacedBy(OkouSpace.two, Alignment.CenterVertically),
     ) {
         Row(
-            Modifier.fillMaxWidth()
-                .heightIn(min = 56.dp)
-                .then(
-                    if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
-                    else Modifier,
-                )
-                .focusProperties { if (!focusable || !interactive) canFocus = false }
-                .onFocusChanged { focused = it.isFocused }
-                .then(
-                    if (interactive) {
-                        Modifier.clickable(
-                            interactionSource = null,
-                            indication = settingsRowRipple,
-                            role = Role.Button,
-                        ) {
-                            select(item)
-                        }
-                    } else Modifier,
-                )
-                .semantics { selected = active && highlighted }
-                .padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                painterResource(UiR.drawable.okou_ic_account_tree),
-                null,
-                Modifier.size(20.dp),
-                tint = subdued,
+            Text(
+                title,
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            androidx.compose.foundation.layout.Column {
-                Text(
-                    command,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (details.isNotEmpty())
-                    Text(
-                        details,
-                        color = subdued,
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-            }
+            Text(
+                command,
+                style = MaterialTheme.typography.labelMedium.copy(fontFamily = OkouMonoFontFamily),
+                color = colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
         }
+        if (detail != null)
+            Text(
+                detail,
+                color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
     }
 }

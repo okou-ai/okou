@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- gray-300, and its texture in gray-500. -->
+    <color name="okou_loading_ink">#7A7978</color>
+    <color name="okou_loading_mark_0">#00494847</color>
+    <color name="okou_loading_mark_7">#13494847</color>
+    <color name="okou_loading_mark_26">#42494847</color>
+    <color name="okou_loading_mark_50">#80494847</color>
+    <color name="okou_loading_mark_74">#BD494847</color>
+    <color name="okou_loading_mark_93">#EC494847</color>
+    <color name="okou_loading_mark_100">#FF494847</color>
+</resources>

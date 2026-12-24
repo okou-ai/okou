@@ -10,11 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class CoreMarkdownEngineTest {
@@ -132,7 +128,7 @@ class CoreMarkdownEngineTest {
                         )
                     } else null
                 },
-                classifyAction = { url, inTable ->
+                classifyAction = { url, inTable, _ ->
                     if (!inTable && url == "https://app.okou.ai/options/1") "options-1" else null
                 },
                 standaloneParagraphAction = { url ->
@@ -163,7 +159,6 @@ class CoreMarkdownEngineTest {
 
         assertEquals(4, blocks.size)
         val first = blocks[0] as MarkdownBlock.Paragraph
-        assertEquals(1, first.cards.size)
         assertEquals("/artifacts/report.pdf", first.cards.single().link)
         assertEquals("report.pdf", first.cards.single().title)
         assertEquals(1, first.text.inlineLinks("m/0").size)
@@ -176,7 +171,6 @@ class CoreMarkdownEngineTest {
         assertEquals(listOf("mail-9"), third.content.actions.map { it.payload })
 
         val fourth = blocks[3] as MarkdownBlock.Paragraph
-        assertEquals(1, fourth.content.images.size)
         assertEquals("https://img.test/chart.png", fourth.content.images.single().source)
         assertEquals("Chart", fourth.content.images.single().description)
     }
@@ -189,7 +183,6 @@ class CoreMarkdownEngineTest {
 
         val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(matchRange))
         assertEquals("Second important paragraph", excerpt.text)
-        assertEquals(1, excerpt.ranges.size)
         val range = excerpt.ranges.single()
         assertEquals("important", excerpt.text.substring(range.first, range.last + 1))
 
@@ -202,7 +195,7 @@ class CoreMarkdownEngineTest {
     fun markdownFindPassagesSplitsAroundInlineImagesAndHidesNonRetainedActions() {
         val hooks =
             MarkdownParseHooks(
-                classifyAction = { url, _ ->
+                classifyAction = { url, _, _ ->
                     if (url == "https://app.okou.ai/options/2") "action-2" else null
                 },
                 resolveInlineImage = { it },

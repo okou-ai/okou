@@ -39,7 +39,7 @@
     "headers": {
       "authorization": "Bearer parity-agy-access-token",
       "content-type": "application/json",
-      "user-agent": "antigravity/cli/parity-agy-version (aidev_client; os_type=linux; arch=amd64; cl=1048171266; auth_method=consumer)"
+      "user-agent": "antigravity/cli/parity-agy-version (aidev_client; os_type=linux; arch=amd64; cl=1050352594; auth_method=consumer)"
     },
     "body": {
       "metadata": {
@@ -53,7 +53,7 @@
     "headers": {
       "authorization": "Bearer parity-agy-access-token",
       "content-type": "application/json",
-      "user-agent": "antigravity/cli/parity-agy-version (aidev_client; os_type=linux; arch=amd64; cl=1048171266; auth_method=consumer)"
+      "user-agent": "antigravity/cli/parity-agy-version (aidev_client; os_type=linux; arch=amd64; cl=1050352594; auth_method=consumer)"
     },
     "body": {
       "project": "parity-project-123"

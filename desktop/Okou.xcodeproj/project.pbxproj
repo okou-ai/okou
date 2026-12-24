@@ -55,6 +55,40 @@
 				"version" = "2.10.0";
 			};
 		};
+		"00000000000000000000004A" = {
+			"isa" = "XCRemoteSwiftPackageReference";
+			"repositoryURL" = "https://github.com/ably/ably-cocoa.git";
+			"requirement" = {
+				"kind" = "exactVersion";
+				"version" = "1.4.1";
+			};
+		};
+		"00000000000000000000004B" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"package" = "00000000000000000000004A";
+			"productName" = "Ably";
+		};
+		"00000000000000000000004C" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "00000000000000000000004B";
+		};
+		"000000000000000000000047" = {
+			"isa" = "XCRemoteSwiftPackageReference";
+			"repositoryURL" = "https://github.com/Lakr233/libghostty-spm.git";
+			"requirement" = {
+				"kind" = "exactVersion";
+				"version" = "2.2.2026121401";
+			};
+		};
+		"000000000000000000000048" = {
+			"isa" = "XCSwiftPackageProductDependency";
+			"package" = "000000000000000000000047";
+			"productName" = "GhosttyTerminal";
+		};
+		"000000000000000000000049" = {
+			"isa" = "PBXBuildFile";
+			"productRef" = "000000000000000000000048";
+		};
 		"000000000000000000000016" = {
 			"isa" = "XCLocalSwiftPackageReference";
 			"relativePath" = ".";
@@ -104,7 +138,7 @@
 		"000000000000000000000033" = {
 			"isa" = "PBXFrameworksBuildPhase";
 			"buildActionMask" = 2147483647;
-			"files" = ("000000000000000000000028","000000000000000000000046","000000000000000000000029","00000000000000000000002A",);
+			"files" = ("000000000000000000000028","000000000000000000000046","000000000000000000000029","00000000000000000000002A","000000000000000000000049","00000000000000000000004C",);
 			"runOnlyForDeploymentPostprocessing" = 0;
 		};
 		"000000000000000000000034" = {
@@ -201,7 +235,7 @@
 			"buildRules" = ();
 			"dependencies" = ();
 			"fileSystemSynchronizedGroups" = ("000000000000000000000002","000000000000000000000004",);
-			"packageProductDependencies" = ("00000000000000000000001E","000000000000000000000045","00000000000000000000001F","000000000000000000000020",);
+			"packageProductDependencies" = ("00000000000000000000001E","000000000000000000000045","00000000000000000000001F","000000000000000000000020","000000000000000000000048","00000000000000000000004B",);
 		};
 		"000000000000000000000001" = {
 			"isa" = "PBXProject";
@@ -211,13 +245,13 @@
 			"buildConfigurationList" = "000000000000000000000041";
 			"compatibilityVersion" = "Xcode 16.0";
 			"developmentRegion" = "en";
-			"knownRegions" = ("en","Base",);
+			"knownRegions" = ("en","Base","zh-Hans","zh-Hant",);
 			"mainGroup" = "000000000000000000000007";
 			"productRefGroup" = "000000000000000000000006";
 			"projectDirPath" = "";
 			"projectRoot" = "";
 			"targets" = ("00000000000000000000000A",);
-			"packageReferences" = ("000000000000000000000014","000000000000000000000015","000000000000000000000016",);
+			"packageReferences" = ("000000000000000000000014","000000000000000000000015","000000000000000000000016","000000000000000000000047","00000000000000000000004A",);
 			"preferredProjectObjectVersion" = 77;
 		};
 	};

@@ -12,7 +12,10 @@ import {
 } from "@opentelemetry/api";
 import type { Pool, PoolClient } from "pg";
 
+import { settleIncludingAbort } from "../signals/utils";
+import type { PgOperation, PoolAcquirePath } from "./pg-diagnostics";
 import { singleton } from "./singleton";
+import { monotonicNow } from "./time";
 import { deriveSqlSpanName } from "./sql-span-name";
 import {
   currentRequestRuntime,
@@ -36,12 +39,14 @@ const RESULT_COMMAND_ATTRIBUTE = "vm0.db.result.command";
 const RESULT_ROW_COUNT_ATTRIBUTE = "vm0.db.result.row_count";
 
 const scopedRuntimePoolQuerySpan = singleton(() => {
-  return new AsyncLocalStorage<RequestQuerySpan | undefined>();
+  return new AsyncLocalStorage<{
+    readonly span: RequestQuerySpan;
+    readonly operation: PgOperation;
+  }>();
 });
 
 type AnyArgs = readonly unknown[];
 type PgQuery = (...args: AnyArgs) => unknown;
-type PoolAcquirePath = "idle" | "new" | "queued";
 type PoolRelease = (error?: Error | boolean) => void;
 type PoolConnectCallback = (
   error: Error | undefined,
@@ -242,11 +247,20 @@ function instrumentQuery(
         const execute = (): Promise<unknown> => {
           return Reflect.apply(original, target, args) as Promise<unknown>;
         };
-        const result = await (markPoolQuery
-          ? scopedRuntimePoolQuerySpan().run(span, execute)
-          : execute());
-        span.setAttributes(queryResultAttributes(result));
-        return result;
+        const operation: PgOperation = markPoolQuery
+          ? {}
+          : runtime.dbDiagnostics.clientQuery(target);
+        const result = await settleIncludingAbort(() => {
+          return markPoolQuery
+            ? scopedRuntimePoolQuerySpan().run({ span, operation }, execute)
+            : execute();
+        });
+        if (!result.ok) {
+          runtime.dbDiagnostics.record(result.error, operation);
+          throw result.error;
+        }
+        span.setAttributes(queryResultAttributes(result.value));
+        return result.value;
       });
     }
     return tracer.startActiveSpan(
@@ -333,37 +347,59 @@ export function instrumentPgPool(pool: Pool, tracer: Tracer): Pool {
   const originalConnect = pool.connect.bind(pool);
   pool.connect = function patchedConnect(...args: AnyArgs) {
     const callback = args[args.length - 1];
+    const runtime = currentRequestRuntime();
+    if (!runtime && !isPoolConnectCallback(callback)) {
+      return originalConnect().then(instrumentClient);
+    }
+    const startedAt = monotonicNow();
+    const path = acquisitionPath(pool);
     if (isPoolConnectCallback(callback)) {
       const markedSpan = context.active().getValue(POOL_QUERY_SPAN_KEY);
       // Capture before enqueueing: another request can release the client
       // that eventually delivers this checkout.
-      const runtimeSpan = scopedRuntimePoolQuerySpan.peek()?.getStore();
-      const startedAt = performance.now();
-      const path = acquisitionPath(pool);
+      const query = scopedRuntimePoolQuerySpan.peek()?.getStore();
       const wrappedCallback: PoolConnectCallback = (error, client, release) => {
-        const durationMs = performance.now() - startedAt;
+        const completedAt = monotonicNow();
+        const durationMs = completedAt - startedAt;
         if (markedSpan instanceof PoolQuerySpan) {
           markedSpan.span.setAttributes({
             [POOL_ACQUIRE_DURATION_ATTRIBUTE]: durationMs,
             [POOL_ACQUIRE_PATH_ATTRIBUTE]: path,
           });
         }
-        runtimeSpan?.setAttributes({
-          [POOL_ACQUIRE_DURATION_ATTRIBUTE]: durationMs,
-          [POOL_ACQUIRE_PATH_ATTRIBUTE]: path,
-        });
+        if (query) {
+          query.span.setAttributes({
+            [POOL_ACQUIRE_DURATION_ATTRIBUTE]: durationMs,
+            [POOL_ACQUIRE_PATH_ATTRIBUTE]: path,
+          });
+          const checkout = { path, durationMs };
+          query.operation.checkout = checkout;
+          if (client && !error) {
+            query.operation.queryStartedAt = completedAt;
+            runtime?.dbDiagnostics.acquired(client, checkout);
+          }
+        }
         callback(error, client, release);
       };
       const wrappedArgs = [...args.slice(0, -1), wrappedCallback] as const;
       return Reflect.apply(originalConnect, pool, wrappedArgs);
     }
 
-    const promise = Reflect.apply(
-      originalConnect,
-      pool,
-      args,
-    ) as Promise<PoolClient>;
-    return promise.then(instrumentClient);
+    return originalConnect().then(
+      (client) => {
+        runtime?.dbDiagnostics.acquired(client, {
+          path,
+          durationMs: monotonicNow() - startedAt,
+        });
+        return instrumentClient(client);
+      },
+      (error: unknown) => {
+        runtime?.dbDiagnostics.record(error, {
+          checkout: { path, durationMs: monotonicNow() - startedAt },
+        });
+        throw error;
+      },
+    );
   } as Pool["connect"];
 
   return pool;

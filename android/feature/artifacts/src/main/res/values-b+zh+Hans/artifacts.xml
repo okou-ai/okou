@@ -79,7 +79,6 @@
     <string name="artifact_workspace_link_hint">「%1$s」的成员和受邀人员可以打开此链接。</string>
     <string name="artifact_workspace_unnamed_hint">原工作区成员和受邀人员可以打开此链接。</string>
     <string name="artifact_workspace_role_hint">请选择角色，替换之前保留的工作区角色。</string>
-    <string name="artifact_workspace_legacy_hint">之前保留的工作区角色可能允许编辑。</string>
     <string name="artifact_private_from_public_viewer_hint">仅你和受邀人员可以打开此链接。受邀的编辑者将恢复编辑权限。</string>
     <string name="artifact_public_first_hint">链接最初仅供查看，受邀的编辑者也只能查看。保存后可选择“编辑者”。</string>
     <string name="artifact_workspace_role">工作区成员角色</string>
@@ -189,4 +188,10 @@
     <string name="artifact_table_sorted_ascending">已升序排列</string>
     <string name="artifact_table_sorted_descending">已降序排列</string>
     <string name="artifact_table_not_sorted">未排序</string>
+    <string name="artifact_details">详情</string>
+    <string name="artifact_details_kind">类型</string>
+    <string name="artifact_details_created">创建时间</string>
+    <string name="artifact_details_access">访问权限</string>
+    <string name="artifact_details_source">来源对话</string>
+    <string name="artifact_website_no_cover">此网站没有可用的预览</string>
 </resources>

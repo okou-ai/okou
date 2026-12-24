@@ -1,5 +1,4 @@
 import { feishuRunSource } from "../services/feishu-run-source.service";
-import { defaultFeishuInstallationFilter } from "../services/feishu-installation-selection";
 import { feishuRequestPlatform$ } from "../context/feishu-platform";
 import { FEISHU_PLATFORMS } from "@okouai/core/feishu-platform";
 import { command, computed } from "ccstate";
@@ -68,14 +67,10 @@ const messageInstallations$ = computed(async (get) => {
         eq(feishuOrgInstallations.orgId, auth.orgId),
         eq(feishuOrgInstallations.platform, get(feishuRequestPlatform$)),
         isNotNull(feishuOrgInstallations.setupCompletedAt),
-        ...(body.installationId
-          ? [eq(feishuOrgInstallations.id, body.installationId)]
-          : [
-              defaultFeishuInstallationFilter(
-                auth.orgId,
-                get(feishuRequestPlatform$),
-              ),
-            ]),
+        eq(feishuOrgInstallations.installationType, "custom"),
+        body.installationId
+          ? eq(feishuOrgInstallations.id, body.installationId)
+          : undefined,
       ),
     )
     .limit(2);
@@ -137,12 +132,12 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     throw access.error;
   }
-  const userOpenId = access.value;
   const footerText = await set(
     resolveFeishuMessageSendFooter$,
     {
       installationId: installation.id,
       format: body.card ? "card" : "text",
+      isSelfDm: access.value.isSelfDm,
     },
     signal,
   );
@@ -157,7 +152,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
           text: appendIntegrationMessageFooter(body.text, footerText),
         },
       };
-  const receiveId = userOpenId ?? body.chat;
+  const receiveId = access.value.userOpenId ?? body.chat;
   let delivery: Promise<FeishuSentMessage>;
   if (body.replyToMessageId) {
     delivery = set(
@@ -177,7 +172,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
       {
         kind: "send",
         installationId: installation.id,
-        receiveIdType: userOpenId ? "open_id" : "chat_id",
+        receiveIdType: access.value.userOpenId ? "open_id" : "chat_id",
         receiveId,
         message,
       },

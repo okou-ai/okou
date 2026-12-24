@@ -1,28 +1,25 @@
 package ai.okou.android.updates
 
-import ai.okou.android.MainActivity
+import ai.okou.android.MainActivityFixture
 import ai.okou.android.TestAuthentication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.completeOnExit
 import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -53,7 +50,6 @@ class UpdateRecoveryApplication : TestOkouApplication() {
             writeText("Verified package service fixture")
         }
     }
-
     override val updates by lazy {
         fixture.downloaded = cachedFile
         AppUpdates(
@@ -76,10 +72,8 @@ class UpdateRecoveryApplication : TestOkouApplication() {
     override fun createAuthentication(): Authentication = TestAuthentication(AuthenticationState())
 }
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = UpdateRecoveryApplication::class)
-class UpdateRecoveryRootTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+internal class UpdateRecoveryRootTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as UpdateRecoveryApplication
 
@@ -92,17 +86,16 @@ class UpdateRecoveryRootTest {
 
     @Test
     fun recoveryKeepsPackageIdentityAndControlsUnavailableAcrossRecreation() {
-        compose.onNodeWithText("Preparing…").assertIsDisplayed().assertHasNoClickAction()
-        compose.onNodeWithText("New version: 99.0.0").assertExists()
-        compose.onNodeWithText("Download update").assertDoesNotExist()
-        compose.onNodeWithText("Allow update installation").assertDoesNotExist()
+        text("Preparing…").assertIsDisplayed().assertHasNoClickAction()
+        text("99.0.0").assertExists()
+        assertMissing("Download update", "Allow update installation")
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithText("Preparing…").assertIsDisplayed().assertHasNoClickAction()
+        text("Preparing…").assertIsDisplayed().assertHasNoClickAction()
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canInstall }
-        compose.onNodeWithText("New version: 99.0.0").assertExists()
-        compose.onNodeWithText("Continue installation").assertIsDisplayed().assertIsEnabled()
-        compose.onNodeWithText("Allow update installation").assertDoesNotExist()
+        text("99.0.0").assertExists()
+        text("Continue installation").assertIsDisplayed().assertIsEnabled()
+        assertMissing("Allow update installation")
         assertTrue(app.fixture.downloadedReleases.isEmpty())
         assertTrue(app.updates.state.value.required)
     }
@@ -114,33 +107,93 @@ class UpdateRecoveryRootTest {
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canInstall }
-        val install = compose.onNodeWithText("Continue installation")
+        val install = text("Continue installation")
         install.performClick()
         compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
-        compose.onNodeWithText("Android couldn’t install the update.").assertIsDisplayed()
+        text("Android couldn’t install the update.").performScrollTo().assertIsDisplayed()
         install.assertIsDisplayed().assertIsEnabled()
         assertTrue(installer.mySessions.isEmpty())
         assertTrue(app.cachedFile.isFile)
         assertTrue(app.fixture.downloadedReleases.isEmpty())
     }
 
+    private fun offerLastKnownPackage() {
+        app.fixture.downloaded = null
+        app.fixture.heldRecovery!!.complete(Unit)
+        compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+    }
+
+    private fun assertPackageRejected() {
+        text("This package can’t update this installation of Okou.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        text("Retry check").assertIsEnabled()
+        assertFalse(app.updates.state.value.canDownload)
+    }
+
+    private fun rejectDownload() {
+        text("Download update").performClick()
+        compose.runOnIdle {
+            app.fixture.transfer.completeExceptionally(UpdateException(UpdateProblem.Identity))
+        }
+        assertPackageRejected()
+    }
+
+    @Test
+    fun aFailedCheckCannotHideRejectionOfTheLastKnownPackage() {
+        offerLastKnownPackage()
+        compose.runOnIdle {
+            app.fixture.failCheck = true
+            app.updates.check()
+        }
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        rejectDownload()
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun rejectedPackageRequiresACheckBeforeDownloadingItsReplacement() {
+        offerLastKnownPackage()
+        rejectDownload()
+
+        compose.runOnIdle { app.fixture.failCheck = true }
+        text("Retry check").performClick()
+        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        assertPackageRejected()
+        compose.runOnIdle { app.fixture.failCheck = false }
+        text("Retry check").performClick()
+        text("Couldn’t check for updates.").assertDoesNotExist()
+        assertPackageRejected()
+
+        val check = CompletableDeferred<Unit>()
+        completeOnExit(check) {
+            compose.runOnIdle {
+                app.fixture.heldCheck = check
+                app.fixture.response = UpdateInfo(null, updateRelease("99.2.0"))
+            }
+            text("Retry check").assertIsEnabled().performClick()
+            text("Checking…").assertIsDisplayed().assertHasNoClickAction()
+            check.complete(Unit)
+            compose.waitUntil(10_000) { app.updates.state.value.canDownload }
+            text("99.2.0").performScrollTo().assertIsDisplayed()
+            text("Download update").assertIsEnabled()
+            assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
+        }
+    }
+
     @Test
     fun missingRecoveredPackageOffersTheLatestDownloadAfterPreparation() {
-        compose.onNodeWithText("Preparing…").assertIsDisplayed().assertHasNoClickAction()
+        text("Preparing…").assertIsDisplayed().assertHasNoClickAction()
         app.cachedFile.delete()
         app.fixture.downloaded = null
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
-        compose.onNodeWithText("New version: 99.1.0").assertExists()
-        compose.onNodeWithText("The download was interrupted.").assertDoesNotExist()
-        compose
-            .onNodeWithText("Download update")
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .performClick()
+        text("99.1.0").assertExists()
+        assertMissing("The download was interrupted.")
+        text("Download update").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { app.fixture.downloadedReleases.isNotEmpty() }
         assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
-        compose.onNodeWithText("Preparing…").assertIsDisplayed().assertHasNoClickAction()
+        text("Preparing…").assertIsDisplayed().assertHasNoClickAction()
         assertTrue(app.updates.state.value.required)
     }
 }

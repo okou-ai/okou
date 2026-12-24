@@ -151,6 +151,22 @@ test("links from a Run with only Gmail MCP, then reads and sends the same review
         [401, 403],
       );
       await accept(
+        mail.listReviewedGmailAttachments({
+          headers,
+          params: { mailDraftId: response.body.mailDraftId },
+          body: { messageId },
+        }),
+        [401, 403],
+      );
+      await accept(
+        mail.getReviewedGmailAttachment({
+          headers,
+          params: { mailDraftId: response.body.mailDraftId },
+          body: { messageId, file: { filename: "sample.txt" } },
+        }),
+        [401, 403],
+      );
+      await accept(
         mail.sendReviewedDraft({
           headers,
           params: { mailDraftId: response.body.mailDraftId },
@@ -248,8 +264,207 @@ async function linkedMcpAttachment(body?: {
       params: { mailDraftId, partId: "1" },
     });
   };
-  return { actor, mcp, tokens, download };
+  return { actor, mcp, tokens, download, mailDraftId };
 }
+
+test("a clicked Gmail attachment can resume only with the displayed mailbox and message revision", async () => {
+  const { actor, tokens, mailDraftId } = await linkedMcpAttachment();
+  const params = { mailDraftId };
+  const headers = as(actor);
+  const list = () => {
+    return mail.listReviewedGmailAttachments({
+      headers,
+      params,
+      body: { messageId },
+    });
+  };
+  const file = { filename: "sample.txt", partId: "1" };
+  const read = (authorizedConnectionId?: string) => {
+    return mail.getReviewedGmailAttachment({
+      headers,
+      params,
+      body: { messageId, file, authorizedConnectionId },
+    });
+  };
+  expect((await accept(list(), [409])).body.connection).toMatchObject({
+    account: { intent: "add" },
+  });
+  expect((await accept(read(), [409])).body.connection).toMatchObject({
+    account: { intent: "add" },
+  });
+  const other = await connectGmail(actor, { subject: "other-" + actor.userId });
+  const oauth = await connectGmail(actor);
+  await accept(read(other.connectionId), [404]);
+  await accept(
+    mail.listReviewedGmailAttachments({
+      headers,
+      params,
+      body: { messageId: "old" },
+    }),
+    [404],
+  );
+  expect(tokens).toStrictEqual([]);
+  const listed = await accept(list(), [200]);
+  expect(listed.body.attachments).toMatchObject([file]);
+  const loaded = await accept(read(oauth.connectionId), [200]);
+  await expect(loaded.body.text()).resolves.toBe(
+    "Please review the attachment.",
+  );
+  expect(loaded.headers.get("Cache-Control")).toContain("no-store");
+  expect(tokens).toStrictEqual([
+    "Bearer " + oauth.token,
+    "Bearer " + oauth.token,
+  ]);
+  await connectors.updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: false,
+    _gmailMcpConnector: true,
+  });
+  await accept(read(), [404]);
+  await accept(list(), [404]);
+  expect(tokens).toHaveLength(2);
+});
+
+test("a missing Gmail scope can be reauthorized but an explicit denial cannot", async () => {
+  const { actor, mailDraftId, tokens } = await linkedMcpAttachment();
+  const { connectionId } = await connectGmail(actor, {
+    grantedScope: "openid email",
+  });
+  const list = () => {
+    return mail.listReviewedGmailAttachments({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId },
+    });
+  };
+  const prompt = await accept(list(), [409]);
+  expect(prompt.body.connection?.account).toStrictEqual({
+    intent: "reconnect",
+    connectionId,
+  });
+  await access.setPolicy(
+    actor,
+    { target: { kind: "builtin", connectorSlug: "gmail" }, connectionId },
+    false,
+  );
+  await accept(list(), [404]);
+  expect(tokens).toStrictEqual([]);
+});
+
+test("an external draft edit cannot substitute a file with the same name and part ID", async () => {
+  const { actor, mailDraftId } = await linkedMcpAttachment();
+  await connectGmail(actor);
+  const draft = gmailDraftResource(draftId);
+  server.use(
+    http.get(GMAIL + "/drafts/" + draftId, () => {
+      return HttpResponse.json({
+        ...draft,
+        message: {
+          ...draft.message,
+          id: "new-revision",
+          payload: {
+            ...draft.message.payload,
+            filename: "sample.txt",
+            partId: "1",
+          },
+        },
+      });
+    }),
+  );
+  const result = await accept(
+    mail.getReviewedGmailAttachment({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId, file: { filename: "sample.txt", partId: "1" } },
+    }),
+    [404],
+  );
+  expect(result.status).toBe(404);
+});
+
+test("only Gmail authorization failure asks to reconnect the same OAuth account", async () => {
+  const { actor, mailDraftId } = await linkedMcpAttachment({
+    size: 4,
+    attachmentId: "abc",
+  });
+  const oauth = await connectGmail(actor);
+  const read = () => {
+    return mail.getReviewedGmailAttachment({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: { messageId, file: { filename: "sample.txt" } },
+    });
+  };
+  const url = GMAIL + "/messages/" + messageId + "/attachments/abc";
+  server.use(
+    http.get(url, () => {
+      return new HttpResponse(null, { status: 503 });
+    }),
+  );
+  await accept(read(), [503]);
+  server.use(
+    http.get(url, () => {
+      return new HttpResponse(null, { status: 401 });
+    }),
+  );
+  expect((await accept(read(), [409])).body.connection?.account).toStrictEqual({
+    intent: "reconnect",
+    connectionId: oauth.connectionId,
+  });
+});
+
+test("sent previews resolve the selected file against the sent message, including duplicate names", async () => {
+  const { actor, mailDraftId } = await linkedMcpAttachment();
+  const headers = as(actor);
+  const params = { mailDraftId };
+  await accept(
+    mail.sendReviewedDraft({ headers, params, body: { messageId } }),
+    [200],
+  );
+  const oauth = await connectGmail(actor);
+  const calls: string[] = [];
+  server.use(
+    http.get(GMAIL + "/messages/sent", () => {
+      return HttpResponse.json({
+        id: "sent",
+        threadId: draftId + "-thread",
+        payload: {
+          partId: "",
+          mimeType: "multipart/mixed",
+          body: {},
+          parts: ["1", "2"].map((partId) => {
+            return {
+              filename: "scan.pdf",
+              mimeType: "application/pdf",
+              partId,
+              body: { size: 3, attachmentId: "scan-" + partId },
+            };
+          }),
+        },
+      });
+    }),
+    http.get(
+      GMAIL + "/messages/sent/attachments/:id",
+      ({ params: path, request }) => {
+        calls.push(String(path.id));
+        expect(request.headers.get("authorization")).toBe(
+          "Bearer " + oauth.token,
+        );
+        return HttpResponse.json({ size: 3, data: "UERG" });
+      },
+    ),
+  );
+  const read = (partId?: string) => {
+    return mail.getReviewedGmailAttachment({
+      headers,
+      params,
+      body: { messageId: "sent", file: { filename: "scan.pdf", partId } },
+    });
+  };
+  await accept(read(), [404]);
+  const loaded = await accept(read("2"), [200]);
+  await expect(loaded.body.text()).resolves.toBe("PDF");
+  expect(calls).toStrictEqual(["scan-2"]);
+});
 
 test("under remediation the attachment reader uses only the OAuth grant for the MCP draft owner", async () => {
   const { actor, tokens, download } = await linkedMcpAttachment();

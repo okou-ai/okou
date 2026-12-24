@@ -99,6 +99,14 @@ data class ArtifactItem(
 
 data class ArtifactPage(val items: List<ArtifactItem>, val nextCursor: String?)
 
+data class ArtifactMentionItem(val id: String, val title: String, val sourceChatTitle: String?)
+
+data class ArtifactMentionPage(
+    val projectId: String?,
+    val items: List<ArtifactMentionItem>,
+    val hasMore: Boolean,
+)
+
 class ArtifactThumbnailRead(
     val originalVersion: String?,
     val image: ArtifactContent.Image? = null,
@@ -365,6 +373,18 @@ class ArtifactService(
 
     suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
         workspaceResources.relatedWorkflows(ids)
+
+    suspend fun mentionCandidates(threadId: String, keyword: String?): ArtifactMentionPage {
+        val page =
+            transport.read(service) {
+                artifactMentionCandidates(it, threadId, queryKeyword = keyword, queryLimit = 100)
+            }
+        return ArtifactMentionPage(
+            page.projectId,
+            page.artifacts.map { ArtifactMentionItem(it.id, it.title, it.sourceChatThread.title) },
+            page.nextCursor != null,
+        )
+    }
 
     suspend fun page(
         query: ArtifactQuery,
@@ -661,13 +681,11 @@ class ArtifactService(
     suspend fun cacheUploadedVisual(reference: ChatAttachmentReference, file: File) {
         val cacheKey =
             when (fileArtifactKind(reference.contentType, reference.filename)) {
-                ArtifactKind.Image -> {
-                    val key = uploadedAttachmentImageKey(reference.id)
-                    val retained = images.retainLocalFile(key, file)
-                    key.takeIf {
-                        retained || images.cachedBitmap(images.uploadedPreviewKey(it)) != null
+                // A successful upload also authorizes the staged image if cache warming fails.
+                ArtifactKind.Image ->
+                    uploadedAttachmentImageKey(reference.id).also {
+                        images.retainLocalFile(it, file)
                     }
-                }
                 ArtifactKind.Video -> {
                     val key = uploadedAttachmentVideoPosterKey(reference.id)
                     val retained = images.retainLocalVideoPoster(key, file)
@@ -906,6 +924,7 @@ class ArtifactService(
     suspend fun readInlineImage(
         source: String,
         width: Int,
+        height: Int? = null,
         onAuthorized: (InlineImageGrant) -> Unit,
         onCached: (MemoryCache.Key) -> Unit,
     ): Bitmap? {
@@ -924,10 +943,10 @@ class ArtifactService(
                 )
                 return null
             }
-            val resized = url.inlineThumbnail(width, info.resolvedAccess.type)
+            val resized = url.inlineThumbnail(width, info.resolvedAccess.type, height)
             val deliveryVersion =
                 info.resolvedAccess.version?.let {
-                    if (resized != null) "$it/thumb/$width" else it
+                    if (resized != null) thumbnailVersionKey(it, width, height) else it
                 }
             val bitmap =
                 images.bitmap(resized ?: url, deliveryVersion, width, onCached = onCached)
@@ -941,7 +960,7 @@ class ArtifactService(
             )
             return bitmap
         }
-        val image = authorizeInlineImage(target)
+        val image = authorizeInlineImage(target, height)
         onAuthorized(image.grant)
         return image.loadThumbnail(width, onCached)
     }
@@ -951,7 +970,10 @@ class ArtifactService(
         val loadThumbnail: suspend (Int, (MemoryCache.Key) -> Unit) -> Bitmap?,
     )
 
-    private suspend fun authorizeInlineImage(target: PreviewTarget): AuthorizedInlineImage {
+    private suspend fun authorizeInlineImage(
+        target: PreviewTarget,
+        height: Int?,
+    ): AuthorizedInlineImage {
         val source = target.rawId
         val attachment = (target as? PreviewTarget.ChatAttachment)?.attachment
         val authenticatedFile =
@@ -1011,7 +1033,16 @@ class ArtifactService(
             if (cover != null) {
                 val bitmap =
                     try {
-                        images.bitmap(cover.url, cover.version, width, onCached = onCached)
+                        val resized = height?.let {
+                            cover.url.inlineThumbnail(width, "image/*", it)
+                        }
+                        val key =
+                            if (resized != null)
+                                cover.version?.let {
+                                    thumbnailVersionKey(it, width, height)
+                                }
+                            else cover.version
+                        images.bitmap(resized ?: cover.url, key, width, onCached = onCached)
                     } catch (error: SignedTransferHttpException) {
                         if (!error.forbiddenOrMissing) throw error
                         return@AuthorizedInlineImage null
@@ -1024,12 +1055,12 @@ class ArtifactService(
                     images.cachedBitmapFromDisk(posterKey, version, width, onCached)
                 }
             }
-            val resized = original.inlineThumbnail(width, access.type)
+            val resized = original.inlineThumbnail(width, access.type, height)
             when {
                 resized != null ->
                     images.bitmap(
                         resized,
-                        "$version/thumb/$width",
+                        thumbnailVersionKey(version, width, height),
                         width,
                         fallbackCacheKey = uploadedImageKey,
                         onCached = onCached,
@@ -1108,18 +1139,26 @@ class ArtifactService(
         )
     }
 
+    private fun thumbnailVersionKey(version: String, width: Int, height: Int?) =
+        if (height == null) "$version/thumb/$width" else "$version/thumb/${width}x$height"
+
     // These are the policy-checked delivery and signed R2 transform paths used by Web.
-    fun HttpUrl.inlineThumbnail(width: Int, contentType: String): HttpUrl? {
+    fun HttpUrl.inlineThumbnail(width: Int, contentType: String, maxHeight: Int? = null): HttpUrl? {
+        val type =
+            if (maxHeight != null && contentType == "image/*")
+                artifactFileTypeForFilename("", pathSegments.last())
+            else contentType
+        val height = maxHeight ?: (width * 9 / 10).coerceAtLeast(1)
         if (
-            port != 443 ||
-                contentType.substringBefore(';').trim().lowercase(Locale.ROOT) !in
-                    thumbnailImageTypes
+            !isHttps ||
+                port != 443 ||
+                type.substringBefore(';').trim().lowercase(Locale.ROOT) !in thumbnailImageTypes
         )
             return null
         if (host in artifactDeliveryHosts && artifactDeliveryPath.matches(encodedPath)) {
             if (queryParameter("thumbnail") != null) return this
             val clampedWidth = width.coerceIn(1, 2048)
-            val clampedHeight = (width * 9 / 10).coerceIn(1, 2048)
+            val clampedHeight = height.coerceIn(1, 2048)
             return newBuilder()
                 .setQueryParameter("thumbnail", "1")
                 .setQueryParameter("width", clampedWidth.toString())
@@ -1128,7 +1167,6 @@ class ArtifactService(
                 .setQueryParameter("quality", "85")
                 .build()
         }
-        val height = (width * 9 / 10).coerceAtLeast(1)
         val transform =
             "/cdn-cgi/image/width=$width,height=$height,fit=scale-down,format=auto,quality=85,metadata=none"
         if (

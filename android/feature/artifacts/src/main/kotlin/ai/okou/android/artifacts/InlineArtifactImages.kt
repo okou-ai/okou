@@ -27,7 +27,12 @@ fun inlineImageSource(destination: String): String? =
                 ?.let { externalMediaPreviewId(it.url) }
     }
 
-data class InlineImageRequest(val threadId: String, val source: String, val width: Int)
+data class InlineImageRequest(
+    val threadId: String,
+    val source: String,
+    val width: Int,
+    val height: Int? = null,
+)
 
 data class InlineImageGrant(
     val previewId: String,
@@ -39,11 +44,11 @@ data class InlineImageGrant(
         get() = version?.substringBefore('/')
 }
 
-enum class InlineImageStatus {
+enum class InlineImageStatus(val failed: Boolean = false) {
     Loading,
     Ready,
-    MissingThumbnail,
-    Unavailable,
+    MissingThumbnail(true),
+    Unavailable(true),
 }
 
 data class InlineImageState(
@@ -71,6 +76,13 @@ class InlineArtifactImages(
     private val denied = MutableStateFlow<Set<String>>(emptySet())
     private val unavailableEntry = Entry(InlineImageState(InlineImageStatus.Unavailable), null)
     private val reads = mutableMapOf<InlineImageRequest, Job>()
+    /** The result cards' covers, dropped and read again with the pictures of the same chats. */
+    val covers = MessageArtifactCovers(service, scope, onFailure)
+
+    // Revocation drops the upload from this session. Clearing a failure to retry must
+    // not make a still-pending message's staged file readable again.
+    fun canUseUploadedVisual(source: String): Boolean =
+        source !in denied.value && service.uploadedPreviewMemoryKey(source) != null
 
     private fun uploadedPreviewEntry(source: String): Pair<InlineImageState, MemoryCache.Key>? {
         if (source in denied.value) return null
@@ -145,10 +157,7 @@ class InlineArtifactImages(
                             }
                         if (localBitmap != null && localKey != null) {
                             currentCoroutineContext().ensureActive()
-                            if (
-                                request.source !in denied.value &&
-                                    service.uploadedPreviewMemoryKey(request.source) != null
-                            ) {
+                            if (canUseUploadedVisual(request.source)) {
                                 val localState =
                                     InlineImageState(
                                         InlineImageStatus.Loading,
@@ -167,6 +176,7 @@ class InlineArtifactImages(
                                 service.readInlineImage(
                                     request.source,
                                     request.width,
+                                    height = request.height,
                                     onAuthorized = { authorized ->
                                         current?.ensureActive()
                                         grant = authorized
@@ -211,11 +221,7 @@ class InlineArtifactImages(
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (unavailable: InlineCoverTemporarilyUnavailable) {
-                            reconcileGrant(
-                                request,
-                                unavailable.originalGrant,
-                                originalOnly = true,
-                            )
+                            reconcileGrant(request, unavailable.originalGrant, originalOnly = true)
                             if (
                                 fallback != null &&
                                     fallback.bitmap != null &&
@@ -244,11 +250,7 @@ class InlineArtifactImages(
                                         it.bitmap != null &&
                                             (it.grant == null ||
                                                 it.grant.originalVersion == grant?.originalVersion)
-                                    }
-                                        ?: InlineImageState(
-                                            InlineImageStatus.MissingThumbnail,
-                                            grant,
-                                        )
+                                    } ?: InlineImageState(InlineImageStatus.MissingThumbnail, grant)
                                 else ->
                                     InlineImageState(
                                         if (grant == null) InlineImageStatus.Unavailable
@@ -386,6 +388,7 @@ class InlineArtifactImages(
         discardActive: Boolean = true,
         clearUploadedPreviews: Boolean = discardActive && threadIds == null,
     ) {
+        covers.invalidate(threadIds, discard = discardActive)
         val removed =
             (entries.keys + reads.keys).filter {
                 threadIds == null || it.threadId in threadIds
@@ -417,6 +420,7 @@ class InlineArtifactImages(
     }
 
     fun revalidate(excluding: Set<String>) {
+        covers.revalidate(excluding)
         refresh((entries.keys + reads.keys).filterNot { it.threadId in excluding })
     }
 
@@ -427,7 +431,21 @@ class InlineArtifactImages(
         )
     }
 
+    // A successful preview can follow a failed thumbnail even without a tap on that tile
+    // (e.g. paging from another image). Back does not trigger a thread revisit.
+    fun retryFailedThumbnails(source: String) {
+        if (!source.startsWith(ChatAttachmentPreviewPrefix)) return
+        val failed = entries.filter { (request, slot) ->
+            request.source == source &&
+                slot.value?.state?.status?.failed == true &&
+                reads[request]?.isActive != true
+        }
+        denied.value -= source
+        refresh(failed.keys, discard = true)
+    }
+
     fun revisit(threadId: String) {
+        covers.revisit(threadId)
         if (denied.value.isNotEmpty()) {
             val retained = entries.keys.groupBy { it.source }
             denied.value =
@@ -460,10 +478,7 @@ class InlineArtifactImages(
                 } else {
                     slot.value =
                         slot.value?.let {
-                            it.copy(
-                                state = it.state.copy(newlyLoaded = false),
-                                needsRefresh = true,
-                            )
+                            it.copy(state = it.state.copy(newlyLoaded = false), needsRefresh = true)
                         }
                 }
                 continue
@@ -475,10 +490,7 @@ class InlineArtifactImages(
             } else {
                 slot.value =
                     slot.value?.let {
-                        it.copy(
-                            state = it.state.copy(newlyLoaded = false),
-                            needsRefresh = true,
-                        )
+                        it.copy(state = it.state.copy(newlyLoaded = false), needsRefresh = true)
                     }
                 if (request.source !in denied.value) startRead(request, get(request))
             }

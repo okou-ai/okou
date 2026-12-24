@@ -9,9 +9,7 @@ import {
   lightboxUrl$,
   navigateImageLightbox$,
 } from "../okou-page/attachment-chips.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import type { ChatEventGroup } from "./chat-event.ts";
-import type { ThreadSidebarSignals } from "./thread-sidebar.ts";
 
 export type EventImageNavigationDirection = "previous" | "next";
 
@@ -31,7 +29,6 @@ export interface EventImageNavigationSignals {
 export interface ThreadImageNavigationSignals {
   readonly openGroupForImage$: Command<string | undefined, [string]>;
   readonly lightbox: EventImageNavigationSignals;
-  readonly sidebar: EventImageNavigationSignals;
 }
 
 function createEventImageNavigation(
@@ -97,15 +94,13 @@ function createEventImageNavigation(
 export function createThreadImageNavigationSignals(
   threadId: string,
   groups$: Computed<readonly ChatEventGroup[]>,
-  sidebar: Pick<ThreadSidebarSignals, "target$" | "openAttachment$">,
+  groupForEvent$: Command<ChatEventGroup | undefined, [string]>,
 ): ThreadImageNavigationSignals {
   return {
-    openGroupForImage$: command(({ get }, eventId) => {
-      return get(groups$).find((group) => {
-        return group.events.some((event) => {
-          return event.id === eventId;
-        });
-      })?.beginEventId;
+    openGroupForImage$: command(({ set }, eventId) => {
+      // A queued input can predate the previous run's terminal event.
+      // Start the snapshot at the delivered event, not its render key.
+      return set(groupForEvent$, eventId)?.beginEventId;
     }),
     lightbox: createEventImageNavigation(
       groups$,
@@ -122,23 +117,6 @@ export function createThreadImageNavigationSignals(
           threadId,
           shareAvailable,
         });
-      }),
-    ),
-    sidebar: createEventImageNavigation(
-      groups$,
-      computed((get) => {
-        const target = get(sidebar.target$);
-        return target?.type === "artifact" &&
-          target.source.kind === "attachment"
-          ? target.source.ref
-          : null;
-      }),
-      command(({ get, set }, item, groupId, shareAvailable) => {
-        set(
-          sidebar.openAttachment$,
-          { ...item, groupId, shareAvailable },
-          get(pageSignal$),
-        );
       }),
     ),
   };

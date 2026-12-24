@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">चैट या प्रोजेक्ट का उल्लेख करें</string>
-    <string name="composer_mention_search">चैट और प्रोजेक्ट खोजें</string>
-    <string name="composer_mention_empty">कोई चैट या प्रोजेक्ट उपलब्ध नहीं है</string>
-    <string name="composer_mention_no_match">मेल खाने वाली कोई चैट या प्रोजेक्ट नहीं मिला</string>
+    <string name="composer_mention_title">संदर्भ जोड़ें</string>
+    <string name="composer_mention_search">संदर्भ खोजें</string>
+    <string name="composer_mention_empty">कोई संदर्भ उपलब्ध नहीं है</string>
+    <string name="composer_mention_no_match">कोई मिलता-जुलता संदर्भ नहीं मिला</string>
+    <string name="composer_mention_loading">संदर्भ लोड हो रहे हैं…</string>
+    <string name="composer_mention_unavailable">कुछ संदर्भ उपलब्ध नहीं हैं</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
     <string name="composer_mention_chat_item">%1$s, चैट</string>
     <string name="composer_mention_project_item">%1$s, प्रोजेक्ट</string>
+    <string name="inline_reference_chat">चैट</string>
+    <string name="inline_reference_project">प्रोजेक्ट</string>
+    <string name="inline_reference_computer">कंप्यूटर</string>
+    <string name="inline_reference_artifact">आर्टिफ़ैक्ट</string>
+    <string name="inline_reference_template">टेम्प्लेट</string>
+    <string name="inline_reference_file">फ़ाइल</string>
+    <string name="inline_reference_folder">फ़ोल्डर</string>
+    <string name="inline_reference_skill">स्किल</string>
+    <string name="composer_suggestions_dismiss">सुझाव बंद करें</string>
 </resources>

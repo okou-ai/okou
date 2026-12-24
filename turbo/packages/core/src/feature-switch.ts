@@ -61,9 +61,22 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
   },
+  [FeatureSwitchKey.KeepPanelOnNavigation]: {
+    maintainer: "ethan@okou.ai",
+    description: "Keep the side panel open when switching chats or pages.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
     description: "Sync chat drafts across devices while typing.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ImageModelGuidance]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Show a short description of what each image model is suited for in the picker.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -71,6 +84,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Browse posters, illustrations and custom image templates by category in the composer.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.HolidayTemplates]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Open the holiday template collection from the Create card.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -84,6 +103,20 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ChatForms]: {
     maintainer: "bingjie@okou.ai",
     description: "Let agents create inline forms and option cards in chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ProjectGitStatus]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show Git status under local projects and a shortcut to review changes in the chat header.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ChatMediaGallery]: {
+    maintainer: "yuma@okou.ai",
+    description:
+      "Show images and videos in place with a thumbnail gallery in chat replies.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -117,19 +150,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.TemplateUsage]: {
     maintainer: "bingjie@okou.ai",
     description: "Send committed template usage to PostHog.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.IosComputerMentions]: {
-    maintainer: "lancy@okou.ai",
-    description: "Mention computers with @ in the iOS chat composer.",
     enabled: true,
-  },
-  [FeatureSwitchKey.IosComposerComputers]: {
-    maintainer: "lancy@okou.ai",
-    description: "Open Computers below Connectors in Add to chat on iOS.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.DesktopComputers]: {
     maintainer: "lancy@okou.ai",
@@ -143,6 +164,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Use Chrome profiles on a Mac through Okou Desktop with Computer Control.",
     enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
@@ -161,6 +183,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "tongx@okou.ai",
     description:
       "Lead the composer's slash menu with chat actions, and open Workflows and action settings as second-level lists.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
+  [FeatureSwitchKey.ChatReplyModelAvatar]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
@@ -320,12 +349,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Connect WeChat by QR code and chat with Okou in direct messages.",
     enabled: false,
     enabledOrgIdHashes: [...STAFF_ORG_ID_HASHES, "3043664c"],
-  },
-  [FeatureSwitchKey.LarkOfficialBot]: {
-    maintainer: "yuma@okou.ai",
-    description: "Connect to the Okou Official Lark bot.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.FeishuIntegration]: {
     maintainer: "yuma@okou.ai",

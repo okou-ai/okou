@@ -3,7 +3,7 @@ import { command, computed, state } from "ccstate";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import type {
   RemoteAudience,
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -24,7 +24,7 @@ export const sharingDraft$ = computed((get) => {
   return get(draft$);
 });
 export const editSharing$ = command(
-  ({ set }, device: RemoteDeviceDirectoryItem | null) => {
+  ({ set }, device: RemoteDirectoryDevice | null) => {
     const policy = device?.sharing;
     if (!device || !policy) {
       set(draft$, null);

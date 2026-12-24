@@ -7,8 +7,11 @@ import {
   isV2ModelConfigurable,
   v2ModelSupportsTier,
 } from "@okouai/api-contracts/contracts/v2-model-helpers";
-import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
-import { command } from "ccstate";
+import {
+  isAutoSelectedModel,
+  sameSelectedModel,
+} from "@okouai/core/auto-run-model";
+import { command, type Command, type Computed } from "ccstate";
 import type { ModelProviderSelection } from "../../views/okou-page/components/model-provider-picker.tsx";
 import {
   findUserModel,
@@ -111,54 +114,51 @@ export function resolveModelFirstStoredUserSelection(
   return userSelection;
 }
 
-export const selectExplicitModel$ = command(
+export interface ModelSelectionTarget {
+  /** Omit for the account default, which is part of the model catalog. */
+  readonly modelSelection$?: Computed<Promise<ModelProviderSelection | null>>;
+  readonly setModelSelection$: Command<
+    Promise<void>,
+    [ModelProviderSelection | null, AbortSignal]
+  >;
+}
+
+/** Validate and save against the same current catalog and selection. */
+export const commitExplicitModelSelection$ = command(
   async (
-    { set },
-    params: {
-      selection: ModelProviderSelection | null;
-      previousSelection: ModelProviderSelection | null;
-    },
+    { get, set },
+    target: ModelSelectionTarget,
+    selectedModel: string | null,
     signal: AbortSignal,
   ) => {
-    const result = await set(resolveExplicitModelSelection$, params, signal);
-    if (result.kind === "compare-plans") {
-      await set(openSettingsBillingPlansDialog$, "model_selection", signal);
-    }
-    return result;
-  },
-);
-
-type ExplicitModelSelectionResult =
-  | { kind: "compare-plans" }
-  | { kind: "select"; selection: ModelProviderSelection | null };
-
-const resolveExplicitModelSelection$ = command(
-  async (
-    { get },
-    params: {
-      selection: ModelProviderSelection | null;
-      previousSelection: ModelProviderSelection | null;
-    },
-    signal: AbortSignal,
-  ): Promise<ExplicitModelSelectionResult> => {
-    const models = await get(userModels$);
+    const catalog = get(userModels$);
+    const current = target.modelSelection$
+      ? get(target.modelSelection$)
+      : undefined;
+    const [models, selected] = await Promise.all([catalog, current]);
     signal.throwIfAborted();
-    const selectedRunModel = findUserModel(
-      models,
-      params.selection?.selectedModel,
-    );
     if (
-      selectedRunModel !== undefined &&
-      !userModelAllowedForPlan(selectedRunModel)
+      get(userModels$) !== catalog ||
+      (target.modelSelection$ && get(target.modelSelection$) !== current)
     ) {
-      return { kind: "compare-plans" };
+      return;
     }
-    return {
-      kind: "select",
-      selection: withChatModelSettings(
-        params.selection,
-        params.previousSelection,
-      ),
-    };
+    const runModel = findUserModel(models, selectedModel);
+    if (selectedModel !== null && !runModel) {
+      return;
+    }
+    if (runModel && !userModelAllowedForPlan(runModel)) {
+      await set(openSettingsBillingPlansDialog$, "model_selection", signal);
+      return;
+    }
+    const previous =
+      selected === undefined
+        ? resolveModelFirstStoredUserSelection(models)
+        : selected;
+    const next =
+      previous && sameSelectedModel(previous.selectedModel, selectedModel)
+        ? previous
+        : withChatModelSettings({ selectedModel }, previous);
+    await set(target.setModelSelection$, next, signal);
   },
 );

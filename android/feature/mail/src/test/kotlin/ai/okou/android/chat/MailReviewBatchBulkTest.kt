@@ -1,7 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.GeistFontFamily
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
+import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.designsystem.foundations.okouTypography
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -33,7 +37,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
@@ -41,44 +44,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     @Test
     fun standardSendDistinguishesRecipientsAndPreservesGoogleValues() =
-        withBatch(
-            draft = mailDraft().copy(gmailMessageId = "revision"),
-            waitFor = hasText("Quarterly follow-up"),
-            configure = { fixture ->
-                fixture.reviewedGmail = true
-                fixture.onReviewed = { _, _, answer ->
-                    if (answer == null) {
-                        val prompt = gmailPrompt()
-                        prompt.copy(
-                            title = "Allow Okou to use send_message for this recipient?",
-                            persistent =
-                                listOf(
-                                    GmailChoice(
-                                        "ALLOW_AUDIENCE_ALWAYS",
-                                        "Always allow for this recipient",
-                                    ),
-                                ) + prompt.persistent,
-                        )
-                    } else {
-                        assertEquals(GmailAnswer("first", "ALLOW_AUDIENCE_ALWAYS"), answer)
-                        GmailSendResult.Declined
-                    }
-                }
-            },
+        withReviewedDraft(
+            expectedChoice = "ALLOW_AUDIENCE_ALWAYS",
+            prompt =
+                gmailPrompt().let { prompt ->
+                    prompt.copy(
+                        title = "Allow Okou to use send_message for this recipient?",
+                        persistent =
+                            listOf(
+                                GmailChoice(
+                                    "ALLOW_AUDIENCE_ALWAYS",
+                                    "Always allow for this recipient",
+                                ),
+                            ) + prompt.persistent,
+                    )
+                },
         ) {
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            dialogAction("Send 1").performClick()
             waitText("Allow Okou to send this email via Gmail?")
             text("Approve in Google Workspace").assertExists()
             panelText("More actions").performClick()
@@ -89,23 +77,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     fun draftReadBeforeSendNeverGrantsRecipientAccess() =
-        withBatch(
-            draft = mailDraft().copy(gmailMessageId = "revision"),
-            waitFor = hasText("Quarterly follow-up"),
-            configure = { fixture ->
-                fixture.reviewedGmail = true
-                fixture.onReviewed = { _, _, answer ->
-                    if (answer == null) gmailPrompt().copy(title = "Allow Okou to use get_draft?")
-                    else {
-                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
-                        GmailSendResult.Declined
-                    }
-                }
-            },
-        ) { fixture ->
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            dialogAction("Send 1").performClick()
+        withReviewedDraft(prompt = gmailPrompt().copy(title = "Allow Okou to use get_draft?")) {
+            fixture ->
             waitText("Read an email draft")
             panelText("More actions").performClick()
             assertTextNotShown("Always allow for any recipient")
@@ -117,23 +90,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     fun reviewedBatchShowsRecipientsAndOffersOnlyThisChallengeScope() =
-        withBatch(
-            draft = mailDraft().copy(gmailMessageId = "revision"),
-            waitFor = hasText("Quarterly follow-up"),
-            configure = { fixture ->
-                fixture.reviewedGmail = true
-                fixture.onReviewed = { _, _, answer ->
-                    if (answer == null) gmailPrompt()
-                    else {
-                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
-                        GmailSendResult.Declined
-                    }
-                }
-            },
-        ) { fixture ->
-            checkbox(firstMailId).performClick()
-            panelText("Send 1").performClick()
-            dialogAction("Send 1").performClick()
+        withReviewedDraft { fixture ->
             waitText("Send this email?")
             text("sender@example.com → recipient@example.com").assertExists()
             node(batchRow("Quarterly follow-up")).performClick()
@@ -157,25 +114,21 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             filterChip("all").assert(hasText("All 3")).assertIsSelected()
             filterChip("drafts").assert(hasText("Drafts 1"))
             filterChip("sent").assert(hasText("Sent 1"))
-
             // Sent/bounced and unavailable rows omit selection checkboxes.
             checkbox(firstMailId).assertDoesNotExist()
             checkbox(unavailableMailId).assertDoesNotExist()
             checkbox(secondMailId).assertIsEnabled()
-
             // Bounced email remains visible in All and Sent.
             node(batchRow("Already sent", "Bounced")).assertIsDisplayed()
             filterChip("sent").performClick()
             selectAll().assertDoesNotExist()
             node(batchRow("Already sent", "Bounced")).assertIsDisplayed()
             node(batchRow("Quarterly follow-up")).assertDoesNotExist()
-
             // Drafts filter shows only drafts, then No drafts left when all members are sent.
             filterChip("drafts").performClick()
             node(batchRow("Quarterly follow-up")).assertIsDisplayed()
             node(batchRow("Already sent")).assertDoesNotExist()
             node(batchRow("Email draft unavailable")).assertDoesNotExist()
-
             onIdle {
                 fixture.setSecondDraft(
                     mailDraft("Quarterly follow-up").copy(status = MailDraftStatus.SENT),
@@ -202,12 +155,10 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
                 assertEquals(listOf(firstMailId), fixture.reads)
             }
-
             checkbox(firstMailId).performClick()
             selectAll().assertToggle(ToggleableState.Indeterminate)
             panelText("1 selected").assertIsDisplayed()
             panelText("Send 1").assertIsEnabled()
-
             // Navigate to page 2: page 1 selection stays verified and selected without extra reads.
             panelText("Next").performClick()
             waitText("Page 2 of 2")
@@ -218,21 +169,18 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             checkbox(page2DraftId).performClick()
             panelText("2 selected").assertIsDisplayed()
             panelText("Send 2").assertIsEnabled()
-
             // Opening a page-2 row lazily loads its full detail once; Back returns to page 2.
             node(batchRow("Extra draft 19")).performScrollTo().performClick()
             waitText(REVIEW_BODY)
             onIdle { assertEquals(listOf(firstMailId, page2DraftId), fixture.reads) }
             clickBack()
             waitText("Page 2 of 2")
-
             // Switching to empty Sent filter and back preserves cross-page selection.
             filterChip("sent").performClick()
             panelText("No matching emails").assertIsDisplayed()
             panelText("Send 2").assertIsEnabled()
             filterChip("drafts").performClick()
             panelText("2 selected").assertIsDisplayed()
-
             // Select all ready toggles all loaded ready drafts on then off.
             selectAll().performClick().assertToggle(ToggleableState.On)
             selectAll().performClick().assertToggle(ToggleableState.Off)
@@ -260,17 +208,15 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             checkbox(noRecipientsId).assertIsNotEnabled()
             checkbox(reconnectId).assertIsNotEnabled()
             checkbox(queuedId).assertIsNotEnabled()
-
             // Selecting draft 1 still allows clicking its row to inspect detail.
             checkbox(firstMailId).performClick().assertIsOn()
             node(batchRow("Release review")).assertHasClickAction().performClick()
             text(REVIEW_BODY).assertIsDisplayed()
             clickBack()
             checkbox(firstMailId).assertIsOn()
-
             // When draft 1 transitions to QUEUED, selection excludes it automatically.
             onIdle { fixture.replaceFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED)) }
-            waitNode(batchRow("Release review", "Queued"))
+            waitNode(batchRow("Release review", "Queued to send"))
             checkbox(firstMailId).assertIsOff().assertIsNotEnabled()
             panelText("Send").assertIsNotEnabled()
         }
@@ -304,13 +250,11 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 assertTrue(secondMailId !in fixture.reads)
                 fixture.reads.size
             }
-
             panelText("Send 2").performClick()
             text("Send 2 emails?").assertIsDisplayed()
             dialogAction("Send 2").performClick()
 
-            waitText("1 sent · 1 queued")
-            text("1 sent · 1 queued").assertIsDisplayed().assert(politeLiveRegion)
+            awaitNode(hasText("1 sent · 1 queued")).assertIsDisplayed().assert(politeLiveRegion)
             onIdle {
                 assertEquals(listOf(listOf(firstMailId, secondMailId)), fixture.batchSends)
                 // Streamed bulk send and queued outcomes must not trigger extra GETs.
@@ -342,7 +286,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             text("To: recipient@example.com").assertIsDisplayed()
             text("Cc: cc@example.com").assertIsDisplayed()
             text("Cancel").performClick()
-
             // 4 selected drafts show 3 previews + "+1 more email" + separate-send note.
             selectAll().performClick()
             panelText("Send 4").performClick()
@@ -366,7 +309,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         ) {
             checkbox(firstMailId).performScrollTo().performClick()
             checkbox(secondMailId).performScrollTo().performClick()
-
             panelText("Discard").performClick()
             text("Discard 2 drafts?").assertIsDisplayed()
             text(
@@ -374,7 +316,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 )
                 .assertIsDisplayed()
             dialogAction("Discard").performClick()
-
             waitText("1 discarded · 1 failed")
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             text("1 discarded · 1 failed").assertIsDisplayed().assertTextColor(colors.error)
@@ -383,7 +324,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             node(batchRow("Quarterly follow-up", "Failed")).assertIsDisplayed()
             checkbox(firstMailId).assertDoesNotExist()
             node(batchRow("Email draft unavailable")).assert(!hasClickAction())
-
             // Manual selection toggle clears the previous partial outcome notice.
             checkbox(secondMailId).performScrollTo().performClick().assertIsOff()
             assertTextNotShown("1 discarded · 1 failed")
@@ -395,7 +335,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             checkbox(firstMailId).performClick()
             panelText("Send 1").performClick()
             text("Send 1 email?").assertIsDisplayed()
-
             fixture.switchFailure = ApiFailure.Network(IOException("offline"))
             dialogAction("Send 1").performClick()
             waitText("Couldn’t verify batch sending availability. Try again.")
@@ -404,22 +343,21 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun batchFooterDiscardUsesDefaultColorWhileConfirmationRemainsDestructive() =
+    fun batchFooterDiscardIsDestructiveLikeItsConfirmation() =
         withBatch(waitFor = checkboxTag(firstMailId)) {
             checkbox(firstMailId).performClick()
-
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val footerDiscard = panelText("Discard")
             val footerPixels = footerDiscard.captureToImage().toPixelMap()
-            assertFalse(
-                "Pre-confirmation batch Discard should not use Error color",
+            // A destructive verb keeps the outline with a red label, never amber.
+            assertTrue(
+                "Pre-confirmation batch Discard should use the Error color",
                 containsColor(footerPixels, colors.error),
             )
-            assertTrue(
-                "Pre-confirmation batch Discard should use default primary TextButton color",
-                containsColor(footerPixels, colors.primary),
+            assertFalse(
+                "Pre-confirmation batch Discard should not use the amber primary action color",
+                containsColor(footerPixels, okouColors(dark = false).primaryAction),
             )
-
             footerDiscard.performClick()
             val confirmDiscard = dialogAction("Discard").assertIsDisplayed()
             assertTrue(
@@ -451,26 +389,21 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             },
         ) { fixture ->
             checkbox(firstMailId).performClick()
-
             val sendButton = inPanel and hasText("Send 1") and hasClickAction()
             val discardButton = inPanel and hasText("Discard") and hasClickAction()
             focusAndClick(sendButton)
             dialogAction("Send 1").performClick()
-
             val sendingFooterButton =
                 inPanel and hasText("Sending…") and hasClickAction() and !batchRow
-            waitNode(sendingFooterButton)
-            node(sendingFooterButton).assertIsNotEnabled().assertIsFocused()
+            awaitNode(sendingFooterButton).assertIsNotEnabled().assertIsFocused()
             node(discardButton).assertIsNotEnabled().assert(isNotFocusable())
             sendGate.complete(Unit)
             waitText("1 sent")
-
             val discardGate = fixture.gate()
             fixture.deleteGate = discardGate
             checkbox(secondMailId).performClick()
             focusAndClick(discardButton)
             dialogAction("Discard").performClick()
-
             waitNode(inPanel and hasText("Discarding 1 of 1…"))
             node(inPanel and hasText("Discarding…") and hasClickAction() and !batchRow)
                 .assertIsNotEnabled()
@@ -506,7 +439,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             checkbox(secondMailId).performScrollTo().performClick()
             panelText("Send 2").performClick()
             dialogAction("Send 2").performClick()
-
             waitText("1 failed · 1 not sent")
             scrollDisplayedText("Your email provider is limiting requests. Try again later.")
             val footerSend = panelText("Send 2").assertIsDisplayed().assertIsEnabled()
@@ -536,8 +468,10 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
                 assertTrue(it(titleLayouts))
             }
-            assertEquals(16.sp, titleLayouts.single().layoutInput.style.fontSize)
-
+            assertEquals(
+                okouTypography(GeistFontFamily).bodyLarge.fontSize,
+                titleLayouts.single().layoutInput.style.fontSize,
+            )
             val selectAllBounds = selectAll().getUnclippedBoundsInRoot()
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()
             val rowCheckboxCenterX = (rowCheckboxBounds.left + rowCheckboxBounds.right) / 2f
@@ -557,7 +491,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                     "with batch row title (${batchTitleBounds.left})",
                 abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f,
             )
-
             checkbox(firstMailId).performClick()
             checkbox(secondMailId).performClick()
             compose
@@ -566,7 +499,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             compose
                 .onNode(inPanel and hasText("2 selected"), useUnmergedTree = true)
                 .assertTextColor(colors.onSurfaceVariant)
-
             onIdle { fixture.model.discardBatch(mailBatchId, listOf(firstMailId)) }
             waitNode(inPanel and hasText("Discarding 1 of 1…"))
             compose
@@ -579,6 +511,31 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitText("1 discarded")
         }
     }
+
+    private fun withReviewedDraft(
+        expectedChoice: String = "ALLOW_TOOL_ALWAYS",
+        prompt: GmailSendResult.Approval = gmailPrompt(),
+        block: (Fixture) -> Unit,
+    ) =
+        withBatch(
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            waitFor = hasText("Quarterly follow-up"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) prompt
+                    else {
+                        assertEquals(GmailAnswer("first", expectedChoice), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) { fixture ->
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            dialogAction("Send 1").performClick()
+            block(fixture)
+        }
 
     private fun withBatch(
         draft: MailDraft = mailDraft(),

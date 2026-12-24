@@ -1,3 +1,4 @@
+import { requestIO } from "./request-io";
 import type { ClientResponseTransform } from "@okouai/api-contracts/client-transforms/types";
 import { selectClientResponseTransforms } from "@okouai/api-contracts/client-transforms/select";
 import {
@@ -14,24 +15,12 @@ import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { initHono$, startApiInvocation$, type RequestBodyPolicy } from "./hono";
+import { initHono$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
 import { safeSync } from "../utils";
 
 export type SignalRouteHandler<T> = Computed<T> | Command<T, [AbortSignal]>;
-
-/** Each private service request owns a fresh graph without an HTTP context. */
-export function rpcSignalHandler<Args extends unknown[], Result>(
-  handler$: Command<Promise<Result>, [...Args, AbortSignal]>,
-) {
-  return (signal: AbortSignal, ...args: Args) => {
-    const store = createStore();
-    store.set(setRootSignal$, signal);
-    store.set(startApiInvocation$, now());
-    return store.set(handler$, ...args, signal);
-  };
-}
 
 const L = logger("SignalRoute");
 
@@ -133,6 +122,21 @@ function isContentlessStatus(status: StatusCode): boolean {
   return status === 101 || status === 204 || status === 205 || status === 304;
 }
 
+/** Tail batches may mix unrelated actors. Keep each launch's memoized
+ * reads local to its store, but drain all work before ending the invocation. */
+export async function dispatchTailSignals(
+  handler$: Command<Promise<void>, [string, AbortSignal]>,
+  runIds: ReadonlySet<string>,
+  signal: AbortSignal,
+): Promise<void> {
+  for (const runId of runIds) {
+    const store = createStore();
+    store.set(setRootSignal$, signal);
+    requestIO().join(store.set(handler$, runId, signal));
+  }
+  await requestIO().finishRequired();
+}
+
 export function honoSignalHandler(
   handler$: SignalRouteHandler<unknown>,
   contract: AppRoute,
@@ -166,6 +170,7 @@ export function honoSignalHandler(
       ? store.set(handler$, signal)
       : store.get(handler$));
 
+    await requestIO().finishRequired();
     if (data instanceof Response) {
       return data;
     }

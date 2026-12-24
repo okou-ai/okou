@@ -6,17 +6,21 @@ and (where noted) [Personal Instructions](settings.md#personal-instructions).
 
 ## Markdown formatting
 
-Replies use `bodyLarge` (`12dp` paragraph gap), `titleLarge` Bold (`700`) for
-H1, `titleMedium` Bold (`700`) for H2–H6, and plain `Monospace` for inline
-code. Render user and Okou content faithfully (including explicit JSON text),
-keeping quota and model status in their own UI.
+Replies use `bodyLarge` (`12dp` paragraph gap) and follow iOS
+`OkouMarkdownStyle`: SemiBold (`600`) headings in `headlineMedium` (H1),
+`titleLarge` (H2) and `titleMedium` (H3–H6, H6 in `OnSurfaceVariant`), `24dp`
+above a heading and `16dp` below it; SemiBold strong text; links in the `link`
+blue (`Tertiary`) without an underline. Inline code is `Monospace` at `85%` on a
+gray-200 chip with `4dp` corners. Render user and Okou content faithfully
+(including explicit JSON text), keeping quota and model status in their own UI.
 
 - **Safe inline HTML:** Render attribute-free `<br>` as a line break in prose
   and table cells (including standalone leading `<br>`), and paired
   `<b>`/`<strong>`, `<i>`/`<em>`, `<s>`/`<del>`, `<sup>`/`<sub>` (`75%` text
-  size per [typography exceptions](../shared/foundations.md#registered-typography-exceptions)),
-  and `<kbd>` (medium monospace). Keep unknown, unsafe, escaped, or malformed
-  markup and code spans literal.
+  size per [typography
+  exceptions](../shared/foundations.md#registered-typography-exceptions)), and
+  `<kbd>` (medium monospace). Keep unknown, unsafe, escaped, or malformed markup
+  and code spans literal.
 - **Timestamps:** Format valid paired `<time datetime="…">` tags in the app
   locale, device time zone, and system hour cycle, refreshing display, Copy,
   and Find when locale or time settings change (Workspace Search matches source
@@ -31,22 +35,24 @@ keeping quota and model status in their own UI.
   in the system email app (keeping bare email addresses plain text and links
   read-only in share selection/previews).
 - **Strikethrough & CJK flanking:** Support GFM `~~text~~` (keeping single `~`
-  literal and combining underline + strikethrough on links). Support CJK
-  punctuation flanking for emphasis (`*`/`**`/`***`) and strikethrough (`~~`)
-  matching Web while keeping pure-ASCII literals, escapes, code, URLs, and
-  incomplete streaming tokens literal.
+  literal and striking through links like other text). Support CJK punctuation
+  flanking for emphasis (`*`/`**`/`***`) and strikethrough (`~~`) matching Web
+  while keeping pure-ASCII literals, escapes, code, URLs, and incomplete
+  streaming tokens literal.
 - **Task lists:** Render read-only GFM task lists (unordered, ordered, nested)
-  with `20dp` `check_box` (`Primary`) and `check_box_outline_blank`
+  with `20dp` `square-check` (`Primary`, ink) and `square`
   (`OnSurfaceVariant`; `OnSecondaryContainer` under Find highlights) aligned to
   the first text line, announcing `Completed` / `Not completed` and copying as
   `[x] ` / `[ ] `. Personal Instructions highlights markers in monospace at
   exact source offsets.
 - **Blockquotes & horizontal rules:** Render blockquotes with a full-height
-  RTL-aware `2dp` `OutlineVariant` start border, `12dp` start padding, and
+  RTL-aware `3dp` gray-300 start rule, `10dp` gap to the text (`13dp` start
+  padding), and
   `OnSurfaceVariant` text (supporting nested blocks, lists, tables, and code;
   omitting orphan borders around standalone card-only quotes; shifting to
-  `OnSecondaryContainer` under Find highlights). Render thematic breaks as
-  Material 3 `HorizontalDivider` while keeping a readable separator when copied.
+  `OnSecondaryContainer` under Find highlights). Render thematic breaks as a
+  hairline `HorizontalDivider` with `24dp` above and below, while keeping a
+  readable separator when copied.
 - **LaTeX math:** Typeset single-line inline `\(…\)` and display `\[…\]`,
   `$$…$$`, and closed `math` fences natively in replies, read-only Share rows,
   and non-suggestion quotes—leaving single-dollar currency, escapes, code, and
@@ -65,13 +71,14 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
   number immediately after the link or image. Keep the original destination
   and the note independently accessible.
 - Show a raised `[1]` using the existing superscript style and native inline
-  link treatment. Open just that note in the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
-  with a `Footnote 1` title and selectable, scrollable `bodyMedium` content.
-  Dismiss back to the same reading position. Show inline images and video
-  posters as read-only media with the same access rules as the document.
-  Show HTML examples as code in the panel. Keep actions in the document.
-  Preserve the position of scrollable content, such as a wide table, when
-  the first definition arrives in a streaming reply.
+  link treatment. Open just that note in the [shared adaptive
+  panel](../shared/components.md#menus-panels-and-confirmation-dialogs) with a
+  `Footnote 1` title and selectable, scrollable `bodyMedium` content. Dismiss
+  back to the same reading position. Show inline images and video posters as
+  read-only media with the same access rules as the document. Show HTML examples
+  as code in the panel. Keep actions in the document. Preserve the position of
+  scrollable content, such as a wide table, when the first definition arrives in
+  a streaming reply.
 - After a divider, show the referenced notes as an ordered list with normal
   Markdown formatting. In lists and quotes, measure the four columns of
   continuation indentation from the enclosing content. Keep multiline
@@ -91,28 +98,59 @@ subsequent mentions. Keep unmatched markers, escaped syntax and code literal.
 
 ## Tables
 
-Render Markdown tables inside a horizontally scrollable rounded card (`12dp`
-corners, `bodyMedium` cells, `8 × 12dp` padding, `SurfaceContainerHigh`
-SemiBold header row, alternating `SurfaceContainerLow` body rows, Find
-`SecondaryContainer` highlight above alternating fills). Size columns
-content-awarely (`64–240dp`, minimum `168dp` for inline images and `240dp` for
-visible image artifact cards so thumbnails and labels fit cleanly).
+Render Markdown tables inside a horizontally scrollable rounded card as iOS
+`OkouMarkdownTableStyle` does (`8dp` corners, hairline gray-400 border, no cell
+dividers, `bodyLarge` cells, `13 × 6dp` padding, SemiBold header row on the
+selected state layer, every second body row on the hover state layer, Find
+`SecondaryContainer` highlight above alternating fills). Give columns their
+natural width while the table fits the page. A wider table shares up to `1.5`
+page widths between its columns and never narrows one below its longest word
+(up to `160dp`), its inline image or its artifact card.
 
-In interactive replies (including provisional first-send replies) and Markdown
-document previews, show a fixed card header (`Table` + `Copy table` icon button)
-outside horizontal scroll and outside outer text selection while keeping table
-cells selectable. Copy outputs tab- and line-separated text including headers,
-empty cells, and permitted image descriptions/links (`Table copied` on Android
-12L and earlier; system confirmation on Android 13+; `Couldn’t copy table.` on
-failure). Keep tables read-only in share selection and preview.
+A table has no header bar. In interactive replies (including provisional
+first-send replies) and Markdown document previews TalkBack offers `Copy table`
+on the table itself, and `Copy reply` covers it for everyone. Table cells stay
+selectable apart from the text around them.
+The copy is tab- and line-separated text including headers, empty cells, and
+permitted image descriptions/links (`Table copied` on Android 12L and earlier;
+system confirmation on Android 13+; `Couldn’t copy table.` on failure). Keep
+tables read-only in share selection and preview.
 
 ## Inline images and video
 
 Render complete Markdown media nodes (`![...](...)`) in replies and Markdown
-readers on their own row in authored order (including inside lists and table
-cells, and across streaming/history). Keep raw syntax editable in user input,
+readers in authored order (including inside lists and table cells, and
+across streaming/history). Keep raw syntax editable in user input,
 Personal Instructions, and workflow editors.
 
+- **Reply gallery.** When enabled, group adjacent images and videos in ordinary
+  assistant paragraphs, including eligible artifact links. Whitespace, paragraph
+  breaks and `·`, `•`, `|`, `、` can separate items. Prose and other actions end
+  the group. Show each source once per group. Images wrapped in links keep
+  their own tile and destination. Use individual tiles outside galleries.
+- **Gallery layout.** Give each group one square frame up to `480dp` wide,
+  starting with the first item. Fit the entire image or video poster in the
+  center, allowing space around it. Use a small preview when available while
+  the selected image loads. A single item has no thumbnail row or extra space.
+  When a second distinct item joins the group, add one `56dp` row `8dp` below
+  the frame. Later appends, loads, failures and page changes keep the frame,
+  row and surrounding text in place.
+- **Gallery interaction.** For multiple items, swipe the main preview or tap
+  a thumbnail. Keep the horizontal thumbnail row visible across the full frame
+  width. Use a `2dp` Primary border to mark the selected item. Keep the entire
+  preview clear of navigation controls and omit visible page counters.
+  Use `56dp` buttons with `48dp` cropped previews and `4dp` gaps. Scroll the
+  selected thumbnail fully into view when the page or available width changes.
+  Let people scroll the row independently between those changes. Announce the
+  row as `Media thumbnails, 1 of 5` and each item's label and selection.
+  Fade the row in when a second item arrives and out when one remains, over
+  `150ms` each with decelerating entry and accelerating exit. Release input and
+  accessibility focus when exit starts. Reverse interrupted fades from the
+  current opacity. Skip fades and animated paging under reduced motion.
+  Tap the main preview to open that item in the viewer. Keep the viewer's
+  page position accessible without displaying a counter. Preserve the original
+  link (including its fragment), page order and return focus. When a link
+  repeats, open it at the first position with the tapped label.
 - **Access & loading:** Describe media using alt text, else authorized
   filename, else `Image` or `Video`. Load thumbnails and video posters on
   viewport entry using the shared disposable media cache without downloading
@@ -129,37 +167,37 @@ Personal Instructions, and workflow editors.
   playback immediately for that opened video.
 - **States:**
 
-| Status                      | Frame body and action                                                                                                                                      |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                             |
+| Status                      | Frame body and action                                                                                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Waiting                     | Static icon, description, and `Loading image…` / `Loading video…`; offer original action only when authorized.                                                             |
 | Thumbnail or poster ready   | Fit full media aspect ratio (with Play badge for video or `GIF` badge for OS-supported animated images); clear loading semantics; actionable when authorized, else static. |
-| Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.           |
-| Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                               |
+| Missing or failed thumbnail | Images: keep frame, description, `No thumbnail`, and `View original` or `Open link`. Videos: playable fallback tile with description and `Play`.                           |
+| Restricted or invalid       | Keep public description with `Image unavailable` or `Video unavailable`; hide restricted paths and metadata.                                                               |
 
-- **Frame geometry & motion:** `10:9` frame up to `240dp` wide (at least
-  `144dp` inside table cells), aligned to parent start with `12dp` peer gaps,
-  `12dp` corners, `SurfaceContainerHigh` surface, `1dp` `OutlineVariant`
-  border, `>= 48 × 48dp` target, and `2dp` `OnSurface` focus/Find outline
-  offset `2dp`. Compact placeholder layout below `10em` width (`8dp` padding,
-  one line description, short `Loading` / `No thumbnail` / `Image unavailable`,
-  no icon; below `6em` prioritize status and action). External-link badge sits
-  `8dp` from top-end (`24dp` circle, `16dp` glyph). Multi-frame animated image
-  thumbnails (GIF, Animated WebP, Animated HEIF, and any other OS-supported
-  animated format) stay static inline and place the compact `GIF` badge (per
-  [color exceptions](../shared/foundations.md#color-exceptions)) `8dp` from
-  bottom-start, fading in with the thumbnail and merging localized
+- **Standard tile geometry and motion.** Use a `10:9` frame up to `240dp` wide (at least `144dp`
+  inside table cells), aligned to parent start with `12dp` peer gaps, `12dp`
+  corners, `SurfaceContainerHigh` surface, `1dp` `OutlineVariant` border,
+  `>= 48 × 48dp` target, and `2dp` `OnSurface` focus/Find outline offset `2dp`.
+  Compact placeholder layout below `10em` width (`8dp` padding, one line
+  description, short `Loading` / `No thumbnail` / `Image unavailable`, no icon;
+  below `6em` prioritize status and action). External-link badge sits `8dp` from
+  top-end (`24dp` `FloatingControl` circle, `16dp` glyph). Multi-frame animated
+  image thumbnails (GIF, Animated WebP, Animated HEIF, and any other
+  OS-supported animated format) stay static inline and place the compact `GIF`
+  badge (per [color exceptions](../shared/foundations.md#color-exceptions))
+  `8dp` from bottom-start, fading in with the thumbnail and merging localized
   `Animated image` into the tile's TalkBack state description without
   duplicating the badge text (omitted on static single-frame images). Fade newly
-  loaded
-  thumbnails in over `150ms` decelerating (immediate on cache reuse, scope
-  change, or reduced motion). Deduplicate artifact cards for the same inline
-  media node; an authorized outer link owns the tile tap.
+  loaded thumbnails in over `150ms` decelerating (immediate on cache reuse,
+  scope change, or reduced motion). Deduplicate artifact cards for the same
+  inline media node; an authorized outer link owns the tile tap.
 
 ## Code and diagrams
 
-Render fenced and indented code blocks in one unified card style (`Code`
-fallback label, original indentation/line endings/LTR whitespace preserved,
-syntax-highlighted across common languages at `>= 4.5:1` contrast).
+Render fenced and indented code blocks in one unified card style (the fence's
+language as its label, none without one, original indentation/line endings/LTR
+whitespace preserved, syntax-highlighted across common languages at `>= 4.5:1`
+contrast).
 
 - **12-line preview & Full Code:** Display all lines up to 12; above 12 lines,
   show the first 12 plus a footer (`Showing 12 / N lines` and `View full code`)
@@ -214,8 +252,10 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 - **Mermaid diagrams:** Keep copyable source until the fence closes and local
   rendering succeeds (supporting flowcharts, sequence, state, class, ER, XY,
   pie, Gantt, mindmap, and timeline diagrams with theme-aware `>= 3:1` lines
-  and `>= 4.5:1` labels). Offer `Show source` / `Hide source` (preserving open
-  source across focus/selection/scroll). Tapping opens the single-image
+  and `>= 4.5:1` labels). A diagram is a figure, not code: a `Diagram` caption
+  with its copy action, a `4:3` frame that shows a spinner until the drawing is
+  ready, and a `Diagram source` disclosure below (keeping open source open
+  across focus/selection/scroll). Tapping the frame opens the single-image
   zoomable diagram viewer (re-rendering cleanly for zoom and PNG `Share image`
   / `Save image` export; deferring high-res redraw until interactive after Back
   previews). Invalid, unsupported, or oversized diagrams keep copyable source
@@ -224,14 +264,14 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   selection, Copy, and Quote while keeping expanded or fallback source
   selectable.
 
-| Element           | Specification                                                                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Code card         | Full reply width, `12dp` block gap, `SurfaceContainerLow`, `1dp` `OutlineVariant`, `12dp` corners, `0dp` elevation.                                                              |
-| Header            | `>= 48dp` height, `12dp` start / `4dp` end padding, `bodySmall` label, `Copy code` `IconButton` outside horizontal scroll.                                                       |
-| Source & footer   | `bodyMedium` `Monospace` (`4`-space tabs, `12dp` side/bottom padding); footer separated by `1dp` divider (`>= 48dp`, `bodySmall` count, `TextButton` wrapping on narrow widths). |
-| Syntax roles      | `OnSurface` plain, `Primary` keyword, `Tertiary` string, `Secondary` number, `OnSurfaceVariant` comment (falling back to `OnSurface` where needed for `>= 4.5:1` contrast).      |
-| Diagram container | Centered aspect-fit (`480 × 240dp` max, `12dp` side/bottom insets, `>= 48dp` touch height, `8dp` ripple clip; `Surface` nodes, `SecondaryContainer` emphasis).                   |
-| Full Code         | `Surface`, `16dp` inset, small `TopAppBar` (`titleLarge`), Back + expand/collapse + `Copy code`; `250ms` static skeleton (`Loading code…`) while loading.                        |
+| Element         | Specification                                                                                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Code card       | Full reply width, `12dp` block gap, hover state layer fill with no line, `8dp` corners, `0dp` elevation (iOS `OkouCodeBlockStyle`).                                                                                                                   |
+| Header          | `>= 32dp` height, `12dp` start padding, `labelMedium` Medium label in `OnSurfaceVariant`, `16dp` gray-600 `Copy code` glyph in a `48 × 32dp` slot (touch area extended to `48dp`) that shows a check for `1.5s` after copying, outside horizontal scroll.           |
+| Source & footer | `Monospace` at `85%` of `bodyLarge` with `1.45em` line height (`4`-space tabs, `12dp` side/bottom padding); footer separated by `1dp` divider (`>= 48dp`, `bodySmall` count, `TextButton` wrapping on narrow widths).                                               |
+| Syntax roles    | iOS code colours (Textual's default theme), light and dark: semibold magenta keyword, red string, blue or sand number, slate comment, green added and red deleted diff lines, `OnSurface` plain. A colour moves toward `OnSurface` only as far as `>= 4.5:1` needs. |
+| Diagram frame   | Full reply width at `4:3`, control radius, hairline border, aspect-fit drawing with an expand glyph; caption and disclosure rows are `>= 48dp` targets (`Surface` nodes, `SecondaryContainer` emphasis).                                                            |
+| Full Code       | `Surface`, `16dp` inset, small `TopAppBar` (`titleLarge`), Back + expand/collapse + `Copy code`; `250ms` static skeleton (`Loading code…`) while loading.                                                                                                           |
 
 ## Verification
 
@@ -243,6 +283,13 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   LaTeX across light/dark, RTL, Find highlights, Copy, and `200%` font scale.
 - Verify table column sizing, horizontal scroll, Copy table, inline image/video
   loading/unavailable states, and instant Play launch into the video viewer.
+- Compare headings, quotes, rules, tables, inline code chips and code block
+  headers with iOS side by side in light and dark.
+- Verify mixed media stay grouped and nearby text stays in place as previews
+  arrive out of order, items stream in and pages change. Check both strip
+  fades, rapid toggles, reduced motion, selection, viewer order and return
+  focus. Verify that page positions are accessible without visible counters
+  in the gallery and its viewer. Check individual tiles with galleries disabled.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves

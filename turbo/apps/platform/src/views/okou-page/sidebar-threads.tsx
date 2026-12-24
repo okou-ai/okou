@@ -1,3 +1,4 @@
+import { ProjectGitSummary } from "../projects/project-git.tsx";
 import { threadRowKey } from "../../signals/chat-page/chat-thread-list-rows.ts";
 import {
   mountRemoteHostStatus$,
@@ -89,7 +90,7 @@ import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { confirmPendingDeleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
-import { renameChatThreadFromInput$ } from "../../signals/chat-page/chat-thread-rename.ts";
+import { submitThreadRename$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   unreadSidebarChatThreadRows$,
   type SidebarChatThreadListSignals,
@@ -117,7 +118,6 @@ import {
   pendingDeleteThreadId$,
   renameDialogOpen$,
   setPendingDeleteThreadId$,
-  renameDialogThreadId$,
   renameDialogInput$,
   setRenameDialogInput$,
   CHAT_THREAD_VIRTUAL_ROW_HEIGHT,
@@ -161,7 +161,7 @@ function ChatThreadListPaneIcon({
       className="grid h-3 w-4 shrink-0 grid-cols-2 overflow-hidden rounded-[2px] border border-current"
     >
       <span className={pane === "main" ? "bg-current" : "bg-transparent"} />
-      <span className={pane === "sidebar" ? "bg-current" : "bg-transparent"} />
+      <span className={pane === "panel" ? "bg-current" : "bg-transparent"} />
     </span>
   );
 }
@@ -638,7 +638,7 @@ function ChatThreadItemLink({
         if (e.metaKey || e.ctrlKey || e.shiftKey) {
           return;
         }
-        if (select(e.altKey ? "sidebar" : "main")) {
+        if (select(e.altKey ? "panel" : "main")) {
           e.preventDefault();
         }
       }}
@@ -852,11 +852,10 @@ function ChatThreadRenameDialog() {
 
 function ChatThreadRenameDialogBody() {
   const { t } = useTranslation();
-  const renameDialogThreadId = useGet(renameDialogThreadId$);
   const renameDialogInput = useGet(renameDialogInput$);
   const closeRenameChatThreadDialog = useSet(closeRenameChatThreadDialog$);
   const setRenameDialogInput = useSet(setRenameDialogInput$);
-  const renameChatThreadFromInput = useSet(renameChatThreadFromInput$);
+  const submitRename = useSet(submitThreadRename$);
   const pageSignal = useGet(pageSignal$);
 
   function closeRenameDialog() {
@@ -864,20 +863,7 @@ function ChatThreadRenameDialogBody() {
   }
 
   function handleRename() {
-    if (!renameDialogThreadId || !renameDialogInput.trim()) {
-      return;
-    }
-    detach(
-      renameChatThreadFromInput(
-        {
-          threadId: renameDialogThreadId,
-          input: renameDialogInput,
-        },
-        pageSignal,
-      ),
-      Reason.DomCallback,
-    );
-    closeRenameDialog();
+    detach(submitRename(pageSignal), Reason.DomCallback);
   }
 
   return (
@@ -1645,6 +1631,9 @@ function ChatThreadListRowContent({
     return (
       <ProjectRow row={row} rowIndex={index} touch={touch} layout={layout} />
     );
+  }
+  if (row.kind === "project-git") {
+    return <ProjectGitSummary project={row.project} list={layout === "list"} />;
   }
   if (row.kind !== "thread") {
     return <ProjectStatusRow row={row} layout={layout} />;

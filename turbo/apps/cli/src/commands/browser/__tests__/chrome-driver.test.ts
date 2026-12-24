@@ -9,7 +9,15 @@ import { expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { number, object, unknown } from "zod";
 import { server as mockServer } from "../../../mocks/server";
-import { connectChromeDriver } from "../chrome-driver";
+import { chromePageBinding, connectChromeDriver } from "../chrome-driver";
+
+it("rejects an older extension before exposing its binding to the CLI", () => {
+  const old = { origin: "https://example.org", background: true };
+  expect(chromePageBinding.safeParse(old).success).toBe(false);
+  expect(chromePageBinding.safeParse({ ...old, pageDriver: 1 }).success).toBe(
+    true,
+  );
+});
 
 const snapshotMethod = "Accessibility.getFullAXTree";
 const reply = object({
@@ -83,6 +91,13 @@ it("tells the caller how to fill a number and when to inspect a changed value", 
   }
 });
 
+it("requests a fresh snapshot when Chrome is still navigating", async () => {
+  const result = await snapshot({ error: "NAVIGATION_PENDING" });
+  expect(result.error).toMatchObject({
+    message: expect.stringContaining("fresh snapshot"),
+  });
+});
+
 it("delivers an ordinary protocol 2 response with one request", async () => {
   const result = { nodes: [{ name: { value: "Tennis" } }] };
   const received = await snapshot({ result });
@@ -121,6 +136,24 @@ it("reassembles one CDP reply even when UTF-8 characters span blocks", async () 
       };
     }),
   ]);
+});
+
+it("rejects mismatched screenshot chunks without returning page data", async () => {
+  const bytes = Buffer.from(JSON.stringify({ nodes: [{ name: "private" }] }));
+  const received = await exchange("Page.captureScreenshot", [
+    {
+      snapshotId: randomUUID(),
+      offset: 0,
+      total: bytes.length,
+      chunk: bytes.toString("base64"),
+      done: true,
+    },
+  ]);
+  expect(received.error).toMatchObject({
+    message: expect.stringContaining("SNAPSHOT_INVALID"),
+  });
+  expect(received.result).toBeUndefined();
+  expect(JSON.stringify(received.error)).not.toContain("private");
 });
 
 function firstBlock() {

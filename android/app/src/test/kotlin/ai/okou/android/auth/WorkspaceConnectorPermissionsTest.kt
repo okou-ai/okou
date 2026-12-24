@@ -2,7 +2,6 @@ package ai.okou.android.auth
 
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction
@@ -15,6 +14,7 @@ import ai.okou.android.connectors.ConnectorFirewallChoice
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.runStep
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,13 +25,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
     private val jobs = mutableListOf<Job>()
@@ -54,8 +49,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             cards.confirmPolicy("batch", batch)
             cards.entries.awaitConnectorPhase("batch", Phase.ApplyFailed)
             editor.awaitCalendar(true)
-            cards.awaitCalendar(true)
-            runCurrent()
+            runStep { cards.awaitCalendar(true) }
             val failed = cards.entries.value.getValue("batch")
             assertEquals(Phase.ApplyFailed, failed.phase)
             assertEquals(PermissionDuration.Hour, failed.selectedDuration)
@@ -81,8 +75,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             cards.awaitCalendar(true)
             assertEquals(initial + 4, api.firewallReads.size)
 
-            session.chooseWorkspace("org-b", session.uiState.value.generation)
-            runCurrent()
+            runStep { session.chooseWorkspace("org-b", session.uiState.value.generation) }
             val second = session.readyWorkspace()
             assertEquals("org-b", second.identity.workspaceId)
             val (nextEditor, nextCards) = second.openPermissions()
@@ -90,8 +83,7 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             api.setFirewallGrant(calendar.slug, calendar.name, "deny")
             realtime.invalidate()
             first.entries.connectorPermissions.editorSaved()
-            first.entries.connectorPermissions.cardApplied("batch")
-            runCurrent()
+            runStep { first.entries.connectorPermissions.cardApplied("batch") }
             assertEquals(afterSwitch, api.firewallReads.size)
             assertFalse(nextCards.entries.value.getValue("calendar").needsPolicyChange)
 
@@ -117,12 +109,10 @@ class WorkspaceConnectorPermissionsTest : SessionModelTestFixture() {
             ) { session, resources ->
                 runCurrent()
                 val cached = session.uiState.value.opening as OpeningWorkspace.Cached
-                verification.complete(Unit)
-                runCurrent()
+                runStep { verification.complete(Unit) }
                 val ready = session.readyWorkspace()
                 assertSame(cached.entries.connectors, ready.connectors)
-                ready.chats.updates.foreground(true)
-                runCurrent()
+                runStep { ready.updates.foreground(true) }
                 exercise(session, resources, api)
             }
         }

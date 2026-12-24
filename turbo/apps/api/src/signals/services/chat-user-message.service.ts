@@ -24,7 +24,6 @@ import type {
   UserMessageInputPart,
   UserMessagePart,
 } from "@okouai/api-contracts/contracts/chat-threads";
-import { annotatedImageFilename } from "@okouai/api-contracts/validators/chat-threads";
 import {
   isChatUserMessageEventType,
   type ChatEventType,
@@ -69,7 +68,7 @@ export function repairUserMessageText<Part extends UserMessagePart>(document: {
 
 type UserMessageFilePart = Extract<UserMessagePart, { readonly type: "file" }>;
 
-function userMessageFileParts(
+export function userMessageFileParts(
   document: UserMessageDocument,
 ): readonly UserMessageFilePart[] {
   return document.parts.filter((part): part is UserMessageFilePart => {
@@ -446,41 +445,12 @@ function webFilePrompt(part: {
   return `[Web file] ${part.filenameSnapshot} (${part.contentType})\n   [ID] ${part.fileId}`;
 }
 
-interface UserMessagePhysicalFile {
-  readonly fileId: string;
-  readonly filenameSnapshot: string;
-  readonly contentType: string;
-}
-
-export function userMessagePhysicalFiles(
-  document: UserMessageDocument,
-): readonly UserMessagePhysicalFile[] {
-  return userMessageFileParts(document).flatMap((part) => {
-    const original: UserMessagePhysicalFile = {
-      fileId: part.fileId,
-      filenameSnapshot: part.filenameSnapshot,
-      contentType: part.contentType,
-    };
-    if (!part.annotatedFileId || !part.annotations) {
-      return [original];
-    }
-    return [
-      {
-        fileId: part.annotatedFileId,
-        filenameSnapshot: annotatedImageFilename(part.filenameSnapshot),
-        contentType: "image/png",
-      },
-      original,
-    ];
-  });
-}
-
 function projectAttachment(
   part: Extract<UserMessagePart, { type: "voice" | "file" }>,
 ) {
   if (part.type === "file") {
     return {
-      prompt: userMessageFilePrompt(part),
+      prompt: webFilePrompt(part),
       label: `[File: ${part.filenameSnapshot}]`,
     };
   }
@@ -493,18 +463,6 @@ function projectAttachment(
     prompt: `[Voice message] The user spoke this part of their message to you. Run the command below before sending any visible reply or progress update to get their message in recording order. Answer the request directly if possible. If further work is needed, make the first update about that work.\nokou transcribe ${VOICE_TRANSCRIPTION_MODEL} ${flags}`,
     label: `[Voice message: ${part.clips.length} clips]`,
   };
-}
-
-function userMessageFilePrompt(part: UserMessageFilePart): string {
-  if (!part.annotatedFileId || !part.annotations) {
-    return webFilePrompt(part);
-  }
-  const annotatedFile = webFilePrompt({
-    fileId: part.annotatedFileId,
-    filenameSnapshot: annotatedImageFilename(part.filenameSnapshot),
-    contentType: "image/png",
-  });
-  return `${annotatedFile}\n\n[Image annotations]\n${JSON.stringify(part)}`;
 }
 
 function inlineGenerationTemplatePrompt(

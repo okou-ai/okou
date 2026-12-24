@@ -7,13 +7,11 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
 import android.view.View
 import android.view.ViewGroup
-import androidx.lifecycle.viewModelScope
 import androidx.pdf.view.PdfView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.Job
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.json.JSONObject
@@ -78,16 +76,7 @@ class NativePdfPreviewTest {
 
             replace(app::chatService, chatFixture.service)
             auth.state.value = testAuthenticationState()
-            val activeScenario =
-                launchMainAndTrackReadyJobs(
-                    readyJobs = { ready ->
-                        listOf(
-                            ready.chats.viewModelScope.coroutineContext[Job],
-                            ready.artifacts.viewModelScope.coroutineContext[Job],
-                            ready.chatArtifacts.viewModelScope.coroutineContext[Job],
-                        )
-                    },
-                )
+            val activeScenario = launchWithArtifactJobs()
 
             fun awaitPdfView(
                 description: String,

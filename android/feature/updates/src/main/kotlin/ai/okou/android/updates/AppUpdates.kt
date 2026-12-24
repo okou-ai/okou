@@ -138,7 +138,8 @@ data class UpdateUiState(
             when (transfer) {
                 UpdateTransfer.Idle,
                 UpdateTransfer.Failed,
-                UpdateTransfer.Interrupted -> candidate?.let(::isEligible) == true
+                UpdateTransfer.Interrupted ->
+                    problem != UpdateProblem.Identity && candidate?.let(::isEligible) == true
                 is UpdateTransfer.Recovering,
                 is UpdateTransfer.Downloading,
                 is UpdateTransfer.Waiting,

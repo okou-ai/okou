@@ -2,13 +2,17 @@
 
 package ai.okou.android.chat
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
+import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.advanceAndRun
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ComposerDraft
@@ -16,14 +20,17 @@ import ai.okou.android.api.generated.CreateThreadRequest
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort as ReasoningEffort
 import ai.okou.android.api.generated.CreateThreadRequestServiceTier
 import ai.okou.android.api.generated.CreatedThread
+import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant9
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2 as ProjectDest
 import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant3 as NewProjectDest
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.TextDisposition as Disposition
 import ai.okou.android.drainScopeJobs
+import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelPreference
@@ -31,16 +38,18 @@ import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.settings.ModelEffort
 import ai.okou.android.settings.ModelSetting
+import ai.okou.android.settleAfter
+import ai.okou.android.testModel
+import ai.okou.android.withTestMain
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
-import androidx.lifecycle.ViewModelProvider
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
@@ -62,21 +71,15 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
 
 private val homeTarget = ComposerTarget()
@@ -89,11 +92,9 @@ private val SendRequestVariant4.eventKey
     get() = clientThreadId to clientEventId
 
 private fun TestScope.assertAtBoundary(ms: Long, before: Int, after: Int, count: () -> Int) {
-    advanceTimeBy(ms - 1)
-    runCurrent()
+    advanceAndRun(ms - 1)
     assertEquals(before, count())
-    advanceTimeBy(1)
-    runCurrent()
+    advanceAndRun(1)
     assertEquals(after, count())
 }
 
@@ -171,8 +172,73 @@ internal open class StubContentProvider : ContentProvider() {
     ) = 0
 }
 
-internal abstract class ChatComposerModelTestFixture {
-    @get:Rule val temporary = TemporaryFolder()
+internal class AttachmentMetadataProvider(
+    private val type: String?,
+    private val displayName: String?,
+    private val size: Long?,
+    private val streamTypes: Array<String>? = null,
+    private val failure: RuntimeException? = null,
+) : StubContentProvider() {
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor {
+        failure?.let { throw it }
+        return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
+            addRow(arrayOf<Any?>(displayName, size))
+        }
+    }
+
+    override fun getType(uri: Uri): String? {
+        failure?.let { throw it }
+        return type
+    }
+
+    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? = streamTypes
+}
+
+internal fun stubAttachmentService(
+    upload: suspend (File, DraftChatAttachment) -> ChatAttachmentReference,
+    save: suspend (ServerDraftTarget, String, List<ChatAttachmentReference>) -> Unit,
+): ChatAttachmentService =
+    object : ChatAttachmentService {
+        override suspend fun uploadChatAttachment(
+            file: File,
+            attachment: DraftChatAttachment,
+            progress: (Long) -> Unit,
+        ) = upload(file, attachment)
+
+        override suspend fun saveAttachmentDraft(
+            target: ServerDraftTarget,
+            text: String,
+            attachments: List<ChatAttachmentReference>,
+        ) = save(target, text, attachments)
+    }
+
+internal fun failingInputStream(message: String = "The file is unreadable"): InputStream =
+    object : InputStream() {
+        override fun read(): Int = throw IOException(message)
+    }
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    content: String = "notes",
+    authority: String = "test-attachment",
+): Uri = registerAttachment(name, content.byteInputStream(), authority)
+
+internal fun ComposerJournalStore.registerAttachment(
+    name: String,
+    stream: InputStream,
+    authority: String = "test-attachment",
+): Uri =
+    Uri.parse("content://$authority/$name").also {
+        shadowOf(contentResolver).registerInputStream(it, stream)
+    }
+
+internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
     protected val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
 
@@ -180,30 +246,16 @@ internal abstract class ChatComposerModelTestFixture {
         WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
 
+    protected fun forwardedChatSource() =
+        Json.parseToJsonElement(
+                """{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Original"}""",
+            )
+            .jsonObject
+
     protected fun registerStubProvider(authority: String, provider: ContentProvider) {
         provider.attachInfo(app, ProviderInfo().apply { this.authority = authority })
         ShadowContentResolver.registerProviderInternal(authority, provider)
     }
-
-    protected fun failingInputStream(message: String = "The file is unreadable"): InputStream =
-        object : InputStream() {
-            override fun read(): Int = throw IOException(message)
-        }
-
-    protected fun ComposerJournalStore.registerAttachment(
-        name: String,
-        content: String = "notes",
-        authority: String = "test-attachment",
-    ): Uri = registerAttachment(name, content.byteInputStream(), authority)
-
-    protected fun ComposerJournalStore.registerAttachment(
-        name: String,
-        stream: InputStream,
-        authority: String = "test-attachment",
-    ): Uri =
-        Uri.parse("content://$authority/$name").also {
-            shadowOf(contentResolver).registerInputStream(it, stream)
-        }
 
     // Simulate an immediate picker result through the same draft binding as the system picker.
     protected fun ChatComposerModel.addAttachments(
@@ -254,6 +306,13 @@ internal abstract class ChatComposerModelTestFixture {
         }
 
         override suspend fun composerDraft(target: ServerDraftTarget) = draftRead(target)
+
+        var draftCommit: suspend (ServerDraftTarget, JsonObject) -> DraftReceipt = { _, _ ->
+            error("Unexpected realtime draft commit")
+        }
+
+        override suspend fun commitDraft(target: ServerDraftTarget, document: JsonObject) =
+            draftCommit(target, document)
 
         override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) {
             saves += target to text
@@ -358,20 +417,7 @@ internal abstract class ChatComposerModelTestFixture {
                     drafts[target] = plainDraftDocument(text, attachments)
                 },
         ) {
-            attachmentService =
-                object : ChatAttachmentService {
-                    override suspend fun uploadChatAttachment(
-                        file: File,
-                        attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
-                    ) = upload(file, attachment)
-
-                    override suspend fun saveAttachmentDraft(
-                        target: ServerDraftTarget,
-                        text: String,
-                        attachments: List<ChatAttachmentReference>,
-                    ) = save(target, text, attachments)
-                }
+            attachmentService = stubAttachmentService(upload, save)
         }
 
         fun draftText(target: ServerDraftTarget = ServerDraftTarget(CHAT_PERSONAL)) =
@@ -405,8 +451,7 @@ internal abstract class ChatComposerModelTestFixture {
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scopeJobs = mutableListOf<Job>()
-        Dispatchers.setMain(dispatcher)
-        try {
+        withTestMain(dispatcher) {
             val service = Service()
             val store =
                 ComposerJournalStore(
@@ -420,14 +465,10 @@ internal abstract class ChatComposerModelTestFixture {
             fun model(replace: Boolean, scope: WorkspaceIdentity): ChatComposerModel {
                 if (replace) owners.lastOrNull()?.clear()
                 val owner = ViewModelStore().also { owners += it }
-                return ViewModelProvider(
-                        owner,
-                        viewModelFactory {
-                            initializer {
-                                ChatComposerModel(service, store, scope, authorized, onFailure, {})
-                            }
-                        },
-                    )[ChatComposerModel::class.java]
+                return owner
+                    .testModel {
+                        ChatComposerModel(service, store, scope, authorized, onFailure, {})
+                    }
                     .also {
                         it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
                     }
@@ -449,8 +490,6 @@ internal abstract class ChatComposerModelTestFixture {
                     withContext(NonCancellable) { store.close() }
                 }
             }
-        } finally {
-            Dispatchers.resetMain()
         }
     }
 
@@ -485,11 +524,6 @@ internal abstract class ChatComposerModelTestFixture {
             if (text != null) it.edit(target, text)
         }
 
-    protected fun TestScope.advance(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
-    }
-
     protected fun TestScope.editAndSend(
         model: ChatComposerModel,
         target: ComposerTarget,
@@ -498,8 +532,56 @@ internal abstract class ChatComposerModelTestFixture {
     ) {
         model.edit(target, text)
         if (destination != null) model.selectDestination(target, destination)
-        model.send(target)
-        runCurrent()
+        runStep { model.send(target) }
+    }
+
+    protected fun checkStagedUpload(
+        uri: Uri,
+        bytes: ByteArray,
+        sharedText: String? = null,
+        stage: (ChatComposerModel, Uri) -> Unit,
+    ) = check { service, store, _ ->
+        val uploaded = mutableListOf<String>()
+        service.enableAttachments { uploaded += it.filename }
+        shadowOf(store.contentResolver).registerInputStream(uri, bytes.inputStream())
+
+        val preparingOwner = ViewModelStore()
+        val readyOwner = ViewModelStore()
+        val target = ComposerTarget()
+        fun savedText() = service.drafts[ServerDraftTarget()]?.editableContent()?.text
+        try {
+            val preparing = createComposer(preparingOwner, null, store)
+            stage(preparing, uri)
+            val state =
+                preparing.uiState.first { it.attachments(target).singleOrNull()?.staged == true }
+            if (sharedText != null) assertEquals(sharedText, state.entry(target).text)
+            val staged = state.attachments(target).single()
+            assertEquals(uri.lastPathSegment, staged.filename)
+            if (sharedText == null) assertEquals("image/png", staged.contentType)
+            assertNull(staged.reference)
+            assertNull(staged.failure)
+            assertTrue(preparing.attachmentFile(staged.key).isFile)
+            assertTrue(uploaded.isEmpty())
+
+            val ready = createComposer(readyOwner, service, store)
+            ready.open(target)
+            val finished =
+                ready.uiState
+                    .first {
+                        it.attachments(target).singleOrNull()?.reference != null &&
+                            (sharedText == null || savedText() == sharedText)
+                    }
+                    .attachments(target)
+                    .single()
+            advanceUntilIdle()
+            assertNotNull(finished.reference)
+            assertNull(finished.failure)
+            assertEquals(listOf(uri.lastPathSegment), uploaded)
+            if (sharedText != null) assertEquals(sharedText, savedText())
+        } finally {
+            readyOwner.clear()
+            preparingOwner.clear()
+        }
     }
 
     protected fun createComposer(
@@ -507,16 +589,9 @@ internal abstract class ChatComposerModelTestFixture {
         service: ChatComposerService?,
         store: ComposerJournalStore,
         authorized: () -> Boolean = { true },
-    ): ChatComposerModel =
-        ViewModelProvider(
-            owner,
-            viewModelFactory {
-                initializer { ChatComposerModel(service, store, identity, authorized, {}, {}) }
-            },
-        )[ChatComposerModel::class.java]
-
-    protected fun httpError(code: Int, body: String? = null, retryAfter: Long? = null) =
-        ApiFailure.Http(code, body, null, retryAfter)
+    ): ChatComposerModel = owner.testModel {
+        ChatComposerModel(service, store, identity, authorized, {}, {})
+    }
 
     protected fun networkError(message: String = "lost response") =
         ApiFailure.Network(IOException(message))
@@ -524,10 +599,14 @@ internal abstract class ChatComposerModelTestFixture {
     protected fun attachmentRef(
         id: String = "926dfbef-07ff-4e5d-9a76-89dd56f0f361",
         filename: String = "release.md",
-        contentType: String = "text/markdown",
-        size: Long = 81,
-        path: String = "/artifacts/cc81471c8d954c6397aca8272bedd543.md",
-    ) = ChatAttachmentReference(id, filename, contentType, size, path)
+    ) =
+        ChatAttachmentReference(
+            id,
+            filename,
+            "text/markdown",
+            81,
+            "/artifacts/cc81471c8d954c6397aca8272bedd543.md",
+        )
 
     protected suspend fun ComposerJournalStore.persistDraft(
         target: ComposerTarget,
@@ -572,8 +651,6 @@ internal abstract class ChatComposerModelTestFixture {
         uiState.value.messagesFor(threadId)
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     @Test
     fun refreshedCopiesOfTheSameFileStayIndependentlyRemovable() = check { service, store, create ->
@@ -584,14 +661,12 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         val original = model.attachments().single()
 
         service.drafts[existingRemote] = plainDraftDocument("Compare copies", listOf(file, file))
-        model.open(existing)
-        runCurrent()
+        runStep { model.open(existing) }
         val refreshed = model.attachments()
         assertEquals(listOf(file, file), refreshed.map { it.reference })
         assertEquals(original.key, refreshed.first().key)
 
-        model.removeAttachment(original.key)
-        advanceUntilIdle()
+        settleAfter { model.removeAttachment(original.key) }
         val expected = listOf(refreshed.last())
         assertEquals(expected, model.attachments())
         assertEquals(expected, store.journal().drafts.getValue(existingRemote.key).attachments)
@@ -612,18 +687,15 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val model = openModel(create)
             assertEquals(ComposerSync.Loading, model.sync())
             val local = "本地新输入 👋\n**verbatim**"
-            model.edit(existing, local)
-            runCurrent()
+            runStep { model.edit(existing, local) }
             assertEquals(local, store.journal().drafts[existingRemote.key]!!.text)
-            gate.complete(Unit)
-            runCurrent()
+            runStep { gate.complete(Unit) }
             assertEquals(local, model.entry().text)
             advanceTimeBy(250)
-            model.edit(existing, "Latest input restarts the debounce")
-            runCurrent()
+            runStep { model.edit(existing, "Latest input restarts the debounce") }
             advanceTimeBy(499)
             assertTrue(service.saves.isEmpty())
-            advance(1)
+            advanceAndRun(1)
             assertEquals("Latest input restarts the debounce", service.draftText())
             assertFalse(store.journal().drafts[existingRemote.key]!!.dirty)
         }
@@ -664,8 +736,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT),
             )
             assertEquals(content.text, model.entry(projectTarget).text)
-            model.send(projectTarget)
-            advanceUntilIdle()
+            settleAfter { model.send(projectTarget) }
             val sent = service.firstInputs.single()
             assertEquals(CHAT_PROJECT, (sent.destination as ProjectDest).projectId)
             assertEquals(
@@ -685,11 +756,10 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 service.drafts[target] = plainDraftDocument(text)
             }
             model.edit(existing, "older")
-            advance(500)
+            advanceAndRun(500)
             model.edit(existing, "newer")
             model.edit(existing, "")
-            gate.complete(Unit)
-            runCurrent()
+            runStep { gate.complete(Unit) }
             assertEquals("", model.entry().text)
             assertEquals("", service.draftText())
             assertEquals(listOf("older", ""), service.saves.map { it.second })
@@ -698,16 +768,14 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     @Test
     fun rejectedComputerChatKeepsTheBoundReferenceAndUnboundTextDistinct() =
         checkOpened(homeTarget) { service, _, model ->
-            model.edit(homeTarget, "@Mac is a label")
-            advanceUntilIdle()
+            settleAfter { model.edit(homeTarget, "@Mac is a label") }
             assertEquals(
                 ComposerPrefillResult.Ready,
                 model.prefillComputer(CHAT_PERSONAL, "Mac", null),
             )
             advanceUntilIdle()
             service.firstWrite = { throw httpError(409, "CONFLICT") }
-            model.send(homeTarget)
-            runCurrent()
+            runStep { model.send(homeTarget) }
             assertNull(model.entry(homeTarget).pending)
             assertEquals("@Mac @Mac is a label", model.entry(homeTarget).text)
             val bound = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Mac")
@@ -735,15 +803,13 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val model = openModel(create, homeTarget)
             val prefill = async { model.prefillNew("/release-review ") }
             runCurrent()
-            initial.complete(Unit)
-            runCurrent()
+            runStep { initial.complete(Unit) }
             assertFalse(prefill.isCompleted)
 
-            refresh.complete(Unit)
-            runCurrent()
+            runStep { refresh.complete(Unit) }
             assertEquals(ComposerPrefillResult.Ready, prefill.await())
             assertEquals("/release-review Current draft", model.entry(homeTarget).text)
-            advance(500)
+            advanceAndRun(500)
 
             service.readinessFailure = networkError("Could not check workspace readiness")
             val failed = async { model.prefillNew("/another-workflow ") }
@@ -756,8 +822,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     fun failedAndRichReadsNeverPublishEmptyOrPartialDrafts() = check { service, store, create ->
         service.draftRead = { throw IOException("offline") }
         val model = openModel(create)
-        model.edit(existing, "Durable local candidate")
-        runCurrent()
+        runStep { model.edit(existing, "Durable local candidate") }
         assertEquals(ComposerSync.Failed, model.sync())
         assertTrue(service.saves.isEmpty())
         assertTrue(store.journal().drafts[existing.key]!!.dirty)
@@ -766,14 +831,12 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web rich","marks":["bold"]}]},"draftAttachments":null}""",
             ) as JsonObject
         }
-        model.open(existing)
-        runCurrent()
+        runStep { model.open(existing) }
         assertEquals(ComposerSync.Unsupported, model.sync())
         assertTrue(service.saves.isEmpty())
         assertEquals("Durable local candidate", model.entry().text)
         service.draftRead = { plainDraftDocument("") }
-        model.open(existing)
-        advanceUntilIdle()
+        settleAfter { model.open(existing) }
         assertEquals(ComposerSync.Saved, model.sync())
         assertEquals("Durable local candidate", service.saves.single().second)
     }
@@ -789,7 +852,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val model = openModel(create)
             assertEquals(1, reads)
             assertAtBoundary(3_000, 1, 2) { reads }
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(3, reads)
             assertEquals("Saved draft", model.entry().text)
 
@@ -803,7 +866,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val edits = listOf("First edit", "Throttled edit", "Newer edit")
             for ((index, text) in edits.withIndex()) {
                 model.edit(existing, text)
-                advance(500)
+                advanceAndRun(500)
                 assertEquals(edits.take(index + 1), service.saves.map { it.second })
             }
             assertEquals("Newer edit", service.draftText())
@@ -818,8 +881,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertEquals("From Web", model.entry(projectTarget).text)
             model.edit(projectTarget, "Same shared draft")
             assertEquals("Same shared draft", model.entry(homeTarget).text)
-            model.send(projectTarget)
-            advanceUntilIdle()
+            settleAfter { model.send(projectTarget) }
             assertEquals(CHAT_PROJECT, service.creates.single().projectId)
             assertEquals("Same shared draft", service.requests.single().prompt)
             assertEquals("", service.draftText(workspaceDraft))
@@ -842,8 +904,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val model = openModel(create, a, settle = true)
             assertEquals("A", model.entry(b).text)
             assertEquals(listOf("B"), store.journal().legacyDrafts.values.toList())
-            model.open(b)
-            advanceUntilIdle()
+            settleAfter { model.open(b) }
             assertEquals("A", model.entry(b).text)
             assertEquals("B", store.journal().legacyDrafts.getValue(b.key))
             assertTrue(service.requests.isEmpty())
@@ -864,7 +925,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         checkOpened { service, _, model ->
             service.draftWrite = { _, _ -> throw httpError(503, retryAfter = 1) }
             model.edit(existing, "Keep this draft")
-            advance(500)
+            advanceAndRun(500)
             assertEquals(1, service.saves.size)
             repeat(2) { n -> assertAtBoundary(1_000, 1 + n, 2 + n) { service.saves.size } }
             advanceUntilIdle()
@@ -887,13 +948,11 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                 else plainDraftDocument("")
             }
             val old = openModel(create)
-            old.edit(existing, "First workspace private draft")
-            runCurrent()
+            runStep { old.edit(existing, "First workspace private draft") }
             val otherScope = identity.copy(workspaceId = "another-workspace")
             val current = openModel(create, replace = true, scope = otherScope)
             current.edit(existing, "Second workspace draft")
-            gate.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { gate.complete(Unit) }
             assertEquals("Second workspace draft", current.entry().text)
             val savedDraft = store.journal().drafts[existing.key]!!.text
             assertEquals("First workspace private draft", savedDraft)
@@ -904,13 +963,11 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
     fun failedPatchRetainsDirtyIntentAndReopeningSavesLatestText() =
         checkOpened { service, store, model ->
             service.draftWrite = { _, _ -> throw IOException("lost save response") }
-            model.edit(existing, "Retry this exact editable input")
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, "Retry this exact editable input") }
             assertEquals(ComposerSync.Failed, model.sync())
             assertTrue(store.journal().drafts[existing.key]!!.dirty)
             service.draftWrite = { t, text -> service.drafts[t] = plainDraftDocument(text) }
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
             assertEquals("Retry this exact editable input", service.draftText())
             assertFalse(store.journal().drafts[existing.key]!!.dirty)
             assertTrue(service.requests.isEmpty())
@@ -922,12 +979,10 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val remaining = create(false, identity)
             val retiring = create(false, identity)
             retiring.open(homeTarget)
-            remaining.open(homeTarget)
-            runCurrent()
+            runStep { remaining.open(homeTarget) }
             assertEquals(ComposerContext.Ready, remaining.uiState.value.context)
             val shared = "Shared input survives its fetching window"
-            retiring.edit(homeTarget, shared)
-            runCurrent()
+            runStep { retiring.edit(homeTarget, shared) }
             val _ = create(true, identity)
             advanceUntilIdle()
             assertEquals(ComposerContext.Ready, remaining.uiState.value.context)
@@ -953,10 +1008,10 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val result = async { model.sendPreset() }
             runCurrent()
             val original = service.requests.single()
-            advance(6_999)
+            advanceAndRun(6_999)
             assertEquals(listOf(original), service.requests)
             assertTrue(service.observations.isEmpty())
-            advance(1)
+            advanceAndRun(1)
             assertTrue(result.isCompleted)
             assertEquals(Disposition.Accepted, result.await()?.disposition)
             assertEquals(listOf(original, original), service.requests)
@@ -971,7 +1026,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val result = async { model.sendPreset() }
             runCurrent()
             val original = service.requests.single()
-            advance(3_000)
+            advanceAndRun(3_000)
             assertTrue(result.isCompleted)
             val receipt =
                 TextReceipt(
@@ -1015,7 +1070,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertFalse(result.isCompleted)
             assertTrue(service.requests.isEmpty())
             service.accepted[eventId] = input
-            advance(3_000)
+            advanceAndRun(3_000)
             assertTrue(result.isCompleted)
             assertEquals(TextReceipt(CHAT_PERSONAL, eventId, Disposition.Queued), result.await())
             assertTrue(service.requests.isEmpty())
@@ -1031,7 +1086,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             runCurrent()
             val original = service.requests.single()
             now += 30.days.inWholeMilliseconds
-            advance(6_000)
+            advanceAndRun(6_000)
             assertFalse(result.isCompleted)
             assertEquals(2, service.observations.size)
             assertEquals(listOf(original), service.requests)
@@ -1042,7 +1097,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             service.read = { _, _ -> throw httpError(404) }
             val result = async { model.sendPreset() }
             runCurrent()
-            advance(3_000)
+            advanceAndRun(3_000)
             assertTrue(result.isCompleted)
             assertNull(result.await())
             assertEquals(1, service.observations.size)
@@ -1060,7 +1115,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             runCurrent()
             assertFalse(retried.isCompleted)
             val createdId = service.creates.single().clientThreadId
-            advance(3_000)
+            advanceAndRun(3_000)
             assertTrue(retried.isCompleted)
             assertEquals(Disposition.Accepted, retried.await()?.disposition)
             assertEquals(1, service.observations.size)
@@ -1100,7 +1155,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val throttled = async { model.sendPreset(rateLimitedTarget) }
             runCurrent()
             assertFalse(throttled.isCompleted)
-            advance(1_000)
+            advanceAndRun(1_000)
             assertTrue(throttled.isCompleted)
             assertEquals(Disposition.Accepted, throttled.await()?.disposition)
             assertEquals(3, service.requests.size)
@@ -1129,8 +1184,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                     ),
             )
         withJournalStore { store ->
-            store.persist(identity, journal)
-            runCurrent()
+            runStep { store.persist(identity, journal) }
         }
         withJournalStore { store ->
             assertEquals(journal, store.journal(identity.copy(sessionId = "another")))
@@ -1144,10 +1198,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         val file = checkNotNull(root.listFiles()).single { it.extension == "json" }
         file.writeText("broken input evidence")
         withJournalStore { store ->
-            try {
-                store.load(identity)
-                fail("Corrupt intent cannot be reset")
-            } catch (_: Exception) {}
+            expectFailure<Exception>("Corrupt intent cannot be reset") { store.load(identity) }
             assertEquals("broken input evidence", file.readText())
         }
     }
@@ -1224,9 +1275,543 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
+internal class ChatComposerSuggestionDraftTest : ChatComposerModelTestFixture() {
+    @Test
+    fun malformedQuoteLeavesTheDraftAndSuggestionReceiptUntouched() = check { service, _, create ->
+        val original =
+            Json.parseToJsonElement(
+                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+                        {"type":"additional_info","text":"Context"},
+                        {"type":"feedback","quote":"Q","eventId":"$CHAT_EVENT","note":[
+                            {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
+                        ]}
+                    ]}}""",
+                )
+                .jsonObject
+        service.drafts[existingRemote] = original
+        val model = openIdle(create)
+        val result = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+        }
+        advanceUntilIdle()
+
+        assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals(ComposerSync.Unsupported, model.sync())
+        assertEquals(original, service.drafts[existingRemote])
+    }
+
+    @Test
+    fun malformedPresetSourceCannotBecomeAdditionalContext() = checkOpened { service, _, model ->
+        val source = Json.parseToJsonElement("""{"type":"source","kind":"slack"}""").jsonObject
+        val original =
+            plainDraftDocument("Keep", structuredParts = listOf(textDraftPart("Keep"), source))
+        service.drafts[existingRemote] = original
+        val preset =
+            Json.parseToJsonElement(
+                    """{"draftAttachments":null,"draftUserMessage":{"version":1,"parts":[
+                        {"type":"source","kind":"mcp","clientId":" "},
+                        {"type":"artifact","artifactId":"$CHAT_PROJECT","titleSnapshot":"Plan"}
+                    ]}}""",
+                )
+                .jsonObject
+        val result = runCatching {
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, preset)
+        }
+        advanceUntilIdle()
+
+        assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals(original, service.drafts[existingRemote])
+    }
+
+    @Test
+    fun refreshDuringSuggestionUsesTheNewerDraftAndAppliesTheCardOnce() =
+        checkOpened { service, _, model ->
+            val response = service.gate()
+            service.drafts[existingRemote] = plainDraftDocument("First")
+            service.draftRead = { target ->
+                val captured = service.drafts.getValue(target)
+                response.await()
+                captured
+            }
+            val lead = plainDraftDocument("Review")
+            val handoff = async { model.prependSuggestion("card", "preset", CHAT_PERSONAL, lead) }
+            runCurrent()
+            service.drafts[existingRemote] = plainDraftDocument("From Web")
+            runStep { model.open(existing) }
+            response.complete(Unit)
+            handoff.await()
+            settleAfter { model.prependSuggestion("card", "preset", CHAT_PERSONAL, lead) }
+
+            assertEquals("Review\n\nFrom Web", model.entry().text)
+            assertEquals(listOf("Review\n\nFrom Web"), service.saves.map { it.second })
+        }
+
+    @Test
+    fun invalidSuggestionLeavesConcurrentTypingReadyToSave() = checkOpened { service, _, model ->
+        val response = service.gate()
+        service.draftRead = {
+            response.await()
+            plainDraftDocument("Web")
+        }
+        val handoff = async {
+            runCatching {
+                model.prependSuggestion("card", "preset", CHAT_PERSONAL, JsonObject(emptyMap()))
+            }
+        }
+        runCurrent()
+        model.edit(existing, "Keep typing")
+        response.complete(Unit)
+        assertTrue(handoff.await().exceptionOrNull() is ApiFailure.IncompatibleResponse)
+        advanceUntilIdle()
+
+        assertNull(model.entry(cardTarget).suggestionOption)
+        assertEquals("Keep typing", model.entry().text)
+        assertEquals("Keep typing", service.draftText())
+    }
+
+    @Test
+    fun suggestionCombinesAPausedForwardedDraftWithSeparateLocalEdits() =
+        check { service, _, create ->
+            val source = forwardedChatSource()
+            service.drafts[existingRemote] =
+                plainDraftDocument("Web", structuredParts = listOf(textDraftPart("Web"), source))
+            val model = openIdle(create)
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            settleAfter { model.edit(existing, "Local") }
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, plainDraftDocument("Review"))
+            advanceUntilIdle()
+
+            assertEquals(ComposerSync.Saved, model.sync())
+            assertEquals("Review\n\nWeb\n\nLocal", model.entry().text)
+            val saved = service.drafts.getValue(existingRemote)
+            assertEquals(listOf(source), saved.messageParts()!!.filter { it.isMessageSource() })
+            assertEquals(model.entry().text, saved.structuredContent()?.text)
+        }
+
+    @Test
+    fun refreshAfterRejectedSuggestionStillSavesEditsMadeDuringSend() =
+        checkOpened { service, _, model ->
+            val suggestion =
+                Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[
+                        {"type":"additional_info","text":"Suggested action"},
+                        {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Plan"}
+                    ]},"draftAttachments":null}""",
+                ) as JsonObject
+            settleAfter { model.prependSuggestion("card", "preset", CHAT_PERSONAL, suggestion) }
+            assertEquals(suggestion, service.drafts[existingRemote])
+
+            val response = service.gate()
+            service.write = {
+                response.await()
+                throw httpError(422)
+            }
+            runStep { model.send(existing) }
+            model.edit(existing, "Next")
+            runStep { response.complete(Unit) }
+            assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+            settleAfter { model.open(existing) }
+
+            assertEquals(ComposerSync.Saved, model.sync())
+            assertEquals("Next", service.draftText())
+            assertEquals(1, service.requests.size)
+        }
+}
+
+internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
+    private val marked = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
+
+    private fun ChatComposerModel.markers(
+        confirmed: Set<String> = marked,
+        readOrder: Long = 0,
+    ) = draftThreadIdsFromFlags(confirmed, uiState.value.listDraftFlags(), readOrder)
+
+    private fun Service.holdDelivery(): CompletableDeferred<Unit> {
+        val delivery = gate()
+        val accept = write
+        write = {
+            delivery.await()
+            accept(it)
+        }
+        return delivery
+    }
+
+    @Test
+    fun editsAndQuotesHaveMarkersBeforeTheLocalJournalLoads() = check { _, _, create ->
+        val model = create(false, identity)
+        val other = ComposerTarget(CHAT_IN_PROJECT)
+        model.edit(existing, "Typed immediately")
+        model.edit(homeTarget, "New chat")
+        assertEquals(setOf(CHAT_PERSONAL), model.markers(emptySet()))
+
+        model.edit(other, "Another chat")
+        model.edit(existing, "")
+        assertEquals(setOf(CHAT_IN_PROJECT), model.markers(setOf(CHAT_PERSONAL)))
+
+        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quote only")))
+        model.edit(existing, "")
+        assertNull(model.uiState.value.journal)
+        assertEquals(marked, model.markers(emptySet()))
+
+        advanceUntilIdle()
+        assertTrue(model.uiState.value.hasFeedback(existing))
+        assertEquals(marked, model.markers(emptySet()))
+    }
+
+    @Test
+    fun emptyFirstReadSupersedesAStaleMarkerEvenAfterARejectedSend() = check { service, _, create ->
+        // Web cleared the draft. The first unversioned read is empty before any local edit.
+        val stale = SavedDraftMarker.currentOrder()
+        val model = openModel(create)
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers(readOrder = stale))
+
+        model.edit(existing, "Quick reply")
+        assertEquals(marked, model.markers(other, stale))
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+        assertEquals(other, model.markers(readOrder = stale))
+        assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+    }
+
+    @Test
+    fun backToListNeverShowsTheSentDraftWhileDeliveryResetAndListCatchUp() =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Send this")
+            val model = openModel(create)
+            val delivery = service.holdDelivery()
+            val reset = service.gate()
+            service.draftWrite = { target, text ->
+                reset.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(marked, model.markers())
+            model.send(existing)
+            assertEquals(other, model.markers())
+            runCurrent()
+            assertEquals("Send this", service.draftText())
+            assertEquals(other, model.markers())
+
+            runStep { delivery.complete(Unit) }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(ComposerSync.Saving, model.sync())
+            val staleRead = SavedDraftMarker.currentOrder()
+            assertEquals(other, model.markers(readOrder = staleRead))
+            runStep { reset.complete(Unit) }
+            assertEquals("", service.draftText())
+            assertEquals(other, model.markers(readOrder = staleRead))
+
+            // A draft saved elsewhere after the reset can have the same flag as the old list.
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+        }
+
+    @Test
+    fun newerListUpdatesApplyOnceARemoteDraftReplacesThePendingSubmission() =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            val delivery = service.holdDelivery()
+            runStep { model.send(existing) }
+            val other = setOf(CHAT_IN_PROJECT)
+
+            // Rereading the submitted draft must still hide it, even for a fresh list.
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            // A remote clear leaves the editor unchanged, but releases the original submission.
+            service.drafts[existingRemote] = plainDraftDocument("")
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers())
+            service.drafts[existingRemote] = plainDraftDocument("From Web")
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            // The next deletion can reach the list before it reaches the editor.
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals("From Web", model.entry().text)
+            assertEquals(marked, model.markers(other))
+            service.drafts[existingRemote] = plainDraftDocument("")
+            val deletion = SavedDraftMarker.currentOrder()
+            assertNotNull(model.entry().pending)
+            assertEquals(other, model.markers(other, deletion))
+
+            delivery.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(other, model.markers(other, deletion))
+            assertTrue(service.saves.isEmpty())
+        }
+
+    @Test
+    fun forwardedDraftReplacingASubmittedMessageKeepsItsOwnMarker() =
+        checkReadOnlyReplacement(
+            plainDraftDocument(
+                "Web",
+                structuredParts = listOf(textDraftPart("Web"), forwardedChatSource()),
+            ),
+        )
+
+    @Test
+    fun computerWithChromeProfileKeepsItsMarkerWhenAnOlderSendSucceeds() =
+        checkReadOnlyReplacement(profileDraft(inQuote = false))
+
+    @Test
+    fun chromeProfileInAQuoteKeepsItsMarkerThroughRejectionAndRetry() =
+        checkReadOnlyReplacement(profileDraft(inQuote = true), retry = true)
+
+    private fun profileDraft(inQuote: Boolean): JsonObject {
+        val computer =
+            """{"type":"text","text":"@Work Mac","remoteDeviceId":"$CHAT_PERSONAL",
+                "chromeProfiles":[{"profileId":"$CHAT_EVENT","name":"Work"}]}"""
+        val part =
+            if (inQuote)
+                """{"type":"feedback","quote":"Try","eventId":"$CHAT_EVENT","note":[$computer]}"""
+            else computer
+        return Json.parseToJsonElement(
+                """{"draftUserMessage":{"version":1,"parts":[$part]},"draftAttachments":null}""",
+            )
+            .jsonObject
+    }
+
+    private fun checkReadOnlyReplacement(replacement: JsonObject, retry: Boolean = false) =
+        check { service, _, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            if (retry) service.failFirstWrite({ httpError(422) })
+            val delivery = service.holdDelivery()
+            runStep { model.send(existing) }
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(other, model.markers())
+
+            service.drafts[existingRemote] = replacement
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(ComposerSync.Unsupported, model.sync())
+            assertEquals("", model.entry().text)
+            assertEquals(marked, model.markers(other))
+            assertEquals(marked, model.markers(readOrder = SavedDraftMarker.currentOrder()))
+
+            delivery.complete(Unit)
+            advanceUntilIdle()
+            if (retry) {
+                val rejected = checkNotNull(model.entry().receipt)
+                assertEquals(Disposition.Rejected, rejected.disposition)
+                assertEquals(marked, model.markers(other))
+                model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+                assertEquals(marked, model.markers(other))
+                advanceUntilIdle()
+            }
+            assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
+            assertEquals(marked, model.markers(other))
+            assertEquals(replacement, service.drafts[existingRemote])
+            assertTrue(service.saves.isEmpty())
+
+            // A later list deletion wins even before the editor can refresh.
+            service.drafts[existingRemote] = plainDraftDocument("")
+            assertEquals(other, model.markers(other, SavedDraftMarker.currentOrder()))
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(other, model.markers())
+        }
+
+    @Test
+    fun followUpHasItsOwnMarkerDuringAndAfterSend() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val model = openModel(create)
+        val delivery = service.holdDelivery()
+        runStep { model.send(existing) }
+        model.edit(existing, "New draft")
+        assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
+        delivery.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("New draft", service.draftText())
+        assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
+    }
+
+    @Test
+    fun rejectedSendKeepsTheMarkerUntilRetrySubmitsThatDraftAgain() = check { service, _, create ->
+        service.drafts[existingRemote] = plainDraftDocument("Original")
+        val beforeRead = SavedDraftMarker.currentOrder()
+        val model = openModel(create)
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        val rejected = checkNotNull(model.entry().receipt)
+        assertEquals(Disposition.Rejected, rejected.disposition)
+        assertEquals(marked, model.markers())
+        // A draft from another device can load before the chat list has its marker.
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(marked, model.markers(other, beforeRead))
+        model.retryRejectedSend(CHAT_PERSONAL, rejected.eventId)
+        assertEquals(other, model.markers())
+        advanceUntilIdle()
+        assertEquals("", service.draftText())
+    }
+
+    @Test
+    fun aSlowDraftReadCannotUndoANewerListUpdateAfterRejection() = check { service, _, create ->
+        val read = service.gate()
+        service.draftRead = {
+            read.await()
+            plainDraftDocument("Before remote deletion")
+        }
+        val model = openModel(create)
+        val newerList = SavedDraftMarker.currentOrder()
+        runStep { read.complete(Unit) }
+        service.failFirstWrite({ httpError(422) })
+        runStep { model.send(existing) }
+        assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+        val other = setOf(CHAT_IN_PROJECT)
+        assertEquals(other, model.markers(other, newerList))
+    }
+
+    @Test
+    fun aSaveCompletedAfterSendKeepsTheRejectedDraftUntilTheListCatchesUp() =
+        check { service, _, create ->
+            val model = openModel(create)
+            val save = service.gate()
+            val saving = service.gate()
+            service.draftWrite = { target, text ->
+                saving.complete(Unit)
+                save.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            model.edit(existing, "Keep this")
+            saving.await()
+            val staleRead = SavedDraftMarker.currentOrder()
+            service.failFirstWrite({ httpError(422) })
+            runStep { model.send(existing) }
+            assertEquals(Disposition.Rejected, model.entry().receipt?.disposition)
+            runStep { save.complete(Unit) }
+            assertEquals("Keep this", service.draftText())
+            val other = setOf(CHAT_IN_PROJECT)
+            assertEquals(marked, model.markers(other, staleRead))
+
+            model.edit(existing, "Follow-up")
+            model.edit(existing, "")
+            assertEquals(other, model.markers())
+        }
+}
+
 internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
+    @Test
+    fun replacingTheSavingConnectionDoesNotRestoreAnAcceptedMessage() =
+        check { service, _, create ->
+            val remaining = openModel(create)
+            val writer = openModel(create)
+            val receipt = service.gate()
+            service.draftWrite = { target, text ->
+                service.drafts[target] = plainDraftDocument(text)
+                if (text.isNotEmpty()) receipt.await()
+            }
+            writer.edit(existing, "Send once")
+            advanceAndRun(500)
+            assertEquals("Send once", service.draftText())
+            settleAfter { writer.send(existing) }
+            assertEquals(Disposition.Accepted, writer.entry().receipt?.disposition)
+
+            // Only the writer goes away. The other connection refreshes the same server draft.
+            val _ = create(true, identity)
+            advanceUntilIdle()
+            assertEquals(listOf("Send once", ""), service.saves.map { it.second })
+            assertEquals("", remaining.entry().text)
+            assertEquals("", service.draftText())
+        }
+
+    @Test
+    fun reconnectAsTheJournalLoadsSharesTheScheduledInitialRead() = check { service, _, create ->
+        val reads = mutableListOf<ServerDraftTarget>()
+        service.draftRead = {
+            reads += it
+            plainDraftDocument("Current draft")
+        }
+        val model = create(false, identity)
+        model.open(existing)
+        model.uiState.first { it.journal != null }
+        assertTrue(reads.isEmpty())
+        runStep { model.draftChanged(ChatChanges(resync = true)) }
+        assertEquals(listOf(existingRemote), reads)
+        assertEquals("Current draft", model.entry().text)
+    }
+
+    @Test
+    fun reconnectsDuringTheInitialReadShareOneFollowUpRead() = check { service, _, create ->
+        val initial = service.gate()
+        var reads = 0
+        service.draftRead = {
+            if (++reads == 1) {
+                initial.await()
+                plainDraftDocument("Before disconnect")
+            } else plainDraftDocument("Current draft")
+        }
+        val model = openModel(create)
+        repeat(2) { runStep { model.draftChanged(ChatChanges(resync = true)) } }
+        assertEquals(1, reads)
+        assertEquals(ComposerSync.Loading, model.sync())
+        runStep { initial.complete(Unit) }
+        assertEquals("Current draft", model.entry().text)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun reconnectDuringSaveWaitsForTheReceiptAndKeepsEditsDuringReadback() =
+        checkOpened { service, store, model ->
+            val save = service.gate()
+            val read = service.gate()
+            service.draftWrite = { target, text ->
+                save.await()
+                service.drafts[target] = plainDraftDocument(text)
+            }
+            val reads = mutableListOf<ServerDraftTarget>()
+            service.draftRead = {
+                reads += it
+                read.await()
+                plainDraftDocument("Remote edit")
+            }
+            model.edit(existing, "Saving")
+            advanceAndRun(500)
+            assertEquals("Saving", service.saves.single().second)
+            runStep {
+                model.draftChanged(ChatChanges(resync = true))
+                model.edit(existing, "Newer edit")
+            }
+            assertTrue(reads.isEmpty())
+            runStep { save.complete(Unit) }
+            assertEquals(listOf(existingRemote), reads)
+            assertEquals("Newer edit", model.entry().text)
+            assertEquals(ComposerSync.Loading, model.sync())
+
+            model.edit(existing, "Still typing")
+            read.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Still typing", model.entry().text)
+            assertEquals("Still typing", service.draftText())
+            assertFalse(store.journal().drafts.getValue(existing.key).dirty)
+            assertEquals(listOf("Saving", "Still typing"), service.saves.map { it.second })
+        }
+
+    @Test
+    fun targetedRefreshKeepsNewerTypingForTheSavedDraftAndTheNextSend() =
+        check { service, store, create ->
+            service.drafts[existingRemote] = plainDraftDocument("Original")
+            val model = openModel(create)
+            val read = service.gate()
+            service.draftRead = {
+                read.await()
+                plainDraftDocument("Remote edit")
+            }
+            runStep { model.draftChanged(CHAT_PERSONAL) }
+            assertEquals(ComposerSync.Loading, model.sync())
+            model.edit(existing, "Keep typing")
+            settleAfter { read.complete(Unit) }
+
+            assertEquals("Keep typing", model.entry().text)
+            assertEquals("Keep typing", service.draftText())
+            assertFalse(store.journal().drafts.getValue(existing.key).dirty)
+            runStep { model.send(existing) }
+            assertEquals("Keep typing", service.requests.single().prompt)
+        }
+
     @Test
     fun replacingAnOversizedAttachmentPreservesItsSlotAndUploadedSibling() =
         check { service, store, create ->
@@ -1260,8 +1845,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val result = uploaded.attachments(existing)
             assertEquals(listOf("replacement.txt", "ready.txt"), result.map { it.filename })
             assertEquals(ready, result.last())
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             assertEquals("Keep this draft", service.requests.single().prompt)
             assertEquals(
                 result.map { it.reference?.part() },
@@ -1315,8 +1899,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         val threadId = service.firstInputs.single().clientThreadId
         model.edit(initial, followUp)
         if (openNext != null) {
-            model.open(openNext)
-            runCurrent()
+            runStep { model.open(openNext) }
         }
         return HeldFirstInput(model, receipt, threadId, ComposerTarget(threadId))
     }
@@ -1337,8 +1920,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                 val owner = if (keepsInPicker) projectTarget else thread
                 val other = if (keepsInPicker) thread else projectTarget
                 gate.holdingNextRead(start = { model.addAttachments(selection, listOf(uri)) }) {
-                    receipt.complete(Unit)
-                    runCurrent()
+                    runStep { receipt.complete(Unit) }
                     model.acknowledge(id)
                     if (!keepsInPicker) model.edit(projectTarget, "Unrelated")
                     assertEquals("With file", model.entry(owner).text)
@@ -1366,11 +1948,9 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                 model.uiState.first {
                     it.attachments(projectTarget).singleOrNull()?.reference != null
                 }
-            model.open(homeTarget)
-            runCurrent()
+            runStep { model.open(homeTarget) }
             model.removeAttachment(ready.attachments(homeTarget).single().key, homeTarget.key)
-            receipt.complete(Unit)
-            runCurrent()
+            runStep { receipt.complete(Unit) }
             assertTrue(model.attachments(homeTarget).isEmpty())
             assertEquals("Notes", model.entry(homeTarget).text)
             assertTrue(model.entry(thread).text.isEmpty())
@@ -1383,8 +1963,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val (model, receipt, _, thread) =
                 startHeldFirstInput(service, create, homeTarget, followUp, projectTarget)
             model.addAttachments(model.draftInputFor(projectTarget), emptyList())
-            receipt.complete(Unit)
-            runCurrent()
+            runStep { receipt.complete(Unit) }
             assertEquals(followUp, model.entry(thread).text)
             assertTrue(model.entry(projectTarget).text.isEmpty())
         }
@@ -1401,8 +1980,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             gate.holdingNextRead(
                 start = { model.addAttachments(existing.key, existing.key, listOf(first)) },
             ) {
-                model.addAttachments(existing.key, existing.key, listOf(second))
-                runCurrent()
+                runStep { model.addAttachments(existing.key, existing.key, listOf(second)) }
                 assertTrue(model.attachments().isEmpty())
                 assertFalse(model.canSend())
             }
@@ -1412,8 +1990,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                 listOf("first.txt", "second.txt"),
                 ready.attachments(existing).map { it.filename },
             )
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             assertEquals(
                 ready.attachments(existing).map { it.reference?.part() },
                 service.requests.single().userMessage.parts,
@@ -1462,8 +2039,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             model.send(existing, null, confirmation)
             assertTrue(service.requests.isEmpty())
             model.edit(existing, "Include the selected file")
-            model.send(existing, null, confirmation)
-            runCurrent()
+            runStep { model.send(existing, null, confirmation) }
             assertEquals("Include the selected file", service.requests.single().prompt)
             assertTrue(model.attachments().isEmpty())
         }
@@ -1495,8 +2071,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             started.await()
             assertFalse(model.canSend())
             model.removeAttachment(index)
-            release.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { release.complete(Unit) }
             assertTrue(model.canSend())
             assertEquals(listOf(ready), model.attachments())
             assertEquals(listOf(ready), store.journal().drafts.getValue(existing.key).attachments)
@@ -1513,8 +2088,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             val stored = store.journal().drafts.getValue(existingRemote.key).attachments.single()
             assertEquals(file, stored.reference)
 
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             val frozen = service.requests.single()
             assertEquals(false, frozen.hasTextContent)
             assertEquals(AttachmentOnlyPrompt, frozen.prompt)
@@ -1530,9 +2104,9 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                 assertEquals(frozen.clientEventId, event)
                 InputObservation(thread, event, Disposition.Queued)
             }
-            advance(2_999)
+            advanceAndRun(2_999)
             assertTrue(model.messages().single().sending)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(listOf(frozen), service.requests)
             assertEquals(Disposition.Queued, model.messages().single().disposition)
             assertEquals(Disposition.Queued, model.entry().receipt!!.disposition)
@@ -1545,11 +2119,10 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             var model = openModel(create)
             service.write = { throw networkError() }
             editAndSend(model, existing, "in-flight")
-            model.edit(existing, "newer draft")
-            runCurrent()
+            runStep { model.edit(existing, "newer draft") }
             assertNull(store.journal().entries[existing.key]?.pending)
             model = openModel(create, replace = true)
-            advance(60_000)
+            advanceAndRun(60_000)
             assertEquals(1, service.requests.size)
             assertNull(model.entry().pending)
             assertEquals("newer draft", model.entry().text)
@@ -1560,8 +2133,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         val whitespace = " \t\n\u00a0\ufeff"
         model.edit(existing, whitespace)
         assertFalse(model.canSend())
-        model.send(existing)
-        advanceUntilIdle()
+        settleAfter { model.send(existing) }
         assertTrue(service.requests.isEmpty())
         assertEquals(whitespace, store.journal().drafts[existing.key]!!.text)
         assertEquals("", service.draftText())
@@ -1605,10 +2177,10 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             runCurrent()
             val original = service.requests.single()
             val eventId = checkNotNull(original.clientEventId)
-            advance(6_999)
+            advanceAndRun(6_999)
             assertEquals(listOf(original), service.requests)
             assertTrue(service.observations.isEmpty())
-            advance(1)
+            advanceAndRun(1)
             assertEquals(listOf(original, original), service.requests)
             assertTrue(result.isCompleted)
             assertEquals(TextReceipt(threadId, eventId, Disposition.Queued), result.await())
@@ -1621,7 +2193,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             service.write = { throw networkError() }
             editAndSend(model, existing, "retained request")
             clock += 30.days
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(2, service.observations.size)
             assertEquals(1, service.requests.size)
         }
@@ -1637,14 +2209,13 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             }
             editAndSend(model, existing, "submitted")
             model.edit(existing, "later edit")
-            response.complete(Unit)
-            runCurrent()
+            runStep { response.complete(Unit) }
             assertNull(model.entry().pending)
             assertEquals("later edit", model.entry().text)
             val rejected = model.messages().single()
             assertEquals("submitted", rejected.text)
             assertEquals(Disposition.Rejected, rejected.disposition)
-            advance(60_000)
+            advanceAndRun(60_000)
             assertEquals(1, service.requests.size)
         }
 
@@ -1659,12 +2230,10 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                     InputObservation(thread, event, Disposition.Rejected)
                 }
             }
-            model.observe(existing)
-            runCurrent()
+            runStep { model.observe(existing) }
             model.edit(existing, "second input")
             assertTrue(model.canSend())
-            model.send(existing)
-            runCurrent()
+            runStep { model.send(existing) }
             assertEquals(2, service.requests.size)
             val second = service.requests.last().clientEventId
             assertEquals(second, model.entry().receipt!!.eventId)
@@ -1672,15 +2241,12 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
                 service.requests.map { it.clientEventId },
                 model.messages().map { it.eventId },
             )
-            gate.complete(Unit)
-            runCurrent()
+            runStep { gate.complete(Unit) }
             assertEquals(second, model.entry().receipt!!.eventId)
             assertEquals(Disposition.Accepted, model.entry().receipt!!.disposition)
         }
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() {
     private fun TestScope.sendToNewProject(
         model: ChatComposerModel,
@@ -1718,8 +2284,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val defaults = DefaultModelState(DefaultModelRecord(confirmed), options = options)
             model.edit(homeTarget, "Use the current model's effort")
             model.editDraftModel(homeTarget, defaults.draftDefaults())
-            model.send(homeTarget, options)
-            runCurrent()
+            runStep { model.send(homeTarget, options) }
             assertEquals(ReasoningEffort.LOW, service.creates.single().reasoningEffort)
         }
 
@@ -1728,12 +2293,10 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         checkOpened(homeTarget) { service, store, model ->
             model.edit(homeTarget, "Use Auto for this draft")
             val selection = DraftModelSelection(null, mapOf("gpt-test" to ReasoningEffort.HIGH))
-            model.editDraftModel(homeTarget, selection)
-            runCurrent()
+            runStep { model.editDraftModel(homeTarget, selection) }
             assertEquals(selection, store.journal().newChatModel)
             service.create = { throw httpError(422) }
-            model.send(homeTarget)
-            runCurrent()
+            runStep { model.send(homeTarget) }
             val request = service.creates.single()
             assertEquals(CanonicalOptional.Present(null), request.model)
             assertEquals(CanonicalOptional.Present(null), request.serviceTier)
@@ -1750,8 +2313,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertNull(store.journal().newChatModel)
             assertEquals("Use my personal default", model.entry(homeTarget).text)
             service.create = createThread
-            model.send(homeTarget)
-            runCurrent()
+            runStep { model.send(homeTarget) }
             val restored = service.creates.last()
             assertEquals(CanonicalOptional.Absent, restored.model)
             assertEquals(CanonicalOptional.Absent, restored.serviceTier)
@@ -1770,8 +2332,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             }
             editAndSend(model, projectTarget, "Frozen Project send")
             model.edit(homeTarget, "A different new conversation draft")
-            gate.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { gate.complete(Unit) }
             val created = ComposerTarget(service.creates.single().clientThreadId)
             assertEquals("A different new conversation draft", model.entry(homeTarget).text)
             assertEquals("", model.entry(created).text)
@@ -1787,8 +2348,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val gate = service.holdFirstInput()
             first.send(projectTarget)
             second.send(projectTarget)
-            first.edit(projectTarget, "Newer input stays editable")
-            runCurrent()
+            runStep { first.edit(projectTarget, "Newer input stays editable") }
             assertTrue(service.creates.isEmpty())
             assertTrue(service.requests.isEmpty())
             val request = service.firstInputs.single()
@@ -1800,8 +2360,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertEquals(CanonicalOptional.Absent, request.model)
             assertNull(request.runOptions)
             assertEquals("原始 **text** 👋\nsecond line", request.prompt)
-            gate.complete(Unit)
-            runCurrent()
+            runStep { gate.complete(Unit) }
             val real = ComposerTarget(request.clientThreadId, CHAT_PROJECT)
             assertEquals("Newer input stays editable", second.entry(real).text)
             assertNull(second.entry(real).pending)
@@ -1810,8 +2369,77 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
         }
 
     @Test
+    fun recoveringAProjectDraftDoesNotReopenAnEarlierAcceptedChat() =
+        checkOpened(homeTarget) { service, store, model ->
+            editAndSend(model, homeTarget, "First chat")
+            val first = service.firstInputs.single()
+            val thread = ComposerTarget(first.clientThreadId)
+            model.edit(homeTarget, "Follow-up for the first chat")
+            model.beginNew(CHAT_PROJECT)
+            runStep { model.open(projectTarget) }
+            model.edit(projectTarget, "Unsent project draft")
+            assertEquals(first.clientThreadId, model.entry(homeTarget).createdThreadId)
+
+            assertTrue(model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT })
+            assertEquals("Unsent project draft", model.entry(homeTarget).text)
+            assertTrue(model.canSend(homeTarget))
+            assertEquals("Follow-up for the first chat", model.entry(thread).text)
+            assertEquals(first.clientEventId, model.entry(thread).receipt?.eventId)
+            advanceUntilIdle()
+            val saved = store.journal()
+            assertEquals("Unsent project draft", saved.drafts.getValue(homeTarget.key).text)
+            assertEquals("Follow-up for the first chat", saved.drafts.getValue(thread.key).text)
+            assertNull(saved.entries[homeTarget.key]?.createdThreadId)
+        }
+
+    @Test
+    fun recoveringAProjectDraftKeepsItsNewDestinationAfterAnEarlierHomeRejection() =
+        checkOpened(homeTarget) { service, store, model ->
+            val unavailable = "44444444-4444-4444-8444-555555555555"
+            val accept = service.firstWrite
+            service.firstWrite = { throw httpError(404, "PROJECT_DESTINATION_UNAVAILABLE") }
+            editAndSend(model, homeTarget, "Keep this draft", DraftSendDestination(unavailable))
+            assertFalse(model.recoverDeletedProjectDraft(homeTarget) { it == unavailable })
+            assertFalse(model.canSend(homeTarget))
+
+            model.beginNew(CHAT_PROJECT)
+            runStep { model.open(projectTarget) }
+            val selected = DraftSendDestination(projectName = "Interviews")
+            model.selectDestination(projectTarget, selected)
+            assertTrue(model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT })
+            advanceUntilIdle()
+            assertTrue(model.canSend(homeTarget))
+            assertEquals(selected, store.journal().entries.getValue(homeTarget.key).sendDestination)
+
+            service.firstWrite = accept
+            runStep { model.send(homeTarget) }
+            val sent = service.firstInputs.last()
+            assertEquals("Keep this draft", sent.prompt)
+            assertEquals("Interviews", (sent.destination as NewProjectDest).name)
+        }
+
+    @Test
+    fun deletingTheDestinationDuringSendKeepsTheFirstInputAndItsFollowUpTogether() =
+        checkOpened(projectTarget) { service, _, model ->
+            val receipt = service.holdFirstInput()
+            editAndSend(model, projectTarget, "First input")
+            val request = service.firstInputs.single()
+            model.edit(projectTarget, "Follow-up")
+            fun recover() = model.recoverDeletedProjectDraft(projectTarget) { it == CHAT_PROJECT }
+            assertFalse(recover())
+            assertEquals("Follow-up", model.entry(projectTarget).text)
+
+            runStep { receipt.complete(Unit) }
+            assertFalse(recover())
+            assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
+            assertEquals("Follow-up", model.entry(ComposerTarget(request.clientThreadId)).text)
+            assertEquals(listOf(request), service.firstInputs)
+        }
+
+    @Test
     fun interruptedFirstInputRestoresItsOriginalRequestAfterOwnerReplacement() =
         check { service, _, create ->
+            service.drafts[workspaceDraft] = plainDraftDocument("first prompt")
             var model = openModel(create, projectTarget)
             service.firstWrite = { throw networkError("lost first input response") }
             sendToNewProject(model, projectTarget, "first prompt", "Interview notes")
@@ -1821,6 +2449,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             model = openModel(create, projectTarget, replace = true)
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(projectTarget).createdThreadId)
+            assertEquals("", service.draftText(workspaceDraft))
         }
 
     @Test
@@ -1834,7 +2463,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 assertEquals(request.eventKey, thread to event)
                 InputObservation(thread, event, Disposition.Queued)
             }
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(listOf(request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(homeTarget).createdThreadId)
             assertEquals(
@@ -1887,14 +2516,14 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             sendToNewProject(model)
             val request = service.firstInputs.single()
 
-            advance(3_000)
+            advanceAndRun(3_000)
             assertEquals(listOf(request, request), service.firstInputs)
             assertTrue(model.messages(request.clientThreadId).single().sending)
 
             assertAtBoundary(5_000, 1, 2) { service.observations.size }
             assertTrue(model.messages(request.clientThreadId).single().sending)
 
-            advance(6_000)
+            advanceAndRun(6_000)
             assertEquals(List(3) { request.eventKey }, service.observations)
             assertEquals(listOf(request, request), service.firstInputs)
             val confirmed = model.messages(request.clientThreadId).single()
@@ -1910,8 +2539,8 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val request = service.firstInputs.single()
             service.read = { _, _ -> throw httpError(403, "FORBIDDEN") }
             model.edit(homeTarget, "Newer workspace draft")
-            advance(3_000)
-            advance(48_000)
+            advanceAndRun(3_000)
+            advanceAndRun(48_000)
 
             assertEquals("Newer workspace draft", model.entry(homeTarget).text)
             assertTrue(model.messages(request.clientThreadId).isEmpty())
@@ -1940,16 +2569,15 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertEquals("Original input", retained?.firstInput?.draft?.text)
             assertEquals(true, retained?.firstInput?.confirmationOnly)
 
-            model.edit(projectTarget, "New draft after replay expires")
-            runCurrent()
+            runStep { model.edit(projectTarget, "New draft after replay expires") }
             wallMillis = submittedAt
             model = openModel(create, projectTarget, replace = true)
             assertEquals("New draft after replay expires", model.entry(projectTarget).text)
             assertFalse(model.canSend(projectTarget))
-            advance(2_999)
+            advanceAndRun(2_999)
             assertTrue(model.messages(request.clientThreadId).single().sending)
             assertEquals(2, service.observations.size)
-            advance(1)
+            advanceAndRun(1)
             assertEquals(List(3) { request.eventKey }, service.observations)
             assertEquals(listOf(request), service.firstInputs)
 
@@ -1961,10 +2589,9 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val conversation = ComposerTarget(threadId = request.clientThreadId)
             service.drafts[ServerDraftTarget(request.clientThreadId)] =
                 plainDraftDocument("Already edited in the accepted chat")
-            model.open(conversation)
-            runCurrent()
+            runStep { model.open(conversation) }
 
-            advance(3_000)
+            advanceAndRun(3_000)
             val settled = model.uiState.value
             assertNull(settled.entry(projectTarget).pending)
             assertEquals(request.clientThreadId, settled.entry(projectTarget).createdThreadId)
@@ -1973,8 +2600,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             assertEquals("Already edited in the accepted chat", actual.text)
             assertEquals(request.clientEventId, actual.receipt?.eventId)
             assertEquals(listOf(request), service.firstInputs)
-            model.acknowledge(request.clientThreadId)
-            runCurrent()
+            runStep { model.acknowledge(request.clientThreadId) }
             assertEquals("New draft after replay expires", model.entry(projectTarget).text)
         }
     }
@@ -1989,8 +2615,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val destination = DraftSendDestination(projectName = "Interviews")
             model.selectDestination(homeTarget, destination)
             service.firstWrite = { throw httpError(409, "CONFLICT") }
-            model.send(homeTarget)
-            runCurrent()
+            runStep { model.send(homeTarget) }
             val state = model.uiState.value
             assertEquals(destination, state.entry(homeTarget).sendDestination)
             assertEquals("Original input", state.entry(homeTarget).text)
@@ -2017,7 +2642,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             val request = service.firstInputs.single()
             service.read = { _, _ -> throw httpError(404, "NOT_FOUND") }
             service.firstWrite = { AcceptedInput(it.clientThreadId) }
-            advance(3_001)
+            advanceAndRun(3_001)
             assertEquals(listOf(request.eventKey), service.observations)
             assertEquals(listOf(request, request), service.firstInputs)
             assertEquals(request.clientThreadId, model.entry(homeTarget).createdThreadId)
@@ -2034,26 +2659,19 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 AcceptedInput(checkNotNull(request.threadId))
             }
             editAndSend(model, projectTarget, "Project input")
-            model.open(homeTarget)
-            runCurrent()
+            runStep { model.open(homeTarget) }
             editAndSend(model, homeTarget, "Personal input")
-            assertEquals(1, service.firstInputs.size)
             val aId = service.firstInputs.single().clientThreadId
-            first.complete(Unit)
-            runCurrent()
+            runStep { first.complete(Unit) }
             assertEquals(aId, model.entry(projectTarget).createdThreadId)
-            model.send(homeTarget)
-            runCurrent()
+            runStep { model.send(homeTarget) }
             val bId = service.firstInputs.last().clientThreadId
-            second.complete(Unit)
-            runCurrent()
+            runStep { second.complete(Unit) }
             assertEquals(bId, model.entry(homeTarget).createdThreadId)
             assertEquals(bId, store.journal().entries[homeTarget.key]!!.createdThreadId)
-            model.edit(homeTarget, "Typed while navigation catches up")
-            runCurrent()
+            runStep { model.edit(homeTarget, "Typed while navigation catches up") }
             assertEquals("Typed while navigation catches up", model.entry(ComposerTarget(bId)).text)
-            model.acknowledge(checkNotNull(bId))
-            runCurrent()
+            runStep { model.acknowledge(checkNotNull(bId)) }
             assertNull(model.entry(homeTarget).createdThreadId)
             assertEquals(aId, model.entry(projectTarget).createdThreadId)
         }

@@ -15,6 +15,10 @@ import {
 } from "./authenticated-daemons.ts";
 import { initTheme$, syncThemePreferences$ } from "./theme.ts";
 import { initLocale$, syncLocalePreference$ } from "./locale.ts";
+import { prepareUserModels$ } from "./external/user-models.ts";
+import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
+import { prepareBillingStatus$ } from "./okou-page/billing.ts";
+import { setupMailBatchReader$ } from "./chat-page/mail-draft-batch.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
@@ -52,12 +56,11 @@ import { setupWorkflowsPage$ } from "./workflows-page/workflows-page-setup.ts";
 import { setupWorkflowDetailPage$ } from "./workflows-page/workflow-detail-page-setup.ts";
 import { setupWorksPage$ } from "./works-page/works-page-setup.ts";
 import { setupHomeChatPage$ } from "./okou-page/home-chat-page-setup.ts";
-import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
 import { setupProjectPage$ } from "./projects/project-page-setup.ts";
 import { restoreProjectExpansion$ } from "./projects/project-expansion.ts";
 import { revealCurrentThreadProject$ } from "./projects/projects.ts";
 import { setupChatPage$ } from "./chat-page/chat-page-setup.ts";
-import { clearChatThreadPanes$ } from "./chat-page/chat-thread-panes.ts";
+import { clearPageThread$ } from "./chat-page/chat-thread-panes.ts";
 import { setupPromptPage$ } from "./prompt-page/prompt-page-setup.ts";
 import {
   setupOnboardingEntryPage$,
@@ -79,7 +82,12 @@ import { setupBrowserAuthorizationPage$ } from "./browser-authorization/browser-
 import { setupBrowserSessionPage$ } from "./browser-session/browser-session-page-setup.ts";
 import { setupMailDraftPage$ } from "./mail-draft/mail-draft-page-setup.ts";
 import { setupMailDraftBatchPage$ } from "./mail-draft/mail-draft-batch-page-setup.ts";
-import { THREAD_MAIL_SEARCH_PARAMS } from "./chat-page/thread-mail-location.ts";
+import { recordLastVisitedChatPage$ } from "./okou-page/nav.ts";
+import {
+  panelSession$,
+  syncPanel$,
+  stopPanel$,
+} from "./chat-page/setup-panel.ts";
 import { setupSubscriptionResetPage$ } from "./subscription-reset/subscription-reset-page-setup.ts";
 import { setupBrowserUserActionPage$ } from "./browser-user-action/browser-user-action-page-setup.ts";
 import { setupDirectedConnectPage$ } from "./connectors-page/directed-connect-page-setup.ts";
@@ -103,7 +111,7 @@ import { setupExportPage$ } from "./export-page/export-page-setup.ts";
 import { initSlackOrg$ as handleSlackRedirect$ } from "./okou-page/slack.ts";
 import { setupSkeletonPage$, setupErrorPage$ } from "./skeleton-page-setup.ts";
 import { hideAppSkeleton$ } from "./app-skeleton.ts";
-import { updatePage$ } from "./react-router.ts";
+import { updatePage$, pageLayout$ } from "./react-router.ts";
 import {
   setupBillingSettingsRedirect$,
   setupLegacySettingsRedirect$,
@@ -120,7 +128,7 @@ import { setupGlobalKeyboardShortcuts$ } from "./okou-page/global-keyboard-short
 import { setupProjectActionShortcuts$ } from "./projects/project-action-shortcuts.ts";
 import { setupProjectFoldShortcuts$ } from "./projects/project-fold-shortcuts.ts";
 import { setupProjectOrderShortcuts$ } from "./projects/project-order-shortcuts.ts";
-import { featureSwitches$ } from "./external/feature-switch.ts";
+import { loadFeatureSwitches$ } from "./external/feature-switch.ts";
 import { bootstrapOnboardingGuard$ } from "./okou-page/onboard-guard.ts";
 import { checkUnifiedSettingsParam$ } from "./okou-page/settings/settings-dialog.ts";
 import { captureInvitationRedirect$ } from "./invitation-redirect.ts";
@@ -154,6 +162,11 @@ function setupSettingsParamAfterStableRoute(
 ) {
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(resetProjectUi$);
+    // A direct link may resolve the panel before the page has any content.
+    const layout = get(pageLayout$);
+    if (get(panelSession$) && layout !== "sidebar" && layout !== "chat") {
+      set(updatePage$, null, "sidebar");
+    }
     const initialPathname = get(pathname$);
     const restoreExpansion = get(activeRoute$) !== "project";
     // Sidebar expansion state must restore before revealing the active chat's
@@ -181,6 +194,9 @@ const setupAuthenticatedPwaMePage$ =
   setupAuthSidebarPageWrapper(setupPwaMePage$);
 
 const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
+  if (!get(mobileChatViewport$)) {
+    set(stopPanel$);
+  }
   await set(
     get(mobileChatViewport$)
       ? setupAuthenticatedPwaMePage$
@@ -189,6 +205,11 @@ const setupPwaMeRoute$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
 });
 
+const workspacePanelRoute = {
+  syncPanel$,
+  stopPanel$,
+  recordLocation$: recordLastVisitedChatPage$,
+} as const;
 const ROUTE_CONFIG = [
   {
     path: ROUTES.attachmentDownload,
@@ -246,12 +267,13 @@ const ROUTE_CONFIG = [
 
   {
     path: ROUTES.project,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupProjectPage$),
   },
   // --- New routes ---
   {
     path: ROUTES.chat,
-    inPlaceSearchParams: THREAD_MAIL_SEARCH_PARAMS,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupChatPage$),
   },
   {
@@ -280,6 +302,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.ideas,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupIdeationPage$),
   },
   {
@@ -344,19 +367,23 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.computers,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupComputersPage$),
   },
   {
     path: ROUTES.connectors,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupConnectorsPage$),
   },
   {
     path: ROUTES.forYou,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupForYouPage$),
     inPlaceSearchParams: ["suggestion"],
   },
   {
     path: ROUTES.me,
+    ...workspacePanelRoute,
     setup: setupPwaMeRoute$,
   },
   {
@@ -373,74 +400,92 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.workflowDetail,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailAutomations,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailVisualization,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailInstructions,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflowDetailInfo,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowDetailPage$),
   },
   {
     path: ROUTES.workflows,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorkflowsPage$),
   },
   {
     path: ROUTES.artifacts,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupArtifactsPage$),
   },
   {
     path: ROUTES.settingsSlack,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupSlackConnectPage$),
   },
   {
     path: ROUTES.settingsWechat,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWechatConnectPage$),
   },
   {
     path: ROUTES.settingsDiscord,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupDiscordConnectPage$),
   },
   {
     path: ROUTES.settingsDiscordInstall,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupDiscordConnectPage$),
   },
   {
     path: ROUTES.settingsTeams,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupTeamsConnectPage$),
   },
   {
     path: ROUTES.settingsFeishu,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSettingsPage$),
   },
   {
     path: ROUTES.settingsLark,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSettingsPage$),
   },
   {
     path: ROUTES.settingsFeishuSetup,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
     path: ROUTES.settingsFeishuSetupBot,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
     path: ROUTES.settingsLarkSetup,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
     path: ROUTES.settingsLarkSetupBot,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupFeishuSetupPage$),
   },
   {
@@ -458,18 +503,22 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.settingsEmail,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupEmailConnectPage$),
   },
   {
     path: ROUTES.settingsAgentPhone,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupAgentPhoneConnectPage$),
   },
   {
     path: ROUTES.settingsWhatsapp,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupAgentPhoneConnectPage$),
   },
   {
     path: ROUTES.works,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupWorksPage$),
   },
   {
@@ -482,6 +531,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.lab,
+    ...workspacePanelRoute,
     setup: setupAuthSidebarPageWrapper(setupLabPage$),
   },
   {
@@ -534,6 +584,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.home,
+    ...workspacePanelRoute,
     setup: setupAuthPageWrapper(setupHomeChatPage$),
   },
 
@@ -551,24 +602,29 @@ const ROUTE_CONFIG = [
   },
 ] as const;
 
-// Thread panes belong to the chat page, which keeps, replaces or clears each
-// pane itself. Every other page starts without them.
+// App panels can outlive the page beneath them.
 function prepareRouteSetup(
   path: string,
+  workspace: boolean,
   setupPage: Command<Promise<void> | void, [AbortSignal]>,
 ) {
   const clearPanes = path !== ROUTES.chat;
   return command(async ({ set }, signal: AbortSignal) => {
-    set(recordLastVisitedChatPage$);
+    if (!workspace) {
+      set(stopPanel$);
+    }
     if (clearPanes) {
-      set(clearChatThreadPanes$);
+      set(clearPageThread$);
     }
     await set(setupPage, signal);
   });
 }
 
 const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
-  return { ...route, setup: prepareRouteSetup(route.path, route.setup) };
+  return {
+    ...route,
+    setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
+  };
 });
 
 const setupRoutes$ = command(async ({ set }, signal: AbortSignal) => {
@@ -617,7 +673,7 @@ export type BootstrapView = "app" | "error";
 
 const completeBootstrap$ = command(
   async (
-    { get, set },
+    { set },
     render: (view: BootstrapView) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -627,7 +683,9 @@ const completeBootstrap$ = command(
     set(initTheme$, signal);
     set(setupPwaNavigation$, signal);
 
-    const [features] = await Promise.allSettled([get(featureSwitches$)]);
+    const [features] = await Promise.allSettled([
+      set(loadFeatureSwitches$, signal),
+    ]);
     signal.throwIfAborted();
     if (features.status === "rejected") {
       render("error");
@@ -691,6 +749,10 @@ export const bootstrap$ = command(
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);
+    set(prepareBillingStatus$);
+    set(prepareUserModels$);
+    set(refreshBuiltinTemplateCatalog$);
+    set(setupMailBatchReader$, signal);
     set(setupLoggers$);
 
     await set(captureFriendReferral$, signal);

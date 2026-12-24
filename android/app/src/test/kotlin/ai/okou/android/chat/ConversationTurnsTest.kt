@@ -218,7 +218,7 @@ class ConversationTurnsTest {
         val reply = row(2, time = "10:00:25")
         val completed = done(3, time = "10:00:46")
         val base = arrayOf(input, reply, completed)
-        assertNull(transcript(input, reply).followupKey)
+        assertNull(projectEvents(input, reply).followupKey)
         val doneContent = content(*base)
         val finished = checkNotNull(doneContent.completion)
         assertEquals(reply.id, finished.anchorKey)
@@ -230,14 +230,14 @@ class ConversationTurnsTest {
         assertEquals(46_000L, doneContent.messages.last().summary?.elapsedMillis(0))
 
         val newRun = prompt(4, run = "second-run", time = "10:01:00")
-        assertNull(transcript(*base, newRun).followupKey)
+        assertNull(projectEvents(*base, newRun).followupKey)
         assertNull(content(*base, newRun).completion)
         assertEquals(
             newRun.id,
             content(*base, newRun, done(5, "second-run")).completion?.followupKey,
         )
 
-        assertNull(transcript(*base, prompt(4, run = null)).followupKey)
+        assertNull(projectEvents(*base, prompt(4, run = null)).followupKey)
         val rejected = row(4, "input.rejected", promptPayload("Rejected"), null)
         val olderCompletion = checkNotNull(content(*base, rejected).completion)
         assertEquals(reply.id, olderCompletion.anchorKey)
@@ -303,7 +303,7 @@ class ConversationTurnsTest {
             ReplyArtifactGroup(listOf(ReplyArtifact(notes, "Notes")), followsCard = true),
             ReplyMarkdown(latest.blocks, interactiveLinks = true, earlier = earlier).footer,
         )
-        val recap = recapHistory(recapEvent(1)).messages.single()
+        val recap = projectEvents(recapEvent(1)).messages.single()
         assertEquals(
             ReplyArtifactGroup(earlier, followsCard = true),
             ReplyMarkdown(recap.blocks, interactiveLinks = true, earlier = earlier).footer,
@@ -311,10 +311,12 @@ class ConversationTurnsTest {
     }
 
     @Test
-    fun workDurationCarriesSecondsAndMinutesAtRoundedBoundaries() {
+    fun workDurationCountsSecondsUnderAMinuteThenWholeMinutes() {
+        assertEquals(WorkDuration(0, 0, 1), workDuration(200))
         assertEquals(WorkDuration(0, 0, 46), workDuration(46_000))
         assertEquals(WorkDuration(0, 1, 0), workDuration(59_500))
-        assertEquals(WorkDuration(0, 1, 24), workDuration(84_000))
+        assertEquals(WorkDuration(0, 1, 0), workDuration(84_000))
+        assertEquals(WorkDuration(0, 2, 0), workDuration(90_000))
         assertEquals(WorkDuration(1, 0, 0), workDuration(3_599_500))
         assertEquals(WorkDuration(2, 0, 0), workDuration(7_170_000))
         assertEquals(WorkDuration(2, 5, 0), workDuration(7_490_000))
@@ -339,12 +341,12 @@ class ConversationTurnsTest {
         val steer = prompt(3)
         val live = liveOutput(assistantMsg("live", "Typing", streaming = true))
         assertTrue(
-            transcript(prompt, row(2, payload = """{"content":" "}"""), done(3))
+            projectEvents(prompt, row(2, payload = """{"content":" "}"""), done(3))
                 .responseRunIds
                 .isEmpty(),
         )
-        assertTrue(transcript(prompt, errorRow(2)).responseRunIds.isEmpty())
-        assertEquals(setOf(HISTORY_RUN), transcript(prompt, saved).responseRunIds)
+        assertTrue(projectEvents(prompt, errorRow(2)).responseRunIds.isEmpty())
+        assertEquals(setOf(HISTORY_RUN), projectEvents(prompt, saved).responseRunIds)
         fun target(content: ConversationContent) =
             content.messages
                 .single { it.turnActions?.latestResponse == true }
@@ -443,7 +445,6 @@ class ConversationTurnsTest {
             replying = false,
             completion = null,
             summarizeRun = summarizeRun,
-            nextModelNotice = null,
         )
 
     private fun ConversationMessage.workIds() = work.map { it.id }
@@ -459,13 +460,7 @@ class ConversationTurnsTest {
         ComposerMessagePreview(id, CHAT_PERSONAL, text, disposition)
 
     private fun assistantMsg(id: String, text: String, streaming: Boolean = false) =
-        HistoryMessage(
-            id,
-            HISTORY_RUN,
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-            streaming = streaming,
-        )
+        testReply(text, id = id, runId = HISTORY_RUN, streaming = streaming)
 
     private fun liveOutput(vararg messages: HistoryMessage) =
         RunOutputState(CHAT_PERSONAL, messages.toList(), RunOutputPhase.Live)
@@ -496,54 +491,61 @@ class ConversationTurnsTest {
         revoke: String? = null,
         time: String = "10:00:00",
     ) =
-        HistoryEvent.decode(
-            historyEventWire(
-                "event-$seq",
-                seq,
-                type = type,
-                payload = payload,
-                run = run,
-                revoke = revoke,
-                createdAt = "2026-11-24T${time}Z",
-            ),
-        )
-
-    private fun transcript(vararg rows: HistoryEvent) =
-        projectHistory(
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                rows.toList(),
-                HistoryCursor(rows.last().id, rows.last().seqId),
-            ),
+        testHistoryEvent(
+            "event-$seq",
+            seq,
+            type = type,
+            payload = payload,
+            run = run,
+            revoke = revoke,
+            createdAt = "2026-11-24T${time}Z",
         )
 
     private fun content(
         vararg rows: HistoryEvent,
         output: RunOutputState = RunOutputState(),
         previews: List<ComposerMessagePreview> = emptyList(),
-    ) = conversationContent(transcript(*rows), output, CHAT_PERSONAL, previews, emptySet())
+    ) = conversationContent(projectEvents(*rows), output, CHAT_PERSONAL, previews, emptySet())
 }
 
 class ConversationFollowupInsertionTest {
     @Test
+    fun aFollowupSkipsAnIdenticalArtifactTitleAndSelectsOnlyThePlainLine() {
+        val prompt = "Make a checklist"
+        val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, prompt)
+        val spans = listOf(ComposerInlineMention(0, prompt.length, artifact))
+        val first = ComposerInlineContent(prompt, spans).insertConversationFollowup(prompt)
+        assertEquals("$prompt\n$prompt", first.content.text)
+        val repeated = first.content.insertConversationFollowup(prompt)
+        assertEquals(spans, repeated.content.mentions)
+        assertEquals(first.content, repeated.content)
+        assertEquals(TextRange(prompt.length + 1, first.content.text.length), repeated.selection)
+    }
+
+    @Test
     fun aSuggestionAppendsToTheDraftAndARepeatedTapSelectsAnExactLine() {
-        val first = insertConversationFollowup("Make a checklist with timings", "Make a checklist")
-        assertEquals("Make a checklist with timings\nMake a checklist", first.text)
-        assertEquals(TextRange(first.text.length), first.selection)
-        val second = insertConversationFollowup(first.text, "Make a checklist")
-        assertEquals(first.text, second.text)
-        assertEquals(TextRange(first.text.indexOf('\n') + 1, first.text.length), second.selection)
+        val first =
+            ComposerInlineContent("Make a checklist with timings")
+                .insertConversationFollowup("Make a checklist")
+        assertEquals("Make a checklist with timings\nMake a checklist", first.content.text)
+        assertEquals(TextRange(first.content.text.length), first.selection)
+        val second = first.content.insertConversationFollowup("Make a checklist")
+        assertEquals(first.content, second.content)
+        assertEquals(
+            TextRange(first.content.text.indexOf('\n') + 1, first.content.text.length),
+            second.selection,
+        )
     }
 
     @Test
     fun aRepeatedMultilineSuggestionSelectsTheWholeDraftRange() {
         val prompt = "Make a checklist.\nInclude the deadlines."
         val existing = "Existing notes"
-        val first = insertConversationFollowup(existing, prompt)
-        assertEquals("$existing\n$prompt", first.text)
-        val draft = "${first.text}\nKeep this too."
-        val repeated = insertConversationFollowup(draft, prompt)
-        assertEquals(draft, repeated.text)
-        assertEquals(TextRange(existing.length + 1, first.text.length), repeated.selection)
+        val first = ComposerInlineContent(existing).insertConversationFollowup(prompt)
+        assertEquals("$existing\n$prompt", first.content.text)
+        val draft = "${first.content.text}\nKeep this too."
+        val repeated = ComposerInlineContent(draft).insertConversationFollowup(prompt)
+        assertEquals(draft, repeated.content.text)
+        assertEquals(TextRange(existing.length + 1, first.content.text.length), repeated.selection)
     }
 }

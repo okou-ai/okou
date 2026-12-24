@@ -1,7 +1,7 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.runStep
 import ai.okou.android.settings.ConversationSwitches
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsModel
@@ -20,13 +20,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
     private fun withSettingsSwitchTest(
         tempPrefix: String,
@@ -89,15 +84,13 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             },
         ) { switches, settings ->
             // Seed a confirmed full snapshot, then force subsequent visits to fail.
-            switches.read()
-            runCurrent()
+            runStep { switches.read() }
             failRead = true
 
             settings.showConversation(true)
             settings.uiState.first { it.conversationOptions.unavailable }
 
-            switches.markDisabled("futureFeature")
-            runCurrent()
+            runStep { switches.markDisabled("futureFeature") }
             assertTrue(settings.uiState.value.conversationOptions.unavailable)
             assertNull(settings.uiState.value.conversationOptions.value)
         }
@@ -120,8 +113,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             settings.uiState.first { it.conversationOptions.unavailable }
             assertNull(settings.uiState.value.conversationOptions.value)
 
-            switches.applyEffective(mapOf("_debug" to true))
-            runCurrent()
+            runStep { switches.applyEffective(mapOf("_debug" to true)) }
             assertNull(settings.uiState.value.conversationOptions.value)
 
             failRead = false
@@ -135,8 +127,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 ),
                 populated.conversationOptions.value,
             )
-            switches.applyEffective(mapOf("_geminiAntigravity" to true))
-            runCurrent()
+            runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
             assertEquals(
                 checkNotNull(populated.conversationOptions.value).copy(googleAi = true),
                 settings.uiState.value.conversationOptions.value,

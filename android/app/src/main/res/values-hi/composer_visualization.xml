@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="visualization_title">विज़ुअलाइज़ेशन</string>
+    <string name="visualization_format">आउटपुट फ़ॉर्मैट</string>
+    <string name="visualization_none">कोई प्राथमिकता नहीं</string>
+    <string name="visualization_types">चार्ट के प्रकार</string>
+    <string name="visualization_clear">चयन हटाएँ</string>
+    <string name="visualization_edit">विज़ुअलाइज़ेशन में बदलाव करें</string>
+    <string name="visualization_presentation">प्रस्तुति</string>
+    <string name="visualization_website">वेबसाइट</string>
+    <string name="visualization_spreadsheet">स्प्रेडशीट</string>
+    <string name="visualization_report">रिपोर्ट</string>
+    <string name="visualization_bar">बार चार्ट</string>
+    <string name="visualization_line">लाइन चार्ट</string>
+    <string name="visualization_pie">पाई चार्ट</string>
+    <string name="visualization_scatter">स्कैटर प्लॉट</string>
+    <string name="visualization_area">एरिया चार्ट</string>
+    <string name="visualization_stacked_bar">स्टैक्ड बार चार्ट</string>
+    <string name="visualization_heatmap">हीटमैप</string>
+    <string name="visualization_bubble">बबल चार्ट</string>
+    <string name="visualization_radar">रडार चार्ट</string>
+    <string name="visualization_sankey">सैंकी डायग्राम</string>
+    <string name="visualization_gantt">गैंट चार्ट</string>
+    <string name="visualization_bar_race">बार चार्ट रेस</string>
+    <string name="visualization_candlestick">कैंडलस्टिक चार्ट</string>
+    <string name="visualization_funnel">फ़नल चार्ट</string>
+    <string name="visualization_nested_donut">बहुस्तरीय डोनट चार्ट</string>
+    <string name="visualization_route_map">मार्ग का नक्शा</string>
+    <string name="visualization_choropleth_map">कोरोप्लेथ मानचित्र</string>
+    <string name="visualization_word_cloud">शब्दों का बादल</string>
+</resources>

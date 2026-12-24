@@ -36,7 +36,6 @@ import {
 import { OrgSwitcherCompact } from "./org-switcher.tsx";
 import { OkouLogomark } from "../components/okou-logomark.tsx";
 import { Link } from "../router/link.tsx";
-import { shouldHandleLinkClick } from "../router/link-click.ts";
 import { showChatThreadInbox$ } from "../../signals/okou-page/chat-thread-filter-selection.ts";
 import { AccountDropdown } from "./sidebar-account.tsx";
 import {
@@ -50,7 +49,7 @@ import { threeColumnSidebarChatThreadScrollSignals } from "../../signals/chat-pa
 import { ThreeColumnSearchDialog } from "./sidebar-dialogs.tsx";
 import { SidebarUpgradeCard } from "./sidebar-upgrade.tsx";
 import { chatListWidth$ } from "../../signals/okou-page/unified-chat-workspace.ts";
-import { detachedNavigateTo$ } from "../../signals/route.ts";
+import { openThreadFromSearch$ } from "../../signals/chat-page/chat-list-navigation.ts";
 import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.ts";
 
 type NavIcon = (props: { size?: number; className?: string }) => ReactNode;
@@ -226,12 +225,7 @@ function LabeledRailLink({
     <Link
       pathname={navPath}
       options={navOptions}
-      onClick={(event) => {
-        // Only a click that navigates here, not one opening a new tab.
-        if (onNavigate && shouldHandleLinkClick(event)) {
-          onNavigate();
-        }
-      }}
+      beforeNavigate={onNavigate}
       aria-label={label}
       aria-current={isActive ? "page" : undefined}
       className="group flex w-full shrink-0 scroll-my-1 flex-col items-center gap-0.5 rounded-lg no-underline outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -427,7 +421,7 @@ function LabeledNavRailFrame({
 export function ThreeColumnSearchDialogContainer() {
   const open = useGet(threeColumnSearchOpen$);
   const onOpenChange = useSet(setThreeColumnSearchOpen$);
-  const navigate = useSet(detachedNavigateTo$);
+  const selectThread = useSet(openThreadFromSearch$);
 
   if (!open) {
     return null;
@@ -436,11 +430,7 @@ export function ThreeColumnSearchDialogContainer() {
   return (
     <ThreeColumnSearchDialog
       onOpenChange={onOpenChange}
-      onSelectChatThread={(threadId) => {
-        navigate("/chats/:threadId", {
-          pathParams: { threadId },
-        });
-      }}
+      onSelectChatThread={selectThread}
     />
   );
 }

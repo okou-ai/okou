@@ -8,10 +8,12 @@ import {
   chatThreadsContract,
   type UserMessageInputDocument,
 } from "@okouai/api-contracts/contracts/chat-threads";
+import { projectChatContract } from "@okouai/api-contracts/contracts/project-chat";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
+import { projectChatRoutes } from "../project-chat";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -163,6 +165,68 @@ describe("thread drafts", () => {
       true,
       false,
     ]);
+  });
+
+  it("round-trips computer spans in project chat drafts without binding matching plain text", async () => {
+    const owner = newMember();
+    const id = await createThread(owner);
+    const project = setupApp({ context, routes: projectChatRoutes })(
+      projectChatContract,
+    );
+    const request = { headers: sessionHeaders, params: { id } };
+    const text = "@" + "a".repeat(119) + "🚀";
+    const profile = { profileId: randomUUID(), name: "Work 🚀" };
+    const span = {
+      type: "text" as const,
+      text,
+      remoteDeviceId: randomUUID(),
+      chromeProfiles: [profile],
+    };
+    const body: input<typeof projectChatContract.saveDraft.body> = {
+      draftUserMessage: {
+        version: 1,
+        parts: [
+          span,
+          { type: "text", text },
+          {
+            type: "feedback",
+            quote: "Review",
+            note: [
+              { type: "text", text: "@Mac", remoteDeviceId: randomUUID() },
+            ],
+          },
+        ],
+      },
+      draftAttachments: null,
+    };
+
+    await accept(project.saveDraft({ ...request, body }), [204]);
+    expect((await accept(project.draft(request), [200])).body).toStrictEqual(
+      body,
+    );
+
+    for (const part of [
+      { ...span, text: text + "x" },
+      { ...span, text: "@Mac\0" },
+      {
+        type: "feedback" as const,
+        quote: "Review",
+        note: [
+          { ...span, chromeProfiles: [{ ...profile, name: "Work\uD800" }] },
+        ],
+      },
+    ]) {
+      await accept(
+        project.saveDraft({
+          ...request,
+          body: { ...body, draftUserMessage: { version: 1, parts: [part] } },
+        }),
+        [400],
+      );
+    }
+    expect((await accept(readDraft(owner, id), [200])).body).toStrictEqual(
+      body,
+    );
   });
 
   it("chat-thread-draft-store-004 keeps drafts separate per thread and per member", async () => {

@@ -5,10 +5,9 @@
     <string name="auth_selection_failed">यह कार्यक्षेत्र नहीं खोला जा सका।</string>
     <string name="auth_sign_out_failed">साइन आउट नहीं हो सका।</string>
     <string name="controls_stop">चल रहा काम रोकें</string>
-    <string name="controls_stop_failed">कार्य रोका नहीं जा सका।</string>
     <string name="settings">सेटिंग</string>
     <string name="auth_preparing_workspace">आपका कार्यक्षेत्र तैयार हो रहा है…</string>
-    <string name="auth_choose_workspace">अपना कार्यक्षेत्र चुनें</string>
+    <string name="auth_choose_workspace">कार्यक्षेत्र चुनें</string>
     <string name="auth_no_workspace">अभी कोई सुलभ कार्यक्षेत्र नहीं है</string>
     <string name="auth_no_workspace_detail">अपने व्यवस्थापक से ऐक्सेस का अनुरोध करें या आमंत्रण मिलने के बाद फिर से जाँचें।</string>
     <string name="auth_access_removed">अब इस कार्यक्षेत्र का ऐक्सेस नहीं है</string>
@@ -24,15 +23,12 @@
     <string name="auth_switch_workspace_pending">कार्यक्षेत्र बदला जा रहा है…</string>
     <string name="auth_switch_workspace_failed">इस कार्यक्षेत्र पर स्विच नहीं किया जा सका।</string>
     <string name="auth_default_workspace_name">मेरा कार्यक्षेत्र</string>
-    <string name="auth_invitations_section">लंबित आमंत्रण</string>
-    <string name="auth_workspaces_section">कार्यक्षेत्र</string>
     <string name="auth_join_workspace">शामिल हों</string>
     <string name="auth_join_workspace_pending">कार्यक्षेत्र में शामिल हो रहे हैं…</string>
     <string name="auth_join_workspace_failed">इस कार्यक्षेत्र में शामिल नहीं हो सका।</string>
     <string name="auth_create_workspace">कार्यक्षेत्र बनाएँ</string>
     <string name="auth_create_workspace_pending">कार्यक्षेत्र बनाया जा रहा है…</string>
     <string name="auth_create_workspace_failed">कार्यक्षेत्र नहीं बनाया जा सका।</string>
-    <string name="composer_new_project">इस प्रोजेक्ट में नई चैट</string>
     <string name="composer_message">संदेश</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
     <string name="composer_send_to">यहाँ भेजें</string>
@@ -40,9 +36,8 @@
     <string name="composer_project_target_unavailable">यह प्रोजेक्ट उपलब्ध नहीं है। कोई दूसरा गंतव्य चुनें।</string>
     <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
-    <string name="composer_retry">यही संदेश फिर भेजें</string>
     <string name="updates_open_settings">सेटिंग खोलें</string>
-    <string name="settings_sign_out_title">साइन आउट करें?</string>
+    <string name="settings_sign_out_title">Okou से साइन आउट करें?</string>
     <string name="settings_sign_out_body">इस डिवाइस पर सिर्फ़ मौजूदा खाते से साइन आउट किया जाएगा। ड्राफ़्ट इसी खाते में रहेंगे।</string>
     <string name="composer_skip_attachments_title">अपलोड न हुए अटैचमेंट छोड़ें?</string>
     <string name="composer_skip_attachments_edit">संपादन पर लौटें</string>
@@ -79,7 +74,6 @@
     <string name="elicitation_answer">उत्तर दें</string>
     <string name="elicitation_decline">अस्वीकार करें</string>
     <string name="elicitation_decline_answer">जवाब देने से मना करें</string>
-    <string name="elicitation_cancel_request">अनुरोध रद्द करें</string>
     <string name="elicitation_submit">सबमिट करें</string>
     <string name="elicitation_skip_all">सभी छोड़ें</string>
     <string name="elicitation_write_in">या अपना जवाब लिखें</string>
@@ -110,4 +104,19 @@
     <string name="elicitation_skipped">छोड़ दिया गया</string>
     <string name="authenticated_web_loading">पेज लोड हो रहा है…</string>
     <string name="authenticated_web_load_failed">पेज लोड नहीं हो सका</string>
+    <string name="auth_restoring_session">आपका सत्र बहाल हो रहा है…</string>
+    <string name="auth_choose_workspace_detail">अपने किसी कार्यक्षेत्र के साथ जारी रखें।</string>
+    <string name="auth_unavailable_detail">अपने आप फिर से कोशिश की जा रही है। अपना कनेक्शन जाँचें।</string>
+    <string name="auth_join_workspace_named">%1$s में शामिल हों</string>
+    <string name="settings_contact_support">सहायता से संपर्क करें</string>
+    <string name="settings_security_privacy">सुरक्षा और गोपनीयता</string>
+    <string name="settings_version">संस्करण</string>
+    <string name="settings_open_web">वेब पर Okou खोलें</string>
+    <string name="settings_signed_in">साइन इन है</string>
+    <string name="settings_workspace">वर्कस्पेस</string>
+    <string name="composer_accept_followup">सुझाव स्वीकार करें</string>
+    <string name="composer_stopping">रोका जा रहा है…</string>
+    <string name="composer_no_project">कोई प्रोजेक्ट नहीं</string>
+    <string name="composer_model_settings">मॉडल सेटिंग्स</string>
+    <string name="composer_model_attention">मॉडल सेटिंग्स पर ध्यान देना ज़रूरी है</string>
 </resources>

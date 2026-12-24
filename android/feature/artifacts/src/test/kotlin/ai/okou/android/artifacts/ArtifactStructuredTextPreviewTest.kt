@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -51,18 +53,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.up
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,16 +66,49 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w320dp-h840dp",
-    application = ArtifactsTestApplication::class,
-)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ArtifactStructuredTextPreviewTest {
+@Config(sdk = [35], application = ArtifactsTestApplication::class)
+internal abstract class ArtifactPreviewFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    protected fun text(
+        label: String,
+        substring: Boolean = false,
+        useUnmergedTree: Boolean = false,
+    ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+    protected fun tag(name: String, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithTag(name, useUnmergedTree = useUnmergedTree)
+
+    protected fun setThemedContent(
+        dark: Boolean = false,
+        rtl: Boolean = false,
+        content: @Composable () -> Unit,
+    ) = compose.setContent {
+        val themed: @Composable () -> Unit = { OkouTheme(dark = dark, content = content) }
+        if (rtl) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                content = themed,
+            )
+        } else {
+            themed()
+        }
+    }
+
+    protected fun clipboard(): String? =
+        compose.activity
+            .getSystemService(ClipboardManager::class.java)
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
+}
+
+@OptIn(ExperimentalTestApi::class)
+@Config(qualifiers = "en-rUS-w320dp-h840dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
 
     @Test
     fun csvTableRendersScrollsKeepsCopyActionFixedAndCopiesTsv() {
@@ -90,18 +119,18 @@ class ArtifactStructuredTextPreviewTest {
         val structured = parseStructured(ArtifactDocumentFormat.Csv, raw)
         showPreview(title = "metrics.csv", text = raw, structured = structured)
 
-        compose.onNodeWithTag("artifact_csv_table").assertIsDisplayed()
-        compose.onNodeWithText("CSV").assertIsDisplayed()
-        compose.onNodeWithText("ID").assertIsDisplayed()
-        compose.onNodeWithText("Ada").assertIsDisplayed()
+        tag("artifact_csv_table").assertIsDisplayed()
+        text("CSV").assertIsDisplayed()
+        text("ID").assertIsDisplayed()
+        text("Ada").assertIsDisplayed()
 
         val copy = copyButton(UiR.string.conversation_table_copy)
         val initialCopyBounds = copy.getUnclippedBoundsInRoot()
-        val grid = compose.onNodeWithTag("artifact_csv_table_grid")
+        val grid = tag("artifact_csv_table_grid")
         assertTrue(horizontalRange(grid).maxValue() > 0f)
         scrollBy(grid, 400f)
         compose.waitUntil(5_000) { horizontalRange(grid).value() > 0f }
-        compose.onNodeWithText("Ready").assertIsDisplayed()
+        text("Ready").assertIsDisplayed()
         assertEquals(initialCopyBounds, copy.getUnclippedBoundsInRoot())
 
         copy.performClick()
@@ -147,24 +176,12 @@ class ArtifactStructuredTextPreviewTest {
         }
         copyButton(UiR.string.conversation_table_copy).performClick()
         compose.waitUntil(5_000) { notices.size == 1 }
-        compose
-            .onNode(
-                hasAnyAncestor(hasTestTag("artifact_json_preview")) and
-                    androidx.compose.ui.test.hasContentDescription(
-                        compose.activity.getString(UiR.string.conversation_code_copy),
-                    ),
-            )
-            .performClick()
-        compose.waitUntil(5_000) { notices.size == 2 }
-        compose
-            .onNode(
-                hasAnyAncestor(hasTestTag("artifact_code_preview")) and
-                    androidx.compose.ui.test.hasContentDescription(
-                        compose.activity.getString(UiR.string.conversation_code_copy),
-                    ),
-            )
-            .performClick()
-        compose.waitUntil(5_000) { notices.size == 3 }
+        val copy =
+            hasContentDescription(compose.activity.getString(UiR.string.conversation_code_copy))
+        for ((index, tag) in listOf("artifact_json_preview", "artifact_code_preview").withIndex()) {
+            compose.onNode(hasAnyAncestor(hasTestTag(tag)) and copy).performClick()
+            compose.waitUntil(5_000) { notices.size == index + 2 }
+        }
         assertEquals(
             listOf(
                 CopyFeedbackNotice(UiR.string.conversation_table_copied),
@@ -183,16 +200,16 @@ class ArtifactStructuredTextPreviewTest {
                 as ArtifactStructuredText.FormattedJson
         showPreview(title = "payload.json", text = raw, structured = structured)
 
-        compose.onNodeWithTag("artifact_json_preview").assertIsDisplayed()
-        compose.onNodeWithText("JSON").assertIsDisplayed()
-        val sourceText = compose.onNodeWithText("\"status\": \"ok\"", substring = true)
+        tag("artifact_json_preview").assertIsDisplayed()
+        text("JSON").assertIsDisplayed()
+        val sourceText = text("\"status\": \"ok\"", substring = true)
         sourceText.assertIsDisplayed()
 
         // Verify off-thread syntax highlighting populates distinct spans on the rendered text.
         waitForSyntaxHighlight(sourceText)
 
         compose.onNodeWithContentDescription("Wrap lines").performClick()
-        assertTrue(textLayoutOf(sourceText).layoutInput.softWrap)
+        assertTrue(sourceText.textLayout().layoutInput.softWrap)
         copyButton(UiR.string.conversation_code_copy).performClick()
         compose.waitUntil(5_000) { clipboard() == structured.formatted }
     }
@@ -202,46 +219,18 @@ class ArtifactStructuredTextPreviewTest {
         val brokenJson = """{"unclosed": [1, 2,"""
         assertNull(parseArtifactStructuredText(ArtifactDocumentFormat.Json, brokenJson))
         showPreview(title = "broken.json", text = brokenJson, structured = null)
-        compose.onNodeWithText(brokenJson).assertIsDisplayed()
-        compose.onNodeWithTag("artifact_json_preview").assertDoesNotExist()
-        compose.onNodeWithTag("artifact_csv_table").assertDoesNotExist()
+        text(brokenJson).assertIsDisplayed()
+        tag("artifact_json_preview").assertDoesNotExist()
+        tag("artifact_csv_table").assertDoesNotExist()
     }
 
     @Test
     fun overflowingCsvAndJsonHandOffEdgeDragsAndContainMidDragsInsidePager() {
-        val csvStructured = parseStructured(ArtifactDocumentFormat.Csv, WIDE_CSV)
-        val jsonStructured = parseStructured(ArtifactDocumentFormat.Json, WIDE_JSON)
-
-        val currentPage =
-            showPager(pageCount = 3, initialPage = 1, tag = "test_pager") { page, active ->
-                when (page) {
-                    0 -> Text("Previous page")
-                    1 ->
-                        StructuredPreview(
-                            "csv-wide",
-                            "wide.csv",
-                            WIDE_CSV,
-                            csvStructured,
-                            active = active,
-                        )
-                    else ->
-                        StructuredPreview(
-                            "json-wide",
-                            "wide.json",
-                            WIDE_JSON,
-                            jsonStructured,
-                            active = active,
-                        )
-                }
-            }
-
+        val currentPage = showPager()
         // Page 1 (wide CSV): inward drags and mid-drag/fling hits at the edge stay on Page 1.
-        val csvGrid = compose.onNodeWithTag("artifact_csv_table_grid")
+        val csvGrid = tag("artifact_csv_table_grid")
         assertTrue(horizontalRange(csvGrid).maxValue() > 0f)
-        csvGrid.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(1, currentPage())
-        assertTrue(horizontalRange(csvGrid).value() > 0f)
+        assertScrollWithinPage(csvGrid, 1, currentPage) { swipeLeft() }
 
         // Dragging/flinging across the right edge in one gesture does not turn the page.
         scrollBy(
@@ -270,12 +259,9 @@ class ArtifactStructuredTextPreviewTest {
         compose.waitUntil(5_000) { currentPage() == 2 }
 
         // Page 2 (wide JSON): inward drag and fling across the left edge stay on Page 2.
-        val jsonSource = compose.onNodeWithTag("artifact_json_source")
+        val jsonSource = tag("artifact_json_source")
         assertTrue(horizontalRange(jsonSource).maxValue() > 0f)
-        jsonSource.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(2, currentPage())
-        assertTrue(horizontalRange(jsonSource).value() > 0f)
+        assertScrollWithinPage(jsonSource, 2, currentPage) { swipeLeft() }
 
         scrollBy(jsonSource, 20f - horizontalRange(jsonSource).value())
         compose.waitForIdle()
@@ -298,47 +284,7 @@ class ArtifactStructuredTextPreviewTest {
 
     @Test
     fun nonOverflowingAndRtlStructuredPreviewsHandOffToPager() {
-        val narrowCsv = "A,B\n1,2"
-        val narrowCsvStructured = parseStructured(ArtifactDocumentFormat.Csv, narrowCsv)
-        val wideCsvStructured = parseStructured(ArtifactDocumentFormat.Csv, WIDE_CSV)
-        val wideJsonStructured = parseStructured(ArtifactDocumentFormat.Json, WIDE_JSON)
-
-        val currentPage =
-            showPager(pageCount = 4, initialPage = 1, tag = "rtl_test_pager", rtl = true) {
-                page,
-                active ->
-                when (page) {
-                    0 ->
-                        StructuredPreview(
-                            "csv-narrow",
-                            "narrow.csv",
-                            narrowCsv,
-                            narrowCsvStructured,
-                            Modifier.testTag("rtl_page_0"),
-                            active,
-                        )
-                    1 ->
-                        StructuredPreview(
-                            "csv-rtl-wide",
-                            "wide-rtl.csv",
-                            WIDE_CSV,
-                            wideCsvStructured,
-                            Modifier.testTag("rtl_page_1"),
-                            active,
-                        )
-                    2 ->
-                        StructuredPreview(
-                            "json-rtl-wide",
-                            "wide-rtl.json",
-                            WIDE_JSON,
-                            wideJsonStructured,
-                            Modifier.testTag("rtl_page_2"),
-                            active,
-                        )
-                    else -> Text("Last RTL page")
-                }
-            }
-
+        val currentPage = showPager(rtl = true)
         // Page 1 (native RTL wide CSV): swipeRight scrolls inward; fresh swipeLeft at 0 goes to 0.
         val narrowCsvGrid = descendant("artifact_csv_table_grid", "rtl_page_0")
         val csvGrid = descendant("artifact_csv_table_grid", "rtl_page_1")
@@ -351,10 +297,7 @@ class ArtifactStructuredTextPreviewTest {
         compose.waitUntil(5_000) { currentPage() == 1 }
 
         // Scroll RTL CSV to its far end, then fresh swipeRight hands off to Page 2 (LTR JSON).
-        csvGrid.performTouchInput { swipeRight() }
-        compose.waitForIdle()
-        assertEquals(1, currentPage())
-        assertTrue(horizontalRange(csvGrid).value() > 0f)
+        assertScrollWithinPage(csvGrid, 1, currentPage) { swipeRight() }
         scrollBy(csvGrid, 20_000f)
         compose.waitForIdle()
         assertEquals(horizontalRange(csvGrid).maxValue(), horizontalRange(csvGrid).value(), 1f)
@@ -365,10 +308,7 @@ class ArtifactStructuredTextPreviewTest {
         // value == 0 hands off to Page 3 (next page in RTL).
         val jsonSource = descendant("artifact_json_source", "rtl_page_2")
         assertTrue(horizontalRange(jsonSource).maxValue() > 0f)
-        jsonSource.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(2, currentPage())
-        assertTrue(horizontalRange(jsonSource).value() > 0f)
+        assertScrollWithinPage(jsonSource, 2, currentPage) { swipeLeft() }
         scrollBy(jsonSource, -20_000f)
         compose.waitForIdle()
         assertEquals(0f, horizontalRange(jsonSource).value(), 1f)
@@ -386,11 +326,10 @@ class ArtifactStructuredTextPreviewTest {
             active = false,
         )
 
-        compose.onNodeWithTag("artifact_csv_table").assertIsDisplayed()
+        tag("artifact_csv_table").assertIsDisplayed()
         copyButton(UiR.string.conversation_table_copy).assertDoesNotExist()
         assertFalse(
-            SemanticsActions.OnClick in
-                compose.onNodeWithTag("artifact_csv_header_0").fetchSemanticsNode().config,
+            SemanticsActions.OnClick in tag("artifact_csv_header_0").fetchSemanticsNode().config,
         )
     }
 
@@ -400,18 +339,18 @@ class ArtifactStructuredTextPreviewTest {
         val structured = parseStructured(ArtifactDocumentFormat.Csv, raw)
         showPreview(title = "scores.csv", text = raw, structured = structured)
 
-        val ownerHeader = compose.onNodeWithTag("artifact_csv_header_0")
-        val scoreHeader = compose.onNodeWithTag("artifact_csv_header_1")
+        val ownerHeader = tag("artifact_csv_header_0")
+        val scoreHeader = tag("artifact_csv_header_1")
         val initialOwnerWidth = ownerHeader.getUnclippedBoundsInRoot().width
         val initialScoreWidth = scoreHeader.getUnclippedBoundsInRoot().width
 
         // 1st click on Score: ascending (-5, 2, 10, blank last).
         scoreHeader.performClick()
         compose.waitUntil(5_000) {
-            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
+            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
+            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
+            val danTop = text("Dan").getUnclippedBoundsInRoot().top
             bobTop < adaTop && adaTop < caraTop && caraTop < danTop
         }
         scoreHeader.assert(
@@ -425,10 +364,10 @@ class ArtifactStructuredTextPreviewTest {
         // 2nd click on Score: descending (10, 2, -5, blank still last).
         scoreHeader.performClick()
         compose.waitUntil(5_000) {
-            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
+            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
+            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
+            val danTop = text("Dan").getUnclippedBoundsInRoot().top
             caraTop < adaTop && adaTop < bobTop && bobTop < danTop
         }
         scoreHeader.assert(
@@ -445,9 +384,9 @@ class ArtifactStructuredTextPreviewTest {
         // 3rd click on Score: clears sort back to original order (Cara, Dan, Ada, Bob).
         scoreHeader.performClick()
         compose.waitUntil(5_000) {
-            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
-            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
+            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
+            val danTop = text("Dan").getUnclippedBoundsInRoot().top
+            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
             caraTop < danTop && danTop < adaTop
         }
         scoreHeader.assert(
@@ -457,10 +396,10 @@ class ArtifactStructuredTextPreviewTest {
         // Clicking a different column starts immediately at ascending.
         ownerHeader.performClick()
         compose.waitUntil(5_000) {
-            val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-            val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-            val danTop = compose.onNodeWithText("Dan").getUnclippedBoundsInRoot().top
+            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
+            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
+            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
+            val danTop = text("Dan").getUnclippedBoundsInRoot().top
             adaTop < bobTop && bobTop < caraTop && caraTop < danTop
         }
         ownerHeader.assert(
@@ -495,25 +434,19 @@ class ArtifactStructuredTextPreviewTest {
             }
         }
 
-        assertEquals(
-            "tnum",
-            textLayoutOf(compose.onNodeWithText("10")).layoutInput.style.fontFeatureSettings,
-        )
-        assertNull(
-            textLayoutOf(compose.onNodeWithText("Cara")).layoutInput.style.fontFeatureSettings,
-        )
+        assertEquals("tnum", text("10").textLayout().layoutInput.style.fontFeatureSettings)
+        assertNull(text("Cara").textLayout().layoutInput.style.fontFeatureSettings)
 
         // Filter to "Core" (Cara=10, Ada=2), then sort ascending by Score -> Ada above Cara.
         compose.runOnIdle { find.open() }
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("core")
+        tag("artifact_find_input").performTextInput("core")
         compose.waitUntilExactlyOneExists(hasText("2 / 3"), 5_000)
-        compose.onNodeWithText("Bob").assertDoesNotExist()
+        text("Bob").assertDoesNotExist()
 
-        compose.onNodeWithTag("artifact_csv_header_1").performClick()
+        tag("artifact_csv_header_1").performClick()
         compose.waitUntil(5_000) {
-            compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top <
-                compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
+            text("Ada").getUnclippedBoundsInRoot().top < text("Cara").getUnclippedBoundsInRoot().top
         }
 
         // Closing Find preserves the active ascending sort across all 3 rows.
@@ -522,15 +455,7 @@ class ArtifactStructuredTextPreviewTest {
                 compose.activity.getString(R.string.artifact_find_close),
             )
             .performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    val adaTop = compose.onNodeWithText("Ada").getUnclippedBoundsInRoot().top
-                    val caraTop = compose.onNodeWithText("Cara").getUnclippedBoundsInRoot().top
-                    val bobTop = compose.onNodeWithText("Bob").getUnclippedBoundsInRoot().top
-                    adaTop < caraTop && caraTop < bobTop
-                }
-                .getOrDefault(false)
-        }
+        compose.waitUntilRowOrder("Ada", "Cara", "Bob")
     }
 
     @Test
@@ -543,32 +468,7 @@ class ArtifactStructuredTextPreviewTest {
             structured = parseStructured(ArtifactDocumentFormat.Csv, raw),
             dark = true,
         )
-        val header0 = compose.onNodeWithTag("artifact_csv_header_0")
-        val header1 = compose.onNodeWithTag("artifact_csv_header_1")
-        val initial0 = header0.getUnclippedBoundsInRoot()
-        val initial1 = header1.getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected >= 48dp header height, got ${initial0.height}",
-            initial0.height >= 48.dp,
-        )
-        assertEquals(initial1.height, initial0.height)
-
-        header1.performClick()
-        compose.waitUntil(5_000) {
-            runCatching {
-                    header1.assert(
-                        hasStateDescription(
-                            compose.activity.getString(R.string.artifact_table_sorted_ascending),
-                        ),
-                    )
-                    true
-                }
-                .getOrDefault(false)
-        }
-        val sorted1 = header1.getUnclippedBoundsInRoot()
-        assertEquals(initial1.width, sorted1.width)
-        assertEquals(initial1.height, sorted1.height)
-        assertEquals(sorted1.height, header0.getUnclippedBoundsInRoot().height)
+        compose.assertStableSortableHeaders("artifact_csv_header")
     }
 
     @Test
@@ -580,39 +480,26 @@ class ArtifactStructuredTextPreviewTest {
         val jsonStructured = parseStructured(ArtifactDocumentFormat.Json, jsonRaw)
         val showJson = mutableStateOf(false)
         setThemedContent(dark = true, rtl = true) {
-            if (!showJson.value) {
-                StructuredPreview(
-                    id = "rtl-csv",
-                    title = "rtl.csv",
-                    text = csvRaw,
-                    structured = csvStructured,
-                )
-            } else {
-                StructuredPreview(
-                    id = "rtl-json",
-                    title = "rtl.json",
-                    text = jsonRaw,
-                    structured = jsonStructured,
-                )
-            }
+            if (showJson.value) StructuredPreview("rtl-json", "rtl.json", jsonRaw, jsonStructured)
+            else StructuredPreview("rtl-csv", "rtl.csv", csvRaw, csvStructured)
         }
-        val first = compose.onNodeWithText("رقم").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val second = compose.onNodeWithText("اسم").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val first = text("رقم").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val second = text("اسم").assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
             "Expected RTL column order: first=$first second=$second",
             first.left >= second.right,
         )
 
         compose.runOnIdle { showJson.value = true }
-        val label = compose.onNodeWithText("JSON").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val label = text("JSON").assertIsDisplayed().getUnclippedBoundsInRoot()
         val copy =
             copyButton(UiR.string.conversation_code_copy)
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
         assertTrue("Expected RTL header with label right of copy button", label.left >= copy.right)
 
-        val sourceNode = compose.onNodeWithText("\"k\": 1", substring = true).assertIsDisplayed()
-        assertEquals(ResolvedTextDirection.Ltr, textLayoutOf(sourceNode).getParagraphDirection(0))
+        val sourceNode = text("\"k\": 1", substring = true).assertIsDisplayed()
+        assertEquals(ResolvedTextDirection.Ltr, sourceNode.textLayout().getParagraphDirection(0))
     }
 
     @Test
@@ -646,7 +533,7 @@ class ArtifactStructuredTextPreviewTest {
         compose.runOnIdle { settled.value = true }
         wrap.assertIsOn()
         jump.assertIsDisplayed().performClick()
-        compose.onNodeWithText("one · +1 −1").assertIsDisplayed()
+        text("one · +1 −1").assertIsDisplayed()
     }
 
     @Test
@@ -663,12 +550,12 @@ class ArtifactStructuredTextPreviewTest {
         val previous = compose.onNodeWithContentDescription("Previous change")
         val next = compose.onNodeWithContentDescription("Next change")
         val chooser = compose.onNodeWithContentDescription("Jump to change")
-        val text = compose.onNodeWithText("@@ -8,4 +8,4 @@ end", substring = true)
+        val text = text("@@ -8,4 +8,4 @@ end", substring = true)
         val top = text.getUnclippedBoundsInRoot().top
         previous.assertIsNotEnabled()
         chooser.assert(hasStateDescription("one · 1 / 2")).performClick()
-        compose.onNodeWithText("two · +1 −1").assertIsDisplayed()
-        compose.onNodeWithText("@@ -8,4 +8,4 @@ end").performClick()
+        text("two · +1 −1").assertIsDisplayed()
+        text("@@ -8,4 +8,4 @@ end").performClick()
         chooser.assertIsDisplayed().assert(hasStateDescription("two · 2 / 2"))
         next.assertIsNotEnabled()
         val atEnd = text.getUnclippedBoundsInRoot()
@@ -696,15 +583,15 @@ class ArtifactStructuredTextPreviewTest {
                 "\r\n}\r\n"
         val code = parseStructured(ArtifactDocumentFormat.Code("proto"), raw)
         showPreview("request.proto", raw, code)
-        val source = compose.onNodeWithTag("artifact_code_source")
-        val text = compose.onNodeWithText("long_field_name", substring = true)
+        val source = tag("artifact_code_source")
+        val text = text("long_field_name", substring = true)
         val toggle = compose.onNodeWithContentDescription("Wrap lines").assertIsDisplayed()
         val copy = copyButton(UiR.string.conversation_code_copy).assertIsDisplayed()
         assertTrue(toggle.getUnclippedBoundsInRoot().right <= copy.getUnclippedBoundsInRoot().left)
-        val original = textLayoutOf(text)
+        val original = text.textLayout()
         assertTrue(horizontalRange(source).maxValue() > 0f)
         toggle.performClick()
-        val wrapped = textLayoutOf(text)
+        val wrapped = text.textLayout()
         assertTrue(wrapped.lineCount > original.lineCount)
         assertEquals(original.layoutInput.text.text, wrapped.layoutInput.text.text)
         assertFalse(
@@ -713,7 +600,7 @@ class ArtifactStructuredTextPreviewTest {
         copy.performClick()
         compose.waitUntil(5_000) { clipboard() == raw }
         toggle.performClick()
-        assertEquals(original.lineCount, textLayoutOf(text).lineCount)
+        assertEquals(original.lineCount, text.textLayout().lineCount)
         assertTrue(horizontalRange(source).maxValue() > 0f)
     }
 
@@ -744,23 +631,23 @@ class ArtifactStructuredTextPreviewTest {
                 )
             }
         }
-        compose.onNodeWithText("YAML").assertIsDisplayed()
-        compose.onNodeWithText("enabled: true", substring = true).assertIsDisplayed()
+        text("YAML").assertIsDisplayed()
+        text("enabled: true", substring = true).assertIsDisplayed()
 
         compose.runOnIdle { activeStructured.value = python }
-        compose.onNodeWithText("Python").assertIsDisplayed()
-        val updated = compose.onNodeWithText("def run():", substring = true)
+        text("Python").assertIsDisplayed()
+        val updated = text("def run():", substring = true)
         updated.assertIsDisplayed()
-        compose.onNodeWithText("enabled: true", substring = true).assertDoesNotExist()
+        text("enabled: true", substring = true).assertDoesNotExist()
         waitForSyntaxHighlight(updated)
         val lightColors =
-            textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
+            updated.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct()
 
         // Toggling light -> dark re-highlights with dark-mode palette colors.
         compose.runOnIdle { darkTheme.value = true }
         compose.waitUntil(5_000) {
             val currentColors =
-                textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
+                updated.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct()
             currentColors.size >= 3 && currentColors != lightColors
         }
 
@@ -773,16 +660,16 @@ class ArtifactStructuredTextPreviewTest {
             parseStructured(ArtifactDocumentFormat.Code("py"), "enabled: true")
                 as ArtifactStructuredText.Code
         compose.runOnIdle { activeStructured.value = sameTextYaml }
-        val sameNode = compose.onNodeWithText("enabled: true").assertIsDisplayed()
+        val sameNode = text("enabled: true").assertIsDisplayed()
         compose.waitUntil(5_000) {
-            val annotated = textLayoutOf(sameNode).layoutInput.text
+            val annotated = sameNode.textLayout().layoutInput.text
             annotated.spanStyles.map { annotated.text.substring(it.start, it.end) } ==
                 listOf("enabled", "true")
         }
         compose.runOnIdle { activeStructured.value = sameTextPython }
-        compose.onNodeWithText("Python").assertIsDisplayed()
+        text("Python").assertIsDisplayed()
         compose.waitUntil(5_000) {
-            textLayoutOf(sameNode).layoutInput.text.spanStyles.isEmpty()
+            sameNode.textLayout().layoutInput.text.spanStyles.isEmpty()
         }
     }
 
@@ -806,17 +693,12 @@ class ArtifactStructuredTextPreviewTest {
                 source = ViewerMediaSource.Artifact(previewState.value, model = null),
                 position = rememberScrollState(),
                 wide = false,
-                sourceChat = null,
-                restoreSourceFocus = false,
-                onSourceFocusRestored = {},
-                onSource = {},
                 chrome = ViewerPageChrome(),
-                onBrowserLaunchFailure = null,
             )
         }
 
         fun assertNotice(resId: Int, vararg args: Any) {
-            compose.onNodeWithText(compose.activity.getString(resId, *args)).assertIsDisplayed()
+            text(compose.activity.getString(resId, *args)).assertIsDisplayed()
         }
 
         fun updateNotice(
@@ -873,8 +755,8 @@ class ArtifactStructuredTextPreviewTest {
             R.string.artifact_table_truncated_exportable,
             "500",
         )
-        compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
-        compose.onNodeWithTag("artifact_csv_table").assertIsDisplayed()
+        tag("artifact_text_truncation_notice").assertIsDisplayed()
+        tag("artifact_csv_table").assertIsDisplayed()
 
         // 5. Byte + row truncated CSV on preview-only shows row count + total without export hint.
         updateNotice(
@@ -895,7 +777,7 @@ class ArtifactStructuredTextPreviewTest {
             "500",
             totalLabel,
         )
-        assertNotNull(compose.onNodeWithTag("artifact_csv_table").fetchSemanticsNode())
+        assertNotNull(tag("artifact_csv_table").fetchSemanticsNode())
     }
 
     private fun parseStructured(
@@ -916,20 +798,10 @@ class ArtifactStructuredTextPreviewTest {
         node.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(dx, 0f)) }
     }
 
-    private fun textLayoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        return layouts.single()
-    }
-
-    private fun waitForSyntaxHighlight(node: SemanticsNodeInteraction) {
+    private fun waitForSyntaxHighlight(node: SemanticsNodeInteraction) =
         compose.waitUntil(5_000) {
-            textLayoutOf(node).layoutInput.text.spanStyles.map { it.item.color }.distinct().size >=
-                3
+            node.textLayout().layoutInput.text.spanStyles.map { it.item.color }.distinct().size >= 3
         }
-    }
 
     private fun truncatedTextState(
         title: String,
@@ -962,44 +834,67 @@ class ArtifactStructuredTextPreviewTest {
         )
     }
 
-    private fun setThemedContent(
-        dark: Boolean = false,
-        rtl: Boolean = false,
-        content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val themed: @Composable () -> Unit = { OkouTheme(dark = dark, content = content) }
-            if (rtl) {
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides LayoutDirection.Rtl,
-                    content = themed,
-                )
-            } else {
-                themed()
-            }
-        }
-    }
-
-    private fun showPager(
-        pageCount: Int,
-        initialPage: Int,
-        tag: String,
-        rtl: Boolean = false,
-        pageContent: @Composable (page: Int, active: Boolean) -> Unit,
-    ): () -> Int {
-        var currentPage = initialPage
+    private fun showPager(rtl: Boolean = false): () -> Int {
+        val narrow = "A,B\n1,2"
+        val narrowTable = if (rtl) parseStructured(ArtifactDocumentFormat.Csv, narrow) else null
+        val csv = parseStructured(ArtifactDocumentFormat.Csv, WIDE_CSV)
+        val json = parseStructured(ArtifactDocumentFormat.Json, WIDE_JSON)
+        val suffix = if (rtl) "-rtl" else ""
+        val tag = if (rtl) "rtl_test_pager" else "test_pager"
+        var currentPage = 1
         setThemedContent(rtl = rtl) {
-            val pagerState =
-                rememberPagerState(initialPage = initialPage, pageCount = { pageCount })
-            currentPage = pagerState.currentPage
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().testTag(tag),
-            ) { page ->
-                pageContent(page, pagerState.currentPage == page)
+            val pager = rememberPagerState(initialPage = 1, pageCount = { if (rtl) 4 else 3 })
+            currentPage = pager.currentPage
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().testTag(tag)) { page ->
+                val modifier = if (rtl) Modifier.testTag("rtl_page_$page") else Modifier
+                val active = pager.currentPage == page
+                when (page) {
+                    0 ->
+                        if (rtl)
+                            StructuredPreview(
+                                "csv-narrow",
+                                "narrow.csv",
+                                narrow,
+                                narrowTable,
+                                modifier,
+                                active,
+                            )
+                        else Text("Previous page")
+                    1 ->
+                        StructuredPreview(
+                            "csv$suffix-wide",
+                            "wide$suffix.csv",
+                            WIDE_CSV,
+                            csv,
+                            modifier,
+                            active,
+                        )
+                    2 ->
+                        StructuredPreview(
+                            "json$suffix-wide",
+                            "wide$suffix.json",
+                            WIDE_JSON,
+                            json,
+                            modifier,
+                            active,
+                        )
+                    else -> Text("Last RTL page")
+                }
             }
         }
         return { currentPage }
+    }
+
+    private fun assertScrollWithinPage(
+        node: SemanticsNodeInteraction,
+        page: Int,
+        currentPage: () -> Int,
+        swipe: TouchInjectionScope.() -> Unit,
+    ) {
+        node.performTouchInput(swipe)
+        compose.waitForIdle()
+        assertEquals(page, currentPage())
+        assertTrue(horizontalRange(node).value() > 0f)
     }
 
     private fun showPreview(
@@ -1007,30 +902,18 @@ class ArtifactStructuredTextPreviewTest {
         text: String,
         structured: ArtifactStructuredText?,
         active: Boolean = true,
-        id: String = "doc-$title",
         dark: Boolean = false,
-        rtl: Boolean = false,
-        onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     ) {
-        setThemedContent(dark = dark, rtl = rtl) {
+        setThemedContent(dark = dark) {
             StructuredPreview(
-                id = id,
+                id = "doc-$title",
                 title = title,
                 text = text,
                 structured = structured,
                 active = active,
-                onFeedback = onFeedback,
             )
         }
     }
-
-    private fun clipboard(): String? =
-        compose.activity
-            .getSystemService(ClipboardManager::class.java)
-            .primaryClip
-            ?.getItemAt(0)
-            ?.text
-            ?.toString()
 
     private companion object {
         const val WIDE_CSV =
@@ -1062,12 +945,7 @@ internal fun StructuredPreview(
         source = ViewerMediaSource.Artifact(preview, model = null),
         position = rememberScrollState(),
         wide = false,
-        sourceChat = null,
-        restoreSourceFocus = false,
-        onSourceFocusRestored = {},
-        onSource = {},
         chrome = ViewerPageChrome(onFeedback = onFeedback),
-        onBrowserLaunchFailure = null,
         modifier = modifier,
         active = active,
         find = find,

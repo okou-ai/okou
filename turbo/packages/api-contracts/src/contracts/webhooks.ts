@@ -333,14 +333,6 @@ const agentEventSchema = object({
   sequenceNumber: eventSequenceNumberSchema,
 }).passthrough();
 
-const webhookSessionOutputBodySchema = object({
-  runId: uuid(),
-  threadId: uuid(),
-  runEventId: string().min(1).max(512),
-  chunkIndex: number().int().nonnegative().max(4_294_967_295),
-  delta: string().min(1).max(4096),
-}).strict();
-
 const webhookEventsBodySchema = object({
   runId: string().min(1, "runId is required"),
   events: array(agentEventSchema).min(1, "events array cannot be empty"),
@@ -458,30 +450,6 @@ export const webhookFirewallAuthContract = c.router({
       500: apiErrorSchema,
     },
     summary: "Resolve firewall auth templates",
-  },
-});
-
-/**
- * Best-effort Sandbox session output contract.
- *
- * The sandbox token, rather than body fields, supplies the user and
- * organization that own the realtime channel. The thread ID is only a client
- * display hint inside that run-scoped channel. This path never enters durable
- * event ingestion.
- */
-export const webhookSessionOutputContract = c.router({
-  send: {
-    method: "POST",
-    path: "/api/webhooks/run/session-output",
-    headers: authHeadersSchema,
-    body: webhookSessionOutputBodySchema,
-    responses: {
-      204: c.noBody(),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      503: apiErrorSchema,
-    },
-    summary: "Publish transient session output from sandbox",
   },
 });
 
@@ -892,7 +860,6 @@ export const runWebhookContract = c.router({
     summary: "Notify a linked preview after Gmail updates its draft",
   },
   usageEvent: webhookUsageEventContract.send,
-  sessionOutput: webhookSessionOutputContract.send,
   storagePrepare: webhookStoragesPrepareContract.prepare,
   storageCommit: webhookStoragesCommitContract.commit,
 });

@@ -1,12 +1,13 @@
 package ai.okou.android.chat
 
+import ai.okou.android.AppFilesFixture
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.ChatCacheSnapshot
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEvents
@@ -24,8 +25,9 @@ import ai.okou.android.artifacts.WorkflowResource
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chatEventWire
-import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
+import ai.okou.android.testHistoryEvent
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -45,19 +47,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 private const val SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-class ChatCacheStoreTest {
-    @get:Rule val temporary = TemporaryFolder()
+class ChatCacheStoreTest : AppFilesFixture() {
     private val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     private val json = Json { ignoreUnknownKeys = true }
@@ -114,8 +108,7 @@ class ChatCacheStoreTest {
     private fun projectCheckpoint(vararg items: ConfirmedProject) =
         ProjectCheckpoint(ProjectArchive(items.toList(), null, 0))
 
-    private fun historyEvent(id: String, seq: Long) =
-        HistoryEvent.decode(historyEventWire(id = id, seq = seq))
+    private fun historyEvent(id: String, seq: Long) = testHistoryEvent(id = id, seq = seq)
 
     private fun historyCheckpoint(rows: List<HistoryEvent>, replaced: Boolean = false) =
         HistoryCheckpoint(
@@ -126,7 +119,7 @@ class ChatCacheStoreTest {
         )
 
     private suspend fun assertCancelled(block: suspend () -> Unit) {
-        assertTrue(runCatching { block() }.exceptionOrNull() is CancellationException)
+        expectFailure<CancellationException> { block() }
     }
 
     @Test
@@ -561,12 +554,10 @@ class ChatCacheStoreTest {
                 null
             }
         }
-        try {
+        releaseLatches(release) {
             entered.await()
             assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
             assertEquals(list, lease.load()?.checkpoint)
-        } finally {
-            release.countDown()
         }
         writer.await()
         assertEquals(listOf(first, next), lease.loadHistory(CHAT_PERSONAL)?.checkpoint?.rows)

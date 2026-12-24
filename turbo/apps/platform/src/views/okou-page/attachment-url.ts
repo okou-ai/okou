@@ -264,7 +264,12 @@ export async function downloadAttachmentUrl(
   url: string,
   filename: string,
   mode: "blob" | "native",
-  onProgress: DownloadProgress | undefined,
+  options:
+    | {
+        readonly onProgress: DownloadProgress | undefined;
+        readonly downloadOwner: () => AbortSignal;
+      }
+    | undefined,
   signal: AbortSignal,
 ): Promise<void> {
   if (mode === "native") {
@@ -276,9 +281,10 @@ export async function downloadAttachmentUrl(
     anchor.remove();
     return;
   }
-  const blob = await fetchBlobForDownload(url, onProgress, signal);
+  const blob = await fetchBlobForDownload(url, options?.onProgress, signal);
   if (blob !== null) {
-    triggerBlobDownload(blob, filename, signal);
+    signal.throwIfAborted();
+    triggerBlobDownload(blob, filename, options?.downloadOwner() ?? signal);
     return;
   }
   toast.error(

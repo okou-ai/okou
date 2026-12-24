@@ -1,12 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ContentReadFailure
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
 import ai.okou.android.core.media.R
 import ai.okou.android.openWebLink
+import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -16,11 +16,13 @@ import ai.okou.android.state.rememberArtifactWebScroll
 import ai.okou.android.web.AuthenticatedWebOpener
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.http.SslError
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -184,7 +186,7 @@ fun PresentationViewerPage(
             Modifier.semantics { contentDescription = label }
         }
 
-    Box(modifier.fillMaxSize().then(pagingModifier)) {
+    Box(modifier.fillMaxSize().pageBottomInset().then(pagingModifier)) {
         BoxWithConstraints(
             Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.surface)
@@ -204,14 +206,22 @@ fun PresentationViewerPage(
                             skeletonAnimationScale = skeletonAnimationScale,
                             active = active && rememberDestinationResumed(),
                             onVisibilityChanged = { documentVisible = it },
+                            recovery = chrome.recovery,
                         )
                     }
                 problem != null ->
-                    ContentReadFailure(problem.previewLabel(), Modifier.fillMaxSize())
-                source.unsupported ->
-                    ContentReadFailure(
-                        R.string.artifact_preview_unsupported,
+                    ViewerReadFailure(
+                        problem.previewLabel(),
+                        chrome.recovery,
                         Modifier.fillMaxSize(),
+                        canRetry = problem.canRetry,
+                    )
+                source.unsupported ->
+                    ViewerReadFailure(
+                        R.string.artifact_preview_unsupported,
+                        chrome.recovery,
+                        Modifier.fillMaxSize(),
+                        canRetry = false,
                     )
                 showLoading ->
                     ViewerLoadingSkeleton(
@@ -242,20 +252,18 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
     skeletonAnimationScale: Float,
     active: Boolean,
     onVisibilityChanged: (Boolean) -> Unit,
+    recovery: ViewerRecovery,
 ) {
     var currentRead by remember { mutableStateOf(content) }
     var usedRetries by remember(currentRead) { mutableIntStateOf(0) }
     val attempt = remember(currentRead, usedRetries) { HostedDocumentAttempt() }
-    LaunchedEffect(active, content) {
-        // A fresh grant can recover a failed view without reloading a healthy document.
-        if (active && content !== currentRead && attempt.failure != null) {
-            onVisibilityChanged(false)
-            currentRead = content
-        }
+    val failure = attempt.failure
+    // A same-URL refresh received while healthy must not become a retry on resume.
+    LaunchedEffect(content) {
+        if (failure != null) currentRead = content
     }
     key(attempt) {
         val canMountDocument = rememberDestinationActivated(enabled = active)
-        val failure = attempt.failure
         val retryDelay =
             if (failure?.problem == ArtifactProblem.Temporary) {
                 val retriesBeforeDocument =
@@ -301,6 +309,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                     },
                     onRelease = {
                         attempt.release()
+                        it.stopLoading()
                         it.destroy()
                     },
                     update = { view ->
@@ -334,7 +343,12 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                 }
             }
             failure != null ->
-                ContentReadFailure(failure.problem.previewLabel(), Modifier.fillMaxSize())
+                ViewerReadFailure(
+                    failure.problem.previewLabel(),
+                    recovery,
+                    Modifier.fillMaxSize(),
+                    canRetry = failure.problem.canRetry,
+                )
         }
         if (failure == null || retryDelay != null) {
             when {
@@ -347,7 +361,12 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
                         tag = "artifact_preview_loading",
                     )
                 pendingProblem != null ->
-                    ContentReadFailure(pendingProblem.previewLabel(), Modifier.fillMaxSize())
+                    ViewerReadFailure(
+                        pendingProblem.previewLabel(),
+                        recovery,
+                        Modifier.fillMaxSize(),
+                        canRetry = pendingProblem.canRetry,
+                    )
             }
         }
     }
@@ -561,6 +580,15 @@ private fun isolatedPreview(
                         artifactHttpProblem(response.statusCode),
                         retryAfterHeader,
                     )
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView,
+                    handler: SslErrorHandler,
+                    error: SslError,
+                ) {
+                    handler.cancel()
+                    onFailure(HostedDocumentFailure(ArtifactProblem.Unavailable))
                 }
 
                 override fun onRenderProcessGone(

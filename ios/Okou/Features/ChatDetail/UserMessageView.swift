@@ -233,14 +233,41 @@ struct UserMessageInlineText: View {
 
 extension ChatUserMessage.Part {
   var isInlineReference: Bool {
-    ["chat_thread", "project", "template", "remote_device", "artifact"].contains(type)
+    ["chat_thread", "project", "template", "remote_device", "artifact", "workspace_file"].contains(
+      type)
+  }
+
+  func sourceURL(webURL: URL) -> URL? {
+    if type == "automation" {
+      guard let id = workflowId, UUID(uuidString: id) != nil else { return nil }
+      return webURL.appending(path: "workflows/\(id)/automations")
+    }
+    if isForwardedChat, let thread = threadId, let run = runId,
+      UUID(uuidString: thread) != nil, UUID(uuidString: run) != nil
+    {
+      var url = URLComponents(
+        url: webURL.appending(path: "chats/\(thread)"), resolvingAgainstBaseURL: false)
+      url?.fragment = "run-\(run)"
+      return url?.url
+    }
+    guard let href, let url = URL(string: href),
+      ["http", "https", "sms"].contains(url.scheme?.lowercased() ?? ""),
+      url.scheme?.lowercased() != "sms" || kind == "agentphone"
+    else { return nil }
+    if kind == "discord",
+      href.range(
+        of: #"^https://discord\.com/channels/(?:\d+|@me)/\d+/\d+$"#,
+        options: .regularExpression) == nil
+    {
+      return nil
+    }
+    return url
   }
 }
 
 private struct UserMessageAnnotation: View {
   let part: ChatUserMessage.Part
   let webURL: URL
-  @Environment(\.openChatSource) private var openChatSource
 
   private var kind: String {
     if part.isForwardedChat { return "chat" }
@@ -279,49 +306,16 @@ private struct UserMessageAnnotation: View {
     }
   }
 
-  private var destination: URL? {
-    if kind == "automation", let id = part.workflowId, UUID(uuidString: id) != nil {
-      return webURL.appending(path: "workflows/\(id)/automations")
-    }
-    if kind == "chat", let thread = part.threadId, let run = part.runId,
-      UUID(uuidString: thread) != nil, UUID(uuidString: run) != nil
-    {
-      var url = URLComponents(
-        url: webURL.appending(path: "chats/\(thread)"), resolvingAgainstBaseURL: false)
-      url?.fragment = "run-\(run)"
-      return url?.url
-    }
-    guard let href = part.href, let url = URL(string: href),
-      ["http", "https", "sms"].contains(url.scheme?.lowercased() ?? ""),
-      url.scheme?.lowercased() != "sms" || kind == "agentphone"
-    else { return nil }
-    if kind == "discord",
-      href.range(
-        of: #"^https://discord\.com/channels/(?:\d+|@me)/\d+/\d+$"#,
-        options: .regularExpression) == nil
-    {
-      return nil
-    }
-    return url
-  }
-
   var body: some View {
     Group {
       if let title {
-        if kind == "automation", let id = part.workflowId, UUID(uuidString: id) != nil,
-          let openChatSource
-        {
-          Button {
-            openChatSource(.workflow(id: id))
-          } label: {
-            label(title).accessibilityHint("Open chat")
-          }
-        } else if let destination {
+        if let destination = part.sourceURL(webURL: webURL) {
           Link(destination: destination) {
-            label(title).accessibilityHint(opensChat ? "Open chat" : "Open source")
+            label(title, linked: true).accessibilityHint(
+              kind == "chat" ? "Open chat" : "Open source")
           }
         } else {
-          label(title)
+          label(title, linked: false)
         }
       }
     }
@@ -329,9 +323,9 @@ private struct UserMessageAnnotation: View {
     .accessibilityIdentifier("user-message-origin-\(kind)")
   }
 
-  private var opensChat: Bool { kind == "automation" || kind == "chat" }
+  private var usesChevron: Bool { kind == "automation" || kind == "chat" }
 
-  private func label(_ title: String) -> some View {
+  private func label(_ title: String, linked: Bool) -> some View {
     HStack(spacing: OkouSpace.six) {
       if [
         "slack", "discord", "wechat", "feishu", "lark", "teams", "telegram", "github", "agentphone"
@@ -343,8 +337,8 @@ private struct UserMessageAnnotation: View {
         OkouIcon(symbol, size: OkouIconSize.reference)
       }
       Text(title).lineLimit(1)
-      if destination != nil {
-        OkouIcon(opensChat ? "chevron-right" : "arrow-up-right", size: OkouIconSize.accessory)
+      if linked {
+        OkouIcon(usesChevron ? "chevron-right" : "arrow-up-right", size: OkouIconSize.accessory)
       }
     }
     .padding(.horizontal, OkouSpace.six).padding(.vertical, OkouSpace.xs)

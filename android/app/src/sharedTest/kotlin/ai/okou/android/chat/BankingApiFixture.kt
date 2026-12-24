@@ -2,24 +2,20 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
-import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
 import java.io.Closeable
 import java.util.Locale
-import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.mockwebserver.RecordedRequest
 
 internal const val BANK_ACCOUNT = "77777777-7777-4777-8777-777777777777"
 internal const val BANK_REPAIR_ACCOUNT = "88888888-8888-4888-8888-888888888888"
@@ -38,7 +34,6 @@ internal fun bankingStatusFixture(
     connected: Boolean = true,
     granted: Boolean = false,
     repair: Boolean = false,
-    pending: Boolean = false,
 ): BankingWorkspaceSnapshot =
     BankingWorkspaceSnapshot(
         if (connected)
@@ -78,14 +73,7 @@ internal fun bankingStatusFixture(
                 else emptyList(),
             )
         else null,
-        if (pending)
-            BankingSession(
-                BANK_SESSION,
-                BankingSessionMode.CONNECT,
-                BankingSessionStatus.PENDING,
-                null,
-            )
-        else null,
+        null,
         if (granted)
             BankingGrant(
                 BankingGrantStatus.ACTIVE,
@@ -151,101 +139,51 @@ private fun BankingWorkspaceSnapshot.toWireJson(): String = buildJsonObject {
 }
     .toString()
 
-/** HTTP fixture shared by host interaction tests and temporary native acceptance recipes. */
-internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
-    val composer = ComposerApiFixture(simulateHistory)
-    val service
-        get() = checkNotNull(composer.service.bankingActions)
+internal class BankingApiFixture : Closeable {
+    val composer = ComposerApiFixture()
+
+    fun actionModel(scope: CoroutineScope, history: StateFlow<ConversationUiState>? = null) =
+        BankingActionModel(
+            checkNotNull(composer.service.bankingActions),
+            ChatActionContinuation(composer.service, history),
+            {},
+            { throw it },
+            scope,
+        )
 
     @Volatile var status = bankingStatusFixture()
-    @Volatile var readStatus = 200
-    @Volatile var mutationStatus = 200
-    @Volatile var applyBeforeFailure = false
     @Volatile var connectUrl = "https://connect.finicity.com/fixture"
-    @Volatile var beforeRead: () -> Unit = {}
-    @Volatile var beforeWrite: () -> Unit = {}
-    val requests = CopyOnWriteArrayList<RecordedRequest>()
 
     init {
-        composer.chats.interceptCommand { request ->
-            val path = request.requestUrl?.encodedPath.orEmpty()
-            if (!path.startsWith("/api/banking/")) return@interceptCommand null
-            requests += request
-            if (request.method == "GET") {
-                beforeRead()
-                if (readStatus != 200)
-                    return@interceptCommand jsonResponse(
-                            """{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""",
-                        )
-                        .setResponseCode(readStatus)
-                return@interceptCommand jsonResponse(status.toWireJson())
-            }
-            beforeWrite()
-            if (mutationStatus == 200 || applyBeforeFailure) {
-                when {
-                    path.endsWith("/revoke") ->
-                        status =
-                            status.copy(
-                                grant =
-                                    status.grant?.copy(
-                                        status = BankingGrantStatus.REVOKED,
-                                    ),
-                            )
-                    path.endsWith("/grant") -> {
-                        val body = request.jsonBody()
-                        val accountIds =
-                            body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content }
-                        val purpose = body.getValue("purpose").jsonPrimitive.content
-                        val lifetime =
-                            when (val duration = body.getValue("duration").jsonPrimitive.content) {
-                                "1h" -> 1.hours
-                                "24h" -> 24.hours
-                                "7d" -> 7.days
-                                "30d" -> 30.days
-                                else -> error("Unexpected duration: $duration")
-                            }
-                        status =
-                            status.copy(
-                                grant =
-                                    BankingGrant(
-                                        BankingGrantStatus.ACTIVE,
-                                        accountIds,
-                                        purpose,
-                                        (Clock.System.now() + lifetime).toString(),
-                                    ),
-                            )
-                    }
-                    path.endsWith("/connect-sessions") ->
-                        status =
-                            status.copy(
-                                connection =
-                                    status.connection
-                                        ?: BankingConnection(
-                                            BANK_CONNECTION,
-                                            BankingConnectionStatus.ACTIVE,
-                                            emptyList(),
-                                            emptyList(),
-                                        ),
-                                session = bankingStatusFixture(pending = true).session,
-                            )
-                }
-            }
-            if (mutationStatus != 200)
-                return@interceptCommand jsonResponse(
-                        if (mutationStatus == 403)
-                            """{"error":{"code":"FORBIDDEN","message":"Banking is not enabled"}}"""
-                        else """{"error":{"code":"REQUEST_FAILED","message":"Request failed"}}""",
-                    )
-                    .setResponseCode(mutationStatus)
-            if (path.endsWith("/connect-sessions"))
-                jsonResponse(
-                    buildJsonObject {
-                        put("sessionId", BANK_SESSION)
-                        put("url", connectUrl)
-                    }
-                        .toString(),
+        composer.chats.interceptCommandPath("/api/banking/access-requests/current", "GET") {
+            jsonResponse(status.toWireJson())
+        }
+        composer.chats.interceptCommandPath("/api/banking/workspace/connect-sessions", "POST") {
+            status =
+                status.copy(
+                    connection =
+                        status.connection
+                            ?: BankingConnection(
+                                BANK_CONNECTION,
+                                BankingConnectionStatus.ACTIVE,
+                                emptyList(),
+                                emptyList(),
+                            ),
+                    session =
+                        BankingSession(
+                            BANK_SESSION,
+                            BankingSessionMode.CONNECT,
+                            BankingSessionStatus.PENDING,
+                            null,
+                        ),
                 )
-            else jsonResponse(status.toWireJson())
+            jsonResponse(
+                buildJsonObject {
+                    put("sessionId", BANK_SESSION)
+                    put("url", connectUrl)
+                }
+                    .toString(),
+            )
         }
     }
 

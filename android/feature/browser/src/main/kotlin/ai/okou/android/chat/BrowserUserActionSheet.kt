@@ -4,6 +4,7 @@ import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFooter
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.Arrangement
@@ -102,23 +103,26 @@ fun BrowserUserActionSheet(
                 status = { status?.let { ConversationActionNote(it) } },
             ) {
                 OkouFormActions(
-                    cancelLabel = stringResource(UiR.string.settings_cancel),
+                    cancelLabel = stringResource(UiR.string.conversation_action_cancel_request),
                     confirmLabel = stringResource(confirmLabel),
-                    cancel = onDismiss,
+                    cancel = {
+                        onDismiss()
+                        model.cancel(request)
+                    },
                     confirm = {
                         if (preflightNeeded) model.preflight(request) else model.submit(request)
                     },
                     confirmEnabled = entry.operation == null && (preflightNeeded || form != null),
-                    cancelEnabled = !locked,
+                    cancelEnabled = !locked && entry.operation != BrowserActionOperation.Reading,
                     confirmLayoutLabels = confirmLayoutLabels,
                     confirmPending = confirmPending,
                 )
             }
         },
     ) {
-        entry.action?.reason?.let { ConversationActionText(it) }
-        entry.action?.siteOrigin?.let { ConversationActionText(it) }
+        entry.action?.let { BrowserActionFacts(it) }
         if (form != null) {
+            OkouSectionHeader(stringResource(BrowserR.string.browser_input_requested))
             LaunchedEffect(validationAttempt) {
                 if (validationAttempt == 0) return@LaunchedEffect
                 val firstInvalid =

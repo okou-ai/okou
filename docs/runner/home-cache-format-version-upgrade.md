@@ -57,12 +57,12 @@ new mount state in the writer's layout.
 
 ### `storageFingerprints` Changes
 
-Inventory and inspection scans emit one warning with `reason="missing"` and
-the affected entry `count` when the first pass encounters missing hints.
+When the first pass encounters missing hints, inventory and inspection scans
+log one INFO summary with `reason="missing"` and the affected entry `count`.
 Watcher classification, refill, startup reconciliation and GC rechecks do
-not repeat this warning. Direct entry reads retain the path when the
+not repeat the summary. Direct reads log the metadata path at INFO when the
 fingerprints or the entire `business` object are missing.
-Decode errors and unsafe paths retain per-file warnings in all reads.
+Decode errors and unsafe paths still produce per-file WARN events on every read.
 
 Keep two semantic boundaries in mind when changing `storageFingerprints`
 ([`crates/runner-types/src/storage_fingerprints.rs`](../../crates/runner-types/src/storage_fingerprints.rs)):

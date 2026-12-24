@@ -130,7 +130,6 @@ open class TestOkouApplication : OkouApplication() {
         widgetSnapshotStoreOverride = null
         widgetSnapshotPublisherOverride = null
         pushRegistrarOverride = null
-        notificationReconcilerOverride = null
         testPushScope?.cancel()
         testPushScope = null
         releaseMediaCacheIfInitialized()
@@ -179,10 +178,6 @@ open class TestOkouApplication : OkouApplication() {
     var widgetSnapshotPublisherOverride: StatusChatsWidgetPublisher? = null
     override val widgetSnapshotPublisher: StatusChatsWidgetPublisher
         get() = widgetSnapshotPublisherOverride ?: super.widgetSnapshotPublisher
-
-    var notificationReconcilerOverride: AndroidNotificationReconciler? = null
-    override val notificationReconciler: AndroidNotificationReconciler
-        get() = notificationReconcilerOverride ?: super.notificationReconciler
 
     private val testPushService = TestAndroidPushService()
 
@@ -266,6 +261,7 @@ open class TestOkouApplication : OkouApplication() {
     var forYouService: ForYouService? = null
     var workflows: WorkflowService? = null
     var initialPreferences: MemberPreferences? = null
+    internal var beforePreferenceRead: () -> Unit = {}
     internal var preferenceWrite:
         suspend (MemberPreferencesUpdate, () -> MemberPreferences) -> MemberPreferences =
         { _, save ->
@@ -423,7 +419,10 @@ open class TestOkouApplication : OkouApplication() {
                 testOrganization(identity.workspaceId)
                     .copy(role = workspaceRole, computerLimit = workspaceComputerLimit)
 
-            override suspend fun preferences() = stored()
+            override suspend fun preferences(): MemberPreferences {
+                beforePreferenceRead()
+                return stored()
+            }
 
             override suspend fun updatePreferences(
                 update: MemberPreferencesUpdate,
@@ -467,7 +466,6 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
     }
     var cachedMembership: (NativeSession) -> WorkspaceMembership? = { null }
     var canCreateWorkspaceValue = false
-    var canCreateWorkspaceAction: (NativeSession) -> Boolean = { canCreateWorkspaceValue }
     var membershipsAction: suspend () -> List<WorkspaceMembership> = { available }
     var pendingInvitationsList = emptyList<WorkspaceInvitation>()
     var pendingInvitationsAction: suspend (NativeSession) -> List<WorkspaceInvitation> = {
@@ -532,8 +530,7 @@ class TestAuthentication(initial: AuthenticationState = testAuthenticationState(
 
     override fun cachedWorkspaceMembership(expected: NativeSession) = cachedMembership(expected)
 
-    override fun canCreateWorkspace(expected: NativeSession): Boolean =
-        canCreateWorkspaceAction(expected)
+    override fun canCreateWorkspace(expected: NativeSession): Boolean = canCreateWorkspaceValue
 
     override suspend fun memberships(expected: NativeSession) = membershipsAction()
 
@@ -597,4 +594,4 @@ fun testPreferences() =
     )
 
 const val TEST_PREFERENCES =
-    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+    """{"timezone":"UTC","locale":"en-US","supportedLocales":["en-US","pt-BR","ja-JP","ko-KR","id-ID","de-DE","es-ES","it-IT","fr-FR","hi-IN","zh-Hans","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":true,"theme":"system","colorTheme":"default","presentationFormat":null,"forYouCoverId":null,"debugRunUntil":null,"memoryInitialized":true}"""

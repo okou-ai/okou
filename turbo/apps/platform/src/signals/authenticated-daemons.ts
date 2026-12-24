@@ -1,9 +1,18 @@
+import { routeSessionChanged$ } from "./route.ts";
+import { setupProjectGit$ } from "./projects/project-git-workspace.ts";
 import { command } from "ccstate";
-import { clerk$, clerkUser$, setupClerk$ } from "./auth.ts";
-import { setupChatDatabaseRealtime$ } from "./chat-database/realtime.ts";
+import { clerk$, clerkUser$, setupClerk$, type SessionChange } from "./auth.ts";
+import {
+  setupChatDatabaseRealtime$,
+  startChatEventWarming$,
+} from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
 import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
-import { setupUserModelsRealtime$ } from "./external/user-models.ts";
+import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
+import {
+  invalidateUserModels$,
+  setupUserModelsRealtime$,
+} from "./external/user-models.ts";
 import { setupBillingRealtime$ } from "./okou-page/billing.ts";
 import { subscribeAgentPhoneChanged$ } from "./okou-page/agentphone.ts";
 import { subscribeCustomTemplatesChanged$ } from "./okou-page/custom-template-library.ts";
@@ -12,7 +21,10 @@ import { setupGetStartedRewards$ } from "./okou-page/get-started.ts";
 import { subscribeSlackChanged$ } from "./okou-page/slack.ts";
 import { subscribePresentationTemplatesChanged$ } from "./okou-page/presentation-template-library.ts";
 import { subscribePermissionUpdate$ } from "./permission-allow/permission-allow-signals.ts";
-import { closeNodeTunnelsOnExit$ } from "./node-tunnel-transport.ts";
+import {
+  closeNodeTunnelsOnExit$,
+  releaseSessionTunnels$,
+} from "./node-tunnel-transport.ts";
 import { initializeProjectEventSource$ } from "./projects/projects.ts";
 import { subscribeProjectArtifactCandidates$ } from "./projects/project-artifact-realtime.ts";
 import { setupRealtime$ } from "./realtime.ts";
@@ -37,14 +49,23 @@ const runAppRealtimeDaemons$ = command(
     set(setupUserModelsRealtime$, signal);
     set(subscribeCustomTemplatesChanged$, signal);
     set(subscribeProjectArtifactCandidates$, signal);
-    set(closeNodeTunnelsOnExit$, signal);
+    set(setupProjectGit$, signal);
   },
 );
+
+const onSessionChanged$ = command(({ set }, change: SessionChange) => {
+  set(invalidateUserModels$);
+  set(refreshBuiltinTemplateCatalog$);
+  if (change !== "initial") {
+    set(releaseSessionTunnels$);
+    set(routeSessionChanged$, change === "renewed");
+  }
+});
 
 const initializeAuthenticatedRealtime$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
     const [, user] = await Promise.all([
-      set(setupClerk$, signal),
+      set(setupClerk$, onSessionChanged$, signal),
       get(clerkUser$),
     ]);
     signal.throwIfAborted();
@@ -66,6 +87,7 @@ const initializeAuthenticatedRealtime$ = command(
 /** Run user-scoped application realtime services for the root lifecycle. */
 export const setupAuthenticatedRealtime$ = command(
   ({ set }, signal: AbortSignal): void => {
+    set(closeNodeTunnelsOnExit$, signal);
     const initialization = set(initializeAuthenticatedRealtime$, signal);
     // Claim readiness before authentication or realtime setup settles, so
     // startup failures remain visible to consumers.
@@ -93,6 +115,14 @@ export const setupAuthenticatedRealtime$ = command(
   },
 );
 
+const initializeChatHistory$ = command(
+  async ({ set }, signal: AbortSignal): Promise<void> => {
+    await set(initializeChatThreadEventSource$, signal);
+    signal.throwIfAborted();
+    set(startChatEventWarming$, signal);
+  },
+);
+
 /** Complete finite authenticated data setup while the initial route loads. */
 export const setupAuthenticatedBootstrapData$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
@@ -106,7 +136,7 @@ export const setupAuthenticatedBootstrapData$ = command(
     await get(chatDatabaseReady$);
     signal.throwIfAborted();
     await Promise.all([
-      set(initializeChatThreadEventSource$, signal),
+      set(initializeChatHistory$, signal),
       set(initializeProjectEventSource$, signal),
     ]);
     signal.throwIfAborted();

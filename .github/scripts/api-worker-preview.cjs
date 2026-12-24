@@ -13,9 +13,8 @@
 // deploy-production uploads the Worker built before migrations and binds the
 // pinned production Hyperdrive. It requires ENV=production,
 // live Clerk keys and production Google certificate federation inputs. It publishes
-// the private APNs transport, then the API Worker and its Cron Triggers.
-// Staging and production then publish their private monitor Workflow against
-// the verified API. PR previews do not install recurring work.
+// the private APNs and chat tail Workers before the API and its Cron Triggers.
+// PR previews do not install recurring work.
 // Zone routes are managed separately.
 // Validate the exact runtime before uploading its decoded record.
 // list-previews reads only Cloudflare and emits PR numbers and config IDs.
@@ -509,99 +508,6 @@ async function deployApnsTransport(cf, root) {
   return { binding: "APNS", service: name };
 }
 
-// Build this config from an allowlist. In particular, the Workflow gets
-// neither the API secret file nor direct access to Hyperdrive or storage.
-async function prepareTaskWorkflow(cf, root, api, ref, cron) {
-  const name = `okou-api-tasks-${ref}`;
-  const workflow = `okou-api-monitor-${ref}`;
-  const className = "ApiTaskWorkflow";
-  if (cron !== "* * * * *") throw new Error("Unexpected monitor cadence");
-  // Detect an inaccessible control plane or conflicting owner before the
-  // first API upload. Only the initial installation may have no Workflow.
-  const existing = await cf("GET", `/workflows/${workflow}`, undefined, true);
-  if (
-    existing !== null &&
-    (existing.script_name !== name || existing.class_name !== className)
-  )
-    throw new Error("Unexpected API task Workflow owner");
-  // Only target the verified private owner. On first installation the
-  // schedule is created after the API and recovers any outstanding rows.
-  if (existing) {
-    api.workflows = [
-      {
-        binding: "API_TASKS",
-        name: workflow,
-        class_name: className,
-        script_name: name,
-      },
-    ];
-  }
-  return {
-    name,
-    account_id: api.account_id,
-    main: path.join(root, "turbo/apps/api/dist-worker/task-workflow.js"),
-    compatibility_date: api.compatibility_date,
-    no_bundle: true,
-    routes: [],
-    workers_dev: false,
-    preview_urls: false,
-    observability: api.observability,
-    services: [
-      { binding: "TASKS", service: api.name, entrypoint: "ApiTaskRunner" },
-    ],
-    workflows: [
-      {
-        binding: "MONITOR",
-        name: workflow,
-        class_name: className,
-        schedules: [cron],
-      },
-    ],
-  };
-}
-
-async function deployTaskWorkflow(cf, root, temporary, config, sha) {
-  const {
-    name,
-    workflows: [workflow],
-  } = config;
-  const configPath = path.join(temporary, "tasks.json");
-  fs.writeFileSync(configPath, JSON.stringify(config), {
-    mode: 0o600,
-    flag: "wx",
-  });
-  command(
-    "Deploy private API task Workflow",
-    [
-      "--dir",
-      "turbo/apps/app-worker",
-      "exec",
-      "wrangler",
-      "deploy",
-      "--config",
-      configPath,
-      "--tag",
-      sha,
-    ],
-    { WRANGLER_SEND_METRICS: "false", CI: "true" },
-    root,
-  );
-  const [origin, deployed] = await Promise.all([
-    cf("GET", `/workers/scripts/${name}/subdomain`),
-    cf("GET", `/workflows/${workflow.name}`),
-  ]);
-  if (
-    origin?.enabled !== false ||
-    origin.previews_enabled !== false ||
-    deployed?.script_name !== name ||
-    deployed.class_name !== workflow.class_name ||
-    deployed.schedules?.length !== 1 ||
-    deployed.schedules[0]?.cron !== workflow.schedules[0]
-  ) {
-    throw new Error("Cloudflare did not confirm the private API task Workflow");
-  }
-}
-
 async function main(mode) {
   if (mode === "list-previews")
     return listPreviews(cloudflare(required("CLOUDFLARE_ACCOUNT_ID")));
@@ -614,6 +520,7 @@ async function main(mode) {
   const names = production
     ? { worker: "okou-api-production" }
     : identities(ref);
+  const tailName = `${names.worker}-chat-tail`;
   if (mode === "cleanup" && ref === "staging")
     throw new Error("Cleanup requires a PR reference");
   const account = required("CLOUDFLARE_ACCOUNT_ID");
@@ -680,30 +587,35 @@ async function main(mode) {
   if (mode === "cleanup") {
     // A scheduled sweep may have waited for a deployment or close job.
     // Never apply its decision to a replacement preview.
-    let removeWorker = true;
+    const workers = [names.worker, tailName];
+    const present = [];
     if (process.env.EXPECTED_HYPERDRIVE_ID) {
       if (!hyperdrive) return;
       if (hyperdrive.id !== process.env.EXPECTED_HYPERDRIVE_ID)
         throw new Error("Preview Hyperdrive changed during cleanup");
-      const settings = await cf(
-        "GET",
-        `/workers/scripts/${names.worker}/settings`,
-        undefined,
-        true,
-      );
-      removeWorker = settings !== null;
-      if (removeWorker) {
+      for (const worker of workers) {
+        const settings = await cf(
+          "GET",
+          `/workers/scripts/${worker}/settings`,
+          undefined,
+          true,
+        );
+        if (!settings) continue;
         const links = settings.bindings.filter(
           (binding) => binding.type === "hyperdrive",
         );
         if (links.length !== 1 || links[0].id !== hyperdrive.id)
           throw new Error("Worker does not bind the selected Hyperdrive");
+        present.push(worker);
       }
       await assertCurrentPreview();
+    } else {
+      present.push(...workers);
     }
+    // Drop the producer first so there is no live reference to its consumer.
+    for (const worker of present)
+      await cf("DELETE", `/workers/scripts/${worker}`, undefined, true);
     // Shared Neon branch cleanup belongs exclusively to the existing DB owner.
-    if (removeWorker)
-      await cf("DELETE", `/workers/scripts/${names.worker}`, undefined, true);
     if (hyperdrive) await cf("DELETE", `/hyperdrive/configs/${hyperdrive.id}`);
     console.log(`Removed Worker preview resources for ${ref}`);
     return;
@@ -808,24 +720,111 @@ async function main(mode) {
     mtls_certificates: googleCertificates,
     r2_buckets: storageBindings(runtime, account),
   };
-  const taskConfig =
-    production || ref === "staging"
-      ? await prepareTaskWorkflow(
-          cf,
-          root,
-          generated,
-          ref,
-          schedules["/api/cron/monitor-chat-event-queue"],
-        )
-      : undefined;
-  const secrets = packSecrets(validated);
+  const packed = packSecrets(validated);
+  console.log(
+    `Worker configuration: ${Object.keys(validated).length - 1} raw keys, ${packed.API_ENV_JSON_PARTS} active parts`,
+  );
+  if (production) {
+    generated.services = [await deployApnsTransport(cf, root)];
+  }
+
+  // Both deployments use the same immutable bundle and secret inventory. The
+  // private consumer has no public URL, schedules, APNs, mTLS or tail of its own.
+  const consumer = {
+    ...base,
+    name: tailName,
+    account_id: account,
+    workers_dev: false,
+    preview_urls: false,
+    routes: [],
+    triggers: { crons: [] },
+    hyperdrive: target.hyperdrive,
+    placement: target.placement,
+    r2_buckets: generated.r2_buckets,
+    vars: { CHAT_LAUNCH_PRODUCER: names.worker },
+    observability: {
+      ...base.observability,
+      logs: { ...base.observability.logs, invocation_logs: false },
+    },
+  };
+  const deployment = {
+    cf,
+    configPath,
+    root,
+    packed,
+    production,
+    sha: runtime.GIT_COMMIT_SHA,
+    assertCurrentPreview,
+  };
+  await deployBundle(consumer, deployment);
+  await verifyPrivateOrigin(tailName);
+  const startupMs = await deployBundle(
+    {
+      ...generated,
+      vars: { CHAT_LAUNCH_CONSUMER: tailName },
+      tail_consumers: [{ service: tailName }],
+    },
+    deployment,
+  );
+  if (production) {
+    await verifyPrivateOrigin(names.worker);
+    const current = await cf(
+      "GET",
+      `/workers/scripts/${names.worker}/schedules`,
+    );
+    if (
+      !Array.isArray(current?.schedules) ||
+      current.schedules.length !== crons.length ||
+      !crons.every((cron) =>
+        current.schedules.some((item) => item.cron === cron),
+      )
+    ) {
+      throw new Error(
+        "Cloudflare did not confirm the production Cron Triggers",
+      );
+    }
+  }
+  console.log(
+    `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,
+  );
+  console.log(`API Worker ${production ? "production" : "preview"}: ${url}`);
+  console.log(`API Worker source revision: ${runtime.GIT_COMMIT_SHA}`);
+  const timing = startupMs
+    ? `Cloudflare Worker startup_time_ms=${startupMs}`
+    : "";
+  if (timing) console.log(timing);
+  if (process.env.GITHUB_OUTPUT)
+    fs.appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      `worker-url=${url}\nsource-sha=${runtime.GIT_COMMIT_SHA}\n`,
+    );
+  if (process.env.GITHUB_STEP_SUMMARY)
+    fs.appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n` +
+        (timing ? `\n${timing}\n` : ""),
+    );
+
+  async function verifyPrivateOrigin(name) {
+    const subdomain = await cf("GET", `/workers/scripts/${name}/subdomain`);
+    if (subdomain.enabled !== false || subdomain.previews_enabled !== false)
+      throw new Error("Private workers.dev and preview URLs must be disabled");
+  }
+}
+
+async function deployBundle(
+  config,
+  { cf, configPath, root, packed, production, sha, assertCurrentPreview },
+) {
+  const tail = Boolean(config.vars.CHAT_LAUNCH_PRODUCER);
+  const secrets = { ...packed };
   // Wrangler retains omitted secrets on deploy. Overwrite surplus parts in
   // the same upload so even unused bindings cannot expose earlier credentials.
   const previous = await cf(
     "GET",
-    `/workers/scripts/${names.worker}/settings`,
+    `/workers/scripts/${config.name}/settings`,
     undefined,
-    !production,
+    !production || tail,
   );
   if (previous !== null && !Array.isArray(previous.bindings))
     throw new Error("Invalid Worker binding inventory");
@@ -838,19 +837,13 @@ async function main(mode) {
       secrets[name] = "{}";
     }
   }
-  console.log(
-    `Worker configuration: ${Object.keys(validated).length - 1} raw keys, ${secrets.API_ENV_JSON_PARTS} active parts`,
-  );
-  if (production) {
-    generated.services = [await deployApnsTransport(cf, root)];
-  }
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "api-worker-"));
   const generatedPath = path.join(
     path.dirname(configPath),
     `.${path.basename(temporary)}.json`,
   );
   try {
-    fs.writeFileSync(generatedPath, JSON.stringify(generated), {
+    fs.writeFileSync(generatedPath, JSON.stringify(config), {
       mode: 0o600,
       flag: "wx",
     });
@@ -860,7 +853,7 @@ async function main(mode) {
     });
     const upload = () =>
       command(
-        `Deploy API Worker ${production ? "production" : "preview"}`,
+        `Deploy API Worker ${production ? "production" : "preview"}${tail ? " chat tail" : ""}`,
         [
           "--dir",
           "turbo/apps/app-worker",
@@ -868,7 +861,7 @@ async function main(mode) {
           "wrangler",
           "deploy",
           // Rollbacks select immutable history by the full release source SHA.
-          ...(production ? ["--tag", runtime.GIT_COMMIT_SHA] : []),
+          ...(production ? ["--tag", sha] : []),
           "--config",
           generatedPath,
           "--secrets-file",
@@ -881,80 +874,25 @@ async function main(mode) {
         root,
       );
     await assertCurrentPreview();
-    const startupMs = await deployWorker(upload, async () => {
+    return await deployWorker(upload, async () => {
       if (!production) return assertCurrentPreview();
       // A failed Wrangler invocation can still create a version. Duplicate
       // SHA tags would make the release ambiguous for rollback.
       const versions = await cf(
         "GET",
-        `/workers/scripts/${names.worker}/versions?deployable=true`,
+        `/workers/scripts/${config.name}/versions?deployable=true`,
       );
       if (!Array.isArray(versions?.items))
         throw new Error("Cannot verify production Worker version history");
       if (
         versions.items.some(
-          (version) =>
-            version.annotations?.["workers/tag"] === runtime.GIT_COMMIT_SHA,
+          (version) => version.annotations?.["workers/tag"] === sha,
         )
       )
         throw new Error(
           "Production Worker release tag already exists after failed upload; inspect before retrying",
         );
     });
-    if (production) {
-      const subdomain = await cf(
-        "GET",
-        `/workers/scripts/${names.worker}/subdomain`,
-      );
-      if (subdomain.enabled !== false || subdomain.previews_enabled !== false)
-        throw new Error(
-          "Production workers.dev and preview URLs must be disabled",
-        );
-      const current = await cf(
-        "GET",
-        `/workers/scripts/${names.worker}/schedules`,
-      );
-      if (
-        !Array.isArray(current?.schedules) ||
-        current.schedules.length !== crons.length ||
-        !crons.every((cron) =>
-          current.schedules.some((item) => item.cron === cron),
-        )
-      ) {
-        throw new Error(
-          "Cloudflare did not confirm the production Cron Triggers",
-        );
-      }
-    }
-    if (taskConfig) {
-      await deployTaskWorkflow(
-        cf,
-        root,
-        temporary,
-        taskConfig,
-        runtime.GIT_COMMIT_SHA,
-      );
-    }
-    console.log(
-      `Deployed ${names.worker}; no Worker HTTP/health/E2E requests were made`,
-    );
-    console.log(`API Worker ${production ? "production" : "preview"}: ${url}`);
-    console.log(`API Worker source revision: ${runtime.GIT_COMMIT_SHA}`);
-    const timing = startupMs
-      ? `Cloudflare Worker startup_time_ms=${startupMs}`
-      : "";
-    if (timing) console.log(timing);
-    if (process.env.GITHUB_OUTPUT)
-      fs.appendFileSync(
-        process.env.GITHUB_OUTPUT,
-        `worker-url=${url}\nsource-sha=${runtime.GIT_COMMIT_SHA}\n`,
-      );
-    if (process.env.GITHUB_STEP_SUMMARY)
-      fs.appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `API Worker ${production ? "production" : "preview"}: ${url}\n\nSource: \`${runtime.GIT_COMMIT_SHA}\`\n` +
-          (timing ? `\n${timing}\n` : ""),
-      );
   } finally {
     fs.rmSync(generatedPath, { force: true });
     fs.rmSync(temporary, { recursive: true, force: true });

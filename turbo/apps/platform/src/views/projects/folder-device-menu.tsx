@@ -1,7 +1,7 @@
 import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
-  RemoteDeviceDirectoryItem,
+  RemoteDirectoryDevice,
   RemoteDeviceAccess,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import {
@@ -18,9 +18,9 @@ import { X, ArrowLeft, ChevronRight, CircleSlash, Clock } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { formatLocalDateTime } from "../../i18n/format.ts";
-import { openThreadRemote$ } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
+import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   deviceAccessAllowed,
   mountRemoteHostStatus$,
@@ -39,11 +39,11 @@ import { permissionDurationLabel } from "../okou-page/components/settings/permis
 
 interface Props {
   readonly signals: ComposerSignals["folderAccess"];
-  readonly device: RemoteDeviceDirectoryItem;
+  readonly device: RemoteDirectoryDevice;
   readonly threadId: string | undefined;
   readonly connectionId: string;
   readonly path?: string;
-  readonly cwd?: string;
+  readonly projectId?: string;
   readonly inline?: boolean;
   readonly onRemove?: () => void;
   readonly chromeProfiles?: ReactNode;
@@ -89,7 +89,7 @@ function DeviceMenuContent({
   threadId,
   connectionId,
   path,
-  cwd,
+  projectId,
   onRemove,
   chromeProfiles,
   accessOnly,
@@ -98,14 +98,14 @@ function DeviceMenuContent({
   const mount = useSet(signals.mount$);
   const monitor = useSet(mountRemoteHostStatus$);
   const open = useSet(openThreadRemote$);
-  const target = { connectionId, name: device.displayName, cwd };
+  const target = { connectionId, projectId };
   const expiry = useDeviceExpiry([device]);
   const pane = useGet(signals.pane$);
 
   const time = useGet(signals.time$);
 
   const paired = device.connections.find((c) => {
-    return c.kind === "desktop" && c.id === connectionId;
+    return c.id === connectionId;
   });
   const host = useDeviceHost(paired);
   const offline = host?.status === "offline";
@@ -259,7 +259,7 @@ function AccessChoices({
 }) {
   const { t } = useTranslation();
   const show = useSet(signals.show$);
-  const page = useGet(pageSignal$);
+  const page = useViewSignal();
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
   const [result, save] = useLoadableSet(signals.updateAccess$);
   if (device.services) {
@@ -310,7 +310,7 @@ function AccessChoices({
   );
 }
 
-function useAccessSummary(device: RemoteDeviceDirectoryItem, time: number) {
+function useAccessSummary(device: RemoteDirectoryDevice, time: number) {
   const { t } = useTranslation();
   const until = device.accessExpiresAt;
   const minutes = until ? Math.ceil((Date.parse(until) - time) / 60_000) : 0;

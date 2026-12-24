@@ -144,6 +144,10 @@ export {
 } from "./components/ui/lazy-spinner";
 export { Skeleton } from "./components/ui/skeleton";
 export { FullscreenPanel } from "./components/ui/fullscreen-panel";
+export {
+  panelHeaderClassName,
+  panelSurfaceClassName,
+} from "./components/ui/panel";
 export { ScrollArea, ScrollBar } from "./components/ui/scroll-area";
 export { Slider } from "./components/ui/slider";
 export { Switch } from "./components/ui/switch";
@@ -169,6 +173,7 @@ export {
 
 // Utilities
 export { cn } from "./lib/utils";
+export { openIsolatedWindow } from "./lib/open-isolated-window";
 export {
   BrandGithub,
   BrandNotion,

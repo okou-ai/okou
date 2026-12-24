@@ -1,5 +1,6 @@
 import { command, computed } from "ccstate";
 import { projectChatContract } from "@okouai/api-contracts/contracts/project-chat";
+import { restoreDraftMessage } from "@okouai/api-contracts/validators/chat-threads";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf } from "../context/request";
@@ -47,7 +48,8 @@ const saveDraft$ = command(async ({ get, set }, signal: AbortSignal) => {
       threadId: id,
       orgId: get(organizationAuthContext$).orgId,
       userId: get(organizationAuthContext$).userId,
-      ...body.data,
+      draftUserMessage: restoreDraftMessage(body.data.draftUserMessage),
+      draftAttachments: body.data.draftAttachments,
     },
     signal,
   );

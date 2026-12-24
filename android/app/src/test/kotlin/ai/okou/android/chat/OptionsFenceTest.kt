@@ -17,12 +17,7 @@ class OptionsFenceTest {
     @Test
     fun onlyRecognizedOptionsActionsSuppressSuggestions() {
         fun hasCard(text: String, enabled: Boolean = true, inlineImages: Boolean = true): Boolean =
-            HistoryMessage(
-                    "reply",
-                    "run",
-                    HistoryRole.Assistant,
-                    listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-                )
+            testReply(text, runId = "run")
                 .hasOptionsCard(
                     ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled),
                     inlineImages = inlineImages,

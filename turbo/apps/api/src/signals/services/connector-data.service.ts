@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
 import { reconcileAccountBoundAutomationWatches$ } from "./automation-event-watch-lifecycle.service";
 import { auditEventPayloadSql } from "./audit-event-sql";
 import { connectorConnectionPrincipalValue } from "./connector-account-mutation.service";
@@ -768,7 +769,7 @@ const prepareBuiltinConnectorLocalDeletion$ = command(
     );
     signal.throwIfAborted();
     const featureSwitchContext =
-      snapshot === null
+      snapshot === null && args.connectorSlug !== "gmail"
         ? null
         : await get(userFeatureSwitchContext(args.orgId, args.userId));
     signal.throwIfAborted();
@@ -827,6 +828,10 @@ const deleteBuiltinConnectorLocalState$ = command(
     const revocations = deletionPreparedRevocations(args);
     const payload = JSON.stringify({
       ...args.request,
+      pinGmail:
+        args.request.connectorSlug === "gmail" &&
+        args.featureSwitchContext !== null &&
+        workspaceMcpOnly(args.featureSwitchContext),
       projections,
       revocations: revocations.map(({ preparation, read }) => {
         return {
@@ -1582,14 +1587,14 @@ async function prepareConnectorTokenState(
   };
 }
 
-function isExplicitReconnectIdentityMismatch(
-  account: ConnectorAccountMutationIntent,
+function changesBoundIdentity(
+  requireSameAccount: boolean,
   existing: (StoredConnectorRow & { readonly externalIssuer: string }) | null,
   nextExternalId: string | null,
   nextIdentityNamespace?: string,
 ): boolean {
   return (
-    account.intent === "reconnect" &&
+    requireSameAccount &&
     existing !== null &&
     ((existing.externalId !== null && existing.externalId !== nextExternalId) ||
       (existing.externalIssuer !== "" &&
@@ -1963,9 +1968,12 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
       resolution.mutation.kind === "update"
         ? resolution.mutation.existing
         : null;
+    const pinGmail =
+      args.runtimeMethod.connectorSlug === "gmail" &&
+      workspaceMcpOnly(args.featureSwitchContext);
     if (
-      isExplicitReconnectIdentityMismatch(
-        args.account,
+      changesBoundIdentity(
+        pinGmail || args.account.intent === "reconnect",
         existing,
         args.userInfo?.id ?? null,
         args.userInfo?.identityNamespace,
@@ -2019,6 +2027,7 @@ export const prepareBuiltinConnectorTokenPublication$ = command(
           orgId: args.orgId,
           userId: args.userId,
           connectorSlug: args.runtimeMethod.connectorSlug,
+          pinGmail,
           previousId: existing?.id ?? null,
           principalChanged:
             existing !== null &&

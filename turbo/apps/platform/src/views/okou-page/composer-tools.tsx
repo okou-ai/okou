@@ -19,7 +19,7 @@ import {
   type ComposerTool,
   type ComposerDataFamily,
 } from "../../signals/okou-page/composer-tools.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { getToolCapabilityIcon } from "../components/tool-capability-icons.ts";
 
@@ -56,7 +56,7 @@ function ToolRow({
   const enabled = useLastLoadable(tool.enabled$);
   const save = useLoadable(tool.save$);
   const update = useSet(tool.update$);
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const pending = save.state === "loading";
   const Icon = getToolCapabilityIcon(tool.toolId);
   return (
@@ -184,7 +184,7 @@ function ToolsContent() {
 
 function ToolsPopover() {
   const { t } = useTranslation();
-  const signal = useGet(pageSignal$);
+  const signal = useViewSignal();
   const startDiscovery = useSet(startComposerToolsDiscovery$);
   return (
     <Popover

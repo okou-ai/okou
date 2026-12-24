@@ -16,7 +16,6 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
@@ -171,7 +170,6 @@ describe("CHAT-02: model-first routing", () => {
         ),
       ]);
       expect(queuedSend.status).toBe(201);
-      await flushApiTasksForTest();
 
       const whileOccupied = await fixture.chat.listThreadEvents(
         actor,
@@ -200,7 +198,6 @@ describe("CHAT-02: model-first routing", () => {
         { authorization: `Bearer ${occupiedExecution.sandboxToken}` },
         "Run cancelled",
       );
-      await flushApiTasksForTest();
 
       const afterRelease = await fixture.chat.listThreadEvents(
         actor,
@@ -283,7 +280,6 @@ describe("CHAT-02: model-first routing", () => {
         [201],
       );
       expect(sent.body.threadId).toBe(clientThreadId);
-      await flushApiTasksForTest();
 
       const [metadata, lifecycle, history] = await Promise.all([
         fixture.chat.readThreadMetadata(member, clientThreadId),
@@ -347,7 +343,6 @@ describe("CHAT-02: model-first routing", () => {
         },
         [201],
       );
-      await flushApiTasksForTest();
 
       const [historyAfterReject, metadataAfterReject] = await Promise.all([
         fixture.chat.listThreadEvents(actor, initial.threadId),
@@ -506,7 +501,6 @@ describe("CHAT-02: model-first routing", () => {
         { authorization: `Bearer ${fastExecution.sandboxToken}` },
         "Run cancelled",
       );
-      await flushApiTasksForTest();
 
       const standardEventId = randomUUID();
       const standardRun = await fixture.sendChatRun(actor, {

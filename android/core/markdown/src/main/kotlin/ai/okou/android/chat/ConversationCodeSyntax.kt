@@ -2,10 +2,12 @@ package ai.okou.android.chat
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import java.util.Locale
 
 private enum class CodeGrammar(words: String = "", val comment: String? = null) {
@@ -272,12 +274,52 @@ fun codeHighlight(
     }
 }
 
+/**
+ * The colours iOS code blocks use: the default highlighter theme of the Textual library, whose
+ * keywords are semibold. They follow the [background] and not the app's scheme, whose neutral roles
+ * would leave keywords and numbers in the colour of plain text.
+ */
 private class SyntaxPalette(colors: ColorScheme, background: Color) {
-    val keyword = SpanStyle(color = codeInk(colors.primary, background, colors.onSurface))
-    val string = SpanStyle(color = codeInk(colors.tertiary, background, colors.onSurface))
-    val number = SpanStyle(color = codeInk(colors.secondary, background, colors.onSurface))
-    val comment = SpanStyle(color = codeInk(colors.onSurfaceVariant, background, colors.onSurface))
+    private val inks = if (background.luminance() > 0.5f) LightSyntaxInks else DarkSyntaxInks
+    private val ink = { color: Color ->
+        SpanStyle(color = codeInk(color, background, colors.onSurface))
+    }
+    val keyword = ink(inks.keyword).copy(fontWeight = FontWeight.SemiBold)
+    val string = ink(inks.string)
+    val number = ink(inks.number)
+    val comment = ink(inks.comment)
+    val inserted = ink(inks.inserted)
+    val deleted = ink(inks.deleted)
 }
+
+private class SyntaxInks(
+    val keyword: Color,
+    val string: Color,
+    val number: Color,
+    val comment: Color,
+    val inserted: Color,
+    val deleted: Color,
+)
+
+private val LightSyntaxInks =
+    SyntaxInks(
+        keyword = Color(red = 0.607592f, green = 0.137526f, blue = 0.576284f),
+        string = Color(red = 0.77f, green = 0.102f, blue = 0.086f),
+        number = Color(red = 0.11f, green = 0f, blue = 0.81f),
+        comment = Color(red = 0.36526f, green = 0.421879f, blue = 0.475154f),
+        inserted = Color(red = 0.203922f, green = 0.780392f, blue = 0.34902f),
+        deleted = Color(red = 1f, green = 0.219608f, blue = 0.235294f),
+    )
+
+private val DarkSyntaxInks =
+    SyntaxInks(
+        keyword = Color(red = 0.988394f, green = 0.37355f, blue = 0.638329f),
+        string = Color(red = 0.989117f, green = 0.41558f, blue = 0.365684f),
+        number = Color(red = 0.814983f, green = 0.749393f, blue = 0.412334f),
+        comment = Color(red = 0.423943f, green = 0.474618f, blue = 0.525183f),
+        inserted = Color(red = 0.188235f, green = 0.819608f, blue = 0.345098f),
+        deleted = Color(red = 1f, green = 0.258824f, blue = 0.270588f),
+    )
 
 private fun SyntaxPalette.diff(text: String) = buildAnnotatedString {
     append(text)
@@ -286,8 +328,8 @@ private fun SyntaxPalette.diff(text: String) = buildAnnotatedString {
         val end = text.lineEnd(start)
         val style =
             when (text[start]) {
-                '+' -> string
-                '-' -> keyword
+                '+' -> inserted
+                '-' -> deleted
                 '@' -> number
                 ' ',
                 '\n' -> null
@@ -497,9 +539,15 @@ private fun String.quotedCodeEnd(
     return length
 }
 
+/** [ink], moved toward the text colour only as far as it takes to read on [background]. */
 private fun codeInk(ink: Color, background: Color, foreground: Color): Color {
-    val a = ink.luminance()
-    val b = background.luminance()
-    val contrast = (maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f)
-    return if (contrast >= 4.5f) ink else foreground
+    for (step in 0 until CodeInkSteps) {
+        val color = lerp(ink, foreground, step / CodeInkSteps.toFloat())
+        val a = color.luminance()
+        val b = background.luminance()
+        if ((maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f) >= 4.5f) return color
+    }
+    return foreground
 }
+
+private const val CodeInkSteps = 20

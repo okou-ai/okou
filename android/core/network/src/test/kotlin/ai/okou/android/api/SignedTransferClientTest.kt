@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.releaseLatches
 import ai.okou.android.requireRequest
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -42,7 +43,7 @@ class SignedTransferClientTest {
             enqueue(MockResponse().setResponseCode(503).setHeader("Retry-After", "-1"))
 
             val failure =
-                failure<SignedTransferHttpException> {
+                expectFailure<SignedTransferHttpException> {
                     val _ = transfers.download(url("/signed")) { it.readBytes() }
                 }
             assertEquals(429, failure.status)
@@ -50,12 +51,16 @@ class SignedTransferClientTest {
             assertEquals(20_000L, failure.boundedTransportRetryDelayMillis(0))
 
             val retryAfter =
-                failure<SignedTransferHttpException> { transfers.download(url("/preview"), 32) }
+                expectFailure<SignedTransferHttpException> {
+                    transfers.download(url("/preview"), 32)
+                }
             assertEquals(503, retryAfter.status)
             assertEquals(1L, retryAfter.retryAfterSeconds)
 
             val invalidRetryAfter =
-                failure<SignedTransferHttpException> { transfers.download(url("/preview"), 32) }
+                expectFailure<SignedTransferHttpException> {
+                    transfers.download(url("/preview"), 32)
+                }
             assertNull(invalidRetryAfter.retryAfterSeconds)
         }
     }
@@ -73,13 +78,11 @@ class SignedTransferClientTest {
                 }
             }
         withTransferClient(dispatcher = dispatcher) {
-            try {
+            releaseLatches(release) {
                 val call = async { transfers.download(url("/signed"), 32) }
                 received.await()
                 call.cancelAndJoin()
                 assertTrue(call.isCancelled)
-            } finally {
-                release.countDown()
             }
         }
     }
@@ -117,7 +120,7 @@ class SignedTransferClientTest {
                     "Proxy-Authorization",
                     "Host",
                 )) {
-                failure<IllegalArgumentException> {
+                expectFailure<IllegalArgumentException> {
                     transfers.upload(url("/upload"), byteArrayOf(), mapOf(name to "secret"))
                 }
             }
@@ -129,11 +132,11 @@ class SignedTransferClientTest {
     fun transfersBoundChunkedBytesAndNeverFollowRedirects() = runTest {
         withTransferClient {
             enqueue(MockResponse().setChunkedBody("too large", 2))
-            failure<ResponseLimitExceeded> { transfers.download(url("/signed"), 3) }
+            expectFailure<ResponseLimitExceeded> { transfers.download(url("/signed"), 3) }
             enqueue(MockResponse().setResponseCode(307).setHeader("Location", url("/replay")))
             assertEquals(
                 307,
-                failure<SignedTransferHttpException> {
+                expectFailure<SignedTransferHttpException> {
                         transfers.upload(url("/upload"), byteArrayOf(1))
                     }
                     .status,
@@ -154,7 +157,7 @@ class SignedTransferClientTest {
             val url = loopback.toHttpUrl()
             assertFalse(isAllowedTransportUrl(url))
             assertTrue(isAllowedTransportUrl(url, allowLoopbackCleartext = true))
-            failure<IllegalArgumentException> { validateTransportUrl(url) }
+            expectFailure<IllegalArgumentException> { validateTransportUrl(url) }
             validateTransportUrl(url, allowLoopbackCleartext = true)
         }
         assertFalse(
@@ -166,7 +169,7 @@ class SignedTransferClientTest {
                 allowLoopbackCleartext = true,
             ),
         )
-        failure<IllegalArgumentException> {
+        expectFailure<IllegalArgumentException> {
             ApiTransport(
                     "http://localhost:8080/".toHttpUrl(),
                     WorkspaceTokenProvider { "unused" },
@@ -175,7 +178,7 @@ class SignedTransferClientTest {
                 .close()
         }
         SignedTransferClient().use { transfers ->
-            failure<IllegalArgumentException> {
+            expectFailure<IllegalArgumentException> {
                 transfers.download("http://localhost:8080/signed".toHttpUrl(), 16)
             }
         }
@@ -207,7 +210,7 @@ class SignedTransferClientTest {
 
             // Non-zero start offset in 206 fails closed instead of showing mid-file bytes.
             enqueue(partial("bytes 5-12/100", "56789012"))
-            failure<IOException> { transfers.downloadPrefix(url("/bad-range.log"), 8) }
+            expectFailure<IOException> { transfers.downloadPrefix(url("/bad-range.log"), 8) }
             server.requireRequest()
         }
     }
@@ -285,7 +288,7 @@ class SignedTransferClientTest {
         callTimeout: Duration? = null,
         dispatcher: Dispatcher? = null,
         block: suspend TransferHarness.() -> Unit,
-    ) {
+    ): Unit =
         MockWebServer().use { server ->
             if (dispatcher != null) server.dispatcher = dispatcher
             server.start()
@@ -297,14 +300,4 @@ class SignedTransferClientTest {
                 }
             client.use { transfers -> TransferHarness(server, transfers).block() }
         }
-    }
-}
-
-private suspend inline fun <reified T : Throwable> failure(block: suspend () -> Unit): T {
-    try {
-        block()
-    } catch (error: Throwable) {
-        if (error is T) return error else throw error
-    }
-    throw AssertionError("Expected ${T::class.simpleName}")
 }

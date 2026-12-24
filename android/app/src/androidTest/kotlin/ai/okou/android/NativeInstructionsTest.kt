@@ -21,11 +21,7 @@ import androidx.core.view.children
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -45,13 +41,10 @@ class NativeInstructionsTest {
             val fixture = autoClose(InstructionsApiFixture())
             val drafts = PersonalInstructionsDraftStore(app, directory)
             onCleanup { runBlocking { drafts.close() } }
-            val held = CountDownLatch(1)
-            val entered = CountDownLatch(1)
-            val refreshHeld = CountDownLatch(1)
-            val refreshEntered = CountDownLatch(1)
+            val requestGate = LatchGate()
+            val refreshGate = LatchGate()
             fixture.beforeRead = {
-                entered.countDown()
-                held.await()
+                requestGate.hold()
             }
             replace(app::instructionsService, fixture.service)
             replace(app::instructionsStore, drafts)
@@ -60,31 +53,15 @@ class NativeInstructionsTest {
             var editorJob: Job? = null
             onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { editorJob?.join() } } }
             onCleanup {
-                held.countDown()
-                refreshHeld.countDown()
+                requestGate.release.countDown()
+                refreshGate.release.countDown()
             }
 
             val scenario = launchMain()
-            fun reveal(value: String) {
-                val target = app.pkgText(value)
-                val scrollable = app.pkgSelector().scrollable(true)
-                assertTrue(
-                    "Instructions control or scrollable content is visible: $value",
-                    device.waitCondition { hasObject(target) || hasObject(scrollable) },
-                )
-                if (!device.hasObject(target)) {
-                    // Compose exposes virtual descendants in the current window.
-                    val visible = Condition<UiObject2, Boolean> { _ -> device.hasObject(target) }
-                    if (device.findObject(scrollable)?.scrollUntil(Direction.UP, visible) != true) {
-                        device.findObject(scrollable)?.scrollUntil(Direction.DOWN, visible)
-                    }
-                }
-                text(value)
-            }
+            fun reveal(id: Int) = device.revealSetting(scenario, app.pkgText(id), app.getString(id))
             fun click(id: Int) {
-                val label = app.getString(id)
-                reveal(label)
-                checkNotNull(device.waitObject(app.pkgText(label).enabled(true))).click()
+                reveal(id)
+                checkNotNull(device.waitObject(app.pkgText(id).enabled(true))).click()
             }
             fun imeVisible() =
                 instrumentation.uiAutomation.windows.any {
@@ -94,9 +71,10 @@ class NativeInstructionsTest {
                 assertTrue(device.waitCondition { imeVisible() == visible })
             }
             device.openChatListSettings(app)
-            reveal(app.getString(SettingsR.string.appearance))
+            text(R.string.settings)
+            reveal(SettingsR.string.appearance)
             click(SettingsR.string.instructions_title)
-            assertTrue(entered.await(10, TimeUnit.SECONDS))
+            assertTrue(requestGate.started.await(10, TimeUnit.SECONDS))
             scenario.onActivity {
                 model =
                     checkNotNull(
@@ -108,7 +86,7 @@ class NativeInstructionsTest {
             }
             // The host Compose test covers pending Instructions feedback. Release the actual HTTP
             // response after native first-display proof, before gestures can exhaust its deadline.
-            held.countDown()
+            requestGate.release.countDown()
             editor().click()
             awaitIme(true)
             editor().text = "Native **instructions** 👋"
@@ -117,14 +95,14 @@ class NativeInstructionsTest {
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(false)
-            reveal(app.getString(SettingsR.string.instructions_title))
+            reveal(SettingsR.string.instructions_title)
             device.waitForIdle()
             scenario.recreate()
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
             device.waitForIdle()
             assertFalse("Recreation reopened the dismissed keyboard", imeVisible())
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            reveal(app.getString(SettingsR.string.instructions_unsaved))
+            reveal(SettingsR.string.instructions_unsaved)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
 
@@ -142,17 +120,16 @@ class NativeInstructionsTest {
                 },
             )
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
-            reveal(app.getString(SettingsR.string.appearance))
+            reveal(SettingsR.string.appearance)
             fixture.beforeRead = {
-                refreshEntered.countDown()
-                refreshHeld.await()
+                refreshGate.hold()
             }
             click(SettingsR.string.instructions_title)
-            assertTrue(refreshEntered.await(10, TimeUnit.SECONDS))
+            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
             assertTrue(editor().text.contains("Native **instructions** 👋"))
             val localDraft = "Keep this local draft"
             editor().text = localDraft
-            refreshHeld.countDown()
+            refreshGate.release.countDown()
             assertTrue(device.waitCondition { !model.uiState.value.busy })
             editor().click()
             editor(requireFocus = true)
@@ -199,13 +176,13 @@ class NativeInstructionsTest {
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
             assertTrue(text(app.getString(UiR.string.instructions_save)).isEnabled)
             click(UiR.string.settings_cancel)
-            reveal(app.getString(SettingsR.string.instructions_unsaved))
+            reveal(SettingsR.string.instructions_unsaved)
             device.confirmInstructionsDiscard(app)
-            reveal(app.getString(SettingsR.string.appearance))
+            reveal(SettingsR.string.appearance)
             click(SettingsR.string.instructions_title)
             assertEquals(webText, editor(expectedText = webText).text)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            reveal(app.getString(SettingsR.string.appearance))
+            reveal(SettingsR.string.appearance)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
         }

@@ -3,9 +3,6 @@
     <string name="markdown_footnote">Nota de rodapé %1$d</string>
     <string name="markdown_footnote_back">Voltar à referência</string>
     <string name="markdown_footnote_back_number">Voltar à referência %1$d</string>
-    <string name="conversation_code_generic">Código</string>
-    <string name="conversation_mermaid_show_source">Mostrar código-fonte</string>
-    <string name="conversation_mermaid_hide_source">Ocultar código-fonte</string>
     <string name="conversation_mermaid_unavailable">Não foi possível exibir este diagrama</string>
     <string name="conversation_mermaid_diagram">Diagrama Mermaid</string>
     <string name="conversation_mermaid_open">Abrir diagrama Mermaid</string>
@@ -22,4 +19,7 @@
     <string name="conversation_table">Tabela</string>
     <string name="conversation_task_completed">Concluído</string>
     <string name="conversation_task_incomplete">Não concluído</string>
+    <string name="conversation_mermaid_caption">Diagrama</string>
+    <string name="conversation_mermaid_source">Código do diagrama</string>
+    <string name="conversation_mermaid_copy_source">Copiar código do diagrama</string>
 </resources>

@@ -1,35 +1,36 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ActivityFileFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.advance
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.historyEventWire
+import ai.okou.android.auth.WorkspaceChatModels
+import ai.okou.android.auth.workspaceChats
+import ai.okou.android.bounds
+import ai.okou.android.completedEventWire
+import ai.okou.android.inTag
 import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
-import ai.okou.android.node
+import ai.okou.android.promptEventWire
 import ai.okou.android.releaseLatches
 import ai.okou.android.releaseLatchesResult
-import ai.okou.android.tag
-import ai.okou.android.text
-import ai.okou.android.waitExists
-import ai.okou.android.waitIdle
-import android.os.Looper
-import androidx.activity.ComponentActivity
+import ai.okou.android.replyEventWire
+import ai.okou.android.runAllCleanups
+import ai.okou.android.setOkouContent
+import ai.okou.android.testModel
+import ai.okou.android.waitMainIdle
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -37,16 +38,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -55,37 +55,26 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+@Config(qualifiers = "en-rUS")
+internal abstract class ConversationRouteTestFixture : ActivityFileFixture() {
     protected val owners = ViewModelStore()
     protected val fixture = ChatListApiFixture()
     protected var cache: ChatCacheStore? = null
@@ -96,66 +85,52 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
 
     protected fun scrollEventId(sequence: Int) = scrollEventId(sequence.toLong())
 
-    protected fun createListModel(
+    protected fun createChatModels(
         wallMillis: () -> Long = System::currentTimeMillis,
-    ): ChatListModel = compose.runOnUiThread {
+    ): WorkspaceChatModels = compose.runOnUiThread {
         val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
         cache = storage
-        ViewModelProvider(
-                owners,
-                viewModelFactory {
-                    initializer {
-                        val lease = owners.openChatCache(storage, fixture.identity)
-                        ChatListModel(
-                            fixture.service,
-                            historyService = fixture.service,
-                            warmingService = fixture.service,
-                            cache = lease,
-                            projectCache = lease,
-                            historyCache = lease,
-                            warmingCache = lease,
-                            fixture.identity,
-                            { true },
-                            {},
-                            wallMillis = wallMillis,
-                        )
-                    }
-                },
-            )[ChatListModel::class.java]
+        owners
+            .workspaceChats(
+                fixture.service,
+                fixture.service,
+                owners.openChatCache(storage, fixture.identity),
+                fixture.identity,
+                { true },
+                {},
+                wallMillis = wallMillis,
+            )
             .also {
-                it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
-                it.refresh()
+                it.list.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
+                it.history.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add)
+                it.list.refresh()
             }
     }
 
     protected fun createRunControlsModel(history: ConversationHistoryModel): RunControlsModel =
         compose.runOnUiThread {
-            ViewModelProvider(
-                    owners,
-                    viewModelFactory {
-                        initializer {
-                            RunControlsModel(
-                                fixture.service,
-                                RunControlOwners(),
-                                fixture.identity,
-                                history,
-                                { true },
-                                {},
-                            )
-                        }
-                    },
-                )[RunControlsModel::class.java]
+            owners
+                .testModel {
+                    RunControlsModel(
+                        fixture.service,
+                        RunControlOwners(),
+                        fixture.identity,
+                        history,
+                        { true },
+                        {},
+                    )
+                }
                 .also { it.viewModelScope.coroutineContext[Job]?.let(trackedJobs::add) }
         }
 
     protected fun openRoute(
         threadId: String = CHAT_PERSONAL,
         waitForIdle: Boolean = false,
-        content: @Composable (ChatListModel, State<ChatListUiState>) -> Unit,
-    ): ChatListModel {
-        val model = createListModel()
+        content: @Composable (WorkspaceChatModels, State<ChatListUiState>) -> Unit,
+    ): WorkspaceChatModels {
+        val model = createChatModels()
         compose.setContent {
-            val list = model.uiState.collectAsStateWithLifecycle()
+            val list = model.list.uiState.collectAsStateWithLifecycle()
             content(model, list)
         }
         awaitOpen(model, threadId)
@@ -163,10 +138,10 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
         return model
     }
 
-    protected fun awaitOpen(model: ChatListModel, threadId: String = CHAT_PERSONAL) {
-        waitIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
+    protected fun awaitOpen(model: WorkspaceChatModels, threadId: String = CHAT_PERSONAL) {
+        waitIdle { model.list.uiState.value.listPhase == ChatReadPhase.Ready }
         compose.runOnIdle {
-            model.history.open(model.uiState.value.threads.single { it.id == threadId })
+            model.history.open(model.list.uiState.value.threads.single { it.id == threadId })
         }
         waitIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
     }
@@ -176,41 +151,24 @@ internal abstract class ConversationRouteTestFixture : ComposeRuleFixture {
     private fun awaitCleared(): Boolean = trackedJobs.all(Job::isCompleted)
 
     @After
-    fun close() {
-        val failures = mutableListOf<Throwable>()
-        val steps =
-            listOf(
-                { beforeClose() },
-                { compose.runOnUiThread { owners.clear() } },
-                {
-                    if (!awaitCleared()) {
-                        compose.waitUntil(10_000) {
-                            shadowOf(Looper.getMainLooper()).idle()
-                            awaitCleared()
-                        }
+    fun close() =
+        runAllCleanups(
+            { beforeClose() },
+            { compose.runOnUiThread { owners.clear() } },
+            {
+                if (!awaitCleared()) {
+                    waitMainIdle {
+                        awaitCleared()
                     }
-                },
-                {
-                    val storage = cache
-                    if (storage != null) runBlocking { storage.close() }
-                },
-                { fixture.close() },
-            )
-        for (step in steps) {
-            try {
-                step()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
-        MultipleFailureException.assertEmpty(failures)
-    }
+                }
+            },
+            { cache?.let { runBlocking { it.close() } } },
+            { fixture.close() },
+        )
 }
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
-
     @Test
     fun optionsLinkKeepsTheSelectedActionsAndOnlyTheNextPlainTurnRequestsASuggestion() {
         val first = completedTurn(1, "Choose a draft.", optionsFixtureLink())
@@ -219,20 +177,18 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         fixture.followup = { request ->
             val key = request.jsonBody().getValue("userEventId").jsonPrimitive.content
             requests += key
-            jsonResponse(
-                """{"userEventId":"$key","followup":{"prompt":"Review the draft","kind":"talk"},"status":"available"}""",
-            )
+            followupResponse("Review the draft", key)
         }
         val composer = RecordingChatComposerService()
         var inserted: String? = null
-        val model = openRoute { chats, list ->
+        val model = openRoute { models, list ->
             val cards = viewModel {
                 ConversationActionCards.forTesting { scope ->
                     ConversationActionCardStores(
                         optionsActions =
                             OptionsActionModel(
                                 composer,
-                                chats.history.uiState,
+                                models.history.uiState,
                                 {},
                                 { throw it },
                                 scope,
@@ -241,9 +197,12 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 }
             }
             OkouTheme {
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(
+                    LocalConversationActionCards provides cards,
+                    LocalConversationComposerLink provides composerLink,
+                ) {
                     ConversationRoute(
-                        chats.history,
+                        models.history,
                         CHAT_PERSONAL,
                         list,
                         onFollowup = { inserted = it },
@@ -252,25 +211,22 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 }
             }
         }
-        waitExists(hasTestTag("options-action-prefill"), 5_000)
+        waitTag("options-action-prefill", 5_000)
         tag("conversation_finish_mark").assertIsDisplayed()
-        tag("conversation_followup").assertDoesNotExist()
+        compose.runOnIdle { assertNull(composerLink.followup) }
         tag("options-action-selector").performClick()
         text("Warm intro").performClick()
         tag("options-action-prefill").performClick()
         compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
         tag("options-action-confirm").performClick()
-        waitExists(hasTestTag("options-action-confirmed"), 5_000)
-        tag("options-action-confirmed").assert(hasText("Warm intro"))
-        tag("conversation_followup").assertDoesNotExist()
+        awaitTagNode("options-action-confirmed", 5_000).assert(hasText("Warm intro"))
+        compose.runOnIdle { assertNull(composerLink.followup) }
         assertTrue(requests.isEmpty())
-
         val next =
             completedTurn(4, "Continue.", "Draft saved.", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
         fixture.setHistoryEvents(CHAT_PERSONAL, first + next)
         compose.runOnIdle { model.history.refresh() }
-        waitExists(hasText("Review the draft") and hasClickAction(), 5_000)
-        tag("conversation_followup").assertIsDisplayed()
+        awaitSuggestion("Review the draft")
         assertEquals(listOf(eventId(4)), requests)
     }
 
@@ -279,18 +235,12 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         val reply =
             """Scheduled for <time datetime="2026-02-02T18:30:00Z">[Choose](${optionsFixtureLink()})</time>."""
         fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "When?", reply))
-        fixture.followup = {
-            jsonResponse(
-                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Add a reminder","kind":"talk"},"status":"available"}""",
-            )
-        }
-
+        fixture.followup = { followupResponse("Add a reminder") }
         val _ = openConversation {}
         node(hasText("Scheduled for", substring = true) and hasText("2026", substring = true))
             .assertIsDisplayed()
         tag("conversation_finish_mark").assertIsDisplayed()
-        waitExists(hasTestTag("conversation_followup"), 5_000)
-        tag("conversation_followup").assert(hasText("Add a reminder"))
+        awaitSuggestion("Add a reminder")
     }
 
     @Test
@@ -299,37 +249,25 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         val requests = AtomicInteger()
         fixture.followup = {
             requests.incrementAndGet()
-            jsonResponse(
-                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Use Brief","kind":"talk"},"status":"available"}""",
-            )
+            followupResponse("Use Brief")
         }
         val enabled = mutableStateOf(false)
         val showing = mutableStateOf(true)
         val visit = mutableStateOf<ConversationReadSession?>(null)
         val model =
             openConversation(readVisit = visit, showing = showing, chatFormsEnabled = enabled) {}
-        compose.runOnIdle {
-            visit.value =
-                checkNotNull(
-                    model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
-                )
-        }
-        val chip = hasText("Use Brief") and hasClickAction()
-        waitExists(chip, 5_000)
+        attachVisit(model, visit)
+        awaitSuggestion("Use Brief")
         compose.runOnIdle { enabled.value = true }
-        tag("conversation_finish_row").assertIsDisplayed()
-        node(chip).assertDoesNotExist()
-        compose.runOnIdle {
-            model.history.endVisit(checkNotNull(visit.value))
-            visit.value = null
-            showing.value = false
-        }
+        tag("conversation_finish_mark").assertIsDisplayed()
+        compose.runOnIdle { assertNull(composerLink.followup) }
+        detachVisitAndHide(model, visit, showing)
         tag("conversation").assertDoesNotExist()
         compose.runOnIdle { showing.value = true }
-        tag("conversation_finish_row").assertIsDisplayed()
-        node(chip).assertDoesNotExist()
+        tag("conversation_finish_mark").assertIsDisplayed()
+        compose.runOnIdle { assertNull(composerLink.followup) }
         compose.runOnIdle { enabled.value = false }
-        node(chip).assertIsDisplayed()
+        awaitSuggestion("Use Brief")
         assertEquals(1, requests.get())
     }
 
@@ -344,26 +282,20 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             if (attempt == 1) {
                 check(delayed.await(5, TimeUnit.SECONDS)) { "The card did not replace the code" }
             }
-            jsonResponse(
-                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Suggestion $attempt","kind":"talk"},"status":"available"}""",
-            )
+            followupResponse("Suggestion $attempt")
         }
         releaseLatches(delayed) {
             val _ = openConversation(chatFormsEnabled = enabled) {}
-            tag("conversation_finish_row").assertIsDisplayed()
+            tag("conversation_finish_mark").assertIsDisplayed()
             assertEquals(0, requests.get())
             compose.runOnIdle { enabled.value = false }
-            compose.waitUntil("follow-up request started for ordinary code", 5_000) {
-                compose.runOnIdle { requests.get() == 1 }
-            }
+            waitIdle("follow-up request started for ordinary code", 5_000) { requests.get() == 1 }
             compose.runOnIdle { enabled.value = true }
-            tag("conversation_followup").assertDoesNotExist()
+            compose.runOnIdle { assertNull(composerLink.followup) }
         }
-
         // Returning to ordinary code must not reuse the request retired by the card.
         compose.runOnIdle { enabled.value = false }
-        waitExists(hasTestTag("conversation_followup"), 5_000)
-        tag("conversation_followup").assert(hasText("Suggestion 2"))
+        awaitSuggestion("Suggestion 2")
         assertEquals(2, requests.get())
     }
 
@@ -386,69 +318,57 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         val duringDrag =
             try {
-                val bounds = reading.getUnclippedBoundsInRoot()
+                val bounds = reading.bounds()
                 fixture.setHistoryEvents(CHAT_PERSONAL, events)
                 compose.runOnIdle { model.history.refresh() }
                 waitIdle(5_000) {
                     model.history.uiState.value.transcript?.execution == HistoryExecution.Completed
                 }
-                assertEquals(bounds, reading.getUnclippedBoundsInRoot())
+                assertEquals(bounds, reading.bounds())
                 bounds
             } finally {
                 conversation.performTouchInput { cancel() }
             }
-        assertEquals(duringDrag, reading.getUnclippedBoundsInRoot())
+        assertEquals(duringDrag, reading.bounds())
         conversation.performScrollToIndex(0)
         tag("conversation_finish_mark").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun aDelayedFollowupStaysVisibleAtTheEndOfTheConversation() {
-        val inputId = eventId(1)
+    fun aDelayedFollowupReachesTheComposerWithoutMovingTheConversation() {
         val prompt = "Review the checklist"
         val longReply =
             "The release is ready." + "\n\nPrepare each release checklist entry.".repeat(12)
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            completedTurn(1, "Prepare the release.", longReply),
-        )
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Prepare the release.", longReply))
         val response = CountDownLatch(1)
         fixture.followup = {
             check(response.await(5, TimeUnit.SECONDS)) { "The finish row was not displayed" }
-            jsonResponse(
-                """{"userEventId":"$inputId","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}""",
-            )
+            followupResponse(prompt)
         }
         val conversation = tag("conversation")
-        releaseLatches(response) {
-            val _ = openConversation {}
-            val finishGroup = tag("conversation_finish_row").assertIsDisplayed()
-            val viewport = conversation.getUnclippedBoundsInRoot()
-            assertEquals(20f, (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value, 1f)
-            tag("conversation_followup").assertDoesNotExist()
-        }
-
-        val action = hasText(prompt) and hasClickAction()
-        waitExists(action, 5_000)
-        val suggestion = node(action).assertIsDisplayed()
-        val viewport = conversation.getUnclippedBoundsInRoot()
-        assertEquals(20f, (viewport.bottom - suggestion.getBoundsInRoot().bottom).value, 1f)
-        val bounds = suggestion.getUnclippedBoundsInRoot()
-        val finishRow = tag("conversation_finish_row").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected follow-up $bounds below the finish row $finishRow",
-            bounds.top >= finishRow.bottom,
-        )
-        assertTrue(
-            "Expected follow-up $bounds inside the conversation viewport $viewport",
-            bounds.top >= viewport.top && bounds.bottom <= viewport.bottom,
-        )
+        val finishRow = tag("conversation_finish_mark")
+        val settled =
+            releaseLatchesResult(response) {
+                val _ = openConversation {}
+                val finishGroup = finishRow.assertIsDisplayed()
+                val viewport = conversation.bounds()
+                assertEquals(
+                    20f,
+                    (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value,
+                    1f,
+                )
+                compose.runOnIdle { assertNull(composerLink.followup) }
+                finishGroup.getUnclippedBoundsInRoot()
+            }
+        awaitSuggestion(prompt)
+        text(prompt).assertDoesNotExist()
+        assertEquals(settled, finishRow.getUnclippedBoundsInRoot())
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun reentryLaysOutTheCachedFollowupBeforeTheReadVisitAttaches() {
+    fun reentryOffersTheCachedFollowupBeforeTheReadVisitAttaches() {
         val prompt = "Review the checklist"
         fixture.setHistoryEvents(
             CHAT_PERSONAL,
@@ -457,36 +377,22 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         val requests = AtomicInteger()
         fixture.followup = {
             requests.incrementAndGet()
-            jsonResponse(
-                """{"userEventId":"${eventId(1)}","followup":{"prompt":"$prompt","kind":"talk"},"status":"available"}""",
-            )
+            followupResponse(prompt)
         }
         val showing = mutableStateOf(true)
         val visit = mutableStateOf<ConversationReadSession?>(null)
         val model = openConversation(readVisit = visit, showing = showing) {}
-        fun attachVisit() = compose.runOnIdle {
-            visit.value =
-                checkNotNull(
-                    model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
-                )
-        }
-        attachVisit()
-        val action = hasText(prompt) and hasClickAction()
-        waitExists(action, 5_000)
-        compose.runOnIdle {
-            model.history.endVisit(checkNotNull(visit.value))
-            visit.value = null
-            showing.value = false
-        }
+        attachVisit(model, visit)
+        awaitSuggestion(prompt)
+        detachVisitAndHide(model, visit, showing)
         tag("conversation").assertDoesNotExist()
-
+        compose.runOnIdle { assertNull(composerLink.followup) }
         compose.runOnIdle { showing.value = true }
-        val finish = tag("conversation_finish_row")
-        node(action).assertIsDisplayed()
-        val firstLayout = finish.getUnclippedBoundsInRoot()
-        attachVisit()
-
-        assertEquals(firstLayout, finish.getUnclippedBoundsInRoot())
+        val finish = tag("conversation_finish_mark")
+        compose.runOnIdle { assertEquals(prompt, composerLink.followup) }
+        val firstLayout = finish.bounds()
+        attachVisit(model, visit)
+        assertEquals(firstLayout, finish.bounds())
         assertEquals(1, requests.get())
     }
 
@@ -517,48 +423,34 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     }
                     "Schedule the launch"
                 }
-            jsonResponse(
-                """{"userEventId":"$key","followup":{"prompt":"$prompt","kind":"email"},"status":"available"}""",
-            )
+            followupResponse(prompt, key, kind = "email")
         }
-        var inserted: String? = null
         val reply = text("The announcement is drafted.")
         val conversation = tag("conversation")
         val beforeSuggestion =
             releaseLatchesResult(secondResponse) {
-                val model = openConversation { inserted = it }
-                val first = hasText("Draft the announcement") and hasClickAction()
-                waitExists(first, 5_000)
-                conversation.performScrollToIndex(0)
-                node(first).assertIsDisplayed().performClick()
-                compose.runOnIdle { assertEquals("Draft the announcement", inserted) }
-
+                val model = openConversation {}
+                awaitSuggestion("Draft the announcement")
                 compose.runOnIdle {
                     fixture.setHistoryEvents(CHAT_PERSONAL, firstTurn + secondTurn)
                     model.history.refresh()
                 }
-                waitExists(hasText("The announcement is drafted."), 5_000)
+                compose.waitUntilExactlyOneExists(hasText("The announcement is drafted."), 5_000)
                 compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
                 tag("conversation_finish_mark").assertExists()
-                tag("conversation_followup").assertDoesNotExist()
                 // The previous key's suggestion never stands in while the current key is pending.
-                text("Draft the announcement").assertDoesNotExist()
+                compose.runOnIdle { assertNull(composerLink.followup) }
                 conversation.performScrollToIndex(0)
-                val atEnd = reply.getUnclippedBoundsInRoot()
+                val atEnd = reply.bounds()
                 val density = compose.activity.resources.displayMetrics.density
                 conversation.performSemanticsAction(SemanticsActions.ScrollBy) {
                     assertTrue(it(0f, 8f * density))
                 }
-                reply.getUnclippedBoundsInRoot().also {
-                    assertEquals(8f, (it.bottom - atEnd.bottom).value, 1f)
-                }
+                reply.bounds().also { assertEquals(8f, (it.bottom - atEnd.bottom).value, 1f) }
             }
-        val second = hasText("Schedule the launch") and hasClickAction()
-        waitExists(second, 5_000)
+        awaitSuggestion("Schedule the launch")
         tag("conversation_finish_mark").assertExists()
-        assertEquals(beforeSuggestion, reply.getUnclippedBoundsInRoot())
-        conversation.performScrollToIndex(0)
-        node(second).assertIsDisplayed()
+        assertEquals(beforeSuggestion, reply.bounds())
         assertEquals(listOf(eventId(1), eventId(4)), requested.toList())
     }
 
@@ -596,47 +488,28 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 attachmentPicker = testPicker(picks = picks),
                 onLaunch = { launches++ },
             )
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalConversationAttachmentPicker provides onPick) {
-                    Column {
-                        HistoryMarkdown(
-                            source =
-                                "Save invoice.pdf in Gmail.\n\n[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)",
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "assistant-markdown",
-                            artifactTurnKey = "",
-                            actionContext = ConversationActionContext(CHAT_PERSONAL),
-                        )
-                        HistoryMarkdown(
-                            source = "/chats/$CHAT_PERSONAL#gmail-attachment",
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "assistant-bare",
-                            artifactTurnKey = "",
-                            actionContext = ConversationActionContext(CHAT_PERSONAL),
-                        )
-                    }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalConversationAttachmentPicker provides onPick) {
+                Column {
+                    RenderMarkdown(
+                        "Save invoice.pdf in Gmail.\n\n[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)",
+                        "assistant-markdown",
+                    )
+                    RenderMarkdown("/chats/$CHAT_PERSONAL#gmail-attachment", "assistant-bare")
                 }
             }
         }
-
         // Two cards render and neither duplicates the standalone Markdown link label as prose.
-        compose.onAllNodesWithText("Add a Gmail attachment").fetchSemanticsNodes().let {
-            assertEquals(2, it.size)
-        }
-        compose
-            .onAllNodesWithText("Choose a saved file. Review it in chat before sending.")
-            .fetchSemanticsNodes()
-            .let { assertEquals(2, it.size) }
+        listOf(
+                "Add a Gmail attachment",
+                "Choose a saved file. Review it in chat before sending.",
+                "Choose file",
+            )
+            .forEach { compose.onAllNodesWithText(it).assertCountEquals(2) }
         val buttons =
-            compose.onAllNodes(hasTestTag("gmail-attachment-choose-file") and hasClickAction())
-        assertEquals(2, buttons.fetchSemanticsNodes().size)
-        compose.onAllNodesWithText("Choose file").fetchSemanticsNodes().let {
-            assertEquals(2, it.size)
-        }
-
+            compose
+                .onAllNodes(hasTestTag("gmail-attachment-choose-file") and hasClickAction())
+                .assertCountEquals(2)
         buttons[0].assertIsEnabled().performClick()
         compose.runOnIdle {
             assertEquals(1, launches)
@@ -686,40 +559,32 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                         ),
                 ),
             )
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalConversationAttachmentPicker provides {}) {
-                    Column {
-                        ConversationMessageRow(
-                            userEntry,
-                            actionContext = ConversationActionContext(CHAT_PERSONAL),
-                        )
-                        HistoryMarkdown(
-                            source = markdown,
-                            style = MaterialTheme.typography.bodyLarge,
-                            artifacts = null,
-                            messageId = "assistant-non-matches",
-                            artifactTurnKey = "",
-                            actionContext = ConversationActionContext(CHAT_PERSONAL),
-                            links =
-                                ConversationLinkActions(
-                                    open = { link, _ -> opened += link },
-                                    restoreKey = null,
-                                    restored = {},
-                                ),
-                        )
-                    }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalConversationAttachmentPicker provides {}) {
+                Column {
+                    ConversationMessageRow(
+                        userEntry,
+                        actionContext = ConversationActionContext(CHAT_PERSONAL),
+                    )
+                    RenderMarkdown(
+                        markdown,
+                        "assistant-non-matches",
+                        links =
+                            ConversationLinkActions(
+                                open = { link, _ -> opened += link },
+                                restoreKey = null,
+                                restored = {},
+                            ),
+                    )
                 }
             }
         }
-
         tag("gmail-attachment-card").assertDoesNotExist()
         text("In table").performFirstLinkClick()
         text("Other thread").performFirstLinkClick()
-        text("Open chat", substring = true).performFirstLinkClick()
-        text("Open event", substring = true).performFirstLinkClick()
-        text("Open run", substring = true).performFirstLinkClick()
-
+        partialText("Open chat").performFirstLinkClick()
+        partialText("Open event").performFirstLinkClick()
+        partialText("Open run").performFirstLinkClick()
         compose.runOnIdle {
             assertEquals(5, opened.size)
             assertTrue(opened[0] is ConversationLink.Web)
@@ -760,25 +625,20 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         assertNull(action(sharing = true))
         assertNull(action(attachmentPicker = null))
         assertNull(action(attachmentPicker = testPicker(active = true)))
-
         var clicks = 0
         val onPick = mutableStateOf<(() -> Unit)?>(null)
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalConversationAttachmentPicker provides onPick.value) {
-                    GmailAttachmentCard()
-                }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalConversationAttachmentPicker provides onPick.value) {
+                GmailAttachmentCard()
             }
         }
         tag("gmail-attachment-card").assertIsDisplayed()
         tag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
         compose.runOnIdle { assertEquals(0, clicks) }
-
         compose.runOnUiThread { onPick.value = { clicks++ } }
         compose.waitForIdle()
         tag("gmail-attachment-choose-file").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
-
         compose.runOnUiThread { onPick.value = null }
         compose.waitForIdle()
         tag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
@@ -792,10 +652,10 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Check the invoice", reply))
         var clicks = 0
         val shareVisit = mutableStateOf<ConversationShareVisit?>(null)
-        val model = openRoute { listModel, list ->
+        val model = openRoute { models, list ->
             OkouTheme {
                 ConversationRoute(
-                    listModel.history,
+                    models.history,
                     CHAT_PERSONAL,
                     list,
                     shareVisit = shareVisit.value,
@@ -803,17 +663,16 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 )
             }
         }
-
-        waitExists(hasTestTag("gmail-attachment-card"), 5_000)
-        tag("gmail-attachment-choose-file").assertIsEnabled().performClick()
+        waitTag("gmail-attachment-card", 5_000)
+        val choose = tag("gmail-attachment-choose-file")
+        choose.assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
-
         compose.runOnUiThread {
             shareVisit.value =
                 ConversationShareVisit(
                     CHAT_PERSONAL,
                     NoopShareService,
-                    model.viewModelScope,
+                    model.history.viewModelScope,
                     { model.history.uiState.value.transcript },
                     { true },
                     {},
@@ -821,38 +680,33 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 )
         }
         compose.waitForIdle()
-        tag("gmail-attachment-choose-file").assertIsNotEnabled()
+        choose.assertIsNotEnabled()
         compose.runOnIdle { assertEquals(1, clicks) }
-
         compose.runOnUiThread { shareVisit.value = null }
-        advance(500)
-        compose.waitForIdle()
-        tag("gmail-attachment-choose-file").assertIsEnabled().performClick()
+        advanceAndSettle(500)
+        choose.assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2, clicks) }
     }
 
     @Test
     fun narrowWidthAt200PercentFontScaleKeepsChooseFileWithinCardBounds() {
-        compose.setContent {
-            OkouTheme {
-                val base = LocalDensity.current
-                CompositionLocalProvider(
-                    LocalDensity provides Density(base.density, fontScale = 2f),
-                    LocalConversationAttachmentPicker provides {},
-                ) {
-                    GmailAttachmentCard(modifier = Modifier.width(320.dp))
-                }
+        compose.setOkouContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(base.density, fontScale = 2f),
+                LocalConversationAttachmentPicker provides {},
+            ) {
+                GmailAttachmentCard(modifier = Modifier.width(320.dp))
             }
         }
-
-        val cardBounds = tag("gmail-attachment-card").getUnclippedBoundsInRoot()
+        val cardBounds = tag("gmail-attachment-card").bounds()
         val buttonBounds =
             node(
                     hasTestTag("gmail-attachment-choose-file") and
                         hasClickAction() and
-                        hasAnyAncestor(hasTestTag("gmail-attachment-card")),
+                        inTag("gmail-attachment-card"),
                 )
-                .getUnclippedBoundsInRoot()
+                .bounds()
         assertTrue(buttonBounds.right <= cardBounds.right + 1.dp)
         assertTrue(buttonBounds.bottom <= cardBounds.bottom + 1.dp)
     }
@@ -874,47 +728,82 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     private fun eventId(sequence: Int) = scrollEventId(sequence.toLong())
 
+    private fun followupResponse(
+        prompt: String,
+        userEventId: String = eventId(1),
+        kind: String = "talk",
+    ) =
+        jsonResponse(
+            """{"userEventId":"$userEventId","followup":{"prompt":"$prompt","kind":"$kind"},"status":"available"}""",
+        )
+
+    private fun attachVisit(
+        model: WorkspaceChatModels,
+        visit: MutableState<ConversationReadSession?>,
+    ) = compose.runOnIdle {
+        visit.value =
+            checkNotNull(
+                model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
+            )
+    }
+
+    private fun detachVisitAndHide(
+        model: WorkspaceChatModels,
+        visit: MutableState<ConversationReadSession?>,
+        showing: MutableState<Boolean>,
+    ) = compose.runOnIdle {
+        model.history.endVisit(checkNotNull(visit.value))
+        visit.value = null
+        showing.value = false
+    }
+
+    @Composable
+    private fun RenderMarkdown(
+        source: String,
+        messageId: String,
+        links: ConversationLinkActions? = null,
+    ) {
+        ActionCardMarkdown(
+            source = source,
+            messageId = messageId,
+            artifactTurnKey = "",
+            actionContext = ConversationActionContext(CHAT_PERSONAL),
+            links = links,
+        )
+    }
+
     private fun completedTurn(first: Int, input: String, reply: String, run: String = HISTORY_RUN) =
         listOf(
-            historyEventWire(
-                eventId(first),
-                first.toLong(),
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(input)}}]}}""",
-                run = run,
-            ),
-            historyEventWire(
-                eventId(first + 1),
-                first + 1L,
-                payload = """{"content":${JsonPrimitive(reply)}}""",
-                run = run,
-            ),
-            historyEventWire(
-                eventId(first + 2),
-                first + 2L,
-                type = "run.completed",
-                payload = "null",
-                run = run,
-            ),
+            promptEventWire(eventId(first), first.toLong(), input, run = run),
+            replyEventWire(eventId(first + 1), first + 1L, reply, run = run),
+            completedEventWire(eventId(first + 2), first + 2L, run = run),
         )
+
+    private val composerLink = ConversationComposerLink()
+
+    private fun awaitSuggestion(prompt: String) =
+        compose.waitUntil("the composer is offered $prompt", 5_000) {
+            compose.runOnIdle { composerLink.followup == prompt }
+        }
 
     private fun openConversation(
         readVisit: State<ConversationReadSession?>? = null,
         showing: State<Boolean>? = null,
         chatFormsEnabled: State<Boolean>? = null,
         onFollowup: ((String) -> Unit)? = null,
-    ): ChatListModel = openRoute { model, list ->
+    ): WorkspaceChatModels = openRoute { model, list ->
         OkouTheme {
             if (showing?.value != false) {
-                ConversationRoute(
-                    model.history,
-                    CHAT_PERSONAL,
-                    list,
-                    readVisit = readVisit,
-                    chatFormsEnabled = chatFormsEnabled?.value == true,
-                    onFollowup = onFollowup,
-                )
+                CompositionLocalProvider(LocalConversationComposerLink provides composerLink) {
+                    ConversationRoute(
+                        model.history,
+                        CHAT_PERSONAL,
+                        list,
+                        readVisit = readVisit,
+                        chatFormsEnabled = chatFormsEnabled?.value == true,
+                        onFollowup = onFollowup,
+                    )
+                }
             }
         }
     }

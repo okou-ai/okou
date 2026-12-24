@@ -106,7 +106,10 @@ cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
 agent service grants. Sandbox streams require a live local publication.
 
-Interactive streams require `streamGrants: true`. The browser sends
+Interactive streams require `streamGrants: true`. The host advertises this
+only for a `web` viewer with a versioned owner Control ticket allowing
+Terminal or Desktop. Native viewers also identify as `web`. CLI, agent and
+Sandbox sessions cannot use interactive streams. The browser sends
 `connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
 `POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
 user's access and organization reverification policy and audits the result.
@@ -183,8 +186,11 @@ The maximum request size is 64 KiB and the maximum reply size is 1 MiB.
 stream starts with `tabs` for one profile, `action` for one operation, or
 `bind` with its profile ID and
 either an opaque tab handle or a request for a new tab. Binding pins the
-stream to one connection generation. Further frames are method and parameter
-pairs with one outstanding request at a time. The extension reconstructs
+stream to one connection generation. Updated extensions include `pageDriver: 1`
+alongside `origin` and `background` in the bind reply. Older clients ignore
+the extra field. A client requiring upstream form and click support rejects
+a binding without it before exposing a page endpoint. Further frames are
+method and parameter pairs with one outstanding request at a time. The extension reconstructs
 supported actions on that tab. Closing the stream releases the debugger
 without closing the tab. A reconnect requires a new binding.
 
@@ -193,19 +199,21 @@ the signed agent ticket for `svc:chrome`. Renewals must preserve this identity.
 The Node supplies it to the extension for both bindings and actions. A stream
 label or caller-provided thread ID cannot authorize access to task state.
 
-For a bound tab, the CLI may opt in to chunked snapshots by including
-`okouSnapshotChunks: true` in `Accessibility.getFullAXTree` parameters. The
+For a bound tab, the CLI may opt in to chunked snapshots and screenshots by
+including `okouSnapshotChunks: true` in the `Accessibility.getFullAXTree` or
+`Page.captureScreenshot` parameters. The
 extension consumes the option locally. A complete native reply of at most
 1,000,000 UTF-8 bytes keeps the ordinary single-response format. An older
 extension ignores the option. Without opt-in, the size limit still applies.
 
-For larger replies, the extension retains one filtered `{nodes}` JSON value
-per binding (up to 16 MiB) and returns `{snapshotId, offset, total, chunk, done}`.
+For larger replies, the extension retains one filtered `{nodes}` snapshot or
+`{data}` PNG screenshot per binding (up to 16 MiB of UTF-8 JSON) and returns
+`{snapshotId, offset, total, chunk, done}`.
 Each `chunk` encodes 384 KiB of bytes as Base64, except for the shorter final
 block. The CLI requests the next block with `Okou.readSnapshotChunk` and
 `{snapshotId, offset}` on the same stream. Offsets and totals count decoded
 bytes. The CLI verifies the sequence and decodes UTF-8 only after receiving
-the entire snapshot. Completion, a new snapshot, navigation, release or a
+the entire reply. Completion, a new snapshot or screenshot, navigation, release or a
 60-second expiry discards the retained bytes. A failed read never resumes
 against another document.
 
@@ -603,10 +611,12 @@ and excludes file transfers.
 
 ## HTTP services
 
-With `sessionHttp: true`, a stream carries one request under the session's
-signed operation. The host checks that the route matches that operation and
-the ticket is still valid when the request arrives. A request header cannot
-grant a different operation. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+Each HTTP stream carries one request under the session's signed operation.
+The host advertises `sessionHttp: true` so older clients omit per-request
+Bearer tokens. Current clients always rely on the session. The host checks
+that the route matches the operation and the ticket is still valid when the
+request arrives. A request header cannot grant a different operation.
+`X-Okou-Reason`, `X-Okou-Thread-Id` and
 `X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
@@ -652,6 +662,29 @@ and home relay updates from the control stream.
   `Range: bytes=a-b` (`206`).
 - `PUT /v1/fs/write?path=` → streams the body to a temporary file in the target
   directory and atomically renames it; `204`.
+
+Desktop nodes also expose read-only Git review under the same FS grant.
+`path` is the project's absolute directory. File paths are relative to that
+directory, even for a project inside a larger repository.
+
+- `GET /v1/fs/git/summary?path=` → `{branch, oid, count}`. Counts changed
+  paths once each, including untracked files, without sending their names.
+  The detail list limit does not apply to this count. Optional
+  `lines: {additions, deletions}` reports net working-tree changes against HEAD
+  within the directory, including new text files. Binary changes contribute
+  no lines. If line stats are unavailable (older node, conflicts, or the
+  size or time budget is exceeded), the file count remains available.
+- `GET /v1/fs/git/status?path=` → `{branch, oid, files: [{path, xy}]}`.
+  A detached HEAD has a null branch. The short oid may be null before the
+  first commit. Status uses porcelain v2 XY codes and `??` for untracked files.
+  Renames appear as delete/add pairs. Submodules are ignored.
+- `GET /v1/fs/git/diff?path=&file=&kind=` → `{text}` containing a unified
+  patch for one staged, unstaged or untracked file.
+- `GET /v1/fs/git/file?path=&file=` → `{text}` for one UTF-8 working copy file.
+
+Reads time out after 10 seconds and reject output above 512 KiB or 1,000
+status entries. A 422 includes a reason such as `not_repository` or `too_large`.
+Older nodes can return 404 or 405. The client can keep showing the folder basename.
 
 Directory archives are intentionally not part of `svc:fs`; directory transfer
 uses rsync over `svc:exec`.

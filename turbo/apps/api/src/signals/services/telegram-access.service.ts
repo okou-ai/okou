@@ -48,7 +48,11 @@ export const requireTelegramConversationAccess$ = command(
       return { kind: "denied" as const, response: unavailable() };
     }
     if (args.chatId === "me" || args.chatId === link.telegramUserId) {
-      return { kind: "allowed" as const, chatId: link.telegramUserId };
+      return {
+        kind: "allowed" as const,
+        chatId: link.telegramUserId,
+        isSelfDm: true,
+      };
     }
     const access = await settle(
       checkTelegramConversationAccess(
@@ -94,7 +98,11 @@ export const requireTelegramConversationAccess$ = command(
       };
     }
     return access.value
-      ? { kind: "allowed" as const, chatId: access.value }
+      ? {
+          kind: "allowed" as const,
+          chatId: access.value,
+          isSelfDm: access.value === link.telegramUserId,
+        }
       : { kind: "denied" as const, response: unavailable() };
   },
 );

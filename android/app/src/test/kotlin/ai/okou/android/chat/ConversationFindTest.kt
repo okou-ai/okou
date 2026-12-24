@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.historyEventWire
+import ai.okou.android.testHistoryEvent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.InputMode
 import java.time.Instant
@@ -45,10 +45,7 @@ class ConversationFindTest {
         timeFormats: MutableStateFlow<MarkdownTimeFormat>? = null,
     ): ConversationFindVisit {
         val rows = listOf(event)
-        val base =
-            projectHistory(
-                HistoryCheckpoint(event.threadId, rows, HistoryCursor(event.id, event.seqId)),
-            )
+        val base = projectEvents(rows, threadId = event.threadId)
         val transcript =
             if (replyText == null) base
             else base.copy(messages = listOf(textMessage(event, replyText)))
@@ -93,7 +90,7 @@ class ConversationFindTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun changingTimeFormatReindexesTheCurrentFindQuery() = runTest {
-        val event = HistoryEvent.decode(historyEventWire(seq = 1))
+        val event = testHistoryEvent(seq = 1)
         val timeFormats = MutableStateFlow(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
         val visit =
             startVisit(
@@ -114,7 +111,7 @@ class ConversationFindTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun returningToTheSameQueryInOneSnapshotRestoresResults() = runTest {
-        val event = HistoryEvent.decode(historyEventWire())
+        val event = testHistoryEvent()
         val visit = startVisit(event, query = "Native history")
         assertEquals(event.id, visit.results?.single()?.id)
 
@@ -131,7 +128,7 @@ class ConversationFindTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun standaloneMailActionUrlsAreOmittedFromFindWhileInlineLinksKeepBlockIndices() = runTest {
-        val row = HistoryEvent.decode(historyEventWire())
+        val row = testHistoryEvent()
         val body =
             """
             /mail/drafts/$firstMailId
@@ -153,11 +150,8 @@ class ConversationFindTest {
 
     @Test
     fun copyAndFindReadThePreviewAndKeepOrdinaryHtmlAsCode() = runTest {
-        val preview = HistoryEvent.decode(historyEventWire(seq = 1))
-        val code =
-            HistoryEvent.decode(
-                historyEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 2),
-            )
+        val preview = testHistoryEvent(seq = 1)
+        val code = testHistoryEvent(id = "77777777-7777-4777-8777-777777777777", seq = 2)
         val html =
             """
             <style>.report-accent { color: blue } .old { display: none }</style>
@@ -195,13 +189,12 @@ class ConversationFindTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun restoredFindRechecksTheSameQueryWhenHtmlPreviewIsDisabled() = runTest {
-        val row = HistoryEvent.decode(historyEventWire())
+        val row = testHistoryEvent()
         val html = "<p class=\"report-accent\">Sales</p>"
         val message = textMessage(row, "```html-preview\n$html\n```")
         val rows = listOf(row)
         val transcript =
-            projectHistory(HistoryCheckpoint(row.threadId, rows, HistoryCursor(row.id, row.seqId)))
-                .copy(messages = listOf(message))
+            projectEvents(rows, threadId = row.threadId).copy(messages = listOf(message))
         val visit =
             ConversationFindVisit(
                 null,
@@ -235,7 +228,7 @@ class ConversationFindTest {
 
     @Test
     fun cachedReplyShowsOnlyProseInCopyAndFindUntilTheCardModelIsAvailable() = runTest {
-        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val row = testHistoryEvent(seq = 1)
         val messages = listOf(textMessage(row, "Choose\n\n$PlanOptionsFence\n\nAfter"))
         val model: OptionsActionModel? = null
         val pending = model.textFor(row.threadId, enabled = true)
@@ -255,7 +248,7 @@ class ConversationFindTest {
 
     @Test
     fun inlineOptionsCopyAndFindKeepLinkLabelsAndVisibleUrls() = runTest {
-        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val row = testHistoryEvent(seq = 1)
         val fence =
             PlanOptionsFence.replace(
                 "First **preview**",
@@ -280,7 +273,7 @@ class ConversationFindTest {
 
     @Test
     fun inlineOptionsIndexOnlyVisibleTextAndKeepTheOriginalBlockPosition() = runTest {
-        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val row = testHistoryEvent(seq = 1)
         val body = "Choose\n\n$PlanOptionsFence\n\nAfter"
         suspend fun find(keyword: String, source: String = body, enabled: Boolean = true) =
             conversationFindResults(
@@ -309,13 +302,10 @@ class ConversationFindTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun returningToFindRechecksTheSelectedPreviewInTheHydratedSnapshot() = runTest {
-        val row = HistoryEvent.decode(historyEventWire(seq = 1))
+        val row = testHistoryEvent(seq = 1)
         val message = textMessage(row, "Choose\n\n$PlanOptionsFence")
         val transcript =
-            projectHistory(
-                    HistoryCheckpoint(row.threadId, listOf(row), HistoryCursor(row.id, row.seqId)),
-                )
-                .copy(messages = listOf(message))
+            projectEvents(row, threadId = row.threadId).copy(messages = listOf(message))
         val visit =
             ConversationFindVisit(
                 null,
@@ -358,31 +348,24 @@ class ConversationFindTest {
     @Test
     fun matchesUseTheirOwnEventTimeAndKeepUndatedMessages() = runTest {
         val replyTime = "2026-11-14T00:01:00Z"
-        val reply = HistoryEvent.decode(historyEventWire(seq = 2, createdAt = replyTime))
+        val reply = testHistoryEvent(seq = 2, createdAt = replyTime)
         val request =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = "77777777-7777-4777-8777-777777777771",
-                    seq = 3,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Native history"}]}}""",
-                    createdAt = "2026-11-13T23:59:00Z",
-                ),
+            testHistoryEvent(
+                id = "77777777-7777-4777-8777-777777777771",
+                seq = 3,
+                type = "input.prompt",
+                payload =
+                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Native history"}]}}""",
+                createdAt = "2026-11-13T23:59:00Z",
             )
         val undated =
-            HistoryEvent.decode(
-                historyEventWire(
-                    id = "77777777-7777-4777-8777-777777777772",
-                    seq = 4,
-                    createdAt = "invalid",
-                ),
+            testHistoryEvent(
+                id = "77777777-7777-4777-8777-777777777772",
+                seq = 4,
+                createdAt = "invalid",
             )
         val rows = listOf(reply, request, undated)
-        val transcript =
-            projectHistory(
-                HistoryCheckpoint(reply.threadId, rows, HistoryCursor(undated.id, undated.seqId)),
-            )
+        val transcript = projectEvents(rows, threadId = reply.threadId)
         val results =
             conversationFindResults(transcript.messages, rows, false, emptyMap(), "Native history")
 
@@ -393,11 +376,8 @@ class ConversationFindTest {
 
     @Test
     fun largeMatchesRetainOnlyExcerptsAndPreserveMarkdownTargets() = runTest {
-        val older = HistoryEvent.decode(historyEventWire(seq = 1))
-        val newer =
-            HistoryEvent.decode(
-                historyEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 2),
-            )
+        val older = testHistoryEvent(seq = 1)
+        val newer = testHistoryEvent(id = "77777777-7777-4777-8777-777777777777", seq = 2)
         val reply = "intro\n\n" + "filler ".repeat(22_000) + "**chosen phrase**"
         val messages =
             listOf(textMessage(older, reply, HistoryRole.User), textMessage(newer, reply))
@@ -423,7 +403,7 @@ class ConversationFindTest {
     @Test
     fun unavailableActionUrlsAreExcludedFromFindExcerptsWhileKeepingVisibleLabelsAndBlockIndices() =
         runTest {
-            val row = HistoryEvent.decode(historyEventWire(seq = 1))
+            val row = testHistoryEvent(seq = 1)
             val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
             val reply =
                 "Check [Approve GitHub]($retired) now.\n\n$retired\n\n(https://a.okou.io/j0cekeay38.png)\n\nFinal visible paragraph."

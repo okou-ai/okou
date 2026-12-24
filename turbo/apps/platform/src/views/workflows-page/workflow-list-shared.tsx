@@ -1,6 +1,8 @@
+import { selectGmailEnable$ } from "../../signals/workflows-page/gmail-trigger.ts";
+import { GmailEnableCard } from "./gmail-trigger.tsx";
 import type { ReactElement } from "react";
 import { Avatar } from "@base-ui/react/avatar";
-import { useGet, useLoadable, useLastResolved, useSet } from "ccstate-react";
+import { useLoadable, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type {
   WorkflowOwnerProfile,
@@ -30,7 +32,7 @@ import {
 import { useTranslation } from "react-i18next";
 
 import { currentOrgInfo$ } from "../../signals/auth.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   loadWorkflowOwnerProfile$,
@@ -248,7 +250,7 @@ function ConnectorPopoverList({
         return (
           <div
             key={entry.automation.id}
-            className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-state-hover"
+            className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-state-hover has-[[data-gmail-confirm]]:flex-wrap"
           >
             {actionRequired ? (
               <Link
@@ -278,6 +280,7 @@ function ConnectorPopoverList({
               canManage={entry.workflow.canManage}
               compact
             />
+            <GmailEnableCard automationId={entry.automation.id} />
           </div>
         );
       })}
@@ -290,6 +293,7 @@ export function ConnectorCell({
 }: {
   readonly entries: readonly WorkflowAutomationEntry[];
 }) {
+  const chooseGmail = useSet(selectGmailEnable$);
   if (entries.length === 0) {
     return (
       <span className={connectorPillClassName({ muted: true })}>
@@ -310,7 +314,13 @@ export function ConnectorCell({
       ? automationDotClass(lead)
       : null;
   return (
-    <Popover>
+    <Popover
+      onOpenChange={(open) => {
+        if (!open) {
+          chooseGmail(null);
+        }
+      }}
+    >
       <TooltipProvider delay={200}>
         <Tooltip>
           <TooltipTrigger
@@ -447,7 +457,7 @@ export function WorkflowTooltip({
   readonly children: ReactElement;
 }) {
   const scope = useLoadable(workflowOwnerProfileIdentity$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const [result, load] = useLoadableSet(loadWorkflowOwnerProfile$);
   const profile =
     scope.state === "hasData" &&
@@ -461,7 +471,7 @@ export function WorkflowTooltip({
       <Tooltip
         onOpenChange={(open) => {
           if (open) {
-            detach(load(workflow.id, pageSignal), Reason.DomCallback);
+            detach(load(workflow.id, viewSignal), Reason.DomCallback);
           }
         }}
       >

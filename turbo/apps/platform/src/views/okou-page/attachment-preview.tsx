@@ -1,6 +1,6 @@
 import { useAttachmentLink } from "./attachment-link.ts";
 import type { TFunction } from "i18next";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import type { AttachmentPreviewSignals } from "../../signals/attachment-resource-url.ts";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { Download, Eye, FileMusic, Play, Video } from "lucide-react";
@@ -189,7 +189,7 @@ function AttachmentAnchorChip({
   text$?: TextPreviewComputed;
   threadId: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
   const openDocument = useSet(openAttachmentLightbox$);
@@ -212,7 +212,7 @@ function AttachmentAnchorChip({
             threadId,
             ...(text$ ? { text$ } : {}),
           },
-          pageSignal,
+          viewSignal,
         );
       }}
       aria-label={attachmentOpenLabel(t, kind, filename)}
@@ -367,7 +367,7 @@ function HtmlSitePreviewCard({
   threadId: string;
   url: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
   const openDocument = useSet(openAttachmentLightbox$);
@@ -384,7 +384,7 @@ function HtmlSitePreviewCard({
         event.preventDefault();
         openDocument(
           { kind: "html", url, filename, preview, threadId },
-          pageSignal,
+          viewSignal,
         );
       }}
       ariaLabel={attachmentOpenLabel(t, "html", filename)}
@@ -536,7 +536,7 @@ function AudioPreview({
   threadId: string;
   url: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const openAudioLightbox = useSet(openAttachmentLightbox$);
   const lightboxOpen = useGet(lightboxUrl$) !== null;
@@ -551,7 +551,7 @@ function AudioPreview({
       onClick={() => {
         openAudioLightbox(
           { kind: "audio", url, filename, contentType, preview, threadId },
-          pageSignal,
+          viewSignal,
         );
       }}
       disabled={lightboxOpen}
@@ -586,7 +586,7 @@ function VideoThumbnailPreview({
   threadId: string;
   url: string;
 }) {
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const { t } = useTranslation();
   const openVideoLightbox = useSet(openAttachmentLightbox$);
   const lightboxOpen = useGet(lightboxUrl$) !== null;
@@ -598,7 +598,7 @@ function VideoThumbnailPreview({
       onClick={() => {
         openVideoLightbox(
           { kind: "video", url, filename, contentType, preview, threadId },
-          pageSignal,
+          viewSignal,
         );
       }}
       disabled={lightboxOpen}

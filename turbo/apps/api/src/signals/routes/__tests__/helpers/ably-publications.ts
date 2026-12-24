@@ -81,7 +81,9 @@ function decodeAblyMessageData(
 export function captureAblyPublications(
   context: TestContext,
   options: {
-    readonly onPublish?: (publication: CapturedAblyPublication) => void;
+    readonly onPublish?: (
+      publication: CapturedAblyPublication,
+    ) => void | Promise<void>;
     readonly reject?: boolean;
   } = {},
 ) {
@@ -106,7 +108,7 @@ export function captureAblyPublications(
                 }),
           };
           publications.push(publication);
-          options.onPublish?.(publication);
+          await options.onPublish?.(publication);
         }
         if (options.reject) {
           return HttpResponse.json(

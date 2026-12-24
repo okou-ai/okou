@@ -20,8 +20,15 @@ import type {
 import { orgContract } from "../contracts/org-routes";
 import { orgMembersContract } from "../contracts/org-member-routes";
 import { runsQueueContract } from "../contracts/run-routes";
-import { computerUseHostsContract } from "../contracts/computer-use";
-import { userPreferencesContract } from "../contracts/user-preferences";
+import {
+  computerUseHostsContract,
+  computerUseSessionHostsContract,
+  deviceNodeContract,
+} from "../contracts/computer-use";
+import {
+  userPreferencesContract,
+  userPreferencesSchema,
+} from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
 import { androidUpgradeRequiredSchema } from "../contracts/android-client-compatibility";
@@ -67,7 +74,10 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatResponseFeedbackContract } from "../contracts/chat-response-feedback";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
-import { remoteDevicesContract } from "../contracts/remote-devices";
+import {
+  remoteDevicesContract,
+  remoteDirectoryReadSchema,
+} from "../contracts/remote-devices";
 import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
@@ -102,6 +112,7 @@ import {
   artifactSummarySchema,
 } from "../contracts/artifact-catalog";
 import { artifactFavoritesContract } from "../contracts/artifact-favorites";
+import { artifactMentionCandidatesContract } from "../contracts/artifact-mention-candidates";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -117,13 +128,16 @@ import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
   chatThreadWorkflowScheduleAutomationSchema,
   eventAutomationSummarySchema,
+  gmailNewMessageEventConfigSchema,
   workflowAutomationsContract,
   workflowAutomationSummarySchema,
   workflowScheduleAutomationSummarySchema,
   workflowSummarySchema,
   workflowsCollectionContract,
   workflowsDetailContract,
+  workflowVisibilityContract,
 } from "../contracts/workflows";
+import { skillImportSessionsContract } from "../contracts/skill-import";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { chatConnectorAccessContract } from "../contracts/chat-connector-access";
@@ -195,8 +209,11 @@ export interface KotlinRouteBinding {
   readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
-  /** A distinct JSON body on HTTP 202. Decode by status before reading either DTO. */
-  readonly acceptedResponse?: string;
+  /** A distinct JSON body alongside HTTP 200. Decode by status before reading either DTO. */
+  readonly alternateResponse?: {
+    readonly status: 201 | 202;
+    readonly type: string;
+  };
   readonly request?: string;
   /** Native query projection when the canonical route accepts additional provider parameters. */
   readonly querySchema?: ZodType;
@@ -575,6 +592,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "mail",
+    name: "gmailAttachmentAccess",
+    response: "GmailAttachmentAccess",
+    route: webFilesContract.gmailAttachmentAccess,
+  },
+  {
+    domain: "mail",
+    name: "continueWithGmailAttachments",
+    request: "GmailAttachmentApproval",
+    response: "GmailAttachmentConnect",
+    alternateResponse: { status: 201, type: "GmailAttachmentReceipt" },
+    route: webFilesContract.continueWithGmailAttachments,
+  },
+  {
+    domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
     route: mailContract.getDraft,
@@ -596,7 +627,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "sendReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.sendReviewedDraft,
   },
   {
@@ -604,7 +635,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "trashReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.trashReviewedDraft,
   },
   {
@@ -612,7 +643,7 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "readReviewedDraft",
     request: "ReviewedSendRequest",
     response: "MailDraftResponse",
-    acceptedResponse: "GmailApproval",
+    alternateResponse: { status: 202, type: "GmailApproval" },
     route: mailContract.readReviewedDraft,
   },
   {
@@ -665,6 +696,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "artifactCatalog",
     response: "ArtifactCatalog",
     route: artifactCatalogContract.list,
+  },
+  {
+    domain: "artifacts",
+    name: "artifactMentionCandidates",
+    response: "ArtifactMentionCandidates",
+    route: artifactMentionCandidatesContract.list,
   },
   {
     domain: "artifacts",
@@ -815,6 +852,51 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   },
   {
     domain: "workflows",
+    name: "deleteWorkflow",
+    response: "Unit",
+    route: workflowsDetailContract.delete,
+  },
+  {
+    domain: "workflows",
+    name: "workflowAccess",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.getAccess,
+  },
+  {
+    domain: "workflows",
+    name: "updateWorkflowAccess",
+    request: "UpdateWorkflowAccessRequest",
+    response: "WorkflowAccess",
+    route: workflowVisibilityContract.updateAccess,
+  },
+  {
+    domain: "workflows",
+    name: "createSkillImportSession",
+    request: "CreateSkillImportSessionRequest",
+    response: "SkillImportSession",
+    route: skillImportSessionsContract.create,
+  },
+  {
+    domain: "workflows",
+    name: "importedSkills",
+    response: "ImportedSkills",
+    route: skillImportSessionsContract.listSkills,
+  },
+  {
+    domain: "workflows",
+    name: "reviewGmailTrigger",
+    response: "GmailTriggerReview",
+    route: workflowAutomationsContract.reviewGmailTrigger,
+  },
+  {
+    domain: "workflows",
+    name: "confirmGmailTrigger",
+    request: "GmailTriggerConfirmation",
+    response: "GmailTriggerReceipt",
+    route: workflowAutomationsContract.confirmGmailTrigger,
+  },
+  {
+    domain: "workflows",
     name: "chatWorkflowAutomations",
     response: "ChatWorkflowAutomations",
     route: workflowAutomationsContract.listForChatThread,
@@ -850,6 +932,12 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     request: "UpdateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.update,
+  },
+  {
+    domain: "workflows",
+    name: "deleteWorkflowAutomation",
+    response: "Unit",
+    route: workflowAutomationsContract.delete,
   },
   {
     domain: "workflows",
@@ -1259,6 +1347,48 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: computerUseHostsContract.get,
   },
   {
+    name: "nodeTunnelKeys",
+    domain: "remote-devices",
+    authenticated: false,
+    response: "NodeTunnelKeys",
+    route: nodeTunnelContract.keys,
+  },
+  {
+    name: "registerNodeHost",
+    domain: "remote-devices",
+    request: "RegisterNodeHostRequest",
+    response: "NodeHostRegistration",
+    route: deviceNodeContract.register,
+  },
+  {
+    name: "syncNodeHostState",
+    domain: "remote-devices",
+    request: "SyncNodeHostStateRequest",
+    response: "NodeHostState",
+    route: deviceNodeContract.state,
+  },
+  {
+    name: "nodeHostRealtimeToken",
+    domain: "remote-devices",
+    request: "NodeHostGenerationRequest",
+    response: "NodeHostRealtimeToken",
+    route: deviceNodeContract.realtimeToken,
+  },
+  {
+    name: "nodeHostV3Access",
+    domain: "remote-devices",
+    request: "NodeHostV3AccessRequest",
+    response: "NodeHostV3Access",
+    route: computerUseSessionHostsContract.v3Access,
+  },
+  {
+    name: "unregisterNodeHost",
+    domain: "remote-devices",
+    request: "NodeHostGenerationRequest",
+    response: "NodeHostStopResponse",
+    route: deviceNodeContract.unregister,
+  },
+  {
     name: "orgMembers",
     response: "OrgMembers",
     route: orgMembersContract.members,
@@ -1542,8 +1672,11 @@ export interface KotlinTypeBinding {
   readonly direction: "input" | "output";
   /** Native response projection. Route validation still uses the full schema. */
   readonly readSchema?: ZodType;
-  /** Raw transport/cache envelopes retain all JSON members; their consumer owns decoding. */
-  readonly representation?: "raw-object";
+  /**
+   * Raw envelopes retain all JSON members for their consumer. Sensitive responses
+   * use regular classes so toString never prints credentials.
+   */
+  readonly representation?: "raw-object" | "sensitive";
   /** Reuse this input schema in request DTOs while preserving request encoding. */
   readonly reusableInput?: boolean;
   /** Reuse precisely this output shape when the same schema appears inside another DTO. */
@@ -2103,6 +2236,31 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "mail",
+    name: "GmailAttachmentAccess",
+    schema: webFilesContract.gmailAttachmentAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentApproval",
+    schema: webFilesContract.continueWithGmailAttachments.body,
+    direction: "input",
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentConnect",
+    schema: webFilesContract.continueWithGmailAttachments.responses[200],
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "mail",
+    name: "GmailAttachmentReceipt",
+    schema: webFilesContract.continueWithGmailAttachments.responses[201],
+    direction: "output",
+  },
+  {
+    domain: "mail",
     name: "ReviewedSendRequest",
     schema: mailContract.sendReviewedDraft.body,
     direction: "input",
@@ -2188,6 +2346,12 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactCatalog",
     schema: artifactCatalogContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactMentionCandidates",
+    schema: artifactMentionCandidatesContract.list.responses[200],
     direction: "output",
   },
   {
@@ -2349,6 +2513,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   },
   {
     domain: "workflows",
+    name: "WorkflowAutomationVariant3EventConfigMatch",
+    schema: gmailNewMessageEventConfigSchema.shape.match.unwrap(),
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "workflows",
     name: "WorkflowAutomation",
     schema: workflowAutomationsContract.enable.responses[200],
     readSchema: automationReadSchema,
@@ -2363,6 +2534,24 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       "official",
       "workflow",
     ],
+  },
+  {
+    domain: "workflows",
+    name: "GmailTriggerReview",
+    schema: workflowAutomationsContract.reviewGmailTrigger.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "GmailTriggerConfirmation",
+    schema: workflowAutomationsContract.confirmGmailTrigger.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "GmailTriggerReceipt",
+    schema: workflowAutomationsContract.confirmGmailTrigger.responses[201],
+    direction: "output",
   },
   {
     domain: "workflows",
@@ -2418,6 +2607,37 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "UpdateWorkflowRequest",
     schema: workflowsDetailContract.update.body,
     direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "WorkflowAccess",
+    schema: workflowVisibilityContract.getAccess.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "UpdateWorkflowAccessRequest",
+    schema: workflowVisibilityContract.updateAccess.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "CreateSkillImportSessionRequest",
+    schema: skillImportSessionsContract.create.body,
+    direction: "input",
+  },
+  {
+    domain: "workflows",
+    name: "SkillImportSession",
+    representation: "sensitive",
+    schema: skillImportSessionsContract.create.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "ImportedSkills",
+    schema: skillImportSessionsContract.listSkills.responses[200],
+    direction: "output",
   },
   {
     domain: "workflows",
@@ -3033,6 +3253,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     name: "RemoteDeviceDirectory",
     domain: "remote-devices",
     schema: remoteDevicesContract.list.responses[200],
+    readSchema: remoteDirectoryReadSchema,
     direction: "output",
   },
   {
@@ -3098,6 +3319,66 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "NodeTunnelKeys",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.keys.responses[200],
+    direction: "output",
+  },
+  {
+    name: "RegisterNodeHostRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.register.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostRegistration",
+    domain: "remote-devices",
+    schema: deviceNodeContract.register.responses[200],
+    direction: "output",
+  },
+  {
+    name: "SyncNodeHostStateRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.state.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostState",
+    domain: "remote-devices",
+    schema: deviceNodeContract.state.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostGenerationRequest",
+    domain: "remote-devices",
+    schema: deviceNodeContract.realtimeToken.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostRealtimeToken",
+    domain: "remote-devices",
+    schema: deviceNodeContract.realtimeToken.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostV3AccessRequest",
+    domain: "remote-devices",
+    schema: computerUseSessionHostsContract.v3Access.body,
+    direction: "input",
+  },
+  {
+    name: "NodeHostV3Access",
+    domain: "remote-devices",
+    schema: computerUseSessionHostsContract.v3Access.responses[200],
+    direction: "output",
+  },
+  {
+    name: "NodeHostStopResponse",
+    domain: "remote-devices",
+    schema: deviceNodeContract.unregister.responses[200],
+    direction: "output",
+  },
+  {
     name: "OrgMembers",
     schema: orgMembersContract.members.responses[200],
     readSchema: orgMembersContract.members.responses[200].pick({
@@ -3141,6 +3422,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "UserPreferences",
     schema: userPreferencesContract.get.responses[200],
+    readSchema: userPreferencesSchema,
     direction: "output",
   },
   {

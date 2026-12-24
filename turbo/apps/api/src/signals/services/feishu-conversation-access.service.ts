@@ -16,6 +16,7 @@ import {
   type ZodType,
 } from "zod";
 
+import { feishuChatThreadRoutes } from "@okouai/db/schema/feishu-chat-thread-route";
 import { feishuOrgConnections } from "@okouai/db/schema/feishu-org-connection";
 import { feishuOrgInstallations } from "@okouai/db/schema/feishu-org-installation";
 import { db$ } from "../external/db";
@@ -323,13 +324,9 @@ async function requireFeishuChatBotMembership(
     token: string;
     base: string;
     chat: zInfer<typeof chatSchema>;
-    groupOnly?: boolean;
   },
   signal: AbortSignal,
 ): Promise<void> {
-  if (args.groupOnly && args.chat.chat_mode === "p2p") {
-    return denied();
-  }
   // Reading chat metadata with a tenant token does not prove the bot joined.
   if (args.chat.chat_mode !== "p2p") {
     const present = parseAccessData(
@@ -354,13 +351,13 @@ interface FeishuConversationAccessArgs {
   readonly chat?: string;
   readonly messageId?: string;
   readonly write: boolean;
-  readonly groupOnly?: boolean;
 }
 
 const requireFeishuAccessBinding$ = command(
   async ({ get }, args: FeishuConversationAccessArgs, signal: AbortSignal) => {
     const [row] = await get(db$)
       .select({
+        connectionId: feishuOrgConnections.id,
         openId: feishuOrgConnections.feishuOpenId,
         installation: feishuOrgInstallations,
       })
@@ -390,17 +387,21 @@ const requireFeishuAccessBinding$ = command(
     if (installation.orgId !== args.orgId && !source) {
       return denied();
     }
-    return { binding: { openId: row.openId }, installation, source };
+    return {
+      binding: { connectionId: row.connectionId, openId: row.openId },
+      installation,
+      source,
+    };
   },
 );
 
 /** Group access and private reads require the caller; outbound DMs may target others. */
 export const requireFeishuConversationAccess$ = command(
   async (
-    { set },
+    { get, set },
     args: FeishuConversationAccessArgs,
     signal: AbortSignal,
-  ): Promise<string | undefined> => {
+  ): Promise<{ userOpenId?: string; isSelfDm: boolean }> => {
     const { binding, installation, source } = await set(
       requireFeishuAccessBinding$,
       args,
@@ -410,7 +411,8 @@ export const requireFeishuConversationAccess$ = command(
       if (!args.write && args.user !== "me" && args.user !== binding.openId) {
         return denied();
       }
-      return args.user === "me" ? binding.openId : args.user;
+      const userOpenId = args.user === "me" ? binding.openId : args.user;
+      return { userOpenId, isSelfDm: userOpenId === binding.openId };
     }
     const { token, apiOrigin } = await set(
       resolveFeishuInstallationCredentials$,
@@ -452,16 +454,27 @@ export const requireFeishuConversationAccess$ = command(
       chatSchema,
       await readAccessData({ token, url: infoUrl }, signal),
     );
-    await requireFeishuChatBotMembership(
-      { token, base, chat, groupOnly: args.groupOnly },
-      signal,
-    );
+    await requireFeishuChatBotMembership({ token, base, chat }, signal);
     if (
       args.write &&
       chat.chat_mode === "p2p" &&
       (!source || source.chatType === "p2p")
     ) {
-      return;
+      // A bot can write to another user's private chat. Only a route for
+      // this connection identifies the caller as the peer of a p2p chat.
+      const [ownChat] = await get(db$)
+        .select({ id: feishuChatThreadRoutes.id })
+        .from(feishuChatThreadRoutes)
+        .where(
+          and(
+            eq(feishuChatThreadRoutes.connectionId, binding.connectionId),
+            eq(feishuChatThreadRoutes.chatId, chatId),
+            eq(feishuChatThreadRoutes.userId, args.userId),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      return { isSelfDm: Boolean(ownChat) };
     }
     await requireFeishuChatMember(
       { token, base, openId: binding.openId },
@@ -473,5 +486,6 @@ export const requireFeishuConversationAccess$ = command(
         signal,
       );
     }
+    return { isSelfDm: chat.chat_mode === "p2p" };
   },
 );

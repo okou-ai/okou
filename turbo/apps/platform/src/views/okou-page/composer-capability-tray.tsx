@@ -42,7 +42,7 @@ import {
   type WorkflowShelfCover,
 } from "../../signals/okou-page/composer-workflow-recommendations.ts";
 import { TRIGGER_EXAMPLES } from "../../signals/okou-page/composer-trigger-examples.ts";
-import { pageSignal$ } from "../../signals/page-signal.ts";
+import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   ComposerDocumentTemplateCategories,
@@ -341,7 +341,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
   );
   const openTask = useSet(signals.taskChips.home.openCreation$);
   const openWorkflow = useSet(signals.taskChips.home.selectWorkflowKind$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const workflowKind = useGet(signals.taskChips.home.workflowKind$);
   if (selected === "search" || selected === "research") {
     return { label: undefined, title: copy[selected].title, tabs: null };
@@ -360,7 +360,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
           };
         }),
         select: (kind: HomeWorkflowKind) => {
-          detach(openWorkflow(kind, pageSignal), Reason.DomCallback);
+          detach(openWorkflow(kind, viewSignal), Reason.DomCallback);
         },
       },
     };
@@ -378,7 +378,7 @@ function useTrayKinds(signals: ComposerSignals, selected: HomeTask) {
         };
       }),
       select: (task: ComposerTask) => {
-        detach(openTask(task, pageSignal), Reason.DomCallback);
+        detach(openTask(task, viewSignal), Reason.DomCallback);
       },
     },
   };
@@ -465,7 +465,7 @@ function HomeExploreSuggestions({
     { returnObjects: true },
   );
   const prepare = useSet(signals.taskChips.home.prepareExplore$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const suggestions =
     kind === "search"
       ? PEOPLE_SUGGESTIONS.map(({ id, Icon }) => {
@@ -497,7 +497,7 @@ function HomeExploreSuggestions({
                         },
                         { task: title },
                       ),
-                      pageSignal,
+                      viewSignal,
                     ),
                     Reason.DomCallback,
                   );
@@ -539,9 +539,9 @@ function HomeWorkflowSuggestions({
   );
   const kind = useGet(signals.taskChips.home.workflowKind$);
   const prepareWorkflow = useSet(signals.taskChips.home.prepareWorkflow$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   const prepare = (draft: WorkflowRecommendationDraft) => {
-    detach(prepareWorkflow(draft, pageSignal), Reason.DomCallback);
+    detach(prepareWorkflow(draft, viewSignal), Reason.DomCallback);
   };
   const recommendationTile = (item: WorkflowRecommendation) => {
     return (
@@ -651,7 +651,7 @@ export function CapabilityCloseButton({
 }) {
   const { t } = useTranslation();
   const close = useSet(signals.taskChips.home.close$);
-  const pageSignal = useGet(pageSignal$);
+  const viewSignal = useViewSignal();
   return (
     <Button
       variant="quiet"
@@ -664,7 +664,7 @@ export function CapabilityCloseButton({
       onClick={
         onClose ??
         (() => {
-          detach(close(pageSignal), Reason.DomCallback);
+          detach(close(viewSignal), Reason.DomCallback);
         })
       }
     >
@@ -672,6 +672,8 @@ export function CapabilityCloseButton({
     </Button>
   );
 }
+
+const COMPOSER_TRAY = "@container -mb-6 max-h-[min(50dvh,32rem)]";
 
 /** Existing conversations keep their messages while opening the home tray. */
 export function ComposerCapabilityTray({
@@ -684,25 +686,27 @@ export function ComposerCapabilityTray({
   if (selected === null) {
     return null;
   }
-  return (
-    <div
-      data-template-scroller=""
-      className="@container -mb-6 max-h-[min(50dvh,32rem)] overflow-y-auto [scrollbar-width:none]"
-    >
-      {pages && isCreateTask(selected) ? (
+  if (pages && isCreateTask(selected)) {
+    return (
+      <div className={cn(COMPOSER_TRAY, "flex flex-col")}>
         <CreateTemplatePage
           signals={signals}
           selected={selected}
           closeButton={<CapabilityCloseButton signals={signals} />}
         />
-      ) : (
-        <CapabilityTray
-          signals={signals}
-          selected={selected}
-          closeButton={<CapabilityCloseButton signals={signals} />}
-          className=""
-        />
-      )}
+      </div>
+    );
+  }
+  return (
+    <div
+      className={cn(COMPOSER_TRAY, "overflow-y-auto [scrollbar-width:none]")}
+    >
+      <CapabilityTray
+        signals={signals}
+        selected={selected}
+        closeButton={<CapabilityCloseButton signals={signals} />}
+        className=""
+      />
     </div>
   );
 }

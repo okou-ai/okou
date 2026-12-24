@@ -2,21 +2,21 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.advanceAndRun
+import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.runChatApiTest
+import ai.okou.android.runStep
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,88 +35,76 @@ class EmailSubscriptionSettingsTest {
         )
 
     @Test
-    fun quickDismissAndReentryStillReadsTheSubscription() = runTest {
-        withApi { api ->
-            val fixture = SettingsApiFixture(api)
-            val model = model(api)
-            model.visible(true)
-            model.visible(false)
-            model.visible(true)
-            assertEquals(initial, model.state.first { it.read.value != null }.read.value)
-            assertEquals(1, fixture.emailReads.get())
-        }
+    fun quickDismissAndReentryStillReadsTheSubscription() = runChatApiTest { api ->
+        val fixture = SettingsApiFixture(api)
+        val model = model(api)
+        model.visible(true)
+        model.visible(false)
+        model.visible(true)
+        assertEquals(initial, model.state.first { it.read.value != null }.read.value)
+        assertEquals(1, fixture.emailReads.get())
     }
 
     @Test
-    fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = runTest {
-        withApi { api ->
-            val fixture = SettingsApiFixture(api)
-            val model = model(api)
-            runCurrent()
-            assertEquals(0, fixture.emailReads.get())
-            assertNull(model.state.value.checked)
+    fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = runChatApiTest { api ->
+        val fixture = SettingsApiFixture(api)
+        val model = model(api)
+        runCurrent()
+        assertEquals(0, fixture.emailReads.get())
+        assertNull(model.state.value.checked)
 
-            model.setOpen(true)
-            assertEquals(initial, model.state.first { it.read.value != null }.read.value)
-            fixture.emailWriteStatus = 503
-            fixture.applySubscriptionBeforeError = true
-            model.subscribe(true)
-            assertEquals(true, model.state.value.checked)
-            assertTrue(model.state.value.canChange)
-            assertEquals(initial, model.state.value.read.value)
-            val rolledBack = model.state.first { it.saveFailure != null }
-            assertEquals(false, rolledBack.checked)
-            assertTrue(rolledBack.canChange)
-            assertEquals(SettingsNotice.EmailSubscriptionFailed, rolledBack.saveFailure?.value)
-            assertEquals(1, fixture.emailReads.get())
-            model.setOpen(false)
-            assertNull(model.state.value.saveFailure)
-            model.setOpen(true)
-            val confirmed = model.state.first { it.read.value?.subscribed == true }
-            assertNull(confirmed.desired)
-            assertNull(confirmed.saveFailure)
-            assertEquals(listOf(true), fixture.emailWrites)
-            assertEquals(2, fixture.emailReads.get())
-            assertTrue(notices.isEmpty())
-        }
+        model.setOpen(true)
+        assertEquals(initial, model.state.first { it.read.value != null }.read.value)
+        fixture.emailWriteStatus = 503
+        fixture.applySubscriptionBeforeError = true
+        model.subscribe(true)
+        assertEquals(true, model.state.value.checked)
+        assertTrue(model.state.value.canChange)
+        assertEquals(initial, model.state.value.read.value)
+        val rolledBack = model.state.first { it.saveFailure != null }
+        assertEquals(false, rolledBack.checked)
+        assertTrue(rolledBack.canChange)
+        assertEquals(SettingsNotice.EmailSubscriptionFailed, rolledBack.saveFailure?.value)
+        assertEquals(1, fixture.emailReads.get())
+        model.setOpen(false)
+        assertNull(model.state.value.saveFailure)
+        model.setOpen(true)
+        val confirmed = model.state.first { it.read.value?.subscribed == true }
+        assertNull(confirmed.desired)
+        assertNull(confirmed.saveFailure)
+        assertEquals(listOf(true), fixture.emailWrites)
+        assertEquals(2, fixture.emailReads.get())
+        assertTrue(notices.isEmpty())
     }
 
     @Test
-    fun pendingToggleStaysEnabledAndCanFinishAfterThePanelCloses() = runTest {
-        withApi { api ->
-            val writes = mutableListOf<Boolean>()
-            val release = CompletableDeferred<Unit>()
-            var server = initial
-            val service =
-                stubSession(api, onRead = { server }) { subscribed ->
-                    writes += subscribed
-                    if (subscribed) release.await()
-                    server = server.copy(subscribed = subscribed)
-                    EmailSubscriptionUpdate(subscribed)
-                }
-            val model = openModel(api, service)
-            model.subscribe(true)
-            runCurrent()
-            assertEquals(true, model.state.value.checked)
-            assertTrue(model.state.value.canChange)
-            assertEquals(listOf(true), writes)
+    fun pendingToggleStaysEnabledAndCanFinishAfterThePanelCloses() = runChatApiTest { api ->
+        val writes = mutableListOf<Boolean>()
+        val release = CompletableDeferred<Unit>()
+        var server = initial
+        val service =
+            stubSession(api, onRead = { server }) { subscribed ->
+                writes += subscribed
+                if (subscribed) release.await()
+                server = server.copy(subscribed = subscribed)
+                EmailSubscriptionUpdate(subscribed)
+            }
+        val model = openModel(api, service)
+        runStep { model.subscribe(true) }
+        assertEquals(true, model.state.value.checked)
+        assertTrue(model.state.value.canChange)
+        assertEquals(listOf(true), writes)
 
-            model.setOpen(false)
-            release.complete(Unit)
-            runCurrent()
-            assertEquals(listOf(true), writes)
-            assertEquals(initial.copy(subscribed = true), server)
-            assertEquals(true, model.state.value.checked)
-            assertNull(model.state.value.desired)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(model.state.value.canChange)
-            assertTrue(notices.isEmpty())
-        }
+        model.setOpen(false)
+        runStep { release.complete(Unit) }
+        assertEquals(listOf(true), writes)
+        assertEquals(initial.copy(subscribed = true), server)
+        assertSettled(model, checked = true)
     }
 
     @Test
-    fun consecutiveTogglesCoalesceDuringInFlightWriteAndRollBackToLatestConfirmedValue() = runTest {
-        withApi { api ->
+    fun consecutiveTogglesCoalesceDuringInFlightWriteAndRollBackToLatestConfirmedValue() =
+        runChatApiTest { api ->
             val writes = mutableListOf<Boolean>()
             var firstRelease = CompletableDeferred<Unit>()
             val secondRelease = CompletableDeferred<Unit>()
@@ -138,8 +126,7 @@ class EmailSubscriptionSettingsTest {
 
             // ON -> OFF while ON is in flight; ON confirms, then follow-up OFF fails and rolls back
             // to the latest confirmed value (ON).
-            model.subscribe(true)
-            runCurrent()
+            runStep { model.subscribe(true) }
             assertEquals(listOf(true), writes)
             assertTrue(model.state.value.canChange)
 
@@ -148,15 +135,13 @@ class EmailSubscriptionSettingsTest {
             assertEquals(false, model.state.value.desired)
             assertEquals(listOf(true), writes)
 
-            firstRelease.complete(Unit)
-            runCurrent()
+            runStep { firstRelease.complete(Unit) }
             assertEquals(listOf(true, false), writes)
             assertEquals(true, model.state.value.read.value?.subscribed)
             assertEquals(false, model.state.value.checked)
             assertNull(model.state.value.saveFailure)
 
-            secondRelease.complete(Unit)
-            runCurrent()
+            runStep { secondRelease.complete(Unit) }
             assertEquals(true, model.state.value.checked)
             assertNull(model.state.value.desired)
             assertEquals(
@@ -167,190 +152,88 @@ class EmailSubscriptionSettingsTest {
 
             // OFF -> ON -> OFF while OFF is in flight settles in a single write when OFF confirms.
             firstRelease = CompletableDeferred()
-            model.subscribe(false)
-            runCurrent()
+            runStep { model.subscribe(false) }
             assertNull(model.state.value.saveFailure)
             assertEquals(listOf(true, false, false), writes)
             model.subscribe(true)
             model.subscribe(false)
             assertEquals(false, model.state.value.checked)
 
-            firstRelease.complete(Unit)
-            runCurrent()
+            runStep { firstRelease.complete(Unit) }
             assertEquals(listOf(true, false, false), writes)
             assertEquals(false, model.state.value.read.value?.subscribed)
-            assertEquals(false, model.state.value.checked)
-            assertNull(model.state.value.desired)
-            assertNull(model.state.value.saveFailure)
+            assertSettled(model, checked = false)
         }
+
+    @Test
+    fun toggleBackDuringRejectedWriteSkipsRedundantRequestWithoutError() =
+        verifyToggleBackDuringFailedWrite(400, listOf(true))
+
+    @Test
+    fun toggleBackDuringUnresolvedWriteSendsFollowUpToConverge() =
+        verifyToggleBackDuringFailedWrite(503, listOf(true, false))
+
+    @Test
+    fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = runChatApiTest { api ->
+        var release = CompletableDeferred<Unit>()
+        val service =
+            stubSession(api) {
+                release.await()
+                throw httpError(503)
+            }
+        val model = openModel(api, service)
+
+        subscribeAndRelease(model, release)
+        assertEquals(false, model.state.value.checked)
+        assertTrue(model.state.value.canChange)
+        val panelFailure = checkNotNull(model.state.value.saveFailure)
+        assertEquals(SettingsNotice.EmailSubscriptionFailed, panelFailure.value)
+        assertTrue(notices.isEmpty())
+
+        // Dismissing consumes the receipt so closing and reopening does not replay it.
+        model.dismissSaveFailure(panelFailure)
+        assertNull(model.state.value.saveFailure)
+        reopen(model)
+        assertNull(model.state.value.saveFailure)
+        assertTrue(notices.isEmpty())
+
+        // Failure after closing the panel routes once to Settings and never replays in panel.
+        release = CompletableDeferred()
+        subscribeAndRelease(model, release, closeBeforeRelease = true)
+        assertEquals(false, model.state.value.checked)
+        assertTrue(model.state.value.canChange)
+        assertNull(model.state.value.saveFailure)
+        assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
+
+        runStep { model.setOpen(true) }
+        assertNull(model.state.value.saveFailure)
+        assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
     }
 
     @Test
-    fun toggleBackDuringRejectedWriteSkipsRedundantRequestWithoutError() = runTest {
-        withApi { api ->
-            val writes = mutableListOf<Boolean>()
-            val release = CompletableDeferred<Unit>()
-            val service =
-                stubSession(api) { subscribed ->
-                    writes += subscribed
-                    release.await()
-                    throw httpError(400)
-                }
-            val model = openModel(api, service)
+    fun writeForbiddenClearsConfirmedStateAndCacheAndReportsOnce() = runChatApiTest { api ->
+        val cache = seededCache(api)
+        var release = CompletableDeferred<Unit>()
+        val service =
+            stubSession(api) {
+                release.await()
+                throw httpError(403)
+            }
+        val model = openModel(api, service, cache = cache)
 
-            model.subscribe(true)
-            runCurrent()
-            model.subscribe(false)
-            assertEquals(false, model.state.value.checked)
+        subscribeAndRelease(model, release)
+        assertForbiddenWrite(model, cache, api.identity, panelOpen = true)
 
-            release.complete(Unit)
-            runCurrent()
-            assertEquals(listOf(true), writes)
-            assertEquals(false, model.state.value.checked)
-            assertNull(model.state.value.desired)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(notices.isEmpty())
-        }
+        // Panel-closed 403 write clears confirmed state/cache and notifies Settings once.
+        reopen(model)
+        release = CompletableDeferred()
+        subscribeAndRelease(model, release, closeBeforeRelease = true)
+        assertForbiddenWrite(model, cache, api.identity, panelOpen = false)
     }
 
     @Test
-    fun toggleBackDuringUnresolvedWriteSendsFollowUpToConverge() = runTest {
-        withApi { api ->
-            val writes = mutableListOf<Boolean>()
-            val releaseFirst = CompletableDeferred<Unit>()
-            val service =
-                stubSession(api) { subscribed ->
-                    writes += subscribed
-                    if (writes.size == 1) {
-                        releaseFirst.await()
-                        throw httpError(503)
-                    }
-                    EmailSubscriptionUpdate(subscribed)
-                }
-            val model = openModel(api, service)
-
-            model.subscribe(true)
-            runCurrent()
-            model.subscribe(false)
-            releaseFirst.complete(Unit)
-            runCurrent()
-
-            assertEquals(listOf(true, false), writes)
-            assertEquals(false, model.state.value.checked)
-            assertNull(model.state.value.desired)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(notices.isEmpty())
-        }
-    }
-
-    @Test
-    fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = runTest {
-        withApi { api ->
-            var release = CompletableDeferred<Unit>()
-            val service =
-                stubSession(api) {
-                    release.await()
-                    throw httpError(503)
-                }
-            val model = openModel(api, service)
-
-            model.subscribe(true)
-            runCurrent()
-            release.complete(Unit)
-            runCurrent()
-            assertEquals(false, model.state.value.checked)
-            assertTrue(model.state.value.canChange)
-            val panelFailure = checkNotNull(model.state.value.saveFailure)
-            assertEquals(SettingsNotice.EmailSubscriptionFailed, panelFailure.value)
-            assertTrue(notices.isEmpty())
-
-            // Dismissing consumes the receipt so closing and reopening does not replay it.
-            model.dismissSaveFailure(panelFailure)
-            assertNull(model.state.value.saveFailure)
-            reopen(model)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(notices.isEmpty())
-
-            // Closing the panel clears an undismissed panel failure without re-emitting to
-            // Settings.
-            release = CompletableDeferred()
-            model.subscribe(true)
-            runCurrent()
-            release.complete(Unit)
-            runCurrent()
-            assertNotNull(model.state.value.saveFailure)
-            model.setOpen(false)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(notices.isEmpty())
-
-            // Failure after closing the panel routes once to Settings and never replays in panel.
-            model.setOpen(true)
-            runCurrent()
-            release = CompletableDeferred()
-            model.subscribe(true)
-            runCurrent()
-            model.setOpen(false)
-            release.complete(Unit)
-            runCurrent()
-            assertEquals(false, model.state.value.checked)
-            assertTrue(model.state.value.canChange)
-            assertNull(model.state.value.saveFailure)
-            assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
-
-            model.setOpen(true)
-            runCurrent()
-            assertNull(model.state.value.saveFailure)
-            assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
-        }
-    }
-
-    @Test
-    fun writeForbiddenClearsConfirmedStateAndCacheAndReportsOnce() = runTest {
-        withApi { api ->
-            val cache = seededCache(api)
-            var release = CompletableDeferred<Unit>()
-            val service =
-                stubSession(api) {
-                    release.await()
-                    throw httpError(403)
-                }
-            val model = openModel(api, service, cache = cache)
-
-            model.subscribe(true)
-            runCurrent()
-            release.complete(Unit)
-            runCurrent()
-            assertTrue(model.state.value.read.initialFailure)
-            assertNull(model.state.value.checked)
-            assertFalse(model.state.value.canChange)
-            assertNull(model.state.value.desired)
-            assertEquals(
-                SettingsNotice.EmailSubscriptionFailed,
-                model.state.value.saveFailure?.value,
-            )
-            assertNull(cache.loadEmail(api.identity))
-            assertTrue(notices.isEmpty())
-
-            // Panel-closed 403 write clears confirmed state/cache and notifies Settings once.
-            reopen(model)
-            release = CompletableDeferred()
-            model.subscribe(true)
-            runCurrent()
-            model.setOpen(false)
-            release.complete(Unit)
-            runCurrent()
-            assertTrue(model.state.value.read.initialFailure)
-            assertNull(model.state.value.checked)
-            assertFalse(model.state.value.canChange)
-            assertNull(model.state.value.saveFailure)
-            assertNull(cache.loadEmail(api.identity))
-            assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
-        }
-    }
-
-    @Test
-    fun restoresOnlyTheSameAccountAcrossWorkspacesAndKeepsStaleStateBetweenRetries() = runTest {
-        withApi { api ->
+    fun restoresOnlyTheSameAccountAcrossWorkspacesAndKeepsStaleStateBetweenRetries() =
+        runChatApiTest { api ->
             val cache = seededCache(api)
             val otherWorkspace =
                 api.identity.copy(workspaceId = "workspace-b", sessionId = "session-b")
@@ -375,13 +258,11 @@ class EmailSubscriptionSettingsTest {
             runCurrent()
             assertTrue(model.state.value.read.refreshing)
             assertNull(model.state.value.read.refreshFailure)
-            advanceTimeBy(5_999)
-            runCurrent()
+            advanceAndRun(5_999)
             assertEquals(listOf(0L, 3_000L), reads)
             assertTrue(model.state.value.read.refreshing)
             assertEquals(initial, model.state.value.read.value)
-            advanceTimeBy(1)
-            runCurrent()
+            advanceAndRun(1)
             assertEquals(listOf(0L, 3_000L, 6_000L), reads)
             assertTrue(model.state.value.read.unavailable)
             assertFalse(model.state.value.read.refreshing)
@@ -391,18 +272,16 @@ class EmailSubscriptionSettingsTest {
             assertNull(model.state.value.read.refreshFailure)
             model.visible(false)
             readFailure = 403
-            model.setOpen(true)
-            runCurrent()
+            runStep { model.setOpen(true) }
             assertTrue(model.state.value.read.initialFailure)
             assertNull(model.state.value.read.refreshFailure)
             assertNull(model.state.value.checked)
             assertNull(cache.loadEmail(otherWorkspace))
         }
-    }
 
     @Test
-    fun retiredOwnerCannotPublishALateRecipientAndSuppressedDeliveryCannotBeToggled() = runTest {
-        withApi { api ->
+    fun retiredOwnerCannotPublishALateRecipientAndSuppressedDeliveryCannotBeToggled() =
+        runChatApiTest { api ->
             val fixture = SettingsApiFixture(api)
             fixture.emailDelivery = "suppressed"
             val entered = CompletableDeferred<Unit>()
@@ -421,8 +300,7 @@ class EmailSubscriptionSettingsTest {
             retired.visible(true)
             entered.await()
             authorized = false
-            release.complete(Unit)
-            runCurrent()
+            runStep { release.complete(Unit) }
             assertNull(retired.state.value.read.value)
 
             val active = model(api)
@@ -433,16 +311,75 @@ class EmailSubscriptionSettingsTest {
                 loaded.read.value?.deliveryStatus,
             )
             assertFalse(loaded.canChange)
-            active.subscribe(true)
-            runCurrent()
+            runStep { active.subscribe(true) }
             assertTrue(fixture.emailWrites.isEmpty())
         }
+
+    private fun verifyToggleBackDuringFailedWrite(
+        firstWriteStatus: Int,
+        expectedWrites: List<Boolean>,
+    ) = runChatApiTest { api ->
+        val writes = mutableListOf<Boolean>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val service =
+            stubSession(api) { subscribed ->
+                writes += subscribed
+                if (writes.size == 1) {
+                    releaseFirst.await()
+                    throw httpError(firstWriteStatus)
+                }
+                EmailSubscriptionUpdate(subscribed)
+            }
+        val model = openModel(api, service)
+
+        runStep { model.subscribe(true) }
+        model.subscribe(false)
+        assertEquals(false, model.state.value.checked)
+
+        runStep { releaseFirst.complete(Unit) }
+        assertEquals(expectedWrites, writes)
+        assertSettled(model, checked = false)
     }
 
-    private suspend fun withApi(block: suspend (ChatListApiFixture) -> Unit) =
-        ChatListApiFixture().use { block(it) }
+    private fun TestScope.subscribeAndRelease(
+        model: EmailSubscriptionSettings,
+        release: CompletableDeferred<Unit>,
+        closeBeforeRelease: Boolean = false,
+    ) {
+        runStep { model.subscribe(true) }
+        if (closeBeforeRelease) model.setOpen(false)
+        runStep { release.complete(Unit) }
+    }
 
-    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
+    private fun assertSettled(model: EmailSubscriptionSettings, checked: Boolean) {
+        val state = model.state.value
+        assertEquals(checked, state.checked)
+        assertNull(state.desired)
+        assertNull(state.saveFailure)
+        assertTrue(state.canChange)
+        assertTrue(notices.isEmpty())
+    }
+
+    private suspend fun assertForbiddenWrite(
+        model: EmailSubscriptionSettings,
+        cache: WorkspaceSettingsCache,
+        identity: WorkspaceIdentity,
+        panelOpen: Boolean,
+    ) {
+        val state = model.state.value
+        assertTrue(state.read.initialFailure)
+        assertNull(state.checked)
+        assertFalse(state.canChange)
+        assertNull(state.desired)
+        if (panelOpen) {
+            assertEquals(SettingsNotice.EmailSubscriptionFailed, state.saveFailure?.value)
+            assertTrue(notices.isEmpty())
+        } else {
+            assertNull(state.saveFailure)
+            assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
+        }
+        assertNull(cache.loadEmail(identity))
+    }
 
     private fun stubSession(
         api: ChatListApiFixture,
@@ -472,8 +409,7 @@ class EmailSubscriptionSettingsTest {
 
     private fun TestScope.reopen(model: EmailSubscriptionSettings) {
         model.setOpen(false)
-        model.setOpen(true)
-        runCurrent()
+        runStep { model.setOpen(true) }
     }
 
     private fun TestScope.openModel(
@@ -482,8 +418,7 @@ class EmailSubscriptionSettingsTest {
         cache: WorkspaceSettingsCache? = null,
     ) =
         model(api, service, cache = cache).also {
-            it.setOpen(true)
-            runCurrent()
+            runStep { it.setOpen(true) }
         }
 
     private fun TestScope.model(

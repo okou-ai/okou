@@ -13,6 +13,8 @@ import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
+import ai.okou.android.LatchGate
+import ai.okou.android.releaseLatches
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -51,6 +53,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class ConnectorModelTestFixture {
+    protected val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
+    protected val slackTarget = ConnectorTarget.Builtin("slack")
+
     protected suspend fun withMainModel(
         main: CoroutineDispatcher,
         configure: (ConnectorApiFixture) -> Unit = {},
@@ -110,15 +115,15 @@ internal abstract class ConnectorModelTestFixture {
             }
     }
 
-    protected fun withModel(
-        slug: String,
+    protected fun withSingleThreadMainModel(
         configure: (ConnectorApiFixture) -> Unit = {},
         includeGrantExamples: Boolean = false,
         includeStravaExample: Boolean = false,
         clock: TimeSource = TimeSource.Monotonic,
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
+        onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
         onPermissionsSaved: () -> Unit = {},
-        awaitOverviewFirst: Boolean = false,
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
@@ -129,16 +134,39 @@ internal abstract class ConnectorModelTestFixture {
                 includeStravaExample = includeStravaExample,
                 clock = clock,
                 permissionInvalidations = permissionInvalidations,
+                realtimeInvalidations = realtimeInvalidations,
+                onAccountChanged = onAccountChanged,
                 onPermissionsSaved = onPermissionsSaved,
-            ) { fixture, model ->
-                model.setOpen(true)
-                if (awaitOverviewFirst) model.await { it.connected.data != null }
-                model.select(ConnectorTarget.Builtin(slug))
-                model.await { it.detail.data != null && it.accounts.data != null }
-                exercise(fixture, model)
-            }
+                exercise = exercise,
+            )
         }
     }
+
+    protected fun withModel(
+        slug: String,
+        configure: (ConnectorApiFixture) -> Unit = {},
+        includeGrantExamples: Boolean = false,
+        includeStravaExample: Boolean = false,
+        clock: TimeSource = TimeSource.Monotonic,
+        permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        onPermissionsSaved: () -> Unit = {},
+        awaitOverviewFirst: Boolean = false,
+        exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) =
+        withSingleThreadMainModel(
+            configure = configure,
+            includeGrantExamples = includeGrantExamples,
+            includeStravaExample = includeStravaExample,
+            clock = clock,
+            permissionInvalidations = permissionInvalidations,
+            onPermissionsSaved = onPermissionsSaved,
+        ) { fixture, model ->
+            model.setOpen(true)
+            if (awaitOverviewFirst) model.await { it.connected.data != null }
+            model.select(ConnectorTarget.Builtin(slug))
+            model.await { it.detail.data != null && it.accounts.data != null }
+            exercise(fixture, model)
+        }
 
     protected suspend fun ConnectorModel.await(predicate: (ConnectorUiState) -> Boolean) =
         withTimeout(10.seconds) { uiState.first(predicate) }
@@ -214,6 +242,12 @@ internal abstract class ConnectorModelTestFixture {
         return ready.action?.authorization as ConnectorAuthorization.Device
     }
 
+    protected suspend fun ConnectorModel.prepareAndDisconnect(connectionId: String) {
+        prepareDisconnect(connectionId)
+        await { it.impact?.read?.data != null }
+        disconnect(connectionId)
+    }
+
     protected fun ConnectorUiState.account(slug: String, id: String) =
         accountsFor(slug).single { it.id == id }
 
@@ -248,53 +282,46 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.await { it.browse.data != null && it.connected.data != null }
             val query = ConnectorBrowseFilter("calendar", null)
             val next = ConnectorBrowseFilter("no matching service", null)
-            val initial = CountDownLatch(1)
-            val initialReply = CountDownLatch(1)
-            val retry = CountDownLatch(1)
-            val retryReply = CountDownLatch(1)
+            val initialGate = LatchGate()
+            val retryGate = LatchGate()
             val attempts = AtomicInteger()
             fixture.discoveryRetryAfterSeconds = 0
             fixture.failDiscoveryForKeyword = { keyword ->
                 when {
                     keyword != query.keyword -> false
                     attempts.incrementAndGet() == 1 -> {
-                        initial.countDown()
-                        initialReply.await()
+                        initialGate.hold()
                         true
                     }
                     else -> {
-                        retry.countDown()
-                        retryReply.await()
+                        retryGate.hold()
                         false
                     }
                 }
             }
-            try {
+            releaseLatches(initialGate.release, retryGate.release) {
                 model.setFilter(query)
                 assertNull(model.uiState.value.matches?.entries?.startedAt)
                 clock += 1.seconds
-                initial.awaitReady()
+                initialGate.started.awaitReady()
                 val dispatch = checkNotNull(model.uiState.value.matches?.entries?.startedAt)
                 assertEquals(Duration.ZERO, dispatch.elapsedNow())
 
                 clock += 1.seconds
-                initialReply.countDown()
-                retry.awaitReady()
+                initialGate.release.countDown()
+                retryGate.started.awaitReady()
                 assertEquals(dispatch, model.uiState.value.matches?.entries?.startedAt)
                 assertEquals(1.seconds, dispatch.elapsedNow())
 
                 model.setFilter(next)
                 assertEquals(next, model.uiState.value.matches?.filter)
                 assertNull(model.uiState.value.matches?.entries?.startedAt)
-                retryReply.countDown()
+                retryGate.release.countDown()
                 val result = model.await { it.matches?.entries?.data != null }.matches
                 assertEquals(next, result?.filter)
                 assertTrue(result?.entries?.data?.entries?.isEmpty() == true)
                 assertNull(result?.entries?.startedAt)
                 assertEquals(2, attempts.get())
-            } finally {
-                initialReply.countDown()
-                retryReply.countDown()
             }
         }
     }
@@ -420,10 +447,9 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     @Test
     fun returningToServiceKeepsPermissionsAndUsesTheLatestAccountOverview() =
         withModel(CONNECTOR_CALENDAR, awaitOverviewFirst = true) { fixture, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             model.showPermissions()
             val first = model.await { it.permissions.data != null }
-            model.select(ConnectorTarget.Builtin("slack"))
+            model.select(slackTarget)
             model.await { it.detail.data?.entry?.slug == "slack" }
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
             model.resume()
@@ -464,7 +490,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         val clock = TestTimeSource()
         withModel(CONNECTOR_CALENDAR, clock = clock) { fixture, model ->
             withLatch({ fixture.detailReplyGate = it }) { reply ->
-                model.select(ConnectorTarget.Builtin("slack"))
+                model.select(slackTarget)
                 val pending = model.await {
                     it.detail.startedAt != null && it.accounts.data != null
                 }
@@ -474,7 +500,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 model.select(null)
                 assertNull(model.uiState.value.detail.startedAt)
                 model.pause()
-                model.select(ConnectorTarget.Builtin("slack"))
+                model.select(slackTarget)
                 assertNull(model.uiState.value.detail.startedAt)
                 model.resume()
                 val replacement = model.await { it.detail.startedAt != null }
@@ -490,7 +516,6 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     fun unavailableCatalogDetailDiscardsRetainedMetadataAndPermissions() =
         withModel("gmail") { fixture, model ->
             val gmailTarget = ConnectorTarget.Builtin("gmail")
-            val slackTarget = ConnectorTarget.Builtin("slack")
             model.showPermissions()
             model.await { it.permissions.data != null }
             model.select(slackTarget)
@@ -556,12 +581,8 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     @Test
     fun disconnectingTheLastAccountKeepsTheSelectedService() =
         withModel("slack") { _, model ->
-            val slackTarget = ConnectorTarget.Builtin("slack")
             model.await { it.connected.data?.containsKey(slackTarget) == true }
-            model.prepareDisconnect(CONNECTOR_SLACK_ACCOUNT)
-            model.await { it.impact?.read?.data != null }
-
-            model.disconnect(CONNECTOR_SLACK_ACCOUNT)
+            model.prepareAndDisconnect(CONNECTOR_SLACK_ACCOUNT)
 
             val disconnected = model.await { it.action?.result == ConnectorResult.Disconnected }
             assertEquals("slack", disconnected.detail.data?.entry?.slug)
@@ -573,7 +594,6 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     fun policyReceiptsUpdateDirectoryOptimisticallyAndConfirm() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val policies = model.memberPolicies
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             val id = CONNECTOR_CALENDAR_PRIMARY
             fun directoryPolicy() = model.uiState.value.account(CONNECTOR_CALENDAR, id).policy
             fun displayedDirectoryEnabled() =
@@ -593,7 +613,6 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     @Test
     fun directoryPolicyErrorsInvalidateMissingAndForbiddenAccountsWithoutLocking() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             val id = CONNECTOR_CALENDAR_PRIMARY
             fixture.rejectPolicyWrite = 403
             model.setMemberPolicy(id, ConnectorAccountPolicyChoice.Deny)
@@ -644,7 +663,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             model.resume()
 
             val refreshed = model.await {
-                it.connected.data?.containsKey(ConnectorTarget.Builtin("slack")) == false
+                it.connected.data?.containsKey(slackTarget) == false
             }
             assertEquals(2, refreshed.accountsFor(CONNECTOR_CALENDAR).size)
         }
@@ -652,7 +671,6 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     @Test
     fun accountReadKeepsNewArtworkFromTheConnectedOverview() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             val current = model.await { it.connected.data?.containsKey(calendarTarget) == true }
             val previousIcon = checkNotNull(current.detail.data?.entry?.icon)
             val updatedAsset = "calendar-v2"
@@ -690,15 +708,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             assertEquals(first.failure, second.failure)
             assertTrue(checkNotNull(second.failureRound) > checkNotNull(first.failureRound))
             assertEquals(cached, second.data)
-            model.pause()
-
-            val requested = CountDownLatch(1)
-            fixture.discoveryRequested = requested
-            fixture.failDiscovery = false
-            withLatch({ fixture.discoveryGate = it }) {
-                model.resume()
-                requested.awaitReady()
-                val refreshing = model.uiState.value
+            resumeWithGatedDiscovery(fixture, model) { refreshing ->
                 assertEquals(cached, refreshing.browse.data)
                 assertEquals(second.failureRound, refreshing.browse.failureRound)
             }
@@ -715,19 +725,28 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             },
         ) { fixture, model ->
             assertNull(model.await { it.browse.failureRound != null }.browse.data)
-            model.pause()
-            val requested = CountDownLatch(1)
-            fixture.discoveryRequested = requested
-            fixture.failDiscovery = false
-            withLatch({ fixture.discoveryGate = it }) {
-                model.resume()
-                requested.awaitReady()
-                val pending = model.uiState.value.browse
-                assertNull(pending.failure)
-                assertNull(pending.data)
+            resumeWithGatedDiscovery(fixture, model) { pending ->
+                assertNull(pending.browse.failure)
+                assertNull(pending.browse.data)
             }
             assertNull(model.await { it.browse.data != null }.browse.failureRound)
         }
+
+    private suspend fun resumeWithGatedDiscovery(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        verifyPending: (ConnectorUiState) -> Unit,
+    ) {
+        model.pause()
+        val requested = CountDownLatch(1)
+        fixture.discoveryRequested = requested
+        fixture.failDiscovery = false
+        withLatch({ fixture.discoveryGate = it }) {
+            model.resume()
+            requested.awaitReady()
+            verifyPending(model.uiState.value)
+        }
+    }
 
     @Test
     fun overlappingDirectoryRefreshQueuesTrailingReadForBrowseConnectedAndCustom() =
@@ -741,17 +760,13 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             // Trigger an overlapping refresh while all three reads are active.
             model.enterDirectoryTab(ConnectorDirectoryScope.All)
 
-            val secondBrowse = CountDownLatch(1)
-            val secondOverview = CountDownLatch(1)
-            val secondCustom = CountDownLatch(1)
-            fixture.discoveryRequested = secondBrowse
-            fixture.overviewReplyStarted = secondOverview
-            fixture.customConnectorsReplyStarted = secondCustom
+            val second = List(3) { CountDownLatch(1) }
+            fixture.discoveryRequested = second[0]
+            fixture.overviewReplyStarted = second[1]
+            fixture.customConnectorsReplyStarted = second[2]
             releaseGates()
 
-            secondBrowse.awaitReady()
-            secondOverview.awaitReady()
-            secondCustom.awaitReady()
+            second.forEach { it.awaitReady() }
             model.await {
                 it.browse.startedAt == null &&
                     it.connected.startedAt == null &&
@@ -794,40 +809,28 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
     private fun withGatedDirectoryReads(
         configure: (ConnectorApiFixture) -> Unit = {},
         exercise: suspend (ConnectorApiFixture, ConnectorModel, () -> Unit) -> Unit,
-    ) = runBlocking {
-        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
-            withMainModel(main = main) { fixture, model ->
-                val firstBrowse = CountDownLatch(1)
-                val firstOverview = CountDownLatch(1)
-                val firstCustom = CountDownLatch(1)
-                fixture.discoveryRequested = firstBrowse
-                fixture.overviewReplyStarted = firstOverview
-                fixture.customConnectorsReplyStarted = firstCustom
-                configure(fixture)
-                val browseGate = CountDownLatch(1)
-                val connectedGate = CountDownLatch(1)
-                val customGate = CountDownLatch(1)
-                fixture.discoveryGate = browseGate
-                fixture.overviewReplyGate = connectedGate
-                fixture.customConnectorsReplyGate = customGate
-                fun releaseGates() {
-                    fixture.discoveryGate = null
-                    fixture.overviewReplyGate = null
-                    fixture.customConnectorsReplyGate = null
-                    browseGate.countDown()
-                    connectedGate.countDown()
-                    customGate.countDown()
-                }
-                try {
-                    model.setOpen(true)
-                    firstBrowse.awaitReady()
-                    firstOverview.awaitReady()
-                    firstCustom.awaitReady()
-                    exercise(fixture, model, ::releaseGates)
-                } finally {
-                    releaseGates()
-                }
-            }
+    ) = withSingleThreadMainModel { fixture, model ->
+        val first = List(3) { CountDownLatch(1) }
+        fixture.discoveryRequested = first[0]
+        fixture.overviewReplyStarted = first[1]
+        fixture.customConnectorsReplyStarted = first[2]
+        configure(fixture)
+        val gates = List(3) { CountDownLatch(1) }
+        fixture.discoveryGate = gates[0]
+        fixture.overviewReplyGate = gates[1]
+        fixture.customConnectorsReplyGate = gates[2]
+        fun releaseGates() {
+            fixture.discoveryGate = null
+            fixture.overviewReplyGate = null
+            fixture.customConnectorsReplyGate = null
+            gates.forEach(CountDownLatch::countDown)
+        }
+        try {
+            model.setOpen(true)
+            first.forEach { it.awaitReady() }
+            exercise(fixture, model, ::releaseGates)
+        } finally {
+            releaseGates()
         }
     }
 }
@@ -838,16 +841,13 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     fun cancellingAuthorizationResumesDirectoryAndReopenedDetailReads() {
         val reply = CountDownLatch(1)
         withModel(CONNECTOR_CALENDAR, configure = { it.overviewReplyGate = reply }) { _, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
-            try {
+            releaseLatches(reply) {
                 model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
                 model.await { it.connected.startedAt != null }
                 model.startBrowserAuth(CONNECTOR_CALENDAR_SECONDARY)
                 model.reopen()
                 assertNull(model.uiState.value.accounts.data)
                 model.dismissAction()
-            } finally {
-                reply.countDown()
             }
             val loaded = model.await {
                 it.connected.data?.containsKey(calendarTarget) == true &&
@@ -868,7 +868,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             // With inspection held, Calendar can publish its status only into an existing overview.
             awaitOverviewFirst = true,
         ) { fixture, model ->
-            val calendarTarget = ConnectorTarget.Builtin(CONNECTOR_CALENDAR)
             val target = CONNECTOR_CALENDAR_SECONDARY
             val before = model.await { state ->
                 state.connected.data?.get(calendarTarget)?.accounts?.any {
@@ -998,98 +997,43 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun localDeviceDeadlineEndsWaitingBeforeTheNextPoll() =
-        withModel(
-            CONNECTOR_DEVICE_EXAMPLE,
-            configure = {
-                it.deviceExpiresIn = 2
-                it.devicePollInterval = 30
-            },
-            includeGrantExamples = true,
-        ) { fixture, model ->
-            model.startDeviceAuth(open = true)
-            assertTrue(model.uiState.value.action?.browserOpened == true)
-
-            val action =
-                requireNotNull(
-                    model.await { it.action?.problem == ConnectorProblem.DeviceCodeExpired }.action,
-                )
-            assertNull(action.authorization)
-            assertEquals(0, fixture.devicePollRequests.get())
-        }
+        withExpiringDeviceCode(open = true, pollInterval = 30)
 
     @Test
     fun unusedDeviceCodeExpiresWithoutOpeningOrPollingTheProvider() =
-        withModel(
-            CONNECTOR_DEVICE_EXAMPLE,
-            configure = { it.deviceExpiresIn = 2 },
-            includeGrantExamples = true,
-        ) { fixture, model ->
-            model.startDeviceAuth()
-
-            val action =
-                requireNotNull(
-                    model.await { it.action?.problem == ConnectorProblem.DeviceCodeExpired }.action,
-                )
-            assertNull(action.authorization)
+        withExpiringDeviceCode { model ->
             model.openBrowser { error("An expired device code cannot open its provider") }
             assertEquals(ConnectorProblem.DeviceCodeExpired, model.uiState.value.action?.problem)
-            assertEquals(0, fixture.devicePollRequests.get())
         }
 
     @Test
-    fun foregroundReturnKeepsAnInFlightDeviceCompletionScopedAtTheDeadline() {
-        val clock = TestTimeSource()
-        val reply = CountDownLatch(1)
-        withModel(
-            CONNECTOR_DEVICE_EXAMPLE,
-            configure = {
-                it.devicePollInterval = 1
-                it.deviceExpiresIn = 30
-                it.devicePollStatus = "complete"
-                it.devicePollReplyGate = reply
-            },
-            includeGrantExamples = true,
-            clock = clock,
-        ) { fixture, model ->
-            try {
-                model.await { it.connected.isConfirmed }
-                model.startDeviceAuth(open = true)
-                model.pause()
-                fixture.devicePollReplyStarted.awaitReady()
-
-                val before = model.uiState.value
-                clock += 30.seconds
+    fun foregroundReturnKeepsAnInFlightDeviceCompletionScopedAtTheDeadline() =
+        withGatedDevicePollAtDeadline(
+            status = "complete",
+            loseFirstReply = false,
+            pauseBeforePoll = true,
+            beforeStart = { it.await { state -> state.connected.isConfirmed } },
+            atDeadline = { model, before ->
                 model.resume()
                 val waiting = model.await { it.detail.confirmedAt != before.detail.confirmedAt }
                 assertEquals(before.connected, waiting.connected)
                 assertEquals(before.accounts, waiting.accounts)
                 model.openBrowser { error("An expired device code must not reopen the provider") }
                 assertNull(model.uiState.value.action?.problem)
-            } finally {
-                reply.countDown()
-            }
-
-            val result = model.awaitAuthorized()
-            assertEquals(CONNECTOR_DEVICE_ACCOUNT, result.action?.target?.connectionId)
-            assertEquals(ConnectorAccountStatus.Connected, result.accounts.data?.single()?.status)
-            assertEquals(1, fixture.deviceStartRequests.get())
-            assertEquals(1, fixture.devicePollRequests.get())
+            },
+        ) { fixture, model ->
+            assertDeviceAuthorized(fixture, model, pollRequests = 1)
         }
-    }
 
     @Test
     fun lostDeviceCompletionIsReadBackOnTheOriginalSessionAfterExpiry() =
-        withLostPollAtDeadline("complete") { fixture, model ->
-            val result = model.awaitAuthorized()
-            assertEquals(CONNECTOR_DEVICE_ACCOUNT, result.action?.target?.connectionId)
-            assertEquals(ConnectorAccountStatus.Connected, result.accounts.data?.single()?.status)
-            assertEquals(1, fixture.deviceStartRequests.get())
-            assertEquals(2, fixture.devicePollRequests.get())
+        withGatedDevicePollAtDeadline("complete") { fixture, model ->
+            assertDeviceAuthorized(fixture, model, pollRequests = 2)
         }
 
     @Test
     fun unconfirmedDeviceCheckRetainsTheAttemptUntilAnExplicitTerminalResult() =
-        withLostPollAtDeadline("pending") { fixture, model ->
+        withGatedDevicePollAtDeadline("pending") { fixture, model ->
             val verifying = model.await {
                 it.action?.authorization is ConnectorAuthorization.DeviceVerification &&
                     it.action.problem == ConnectorProblem.VerificationPending &&
@@ -1108,8 +1052,32 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             assertEquals(3, fixture.devicePollRequests.get())
         }
 
-    private fun withLostPollAtDeadline(
+    private fun withExpiringDeviceCode(
+        open: Boolean = false,
+        pollInterval: Int? = null,
+        afterExpiry: suspend (ConnectorModel) -> Unit = {},
+    ) =
+        withModel(
+            CONNECTOR_DEVICE_EXAMPLE,
+            configure = {
+                it.deviceExpiresIn = 2
+                if (pollInterval != null) it.devicePollInterval = pollInterval
+            },
+            includeGrantExamples = true,
+        ) { fixture, model ->
+            model.startDeviceAuth(open = open)
+            if (open) assertTrue(model.uiState.value.action?.browserOpened == true)
+            assertNull(model.awaitProblem(ConnectorProblem.DeviceCodeExpired).action?.authorization)
+            afterExpiry(model)
+            assertEquals(0, fixture.devicePollRequests.get())
+        }
+
+    private fun withGatedDevicePollAtDeadline(
         status: String,
+        loseFirstReply: Boolean = true,
+        pauseBeforePoll: Boolean = false,
+        beforeStart: suspend (ConnectorModel) -> Unit = {},
+        atDeadline: suspend (ConnectorModel, ConnectorUiState) -> Unit = { _, _ -> },
         verify: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
         val clock = TestTimeSource()
@@ -1120,21 +1088,35 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 it.devicePollInterval = 1
                 it.deviceExpiresIn = 30
                 it.devicePollStatus = status
-                it.loseFirstDevicePollReply = true
+                it.loseFirstDevicePollReply = loseFirstReply
                 it.devicePollReplyGate = reply
             },
             includeGrantExamples = true,
             clock = clock,
         ) { fixture, model ->
-            try {
+            releaseLatches(reply) {
+                beforeStart(model)
                 model.startDeviceAuth(open = true)
+                if (pauseBeforePoll) model.pause()
                 fixture.devicePollReplyStarted.awaitReady()
+                val before = model.uiState.value
                 clock += 30.seconds
-            } finally {
-                reply.countDown()
+                atDeadline(model, before)
             }
             verify(fixture, model)
         }
+    }
+
+    private suspend fun assertDeviceAuthorized(
+        fixture: ConnectorApiFixture,
+        model: ConnectorModel,
+        pollRequests: Int,
+    ) {
+        val result = model.awaitAuthorized()
+        assertEquals(CONNECTOR_DEVICE_ACCOUNT, result.action?.target?.connectionId)
+        assertEquals(ConnectorAccountStatus.Connected, result.accounts.data?.single()?.status)
+        assertEquals(1, fixture.deviceStartRequests.get())
+        assertEquals(pollRequests, fixture.devicePollRequests.get())
     }
 
     @Test
@@ -1165,7 +1147,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
             model.await { it.connected.isConfirmed }
             fixture.overviewReplyGate = overviewReply
             fixture.manualReplyGate = manualReply
-            try {
+            releaseLatches(overviewReply, manualReply) {
                 model.resume()
                 model.await { it.connected.startedAt != null }
                 model.startAuthorization(null, "manual", mapOf("workspace" to "example"))
@@ -1187,9 +1169,6 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 val foreground = model.await { it.detail.confirmedAt != pending.detail.confirmedAt }
                 assertEquals(pending.connected, foreground.connected)
                 assertEquals(pending.accounts, foreground.accounts)
-            } finally {
-                overviewReply.countDown()
-                manualReply.countDown()
             }
 
             val confirmed = model.awaitAuthorized()
@@ -1231,9 +1210,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val initialReads = fixture.scopedAccountReads()
             fixture.loseDisconnectReply = true
-            model.prepareDisconnect(CONNECTOR_CALENDAR_PRIMARY)
-            model.await { it.impact?.read?.data != null }
-            model.disconnect(CONNECTOR_CALENDAR_PRIMARY)
+            model.prepareAndDisconnect(CONNECTOR_CALENDAR_PRIMARY)
             val failed = model.awaitProblem(ConnectorProblem.Failed)
             assertTrue(failed.canChangeAccounts)
             assertTrue(
@@ -1259,8 +1236,8 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
                 model.rename(CONNECTOR_CALENDAR_PRIMARY, "Meeting calendar")
                 fixture.failAccountReads = true
                 fixture.accountRetryAfterSeconds = 0
-                model.select(ConnectorTarget.Builtin("slack"))
-                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                model.select(slackTarget)
+                model.select(calendarTarget)
                 model.await { it.accounts.failure != null }
             }
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }

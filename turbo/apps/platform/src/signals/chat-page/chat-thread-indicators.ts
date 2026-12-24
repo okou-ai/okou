@@ -1,14 +1,18 @@
 import { command, computed, state } from "ccstate";
 import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
+import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import { readEndedWithExpiredSession } from "../api-client-base.ts";
+import { clerkResourceVersion$ } from "../auth.ts";
 import { rootSignal$, rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
   clearOptimisticReadMark$,
   optimisticReadMarks$,
   recordOptimisticReadMark$,
+  reconcileReadMarks$,
 } from "./optimistic-chat-thread-read-marks.ts";
 
 const CHAT_THREAD_INDICATORS_RELOAD_THROTTLE_MS = 1000;
@@ -19,7 +23,11 @@ const chatThreadIndicatorsReload$ = state(0);
 export const chatThreadIndicators$ = computed(async (get) => {
   get(chatThreadIndicatorsReload$);
   const client = get(apiClient$)(chatThreadsContract);
-  const result = await accept(client.indicators(), [200]);
+  const request = client.indicators();
+  if (await readEndedWithExpiredSession(request)) {
+    get(clerkResourceVersion$);
+  }
+  const result = await accept(request, [200]);
   return result.body;
 });
 
@@ -29,12 +37,22 @@ const reloadChatThreadIndicators$ = command(({ set }) => {
   });
 });
 
+function activeIds(threads: Indicators["threads"]) {
+  return new Set(
+    Object.keys(threads).filter((id) => {
+      return threads[id] === "active";
+    }),
+  );
+}
+
 const refreshChatThreadIndicators$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
+    const marks = get(optimisticReadMarks$);
     set(reloadChatThreadIndicators$);
-    await get(chatThreadIndicators$);
+    const indicators = await get(chatThreadIndicators$);
     signal.throwIfAborted();
+    set(reconcileReadMarks$, marks, indicators.unreadAt);
   },
 );
 
@@ -61,27 +79,8 @@ export const startChatThreadIndicatorsRefresh$ = command(({ get, set }) => {
   );
 });
 
-const refreshIndicatorsAndClearOptimisticReadMark$ = command(
-  async (
-    { get, set },
-    threadId: string,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const priorMark = get(optimisticReadMarks$).get(threadId);
-    await set(get(chatThreadIndicatorsRefreshThrottle$), signal);
-    signal.throwIfAborted();
-    if (
-      priorMark !== undefined &&
-      get(optimisticReadMarks$).get(threadId) === priorMark
-    ) {
-      set(clearOptimisticReadMark$, threadId);
-    }
-  },
-);
-
 export const handleChatThreadReadCursorUpdated$ = command(
-  ({ get, set }, payload: unknown) => {
-    const signal = get(rootSignal$);
+  ({ set }, payload: unknown) => {
     if (
       typeof payload === "object" &&
       payload !== null &&
@@ -90,18 +89,10 @@ export const handleChatThreadReadCursorUpdated$ = command(
       "lastReadAt" in payload
     ) {
       if (payload.lastReadAt === null) {
-        detach(
-          set(
-            refreshIndicatorsAndClearOptimisticReadMark$,
-            payload.threadId,
-            signal,
-          ),
-          Reason.Daemon,
-          "chat thread indicators read-cursor refresh",
-        );
-        return;
-      }
-      if (typeof payload.lastReadAt === "string") {
+        // Invalidate the previous read before waiting on the shared refresh.
+        // Its late receipt must not hide this unread or override a newer read.
+        set(clearOptimisticReadMark$, payload.threadId);
+      } else if (typeof payload.lastReadAt === "string") {
         const parsed = Date.parse(payload.lastReadAt);
         if (!Number.isNaN(parsed)) {
           set(recordOptimisticReadMark$, payload.threadId, parsed);
@@ -115,10 +106,6 @@ export const handleChatThreadReadCursorUpdated$ = command(
 export const sidebarActiveThreadIds$ = computed(
   async (get): Promise<ReadonlySet<string>> => {
     const indicators = await get(chatThreadIndicators$);
-    return new Set(
-      Object.entries(indicators.threads).flatMap(([threadId, indicator]) => {
-        return indicator === "active" ? [threadId] : [];
-      }),
-    );
+    return activeIds(indicators.threads);
   },
 );

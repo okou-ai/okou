@@ -104,15 +104,10 @@ def _bounded_retained_url(value: str, max_characters: int) -> str | None:
 def sanitize_url_for_network_log(value: str) -> str:
     """Return a URL string without credentials or query data for diagnostics.
 
-    Runtime metadata can keep raw URLs because firewall/auth and connector
-    billing may need query parameters. Captured URL-bearing headers and proxy
-    diagnostics do not, so this sanitizer discards query and fragment contents
-    before URL preprocessing and parsing. Top-level HTTP network entries instead
-    use ``sanitize_request_url_for_network_log`` to retain the complete request
-    URL. This sanitizer also removes userinfo from malformed HTTP(S) authority
-    positions, but it still preserves ordinary paths for request diagnostics. It
-    is not a general sanitizer for arbitrary captured header values or path
-    contents.
+    Proxy diagnostics discard queries and fragments before parsing and strip
+    userinfo even from malformed HTTP(S) authorities. Paths are preserved.
+    Top-level HTTP entries use ``sanitize_request_url_for_network_log`` to
+    retain the request query.
     """
     retained_value = strip_url_query_and_fragment(value)
     return _sanitize_retained_url_for_network_log(retained_value)

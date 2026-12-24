@@ -380,6 +380,6 @@ private func richDraft() throws -> ComposerDraft {
   try JSONDecoder().decode(
     ComposerDraft.self,
     from: Data(
-      #"{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Review this "},{"type":"chat_thread","threadId":"43000000-0000-4000-8000-000000000001","titleSnapshot":"Plan"},{"type":"file","fileId":"file","filenameSnapshot":"notes.txt","contentType":"text/plain","annotatedFileId":"annotated","annotations":{"marks":[]}}]},"draftAttachments":[{"id":"file","url":"artifact://file","filename":"notes.txt","contentType":"text/plain","size":5}]}"#
+      #"{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Review this "},{"type":"chat_thread","threadId":"43000000-0000-4000-8000-000000000001","titleSnapshot":"Plan"},{"type":"file","fileId":"file","filenameSnapshot":"notes.txt","contentType":"text/plain"}]},"draftAttachments":[{"id":"file","url":"artifact://file","filename":"notes.txt","contentType":"text/plain","size":5}]}"#
         .utf8))
 }

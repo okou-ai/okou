@@ -1,9 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="composer_mention_title">チャットまたはプロジェクトをメンション</string>
-    <string name="composer_mention_search">チャットとプロジェクトを検索</string>
-    <string name="composer_mention_empty">利用できるチャットやプロジェクトがありません</string>
-    <string name="composer_mention_no_match">一致するチャットやプロジェクトがありません</string>
+    <string name="composer_mention_title">参照を挿入</string>
+    <string name="composer_mention_search">参照先を検索</string>
+    <string name="composer_mention_empty">参照できる項目はありません</string>
+    <string name="composer_mention_no_match">一致する項目はありません</string>
+    <string name="composer_mention_loading">参照先を読み込んでいます…</string>
+    <string name="composer_mention_unavailable">一部の参照先は利用できません</string>
+    <string name="composer_mention_resource_item">%1$s（%2$s）</string>
     <string name="composer_mention_chat_item">%1$s（チャット）</string>
     <string name="composer_mention_project_item">%1$s（プロジェクト）</string>
+    <string name="inline_reference_chat">チャット</string>
+    <string name="inline_reference_project">プロジェクト</string>
+    <string name="inline_reference_computer">コンピューター</string>
+    <string name="inline_reference_artifact">成果物</string>
+    <string name="inline_reference_template">テンプレート</string>
+    <string name="inline_reference_file">ファイル</string>
+    <string name="inline_reference_folder">フォルダ</string>
+    <string name="inline_reference_skill">スキル</string>
+    <string name="composer_suggestions_dismiss">候補を閉じる</string>
 </resources>

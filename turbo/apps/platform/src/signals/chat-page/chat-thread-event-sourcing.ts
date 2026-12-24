@@ -1,3 +1,4 @@
+import { syncVisibleGitFolders$ } from "../projects/project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { activeRoute$ } from "../active-route.ts";
@@ -231,6 +232,7 @@ const applyPersistedChatThreadEventResult$ = command(
       return;
     }
     set(threadEdits.reconcile$);
+    set(syncVisibleGitFolders$);
     set(syncCurrentChatThreadDocumentTitle$, signal);
   },
 );
@@ -605,5 +607,6 @@ export const registerOptimisticChatThreadEvent$ = command(
       }
       return [...events, event];
     });
+    set(syncVisibleGitFolders$);
   },
 );

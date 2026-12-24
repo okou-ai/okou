@@ -2,9 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.httpError
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.keyboardInputModeManager
+import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
@@ -18,8 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -52,7 +53,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
-import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.util.Base64
 import kotlinx.coroutines.CompletableDeferred
@@ -63,6 +63,9 @@ import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 private const val TestWebOrigin = "https://app.okou.ai"
 private const val TestApiOrigin = "https://api.okou.ai"
@@ -78,23 +81,11 @@ internal val politeLiveRegion: SemanticsMatcher =
 internal fun batchRow(vararg texts: String): SemanticsMatcher =
     texts.fold(batchRow) { acc, text -> acc and hasText(text) }
 
-internal fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
-
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layouts = mutableListOf<TextLayoutResult>()
     performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
     val layout = layouts.single().layoutInput
     assertEquals(layout.text.text, expected, layout.style.color)
-}
-
-internal inline fun withTouchModeDisabled(block: () -> Unit) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.setInTouchMode(false)
-    try {
-        block()
-    } finally {
-        instrumentation.resetInTouchMode()
-    }
 }
 
 internal inline fun <T> ComposeTestRule.runWithManualClock(block: () -> T): T {
@@ -144,6 +135,8 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
     }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = MailTestApplication::class)
 abstract class MailReviewPanelFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -197,22 +190,22 @@ abstract class MailReviewPanelFixture {
     }
 
     protected fun withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
-        withTouchModeDisabled {
+        withTouchMode(false) {
             if (recreate) compose.activityRule.scenario.recreate()
             block()
         }
 
-    protected fun Fixture.stageFirst(draft: MailDraft, gate: CompletableDeferred<Unit>? = null) {
-        compose.runOnIdle {
-            if (gate != null) firstDraftReadGate = gate
-            setFirstDraft(draft)
-            invalidateFirstDraft()
-        }
+    protected fun Fixture.stageFirst(
+        draft: MailDraft,
+        gate: CompletableDeferred<Unit>? = null,
+    ): Unit = compose.runOnIdle {
+        if (gate != null) firstDraftReadGate = gate
+        setFirstDraft(draft)
+        invalidateFirstDraft()
     }
 
     protected fun openBatch() {
-        waitNode(campaignCard)
-        node(campaignCard).performClick()
+        awaitNode(campaignCard).performClick()
     }
 
     protected fun node(matcher: SemanticsMatcher) = compose.onNode(matcher)
@@ -237,11 +230,18 @@ abstract class MailReviewPanelFixture {
     protected fun scrollDisplayedText(label: String) =
         text(label).performScrollTo().assertIsDisplayed()
 
-    protected fun panelText(label: String) = node(hasText(label) and inPanel)
+    /** The notice or control that says [label], not the Status row that repeats a draft's state. */
+    protected fun panelText(label: String) =
+        node(hasText(label) and hasText("Status").not() and inPanel)
 
     protected fun batchRowText(label: String) = node(batchRow and hasText(label))
 
     protected fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
+
+    protected fun awaitNode(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        waitNode(matcher)
+        return node(matcher)
+    }
 
     protected fun waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
         compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
@@ -266,9 +266,9 @@ abstract class MailReviewPanelFixture {
 
     protected fun confirmDeleteDraft() =
         node(
-                hasText("Delete") and
+                hasText("Discard") and
                     hasClickAction() and
-                    hasAnyAncestor(hasAnyDescendant(hasText("Delete email draft?"))),
+                    hasAnyAncestor(hasAnyDescendant(hasText("Discard this draft?"))),
             )
             .performClick()
 
@@ -285,7 +285,7 @@ abstract class MailReviewPanelFixture {
                 var open by remember { mutableStateOf<TestMailVisit?>(null) }
                 var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers = buildList {
-                    if (keyboard) add(LocalInputModeManager provides KeyboardInput)
+                    if (keyboard) add(LocalInputModeManager provides keyboardInput)
                     addAll(extraProviders)
                 }
                 fun openUrl(url: String, focusKey: String) {
@@ -410,11 +410,7 @@ abstract class MailReviewPanelFixture {
         val url: String,
     )
 
-    private object KeyboardInput : InputModeManager {
-        override val inputMode = InputMode.Keyboard
-
-        override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-    }
+    private val keyboardInput = keyboardInputModeManager()
 
     protected class Fixture(
         draft: MailDraft = mailDraft(),
@@ -621,7 +617,7 @@ open class MailDraftServiceFixture(
         reads += id
         beforeGet(id)
         readFailure?.let { throw it }
-        return draftFor(id) ?: throw ApiFailure.Http(404, null, null, null)
+        return draftFor(id) ?: throw httpError(404)
     }
 
     override suspend fun getBatch(id: String): MailDraftBatch {

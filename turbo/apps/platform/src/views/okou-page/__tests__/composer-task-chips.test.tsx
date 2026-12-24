@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect } from "vitest";
@@ -48,6 +49,35 @@ async function workflows() {
   await press("Advanced workflows");
   await screen.findByText(options[0]!);
 }
+test("Project and model menus keep presentation controls and Send available with a draft", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.SubscriptionLinkingEntry]: true },
+  });
+  const editor = await findComposerEditor();
+  const user = userEvent.setup({ delay: null });
+  await press("Presentation");
+  await fill(editor, draft);
+  await press("Project");
+  await screen.findByRole("dialog", { name: "Select project" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Select project" })).toBeNull();
+  });
+  await press("Use more models");
+  const menu = await screen.findByRole("menu", { name: "Use more models" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(menu).not.toBeInTheDocument();
+  });
+  await findFastControl("button", "Remove Presentation");
+  expect(
+    screen.getByRole("combobox", { name: "Slide count" }),
+  ).toHaveTextContent("8 slides");
+  expect(editor).toHaveTextContent(draft);
+  await expect(findFastControl("button", "Send")).resolves.toBeEnabled();
+});
 test("composer-task-chips-001 removing Presentation preserves the user's original draft", async () => {
   const { editor } = await home();
   await press("Presentation");

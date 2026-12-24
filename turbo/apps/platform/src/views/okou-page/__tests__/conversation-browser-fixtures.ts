@@ -25,19 +25,15 @@ import {
   completedEvent,
 } from "./chat-run-test-fixtures.ts";
 
+const viewerUrl = "https://app.okou.ai/browsers/" + RUN_THREAD_ID;
 const nativeUrl = "wss://browser.example.test/session79";
-export async function openBrowserChat(
+export function mockBrowserViewer(
   context: TestContext,
   initial: "live" | "stopped" | "denied",
   holdResume = false,
   options: {
     many?: boolean;
-    beforeStart?: () => void;
-    initialGrant?: boolean;
     onConnecting?: (url: string, socket: { open(): void }) => void;
-    working?: boolean;
-    completed?: boolean;
-    mobile?: boolean;
   } = {},
 ) {
   const denied = {
@@ -53,7 +49,7 @@ export async function openBrowserChat(
   const surface = {
     threadId: RUN_THREAD_ID,
     name: "Review browser",
-    viewerUrl: "https://app.okou.ai/browsers/" + RUN_THREAD_ID,
+    viewerUrl,
     liveUrl: null,
     screenshotUrl: null,
     timeoutMinutes: 10,
@@ -106,10 +102,72 @@ export async function openBrowserChat(
     status = "stopped";
     return respond(200, {});
   });
+  context.mocks.api(browserContract.takeOver, ({ respond }) => {
+    return respond(200, {});
+  });
+  const requests = { viewer: 0, open: 0 };
+  context.mocks.api(browserContract.get, ({ query, respond }) => {
+    if (query?.viewer === "native") {
+      requests.viewer++;
+    }
+    if (status === "denied") {
+      return respond(403, denied);
+    }
+    if (status === "stopped") {
+      return respond(200, { browser: stopped, viewer: null });
+    }
+    return respond(200, {
+      browser: viewer.browser,
+      viewer: query?.viewer === "native" ? viewer : null,
+    });
+  });
+  context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+    return status === "denied"
+      ? respond(403, denied)
+      : respond(200, { browser: status === "live" ? viewer.browser : stopped });
+  });
+  context.mocks.api(browserContract.open, async ({ respond }) => {
+    requests.open++;
+    if (status === "denied") {
+      return respond(403, denied);
+    }
+    if (holdResume) {
+      resumed.resolve();
+      await release.promise;
+    }
+    status = "live";
+    return respond(200, { browser: viewer.browser, viewer });
+  });
+  return {
+    closedThreads,
+    requests,
+    cdp,
+    resumed,
+    release,
+    setStatus: (next: typeof status) => {
+      status = next;
+    },
+  };
+}
+
+export async function openBrowserChat(
+  context: TestContext,
+  initial: "live" | "stopped" | "denied",
+  holdResume = false,
+  options: {
+    many?: boolean;
+    direct?: boolean;
+    keepPanel?: boolean;
+    beforeStart?: () => void;
+    initialGrant?: boolean;
+    onConnecting?: (url: string, socket: { open(): void }) => void;
+    working?: boolean;
+    completed?: boolean;
+    mobile?: boolean;
+  } = {},
+) {
   const reply =
-    "Please sign in to the billing site. [View the browser](" +
-    surface.viewerUrl +
-    ")";
+    "Please sign in to the billing site. [View the browser](" + viewerUrl + ")";
   if (options.working || options.completed) {
     const runId = crypto.randomUUID(),
       events = [
@@ -147,40 +205,18 @@ export async function openBrowserChat(
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
     );
   }
-  context.mocks.api(browserContract.get, ({ query, respond }) => {
-    if (status === "denied") {
-      return respond(403, denied);
-    }
-    if (status === "stopped") {
-      return respond(200, { browser: stopped, viewer: null });
-    }
-    return respond(200, {
-      browser: viewer.browser,
-      viewer: query?.viewer === "native" ? viewer : null,
-    });
-  });
-  context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
-    return status === "denied"
-      ? respond(403, denied)
-      : respond(200, { browser: status === "live" ? viewer.browser : stopped });
-  });
-  context.mocks.api(browserContract.open, async ({ respond }) => {
-    if (status === "denied") {
-      return respond(403, denied);
-    }
-    if (holdResume) {
-      resumed.resolve();
-      await release.promise;
-    }
-    status = "live";
-    return respond(200, { browser: viewer.browser, viewer });
-  });
+  const browser = mockBrowserViewer(context, initial, holdResume, options);
   options.beforeStart?.();
   await setupPage({
     context,
-    path: RUN_PATH,
+    path: options.direct
+      ? RUN_PATH + "?pnl_type=browser&pnl_threadId=" + RUN_THREAD_ID
+      : RUN_PATH,
     host: "app.okou.ai",
-    featureSwitches: { [FeatureSwitchKey.CloudBrowserPanel]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.CloudBrowserPanel]: true,
+      [FeatureSwitchKey.KeepPanelOnNavigation]: options.keepPanel ?? false,
+    },
   });
   const card = await screen.findByTestId("browser-session-card-shell");
   const open = await waitFor(() => {
@@ -192,17 +228,7 @@ export async function openBrowserChat(
     }
     return b;
   });
-  return {
-    card,
-    closedThreads,
-    open,
-    cdp,
-    resumed,
-    release,
-    setStatus: (next: typeof status) => {
-      status = next;
-    },
-  };
+  return { ...browser, card, open };
 }
 export async function remoteBrowserInput() {
   return await waitFor(() => {

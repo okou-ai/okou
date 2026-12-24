@@ -1,23 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionModel
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.view.ViewGroup
 import androidx.core.net.toUri
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -26,7 +20,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS", application = TestOkouApplication::class)
+@Config(sdk = [35], qualifiers = "en-rUS")
 class MainActivityLaunchTest {
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -89,63 +83,50 @@ class MainActivityLaunchTest {
         assertEquals(listOf("https://okou.ai", "https://app.okou.ai"), sites)
     }
 
+    private fun checkLaunch(intent: Intent, root: Boolean, checkActivity: (MainActivity) -> Unit) {
+        val controller = Robolectric.buildActivity(MainActivity::class.java, intent)
+        try {
+            shadowOf(controller.get()).setIsTaskRoot(root)
+            controller.create()
+            checkActivity(controller.get())
+        } finally {
+            controller.destroy()
+        }
+    }
+
     @Test
     fun nonRootLauncherLaunchFinishesBeforeInitializingSession() {
         val auth = app.authentication as TestAuthentication
         var refreshed = false
         auth.refreshAction = { refreshed = true }
-        val controller = Robolectric.buildActivity(MainActivity::class.java, launcherIntent())
-        try {
-            shadowOf(controller.get()).setIsTaskRoot(false)
-            controller.create()
-            val activity = controller.get()
+        checkLaunch(launcherIntent(), root = false) { activity ->
             assertTrue(activity.isFinishing)
             assertEquals(0, auth.state.subscriptionCount.value)
             assertFalse(refreshed)
             assertEquals(0, activity.findViewById<ViewGroup>(android.R.id.content).childCount)
-        } finally {
-            controller.destroy()
+        }
+    }
+
+    private fun assertSessionStarted(intent: Intent, root: Boolean) {
+        val auth = app.authentication as TestAuthentication
+        checkLaunch(intent, root) { activity ->
+            assertFalse("Expected launch to stay open for intent=$intent", activity.isFinishing)
+            assertEquals(1, auth.state.subscriptionCount.value)
+            assertTrue(activity.findViewById<ViewGroup>(android.R.id.content).childCount > 0)
         }
     }
 
     @Test
-    fun rootLauncherLaunchStaysOpenAndInitializesSession() {
-        val auth = app.authentication as TestAuthentication
-        val controller = Robolectric.buildActivity(MainActivity::class.java, launcherIntent())
-        try {
-            shadowOf(controller.get()).setIsTaskRoot(true)
-            controller.create()
-            val activity = controller.get()
-            assertFalse(activity.isFinishing)
-            assertEquals(1, auth.state.subscriptionCount.value)
-            assertTrue(activity.findViewById<ViewGroup>(android.R.id.content).childCount > 0)
-        } finally {
-            controller.destroy()
-        }
-    }
+    fun rootLauncherLaunchStaysOpenAndInitializesSession() =
+        assertSessionStarted(launcherIntent(), root = true)
 
     @Test
     fun nonRootNonLauncherLaunchesStayOpen() {
-        val auth = app.authentication as TestAuthentication
-        val intents =
-            listOf(
-                Intent(app, MainActivity::class.java),
-                Intent(Intent.ACTION_MAIN)
-                    .setComponent(ComponentName(app, MainActivity::class.java)),
-            )
-        for (intent in intents) {
-            val controller = Robolectric.buildActivity(MainActivity::class.java, intent)
-            try {
-                shadowOf(controller.get()).setIsTaskRoot(false)
-                controller.create()
-                val activity = controller.get()
-                assertFalse("Expected launch to stay open for intent=$intent", activity.isFinishing)
-                assertEquals(1, auth.state.subscriptionCount.value)
-                assertTrue(activity.findViewById<ViewGroup>(android.R.id.content).childCount > 0)
-            } finally {
-                controller.destroy()
-            }
-        }
+        assertSessionStarted(Intent(app, MainActivity::class.java), root = false)
+        assertSessionStarted(
+            Intent(Intent.ACTION_MAIN).setComponent(ComponentName(app, MainActivity::class.java)),
+            root = false,
+        )
     }
 
     @Test
@@ -159,13 +140,13 @@ class MainActivityLaunchTest {
         try {
             controller.setup()
             val activity = controller.get()
-            val initialSession = ViewModelProvider(activity)[SessionModel::class.java]
+            val initialSession = activity.sessionModel()
             val relaunch = launcherIntent()
             controller.newIntent(relaunch)
             assertFalse(activity.isFinishing)
             assertEquals(Intent.ACTION_MAIN, activity.intent.action)
             assertTrue(activity.intent.hasCategory(Intent.CATEGORY_LAUNCHER))
-            assertSame(initialSession, ViewModelProvider(activity)[SessionModel::class.java])
+            assertSame(initialSession, activity.sessionModel())
             assertEquals(1, auth.state.subscriptionCount.value)
         } finally {
             controller.pause().stop().destroy()

@@ -117,7 +117,6 @@ async def test_content_encoding_rejection_precedes_credentials_and_upload_retent
     assert flow.metadata[metadata_keys.FIREWALL_NAME] == "model-provider:openrouter-codex"
     assert flow.metadata[metadata_keys.FIREWALL_ERROR] == "managed_openrouter_request_rejected"
     assert flow.metadata[metadata_keys.FIREWALL_BILLABLE] is False
-    assert flow.metadata[metadata_keys.SUPPRESS_REQUEST_BODY_CAPTURE] is True
     assert flow.request.headers.fields == original_fields
     assert flow.request.raw_content == original_body
     assert flow.request.stream is False

@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import org.commonmark.node.Block
@@ -13,7 +13,6 @@ import org.commonmark.node.Node
 import org.commonmark.node.Paragraph
 import org.commonmark.node.StrongEmphasis
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -149,13 +148,7 @@ class ConversationMarkdownMathTest {
         val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(range))
         assertEquals(term, excerpt.text.substring(excerpt.ranges.single()))
         assertEquals(range, excerpt.sourceRange)
-        val message =
-            HistoryMessage(
-                "reply",
-                null,
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            )
+        val message = testReply(source)
         assertEquals("1/0/0/0", message.workspaceSearchTarget(range, false).markdownBlockPath)
     }
 
@@ -333,7 +326,6 @@ class ConversationMarkdownMathTest {
         assertTrue(copied.contains("1. [x] Ordered step"))
 
         val code = conversationMarkdownCode(source, "0/0/1")
-        assertNotNull(code)
         assertEquals("kotlin", code?.language)
         assertEquals("println(\"ok\")", code?.text?.trim())
 
@@ -355,7 +347,7 @@ class ConversationMarkdownMathTest {
         val styled = styleInstructionsMarkdown(source)
         assertEquals(source, styled.text)
 
-        assertExactSpan(styled, "[x] ") { it.fontFamily == FontFamily.Monospace }
+        assertExactSpan(styled, "[x] ") { it.fontFamily == OkouMonoFontFamily }
         assertExactSpan(styled, "~~Old rule~~") { it.textDecoration.hasStrike() }
         assertExactSpan(styled, "[link](https://example.com)") {
             it.textDecoration.hasUnderline() && it.textDecoration.hasStrike()
@@ -430,12 +422,7 @@ class ConversationMarkdownMathTest {
     }
 
     private fun reply(source: String, id: String = "reply", runId: String? = null) =
-        HistoryMessage(
-            id,
-            runId,
-            HistoryRole.Assistant,
-            listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-        )
+        testReply(source, id = id, runId = runId)
 
     private fun TextDecoration?.hasStrike() = this?.contains(TextDecoration.LineThrough) == true
 

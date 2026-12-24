@@ -10,23 +10,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowDialog
 
-internal fun keyboardInputModeManager(acceptAllRequests: Boolean = false): InputModeManager =
-    object : InputModeManager {
-        override val inputMode = InputMode.Keyboard
+@RunWith(RobolectricTestRunner::class)
+abstract class CoreUiActivityFixture {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+}
 
-        override fun requestInputMode(inputMode: InputMode) =
-            acceptAllRequests || inputMode == this.inputMode
-    }
+@RunWith(RobolectricTestRunner::class)
+abstract class CoreUiContentFixture {
+    @get:Rule val compose = createComposeRule()
+}
 
 internal class TestMotionDurationScale(initial: Float = 1f) : MotionDurationScale {
     val state = mutableFloatStateOf(initial)
@@ -49,15 +53,11 @@ internal fun ComposeTestRule.drawFrame() {
     waitForIdle()
 }
 
-internal fun ComposeTestRule.drawFrames(count: Int) {
-    repeat(count) { drawFrame() }
-}
+internal fun ComposeTestRule.drawFrames(count: Int) = repeat(count) { drawFrame() }
 
-internal fun ComposeTestRule.dispatchSystemBack(dialog: Dialog? = null) {
-    runOnIdle {
-        val target = dialog ?: ShadowDialog.getLatestDialog()
-        (target as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-    }
+internal fun ComposeTestRule.dispatchSystemBack(dialog: Dialog? = null): Unit = runOnIdle {
+    val target = dialog ?: ShadowDialog.getLatestDialog()
+    (target as ComponentDialog).onBackPressedDispatcher.onBackPressed()
 }
 
 internal fun ComposeTestRule.dispatchIme(
@@ -88,12 +88,8 @@ internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScena
     recreate: Boolean = false,
     block: () -> Unit,
 ) {
-    val instrumentation = InstrumentationRegistry.getInstrumentation()
-    instrumentation.setInTouchMode(false)
-    try {
+    withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()
-    } finally {
-        instrumentation.resetInTouchMode()
     }
 }
