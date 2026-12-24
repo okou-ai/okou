@@ -173,13 +173,19 @@ internal class SendMotionTest {
                 assertTrue(motion.claim("msg-1"))
                 showBubble = true
             }
-            compose.mainClock.advanceTimeUntil(128) { motion.flight?.bubble != null }
+            repeat(4) {
+                if (motion.flight?.bubble == null) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+            }
             val active = checkNotNull(motion.flight)
             assertNotNull(active.bubble)
             assertTrue("expected bubble width to be recorded", active.bubbleWidthPx > 0)
             compose.runOnIdle { motion.begin(0f) { 0f } }
             repeat(24) {
                 compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
                 if (!sawMidFlight && motion.flight != null && motion.fraction in 0.2f..0.8f) {
                     val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
                     var nonWhite = 0
@@ -202,7 +208,10 @@ internal class SendMotionTest {
         compose.waitForIdle()
         compose.runWithManualClock {
             compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
-            repeat(30) { compose.mainClock.advanceTimeByFrame() }
+            repeat(30) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
         }
         assertNull(motion.flight)
         assertEquals(1f, motion.fraction, 0.001f)
