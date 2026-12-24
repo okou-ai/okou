@@ -406,6 +406,7 @@ import {
   ChatUserMessageBubble,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ACTIONS_ROW_CLASS,
+  CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_GROUP_CLASS,
   CHAT_THREAD_ASSISTANT_MESSAGE_ROW_CLASS,
   CHAT_THREAD_ASSISTANT_NAME_LINE_CLASS,
@@ -6696,6 +6697,7 @@ function AssistantMessages({
 function useReplyPresentation(group: ChatEventGroup) {
   const switches = useLastResolved(featureSwitches$);
   return {
+    avatarPending: switches === undefined,
     nameLine: switches?.[FeatureSwitchKey.ChatReplyNameLine] === true,
     model: switches?.[FeatureSwitchKey.ChatReplyModelAvatar]
       ? group.runModel
@@ -6855,7 +6857,7 @@ function AssistantGroupLayout({
 }) {
   const statusRow = useRunStatusRow(holdsStatusRow ? thread : undefined);
   const turnOnRef = useSet(thread.locator.turnOnRef$);
-  const { nameLine, model } = useReplyPresentation(group);
+  const { nameLine, model, avatarPending } = useReplyPresentation(group);
   const first = group.events.find(isRenderableAssistantEvent);
   if (!first && !runWorkSection && statusRow === undefined) {
     return null;
@@ -6903,6 +6905,11 @@ function AssistantGroupLayout({
       >
         {nameLine ? (
           <AssistantNameLine />
+        ) : avatarPending ? (
+          <span
+            aria-hidden
+            className={CHAT_THREAD_ASSISTANT_AVATAR_FRAME_CLASS}
+          />
         ) : (
           <MyOkouAvatarButton
             model={model}
