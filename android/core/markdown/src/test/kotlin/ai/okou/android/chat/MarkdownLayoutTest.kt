@@ -786,6 +786,18 @@ class MarkdownLayoutTest {
                 AnnotatedString("Unavailable mail link"),
                 actions = listOf(MarkdownInsert.Action(0, 21, "fallback")),
             )
+        val continuationInsert =
+            MarkdownInsert.Image(0, 6, 1, "https://example.com/b.png", "Photo2", null)
+        val continuationBlock =
+            MarkdownBlock.Paragraph(
+                MarkdownContent(
+                    AnnotatedString("Photo2Continuation caption"),
+                    images = listOf(continuationInsert),
+                ),
+                heading = 0,
+            )
+        val continuationSpan =
+            MarkdownMediaSpan(continuationInsert, continuationInsert.end, emptyList())
         val blocks =
             listOf(
                 MarkdownBlock.Paragraph(splitCardContent, heading = 0),
@@ -794,26 +806,11 @@ class MarkdownLayoutTest {
                     listOf(MarkdownBlock.Paragraph(quotedCardContent, heading = 0)),
                 ),
                 MarkdownBlock.Paragraph(fallbackActionContent, heading = 0),
+                continuationBlock,
             )
-        val embeds =
+        fun embedSlots(media: Map<String, List<MarkdownMediaSpan>> = emptyMap()) =
             MarkdownEmbedSlots(
-                media =
-                    mapOf(
-                        "1" to
-                            listOf(
-                                MarkdownMediaSpan(
-                                    mediaInsert,
-                                    mediaInsert.end,
-                                    listOf(
-                                        MarkdownMediaItem(
-                                            "https://example.com/a.png",
-                                            "Photo",
-                                            "img/0",
-                                        ),
-                                    ),
-                                ),
-                            ),
-                    ),
+                media = media,
                 renderMedia = { Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_media")) },
                 renderCard = { insert, _ ->
                     Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_card_${insert.title}"))
@@ -826,12 +823,41 @@ class MarkdownLayoutTest {
                     Box(Modifier.fillMaxWidth().height(32.dp).testTag("embed_image"))
                 },
             )
+        val embeds =
+            embedSlots(
+                mapOf(
+                    "1" to
+                        listOf(
+                            MarkdownMediaSpan(
+                                mediaInsert,
+                                mediaInsert.end,
+                                listOf(
+                                    MarkdownMediaItem(
+                                        "https://example.com/a.png",
+                                        "Photo",
+                                        "img/0",
+                                    ),
+                                ),
+                            ),
+                        ),
+                    "4" to listOf(continuationSpan),
+                ),
+            )
         assertTrue(blocks.hasTopLevelFramedSurface(embeds, compactReply = false))
         assertFalse(
-            markdownBlocks("Just prose\n\n- List item\n\n> Quote")
-                .hasTopLevelFramedSurface(embeds, compactReply = false),
+            markdownBlocks("Just prose\n\nSecond prose\n\n- List item\n\n> Quote")
+                .hasTopLevelFramedSurface(embedSlots(), compactReply = false),
         )
+        val continuationBlocks = listOf(continuationBlock)
+        val continuationEmbeds = embedSlots(mapOf("0" to listOf(continuationSpan)))
+        assertFalse(continuationBlocks.hasTopLevelFramedSurface(continuationEmbeds, false))
 
+        val highlights =
+            MarkdownHighlightSlots(
+                applyModifier = { base, path, _ ->
+                    if (path == "4") base.testTag("continuation_highlight") else base
+                },
+            )
         val direction = mutableStateOf(LayoutDirection.Ltr)
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
@@ -842,6 +868,7 @@ class MarkdownLayoutTest {
                             style = MaterialTheme.typography.bodyLarge,
                             focusPrefix = "split-embeds",
                             embeds = embeds,
+                            highlights = highlights,
                             proseStartInset = proseInset,
                         )
                     }
@@ -862,6 +889,10 @@ class MarkdownLayoutTest {
                 compose.onNodeWithTag("embed_card_Quoted.pdf").getUnclippedBoundsInRoot()
             val fallbackText =
                 compose.onNodeWithText("Unavailable mail link").getUnclippedBoundsInRoot()
+            val continuationHighlight =
+                compose.onNodeWithTag("continuation_highlight").getUnclippedBoundsInRoot()
+            val continuationText =
+                compose.onNodeWithText("Continuation caption").getUnclippedBoundsInRoot()
 
             for (surface in listOf(card, gallery, quotedCard)) {
                 assertEquals(pageInset.value, surface.left.value, 1f)
@@ -874,6 +905,8 @@ class MarkdownLayoutTest {
                 assertEquals(proseStart, beforeMedia.left.value, 1f)
                 assertEquals(proseStart, afterMedia.left.value, 1f)
                 assertEquals(proseStart, fallbackText.left.value, 1f)
+                assertEquals(proseStart, continuationHighlight.left.value, 1f)
+                assertEquals(proseStart, continuationText.left.value, 1f)
             } else {
                 val proseStart = (pageWidth - pageInset - proseInset).value
                 assertEquals(proseStart, beforeCard.right.value, 1f)
@@ -881,6 +914,8 @@ class MarkdownLayoutTest {
                 assertEquals(proseStart, beforeMedia.right.value, 1f)
                 assertEquals(proseStart, afterMedia.right.value, 1f)
                 assertEquals(proseStart, fallbackText.right.value, 1f)
+                assertEquals(proseStart, continuationHighlight.right.value, 1f)
+                assertEquals(proseStart, continuationText.right.value, 1f)
             }
         }
     }

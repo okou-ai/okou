@@ -255,15 +255,25 @@ fun MarkdownBlocks(
 }
 
 private fun MarkdownContent.hasVisibleEmbeds(
+    showMedia: Boolean,
     showCards: Boolean,
     showImages: Boolean,
     showActions: Boolean,
     spans: List<MarkdownMediaSpan>?,
-): Boolean =
-    !spans.isNullOrEmpty() ||
-        (showCards && cards.isNotEmpty()) ||
-        (showImages && images.isNotEmpty()) ||
-        (showActions && actions.isNotEmpty())
+): Boolean {
+    if (spans.isNullOrEmpty()) {
+        return (showCards && cards.isNotEmpty()) ||
+            (showImages && images.isNotEmpty()) ||
+            (showActions && actions.isNotEmpty())
+    }
+    if (showMedia && spans.any { it.items.isNotEmpty() }) return true
+    fun List<MarkdownInsert>.hasUncovered(): Boolean = any { insert ->
+        spans.none { insert.start >= it.first.start && insert.end <= it.end }
+    }
+    return (showCards && cards.hasUncovered()) ||
+        (showImages && images.hasUncovered()) ||
+        (showActions && actions.hasUncovered())
+}
 
 fun List<MarkdownBlock>.hasTopLevelFramedSurface(
     embeds: MarkdownEmbedSlots,
@@ -275,6 +285,7 @@ private fun List<MarkdownBlock>.hasFramedSurface(
     compactReply: Boolean,
     path: String,
 ): Boolean {
+    val showMedia = embeds.renderMedia != null
     val showCards = embeds.renderCard != null && !compactReply
     val showImages = embeds.renderImage != null
     val showActions = embeds.renderAction != null
@@ -288,6 +299,7 @@ private fun List<MarkdownBlock>.hasFramedSurface(
                     block.blocks.hasFramedSurface(embeds, compactReply, "$blockPath/")
             is MarkdownBlock.Paragraph ->
                 block.content.hasVisibleEmbeds(
+                    showMedia = showMedia,
                     showCards = showCards,
                     showImages = showImages,
                     showActions = showActions,
@@ -322,6 +334,7 @@ private fun MarkdownBlockColumn(
     htmlBlockScope: String,
     proseStartInset: Dp = 0.dp,
 ) {
+    val showMedia = embeds.renderMedia != null
     val showCards = embeds.renderCard != null && !compactReply
     val showInlineImages = embeds.renderImage != null
     val showActions = embeds.renderAction != null
@@ -350,6 +363,7 @@ private fun MarkdownBlockColumn(
             val paragraphHasEmbeds =
                 block is MarkdownBlock.Paragraph &&
                     block.content.hasVisibleEmbeds(
+                        showMedia = showMedia,
                         showCards = showCards,
                         showImages = showInlineImages,
                         showActions = showActions,
