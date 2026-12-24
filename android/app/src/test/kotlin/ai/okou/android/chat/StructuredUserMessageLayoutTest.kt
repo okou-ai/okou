@@ -355,43 +355,6 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         )
     }
 
-    private val weeklyReview =
-        """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"presentation","selection":{"templateId":"deck:review","outputFormat":"pptx"}}}"""
-
-    @Test
-    fun multiwordTemplateMovesTogetherWhenItFitsOnAFreshLine() {
-        val message = entry(textPart("Use this "), weeklyReview)
-        compose.setOkouContent {
-            Box(Modifier.width(328.dp)) { ConversationMessageRow(message) }
-        }
-        val layout = rawText("Use this Template Weekly Review").textLayoutResult()
-        val rendered = layout.layoutInput.text
-        val reference = rendered.spanStyles.single()
-        val icon =
-            (reference.start until reference.end).first { Character.isSpaceChar(rendered[it]) }
-        assertEquals(2, layout.lineCount)
-        assertEquals(1, layout.getLineForOffset(icon))
-        assertEquals(1, layout.getLineForOffset(rendered.text.indexOf("Review")))
-        assertEquals("Use this Weekly Review", rendered.withoutReferenceDecorations())
-    }
-
-    @Test
-    fun templateOnlyBubbleStartsOnTheFirstLineAtDoubleFontScale() {
-        val message = entry(weeklyReview)
-        compose.setOkouContent {
-            CompositionLocalProvider(
-                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
-            ) {
-                Box(Modifier.width(288.dp)) { ConversationMessageRow(message) }
-            }
-        }
-        val layout = rawText("Template Weekly Review").textLayoutResult()
-        val rendered = layout.layoutInput.text
-        assertEquals(0, layout.getLineForOffset(rendered.text.indexOf("Template")))
-        assertTrue(layout.lineCount > 1)
-        assertEquals("Weekly Review", rendered.withoutReferenceDecorations())
-    }
-
     @Test
     fun shortChineseReferencesKeepTheirSymbolsAndClosingPunctuationAtDoubleFontScale() {
         val activity = compose.activity
@@ -769,9 +732,6 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         assertEquals(columnBounds.right, contentBounds.right)
     }
 
-    private fun rawText(label: String, substring: Boolean = false) =
-        text(label, substring = substring, useUnmergedTree = true)
-
     private fun setMessage(vararg parts: String) = setMessage(entry(*parts))
 
     private fun setMessage(
@@ -819,8 +779,6 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             type = "input.automation",
         )
 
-    private fun textPart(value: String) = """{"type":"text","text":${JsonPrimitive(value)}}"""
-
     private fun artifactPart(title: String) =
         """{"type":"artifact","artifactId":"$artifactId","titleSnapshot":${JsonPrimitive(title)}}"""
 
@@ -835,18 +793,63 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val sourceField = source?.let { ""","source":$it""" }.orEmpty()
         return """{"type":"feedback","quote":${JsonPrimitive(quote)}$sourceField,"note":[$noteParts]}"""
     }
+}
 
-    private fun entry(
-        vararg parts: String,
-        id: String = HISTORY_RUN,
-        type: String = "input.prompt",
-        run: String? = HISTORY_RUN,
-        extraFields: String = "",
-    ): ConversationMessage {
-        val suffix = if (extraFields.isEmpty()) "}" else ",$extraFields}"
-        val payload =
-            """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}""" + suffix
-        val event = testHistoryEvent(id, 1, type = type, run = run, payload = payload)
-        return ConversationMessage(projectEvents(event).messages.single())
+@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+internal class TemplateMessageLayoutTest : ActivityComposeFixture() {
+    private val weeklyReview =
+        """{"type":"template","titleSnapshot":"Weekly Review","template":{"type":"presentation","selection":{"templateId":"deck:review","outputFormat":"pptx"}}}"""
+
+    @Test
+    fun multiwordTemplateMovesTogetherWhenItFitsOnAFreshLine() {
+        val message = entry(textPart("Use this "), weeklyReview)
+        compose.setOkouContent {
+            Box(Modifier.width(328.dp)) { ConversationMessageRow(message) }
+        }
+        val layout = rawText("Use this Template Weekly Review").textLayoutResult()
+        val rendered = layout.layoutInput.text
+        val reference = rendered.spanStyles.single()
+        val icon =
+            (reference.start until reference.end).first { Character.isSpaceChar(rendered[it]) }
+        assertEquals(2, layout.lineCount)
+        assertEquals(1, layout.getLineForOffset(icon))
+        assertEquals(1, layout.getLineForOffset(rendered.text.indexOf("Review")))
+        assertEquals("Use this Weekly Review", rendered.withoutReferenceDecorations())
     }
+
+    @Test
+    fun templateOnlyBubbleStartsOnTheFirstLineAtDoubleFontScale() {
+        val message = entry(weeklyReview)
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
+            ) {
+                Box(Modifier.width(288.dp)) { ConversationMessageRow(message) }
+            }
+        }
+        val layout = rawText("Template Weekly Review").textLayoutResult()
+        val rendered = layout.layoutInput.text
+        assertEquals(0, layout.getLineForOffset(rendered.text.indexOf("Template")))
+        assertTrue(layout.lineCount > 1)
+        assertEquals("Weekly Review", rendered.withoutReferenceDecorations())
+    }
+}
+
+private fun ActivityComposeFixture.rawText(label: String, substring: Boolean = false) =
+    text(label, substring = substring, useUnmergedTree = true)
+
+private fun textPart(value: String) = """{"type":"text","text":${JsonPrimitive(value)}}"""
+
+private fun entry(
+    vararg parts: String,
+    id: String = HISTORY_RUN,
+    type: String = "input.prompt",
+    run: String? = HISTORY_RUN,
+    extraFields: String = "",
+): ConversationMessage {
+    val suffix = if (extraFields.isEmpty()) "}" else ",$extraFields}"
+    val payload = """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}""" + suffix
+    val event = testHistoryEvent(id, 1, type = type, run = run, payload = payload)
+    return ConversationMessage(projectEvents(event).messages.single())
 }
