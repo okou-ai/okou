@@ -2,6 +2,10 @@ import { screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { testContext } from "../../signals/__tests__/test-helpers.ts";
 import { prepareSignedOutDocument } from "./entrypoint-fixture.ts";
+// Preload the heavy app router graph during Vitest's import phase so the
+// dynamic import of platform-entrypoint.ts inside the test only evaluates the
+// entrypoint and preview-bypass-cookie-bootstrap.ts side effect.
+import "../main.tsx";
 const context = testContext();
 test("preview-bypass-cookie-001 Opening the preview shell stores its one-hour credential with browser cookie protections", async () => {
   prepareSignedOutDocument(
