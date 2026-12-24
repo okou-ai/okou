@@ -173,8 +173,7 @@ internal class SendMotionTest {
                 assertTrue(motion.claim("msg-1"))
                 showBubble = true
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            compose.mainClock.advanceTimeUntil(128) { motion.flight?.bubble != null }
             val active = checkNotNull(motion.flight)
             assertNotNull(active.bubble)
             assertTrue("expected bubble width to be recorded", active.bubbleWidthPx > 0)
