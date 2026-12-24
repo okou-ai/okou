@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.112.3](https://github.com/okou-ai/okou/compare/api-v3.112.2...api-v3.112.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **api:** reject computer reference names that cannot be saved in drafts ([#59071](https://github.com/okou-ai/okou/issues/59071)) ([797eebe](https://github.com/okou-ai/okou/commit/797eebe141e92984585bdc6611c2a5c533bb2640))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.106.1
+    * @okouai/core bumped to 8.1030.1
+    * @okouai/db bumped to 3.52.12
+    * @okouai/pi-agent-runtime bumped to 1.59.47
+
 ## [3.112.2](https://github.com/okou-ai/okou/compare/api-v3.112.1...api-v3.112.2) (2026-12-23)
 
 

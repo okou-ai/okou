@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.208.0](https://github.com/okou-ai/okou/compare/android-v0.207.0...android-v0.208.0) (2026-12-24)
+
+
+### Features
+
+* **android:** enable timed run debug logs in developer options ([#59022](https://github.com/okou-ai/okou/issues/59022)) ([3d3d423](https://github.com/okou-ai/okou/commit/3d3d4237afa91c3a2f909ead95afdeb7c752a5bb))
+
 ## [0.207.0](https://github.com/okou-ai/okou/compare/android-v0.206.0...android-v0.207.0) (2026-12-23)
 
 
