@@ -1643,7 +1643,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.release[seed_path] = release
 
         try:
-            with self.proxy(self.client, token, seed_family="app-jvm-tests", seed_writer=False) as (proxy, port, _):
+            with self.proxy(token, seed_family="app-jvm-tests", seed_writer=False) as (proxy, port, _):
                 self.assertTrue(entered.wait(timeout=5))
                 self.assertEqual(proxy.snapshot_stats()["seed_state"], "loading")
 
@@ -1766,8 +1766,8 @@ class R2CiCacheTest(unittest.TestCase):
                 client = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
                 try:
                     with self.proxy(
-                        client,
                         token,
+                        client=client,
                         seed_family="lint",
                         seed_writer=False,
                         seed_max_entry_bytes=128,
@@ -1826,8 +1826,8 @@ class R2CiCacheTest(unittest.TestCase):
         try:
             # Archive cap 950 bytes: fits the 4 smallest entries (657B + 256B margin = 913B) while dropping k3 (1143B).
             with self.proxy(
-                c1,
                 token,
+                client=c1,
                 seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
@@ -1865,8 +1865,8 @@ class R2CiCacheTest(unittest.TestCase):
         c2 = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
             with self.proxy(
-                c2,
                 token,
+                client=c2,
                 seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
@@ -1895,8 +1895,8 @@ class R2CiCacheTest(unittest.TestCase):
         c3 = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
             with self.proxy(
-                c3,
                 token,
+                client=c3,
                 seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
@@ -1930,8 +1930,8 @@ class R2CiCacheTest(unittest.TestCase):
                 c_age = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
                 try:
                     with self.proxy(
-                        c_age,
                         token,
+                        client=c_age,
                         seed_family="module-tests",
                         seed_writer=True,
                         seed_max_entry_bytes=100,
@@ -1952,8 +1952,8 @@ class R2CiCacheTest(unittest.TestCase):
         c_heal = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
             with self.proxy(
-                c_heal,
                 token,
+                client=c_heal,
                 seed_family="module-tests",
                 seed_writer=True,
                 seed_max_entry_bytes=100,
@@ -1990,8 +1990,8 @@ class R2CiCacheTest(unittest.TestCase):
                 cg = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
                 try:
                     with self.proxy(
-                        cg,
                         token,
+                        client=cg,
                         seed_family="module-tests",
                         seed_writer=writer,
                         seed_max_entry_bytes=100,
@@ -2019,7 +2019,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.path_status_overrides[("GET", seed_path)] = 503
         c_inflight = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
-            with self.proxy(c_inflight, token, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
+            with self.proxy(token, client=c_inflight, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
                 self.assertTrue(entered.wait(timeout=5))
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
@@ -2044,7 +2044,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.put_release[seed_path] = put_release
         c_conc = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
-            with self.proxy(c_conc, token, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
+            with self.proxy(token, client=c_conc, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
                 self._wait_seed_loader(proxy)
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
@@ -2097,7 +2097,7 @@ class R2CiCacheTest(unittest.TestCase):
         self.mock_r2.objects.pop(seed_path, None)
         c_open = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
         try:
-            with self.proxy(c_open, token, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
+            with self.proxy(token, client=c_open, seed_family="module-tests", seed_writer=True) as (proxy, port, _):
                 self._wait_seed_loader(proxy)
                 with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
                     self.assert_request(conn, 200, "GET", f"/{token}/{k1}", expected=b"a" * 20)
@@ -2129,7 +2129,7 @@ class R2CiCacheTest(unittest.TestCase):
                 client = MOD.R2Client(BUCKET, ACCOUNT, ACCESS_KEY, SECRET_KEY, endpoint_url=self.endpoint)
                 try:
                     with self.proxy(
-                        client, token, seed_family="release-smoke", seed_writer=True
+                        token, client=client, seed_family="release-smoke", seed_writer=True
                     ) as (proxy, port, _):
                         self._wait_seed_loader(proxy)
                         with closing(http.client.HTTPConnection("127.0.0.1", port, timeout=5)) as conn:
