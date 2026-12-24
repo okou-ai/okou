@@ -587,7 +587,7 @@ for name in validation_jobs:
 # Only shard 0 of parallel test jobs and single-instance validation jobs push to the remote
 # Gradle build cache; r2-ci-cache.py derives OKOU_GRADLE_REMOTE_CACHE_PUSH from SHARD_INDEX.
 assert 'SHARD_INDEX' not in android_workflow.get('env', {})
-sharded_validation_jobs = {'build-test', 'instrumentation'}
+sharded_validation_jobs = {'app-jvm-tests', 'instrumentation'}
 for name in validation_jobs:
     job_spec = android[name]
     job_env = job_spec.get('env', {})
