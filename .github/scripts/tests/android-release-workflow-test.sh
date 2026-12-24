@@ -456,7 +456,7 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
     else:
         assert not writers
     test_writers = [s for s in steps if s.get('id') == 'publish-gradle-test']
-    if consumer is android['build']:
+    if consumer is android['module-tests']:
         test_writer, = test_writers
         assert test_writer['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
         assert not test_writer.get('continue-on-error', False)
