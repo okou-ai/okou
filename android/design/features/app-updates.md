@@ -68,7 +68,11 @@ Keep the required decision for the installed version across restarts.
   before a new attempt. When Play withdraws an update, clear its progress
   and restart action. Show them again only when Play confirms an active
   update, including one started in another window. Keep progress moving
-  forward when notifications arrive out of order.
+  forward when notifications arrive out of order. A newly opened window
+  shows the latest progress, completion, failure or cancellation even when
+  the download changes during its first check. If another window finishes
+  or cancels a download while Play checks a tap on `Update`, show the
+  result without reopening confirmation.
 - Install only when Play confirms the download is still ready. While Play
   processes a restart, keep installation progress visible across foreground
   returns, window recreation and a switch to the required screen. Late
@@ -145,6 +149,8 @@ and offer a download when the file is missing.
   controls in narrow and short windows, 200% text and both themes.
 - Check interrupted downloads, dismissal, permission, retries, file
   validation, installation and cancellation across navigation and recreation.
+- Open another window during a Play download. Verify completion, failure
+  and cancellation there without having to leave and return.
 - Verify Play eligibility, consent, download, restart, store failures and
   required updates on a Play test track. Confirm both channels keep the
   required gate while an eligible release is unavailable.

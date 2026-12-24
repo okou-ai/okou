@@ -58,7 +58,7 @@ class PlayUpdateOrderingTest {
                 return restart.task
             }
         }
-    private val flow = PlayUpdateFlow(manager)
+    private var flow = PlayUpdateFlow(manager)
 
     private fun deliver() {
         shadowOf(Looper.getMainLooper()).idle()
@@ -85,7 +85,7 @@ class PlayUpdateOrderingTest {
 
     private suspend fun CoroutineScope.refreshDuring(
         request: PlayRequest = PlayRequest.Reconcile,
-        action: () -> Unit,
+        action: suspend () -> Unit,
     ) {
         val snapshot = play.appUpdateInfo.result
         val reply = TaskCompletionSource<AppUpdateInfo>()
@@ -99,6 +99,121 @@ class PlayUpdateOrderingTest {
         lookup = null
         reply.setResult(snapshot)
         query.join()
+    }
+
+    // A new window has no local transfer when it requests the initial Play snapshot.
+    private fun openWindow() {
+        flow.stopObserving()
+        flow = PlayUpdateFlow(manager)
+        flow.observe()
+    }
+
+    @Test
+    fun completionDuringTheFirstCheckOffersRestart() = runTest {
+        openWindow()
+        refreshDuring {
+            play.downloadCompletes()
+            deliver()
+        }
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+        assertTrue(flow.status.accepts(PlayRequest.Install))
+        assertEquals(0, submissions)
+    }
+
+    @Test
+    fun failureDuringTheFirstCheckOffersAnotherDownload() = runTest {
+        openWindow()
+        refreshDuring {
+            play.downloadFails()
+            deliver()
+        }
+        assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
+        assertTrue(flow.status.accepts(PlayRequest.Download))
+    }
+
+    @Test
+    fun cancellationDuringTheFirstCheckReturnsToTheOffer() = runTest {
+        openWindow()
+        refreshDuring {
+            play.userCancelsDownload()
+            deliver()
+        }
+        assertEquals(PlayCheck.Available, flow.status.step)
+        assertFalse(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun theFirstCheckKeepsTheFurthestProgress() = runTest {
+        openWindow()
+        refreshDuring {
+            play.setBytesDownloaded(125)
+            play.setBytesDownloaded(150)
+            shadowOf(Looper.getMainLooper()).idle()
+            listener.onStateUpdate(events.removeLast())
+            deliver()
+        }
+        assertEquals(75, flow.status.progress?.percent)
+    }
+
+    private suspend fun CoroutineScope.peerDownloadDuringCheck(
+        request: PlayRequest,
+        finish: () -> Unit,
+    ) {
+        play.userCancelsDownload()
+        deliver()
+        if (request == PlayRequest.Reconcile) openWindow()
+        val other = PlayUpdateFlow(play)
+        other.refresh(false, PlayTestLauncher)
+        refreshDuring(request) {
+            other.refresh(false, PlayTestLauncher, PlayRequest.Download)
+            play.userAcceptsUpdate()
+            play.downloadStarts()
+            finish()
+            deliver()
+            assertFalse(flow.status.accepts(PlayRequest.Install))
+        }
+        assertFalse(play.isConfirmationDialogVisible)
+        assertEquals(0, submissions)
+    }
+
+    @Test
+    fun downloadStartedAfterTheFirstSnapshotIsVerifiedBeforeOfferingRestart() = runTest {
+        peerDownloadDuringCheck(PlayRequest.Reconcile) { play.downloadCompletes() }
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+    }
+
+    @Test
+    fun peerCompletionDuringADownloadTapDoesNotReopenConsent() = runTest {
+        peerDownloadDuringCheck(PlayRequest.Download) { play.downloadCompletes() }
+        assertEquals(PlayDelivery.Downloaded, flow.status.step)
+    }
+
+    @Test
+    fun peerCancellationDuringADownloadTapDoesNotReopenConsent() = runTest {
+        peerDownloadDuringCheck(PlayRequest.Download) { play.userCancelsDownload() }
+        assertEquals(PlayCheck.Available, flow.status.step)
+        assertFalse(flow.status.deliveryFailed)
+    }
+
+    @Test
+    fun lateProgressFromAFailedDownloadCannotSwallowRetry() = runTest {
+        play.setBytesDownloaded(150)
+        play.downloadFails()
+        shadowOf(Looper.getMainLooper()).idle()
+        listener.onStateUpdate(events.removeLast())
+        assertEquals(PlayDelivery.DownloadFailed, flow.status.step)
+        refreshDuring(PlayRequest.Download) { deliver() }
+        assertTrue(play.isConfirmationDialogVisible)
+    }
+
+    @Test
+    fun aWithdrawnDownloadCannotReappearDuringTheFirstCheck() = runTest {
+        openWindow()
+        withdraw()
+        refreshDuring { deliver() }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlayCheck.Current, flow.status.step)
+        assertFalse(flow.status.hasUpdate)
     }
 
     private fun withdraw() {

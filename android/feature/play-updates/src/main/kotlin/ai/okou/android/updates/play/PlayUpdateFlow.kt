@@ -135,6 +135,40 @@ private fun PlayUpdateStatus.advance(
     return if (advances) copy(delivery = step, progress = progress) else this
 }
 
+private fun PlayUpdateStatus.advance(update: PlayUpdateStatus) =
+    update.delivery?.let { advance(it, update.progress) } ?: this
+
+private fun PlayUpdateStatus.advance(state: InstallState, step: PlayDelivery): PlayUpdateStatus {
+    val progress =
+        if (step == PlayDelivery.Downloading)
+            UpdateProgress(state.bytesDownloaded(), state.totalBytesToDownload())
+        else null
+    return advance(step, progress)
+}
+
+// While a window is discovering a transfer, keep only its furthest progress and outcome.
+// Notifications have no version, so apply them only to a transfer confirmed by Play.
+private class PlayLookup {
+    private var transfer: PlayUpdateStatus? = null
+    var outcome: InstallState? = null
+        private set
+
+    val sawTransfer
+        get() = transfer != null && outcome == null
+
+    fun record(state: InstallState, step: PlayDelivery?) {
+        if (outcome != null || state.installStatus() == InstallStatus.UNKNOWN) return
+        if (step == null) {
+            outcome = state
+            return
+        }
+        val current = transfer ?: PlayUpdateStatus(delivery = PlayDelivery.Waiting)
+        transfer = current.advance(state, step)
+    }
+
+    fun advance(snapshot: PlayUpdateStatus) = transfer?.let { snapshot.advance(it) } ?: snapshot
+}
+
 // Play only defines installStatus for an update in progress. A withdrawn offer
 // can still carry the previous download's status.
 private fun AppUpdateInfo.activeInstall(): Int? =
@@ -196,8 +230,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
     var status by mutableStateOf(PlayUpdateStatus())
         private set
 
-    private var lookupId = 0
-    private var recovery: Task<AppUpdateInfo>? = null
+    private var lookup: PlayLookup? = null
     private var declined = false
     private var pendingInstall: Task<Void>? = null
 
@@ -222,24 +255,26 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val current = status.delivery
         val step = transferStep(state.installStatus())
         if (current == null || current.failed) {
-            if (step == null) recovery = null
-            else if (status.check != PlayCheck.Checking) recoverTransfer(step)
-            return
+            val pending = lookup
+            if (pending != null) pending.record(state, step)
+            else if (step != null) recoverTransfer()
+        } else if (step != null) {
+            status = status.advance(state, step)
+        } else {
+            finish(state)
         }
-        if (step != null) {
-            val progress =
-                if (step == PlayDelivery.Downloading)
-                    UpdateProgress(state.bytesDownloaded(), state.totalBytesToDownload())
-                else null
-            status = status.advance(step, progress)
-            return
-        }
+    }
+
+    private fun finish(state: InstallState) {
         when (state.installStatus()) {
             InstallStatus.INSTALLED -> status = PlayUpdateStatus(PlayCheck.Current)
             InstallStatus.CANCELED ->
                 status = PlayUpdateStatus(PlayCheck.Available, status.versionCode)
             InstallStatus.FAILED ->
-                failed(state.installErrorCode(), installing = current == PlayDelivery.Installing)
+                failed(
+                    state.installErrorCode(),
+                    installing = status.delivery == PlayDelivery.Installing,
+                )
             else -> return
         }
         pendingInstall = null
@@ -247,21 +282,22 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
 
     // InstallState has no version. Verify a transfer started in another window before
     // showing it here. A delayed notification alone cannot revive a withdrawn offer.
-    private fun recoverTransfer(step: PlayDelivery) {
-        if (step == PlayDelivery.Downloading && recovery != null) return
-        val task = manager.appUpdateInfo
-        recovery = task
-        task.addOnCompleteListener {
-            if (recovery !== task) return@addOnCompleteListener
-            recovery = null
-            if (task.isSuccessful) status.confirmedTransfer(task.result)?.let { status = it }
+    private fun recoverTransfer() {
+        val query = PlayLookup()
+        lookup = query
+        manager.appUpdateInfo.addOnCompleteListener { task ->
+            if (lookup !== query) return@addOnCompleteListener
+            lookup = null
+            if (task.isSuccessful && query.outcome == null) {
+                status.confirmedTransfer(task.result)?.let { status = query.advance(it) }
+            }
         }
     }
 
     fun observe() = manager.registerListener(listener)
 
     fun stopObserving() {
-        recovery = null
+        lookup = null
         manager.unregisterListener(listener)
     }
 
@@ -293,22 +329,18 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         // the latest install state in case Play finished while the app was paused.
         val pending = pendingInstall
         if (pending != null && !awaitInstall(pending)) return
-        recovery = null
         if (request != PlayRequest.Reconcile) {
             status = PlayUpdateStatus(versionCode = status.versionCode, request = request)
         }
         val before = status
-        val id = ++lookupId
-        val info =
-            try {
-                manager.appUpdateInfo.await()
-            } catch (error: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (id == lookupId) lookupFailed(request, (error as? InstallException)?.errorCode)
-                return
-            }
-        if (id != lookupId) return
-        recovery = null
+        var query = PlayLookup()
+        var info = readOffer(query, request) ?: return
+        // If another window started a transfer after the snapshot, verify it once before
+        // launching consent. A stale notification alone cannot prove an update is active.
+        if (query.sawTransfer && info.activeInstall() == null) {
+            query = PlayLookup()
+            info = readOffer(query, request) ?: return
+        }
 
         val type = if (required) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
         val options = AppUpdateOptions.newBuilder(type).build()
@@ -316,6 +348,7 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
         val resume =
             required &&
                 !declined &&
+                query.outcome == null &&
                 info.activeInstall() != null &&
                 info.isUpdateTypeAllowed(options)
         val next = status.reconcile(info, options, request, resume)
@@ -326,7 +359,16 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 next.versionCode == before.versionCode &&
                 next.check != PlayCheck.Current
         ) {
-            next.delivery?.let { status = status.advance(it, next.progress) }
+            status = status.advance(next)
+            return
+        }
+        val latest = query.advance(next)
+        val outcome = query.outcome
+        // A finished transfer supersedes an earlier tap, including a cancellation in a
+        // different window. Apply its outcome only when Play confirmed an active transfer.
+        if (outcome != null || latest != next) {
+            status = latest
+            if (outcome != null && latest.delivery?.failed == false) finish(outcome)
             return
         }
         // A stale download tap must never authorize installation, or vice versa.
@@ -340,6 +382,19 @@ internal class PlayUpdateFlow(private val manager: AppUpdateManager) {
                 confirm(info, launcher, options)
             }
             else -> status = next
+        }
+    }
+
+    private suspend fun readOffer(query: PlayLookup, request: PlayRequest): AppUpdateInfo? {
+        lookup = query
+        try {
+            return manager.appUpdateInfo.await().takeIf { lookup === query }
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            if (lookup === query) lookupFailed(request, (error as? InstallException)?.errorCode)
+            return null
+        } finally {
+            if (lookup === query) lookup = null
         }
     }
 
