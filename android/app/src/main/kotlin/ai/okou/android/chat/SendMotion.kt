@@ -5,7 +5,6 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
@@ -32,13 +31,20 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.lerp
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isUnspecified
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -125,6 +131,7 @@ internal class SendMotion {
                 editor.localToWindow(Offset(left, 0f)),
                 Size(right - left, height.toFloat()),
             ),
+            left,
         )
     }
 
@@ -159,12 +166,9 @@ internal class SendMotion {
     }
 
     /** The transcript holds its old position and is ready to move with the flight. */
-    internal fun begin(distance: Float, move: (Float) -> Unit) {
+    internal fun begin(distance: Float, move: (Float) -> Float) {
         remainingScroll = distance
-        follow = { fraction ->
-            remainingScroll = distance * (1f - fraction)
-            move(remainingScroll)
-        }
+        follow = { fraction -> remainingScroll = move(fraction) }
         flight?.ready?.complete(true)
     }
 
@@ -204,13 +208,13 @@ internal class SendMotion {
                     follow?.invoke(value)
                 }
             } finally {
-                current.landed.complete(Unit)
                 // A second send takes over the clock before the first has landed.
                 if (flight === current) {
                     fraction = 1f
                     flight = null
                     release()
                 }
+                current.landed.complete(Unit)
             }
             // Input that joined the queue left the activity line alone.
             animate(
@@ -244,7 +248,7 @@ internal class SendMotion {
 }
 
 /** The editor's text and where it stood, in window pixels. */
-internal class Departure(val text: TextLayoutResult, val bounds: Rect)
+internal class Departure(val text: TextLayoutResult, val bounds: Rect, val textOffsetX: Float = 0f)
 
 @Stable
 internal class SendFlight(
@@ -255,6 +259,7 @@ internal class SendFlight(
 ) {
     var messageId: String? by mutableStateOf(null)
     internal var bubble: LayoutCoordinates? = null
+    internal var bubbleWidthPx by mutableIntStateOf(0)
     internal val ready = CompletableDeferred<Boolean>()
     internal val landed = CompletableDeferred<Unit>()
 }
@@ -296,9 +301,16 @@ internal fun Modifier.sendDestination(motion: SendMotion?, messageId: String): M
     if (motion == null) this
     else
         onPlaced { bubble ->
-            motion.flight?.let { if (it.messageId == messageId) it.bubble = bubble }
+            motion.flight?.let {
+                if (it.messageId == messageId) {
+                    it.bubble = bubble
+                    it.bubbleWidthPx = bubble.size.width
+                }
+            }
         }
             .graphicsLayer { alpha = if (motion.holdsBubble(messageId)) 0f else 1f }
+
+private class CoordinatesHolder(var value: LayoutCoordinates? = null)
 
 /**
  * Draws the text in flight over the page and runs its clock. Place it after everything the text
@@ -313,13 +325,40 @@ internal fun SendFlightOverlay(motion: SendMotion) {
     val landingStyle = MaterialTheme.typography.userMessageBody
     val ink = MaterialTheme.colorScheme.onSurface
     val fill = LocalOkouColors.current.tokens.gray200
-    var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val insetPx = with(LocalDensity.current) { UserBubbleInset.toPx() }
+    val endTextWidthPx =
+        if (flight.bubbleWidthPx > 0) {
+            ceil(flight.bubbleWidthPx - 2f * insetPx).toInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+    val startLayout = departure.text
+    val endLayout =
+        remember(flight, endTextWidthPx, landingStyle, measurer) {
+            resolveFlightEndLayout(departure, endTextWidthPx, landingStyle, measurer)
+        }
+    val endOffsetX =
+        remember(endLayout, departure) {
+            when {
+                endLayout == null -> 0f
+                endLayout === startLayout -> departure.textOffsetX
+                else -> (0 until endLayout.lineCount).minOf(endLayout::getLineLeft)
+            }
+        }
+    val sameWrap =
+        remember(startLayout, endLayout, landingStyle) {
+            endLayout == null ||
+                endLayout === startLayout ||
+                (startLayout.matchesLayoutStyle(landingStyle) &&
+                    startLayout.hasSameLineBreaks(endLayout))
+        }
+    val page = remember { CoordinatesHolder() }
     Box(
         Modifier.size(0.dp)
-            .onPlaced { page = it }
+            .onPlaced { page.value = it }
             .clearAndSetSemantics {}
             .drawBehind {
-                val origin = page?.takeIf { it.isAttached } ?: return@drawBehind
+                val origin = page.value?.takeIf { it.isAttached } ?: return@drawBehind
                 val fraction = motion.fraction
                 val inset = UserBubbleInset.toPx()
                 val start =
@@ -330,18 +369,8 @@ internal fun SendFlightOverlay(motion: SendMotion) {
                         ?.let { origin.localBoundingBoxOf(it, clipBounds = false) }
                         ?.translate(0f, -motion.remainingScroll)
                 val frame = if (end == null) start else lerp(start, end, fraction)
-                val text =
-                    measurer.measure(
-                        departure.text.layoutInput.text,
-                        lerp(departure.text.layoutInput.style, landingStyle, fraction)
-                            .copy(color = ink),
-                        constraints =
-                            Constraints(
-                                maxWidth = ceil(frame.width - 2 * inset).toInt().coerceAtLeast(1),
-                            ),
-                    )
                 val early = (fraction * 2f).coerceAtMost(1f)
-                if (end != null)
+                if (end != null) {
                     drawRoundRect(
                         fill,
                         frame.topLeft,
@@ -349,16 +378,102 @@ internal fun SendFlightOverlay(motion: SendMotion) {
                         CornerRadius(OkouRadius.chat.toPx()),
                         alpha = early,
                     )
+                }
                 clipRect(frame.left, frame.top, frame.right, frame.bottom) {
-                    drawText(
-                        text,
-                        topLeft = frame.topLeft + Offset(inset, inset),
-                        // Without a bubble to reach, the text leaves where it stood.
-                        alpha = if (end == null) 1f - early else 1f,
-                    )
+                    val contentOrigin = frame.topLeft + Offset(inset, inset)
+                    when {
+                        end == null ->
+                            drawText(
+                                startLayout,
+                                color = ink,
+                                topLeft = contentOrigin - Offset(departure.textOffsetX, 0f),
+                                // Without a bubble to reach, the text leaves where it stood.
+                                alpha = 1f - early,
+                            )
+                        endLayout == null ->
+                            drawText(
+                                startLayout,
+                                color = ink,
+                                topLeft = contentOrigin - Offset(departure.textOffsetX, 0f),
+                            )
+                        sameWrap ->
+                            drawText(
+                                endLayout,
+                                color = ink,
+                                topLeft = contentOrigin - Offset(endOffsetX, 0f),
+                            )
+                        else -> {
+                            if (fraction < 1f) {
+                                drawText(
+                                    startLayout,
+                                    color = ink,
+                                    topLeft = contentOrigin - Offset(departure.textOffsetX, 0f),
+                                    alpha = 1f - fraction,
+                                )
+                            }
+                            if (fraction > 0f) {
+                                drawText(
+                                    endLayout,
+                                    color = ink,
+                                    topLeft = contentOrigin - Offset(endOffsetX, 0f),
+                                    alpha = fraction,
+                                )
+                            }
+                        }
+                    }
                 }
             },
     )
+}
+
+internal fun resolveFlightEndLayout(
+    departure: Departure,
+    endTextWidthPx: Int,
+    landingStyle: TextStyle,
+    measurer: TextMeasurer,
+): TextLayoutResult? {
+    if (endTextWidthPx <= 0) return null
+    val startLayout = departure.text
+    val sameStyle = startLayout.matchesLayoutStyle(landingStyle)
+    if (
+        sameStyle &&
+            !startLayout.hasVisualOverflow &&
+            (startLayout.lineCount == 1 && departure.bounds.width <= endTextWidthPx ||
+                startLayout.layoutInput.constraints.maxWidth == endTextWidthPx)
+    ) {
+        return startLayout
+    }
+    return measurer.measure(
+        startLayout.layoutInput.text,
+        landingStyle,
+        constraints = Constraints(maxWidth = endTextWidthPx),
+    )
+}
+
+private fun TextLayoutResult.matchesLayoutStyle(target: TextStyle): Boolean {
+    val source = layoutInput.style
+    return source.fontSize == target.fontSize &&
+        source.lineHeight == target.lineHeight &&
+        (source.fontWeight ?: FontWeight.Normal) == (target.fontWeight ?: FontWeight.Normal) &&
+        (source.fontStyle ?: FontStyle.Normal) == (target.fontStyle ?: FontStyle.Normal) &&
+        source.fontFamily == target.fontFamily &&
+        source.letterSpacing.orZeroSp() == target.letterSpacing.orZeroSp() &&
+        source.lineHeightStyle == target.lineHeightStyle
+}
+
+private fun TextUnit.orZeroSp(): TextUnit = if (isUnspecified) 0.sp else this
+
+private fun TextLayoutResult.hasSameLineBreaks(other: TextLayoutResult): Boolean {
+    if (lineCount != other.lineCount) return false
+    for (line in 0 until lineCount) {
+        if (
+            getLineStart(line) != other.getLineStart(line) ||
+                getLineEnd(line) != other.getLineEnd(line)
+        ) {
+            return false
+        }
+    }
+    return true
 }
 
 /**
@@ -371,20 +486,37 @@ internal fun LazyListState.holdRowsAbove(index: Int, key: Any, restingOffset: In
 }
 
 /** Moves the transcript to its end on the send's own progress, until the message lands. */
-internal suspend fun LazyListState.moveWithSend(motion: SendMotion) {
+internal suspend fun LazyListState.moveWithSend(
+    motion: SendMotion,
+    itemHeight: (Int) -> Int? = { null },
+) {
     val flight = motion.flight ?: return scrollToItem(0)
     try {
         scroll {
-            var rest = -measureScrollTo(this@moveWithSend, 0)
-            motion.begin(rest) { remaining ->
-                scrollBy(remaining - rest)
-                rest = remaining
+            var previous = 0f
+            var carry = 0f
+            val initial = (-estimateScrollTo(0, itemHeight)).coerceAtLeast(0f)
+            motion.begin(initial) { fraction ->
+                val remaining = (-estimateScrollTo(0, itemHeight)).coerceAtLeast(0f)
+                val step = progressStep(remaining, previous, fraction)
+                previous = fraction
+                val desired = step + carry
+                val moved = if (desired > 0f) -scrollBy(-desired) else 0f
+                val after = (-estimateScrollTo(0, itemHeight)).coerceAtLeast(0f)
+                carry = if (after == 0f || (moved == 0f && desired >= 1f)) 0f else desired - moved
+                after
             }
             flight.landed.await()
         }
+        if (
+            motion.flight == null &&
+                (firstVisibleItemIndex != 0 || firstVisibleItemScrollOffset != 0)
+        ) {
+            scrollToItem(0)
+        }
     } finally {
         // After a gesture or on a new page the flight must not wait for this list.
-        motion.release()
+        if (motion.flight === flight) motion.release()
         flight.ready.complete(true)
     }
 }
@@ -393,41 +525,88 @@ internal suspend fun LazyListState.moveWithSend(motion: SendMotion) {
  * Glides to the row at [index], which then rests on the lower edge. From far back it starts close
  * to the row, so that a long conversation does not rush past.
  */
-internal suspend fun LazyListState.glideTo(index: Int) {
-    if (abs(firstVisibleItemIndex - index) > GlidingRows)
+internal suspend fun LazyListState.glideTo(index: Int, itemHeight: (Int) -> Int? = { null }) {
+    if (abs(firstVisibleItemIndex - index) > GlidingRows) {
         scrollToItem(index, layoutInfo.viewportSize.height)
+    }
     scroll {
-        val distance = measureScrollTo(this@glideTo, index)
-        var travelled = 0f
-        animate(0f, distance, animationSpec = OkouMotion.transition()) { value, _ ->
-            travelled += scrollBy(value - travelled)
+        if (estimateScrollTo(index, itemHeight) == 0f) return@scroll
+        var previous = 0f
+        var carry = 0f
+        animate(0f, 1f, animationSpec = OkouMotion.transition()) { value, _ ->
+            val remaining = estimateScrollTo(index, itemHeight)
+            val step = progressStep(remaining, previous, value)
+            previous = value
+            val desired = step + carry
+            if (desired == 0f) return@animate
+            val moved = scrollBy(desired)
+            val after = estimateScrollTo(index, itemHeight)
+            carry =
+                if (after == 0f || after * desired < 0f || (moved == 0f && abs(desired) >= 1f)) {
+                    0f
+                } else {
+                    desired - moved
+                }
         }
     }
     // A reply that grew on the way has moved the row.
-    if (firstVisibleItemIndex != index || firstVisibleItemScrollOffset != 0) scrollToItem(index)
+    if (
+        (firstVisibleItemIndex != index || firstVisibleItemScrollOffset != 0) &&
+            estimateScrollTo(index, itemHeight) != 0f
+    ) {
+        scrollToItem(index)
+    }
 }
 
 private const val GlidingRows = 8
 
 /**
- * How far to scroll until the row at [index] rests on the lower edge. The rows on the way have to
- * be laid out to know, so this goes there and back between two frames; nothing of it is drawn.
+ * Estimates the signed pixel distance to bring the row at [index] to the lower viewport edge
+ * without scrolling or composing off-viewport rows. Exact once [index] is visible or every row
+ * between the viewport and [index] has a known height from [itemHeight].
  */
-private fun ScrollScope.measureScrollTo(list: LazyListState, index: Int): Float {
-    val viewport = list.layoutInfo.viewportSize.height.toFloat()
-    var distance = 0f
-    while (viewport > 0f) {
-        val row = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
-        val step =
-            when {
-                row != null -> row.offset.toFloat()
-                list.firstVisibleItemIndex > index -> -viewport
-                else -> viewport
-            }
-        val moved = scrollBy(step)
-        distance += moved
-        if (row != null || moved == 0f) break
+internal fun LazyListState.estimateScrollTo(
+    index: Int,
+    itemHeight: (Int) -> Int? = { null },
+): Float {
+    val info = layoutInfo
+    val visible = info.visibleItemsInfo
+    if (visible.isEmpty()) return 0f
+    val row = visible.firstOrNull { it.index == index }
+    if (row != null) {
+        val offset = row.offset.toFloat()
+        return when {
+            offset < 0f -> if (canScrollBackward) offset else 0f
+            offset > 0f -> if (index > 0 && canScrollForward) offset else 0f
+            else -> 0f
+        }
     }
-    scrollBy(-distance)
-    return distance
+    val spacing = info.mainAxisItemSpacing.toFloat()
+    val averageStride = visible.sumOf { it.size }.toFloat() / visible.size + spacing
+    val first = visible.first()
+    if (index < first.index) {
+        if (!canScrollBackward) return 0f
+        var distance = first.offset.toFloat()
+        for (item in index until first.index) {
+            distance -= itemHeight(item)?.let { it + spacing } ?: averageStride
+        }
+        return distance
+    }
+    val last = visible.last()
+    if (index > last.index) {
+        if (!canScrollForward) return 0f
+        var distance = last.offset + last.size + spacing
+        for (item in (last.index + 1) until index) {
+            distance += itemHeight(item)?.let { it + spacing } ?: averageStride
+        }
+        return distance
+    }
+    return 0f
 }
+
+private fun progressStep(remaining: Float, previous: Float, current: Float): Float =
+    when {
+        current <= previous || remaining == 0f -> 0f
+        current >= 1f -> remaining
+        else -> remaining * ((current - previous) / (1f - previous))
+    }
