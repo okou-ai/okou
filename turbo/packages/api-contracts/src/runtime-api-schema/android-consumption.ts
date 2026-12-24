@@ -9,7 +9,6 @@ import { kotlinTokens } from "../kotlin-bindings/source-tokens";
 
 const ALWAYS_SKIPPED_ANDROID_DIRECTORIES = new Set(["build", "node_modules"]);
 const ROOT_SKIPPED_ANDROID_DIRECTORIES = new Set([
-  "design",
   "gradle",
   "screenshots",
   "scripts",

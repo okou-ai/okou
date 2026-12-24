@@ -9,7 +9,7 @@ use native APIs for editing, navigation, accessibility, and presentation.
 | Changed behavior                                                       | Guidance                                                                                                                               |
 | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | State graphs, resource reads, commands, subscriptions, or cancellation | [iOS ccstate](ios-ccstate.md)                                                                                                          |
-| Colors, typography, icons, controls, layout, or native interaction     | [Mobile Design System](mobile-design-system.md)                                                                                        |
+| Colors, typography, icons, controls, layout, or native interaction     | [Mobile design specification](../../mobile/design/README.md) and [Mobile Design System](mobile-design-system.md)                       |
 | Test boundaries, fixtures, waiting, or native acceptance               | [iOS testing](ios-testing.md) and [shared testing](../testing.md)                                                                      |
 | Event replay, optimistic input, or reconciliation                      | [Chat contracts](../chat.md#event-sourcing-and-optimistic-events)                                                                      |
 | Requests, persisted formats, or supported client versions              | [Deployment compatibility](../deployment-compatibility.md)                                                                             |
@@ -162,7 +162,8 @@ by its non-failing inputs and derivations, rather than applied to external I/O.
 
 The PWA is a reference for product meaning, wire contracts, and shared color
 roles. Mobile owns geometry, UIKit/SwiftUI composition, system authorization,
-and native editing. Apply the [Mobile Design System](mobile-design-system.md)
+and native editing. Follow the [Mobile design specification](../../mobile/design/README.md)
+for product UX contracts and apply the [Mobile Design System](mobile-design-system.md)
 for components, generated assets, accessibility, and native interaction.
 Keep marked text, UTF-16 selection, undo, first responder, gesture
 arbitration, and scroll anchors with their native owners. A graph migration

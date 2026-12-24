@@ -156,7 +156,7 @@ follows the growth directly without its own animation.
   standard easing, leaves the same way, and can be pulled down to dismiss; the
   system back swipe still moves it sideways. Levels inside a preview (an
   archive entry, a database table, the full code) use the page slide-over.
-  Details are in [Artifacts and viewers](../../../android/design/features/artifacts.md).
+  Details are in [Artifacts and viewers](../features/artifacts.md).
   Wide search detail selection and wide-pane expand/collapse update directly in
   place. (iOS uses native sheet presentation and navigation push inside
   previews.)

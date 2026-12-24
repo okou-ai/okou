@@ -2558,7 +2558,7 @@ fi
         'scripts/check-saved-state.test.py',
         'scripts/check-compose-effects.test.py',
         'scripts/check-resources.test.py',
-        'scripts/check-design-docs.test.py',
+        '../scripts/check-mobile-design-docs.test.py',
         'scripts/check-module-layers.test.py',
         'scripts/check-jvm-test-counts.test.py',
         'scripts/generate-open-source-licenses.test.py',
@@ -2566,7 +2566,7 @@ fi
         'scripts/check-saved-state.py',
         'scripts/check-compose-effects.py',
         'scripts/check-resources.py',
-        'scripts/check-design-docs.py',
+        '../scripts/check-mobile-design-docs.py',
         'scripts/check-module-layers.py',
         '../.github/scripts/checks/android_launcher.py ..',
     }, invoked

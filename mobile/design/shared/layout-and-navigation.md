@@ -30,7 +30,7 @@ with input controls and navigation transitions.
   - Keep pane count stable while the keyboard opens or closes, align both panes
     to the same bottom baseline after IME avoidance, and move input controls
     smoothly with system IME inset animation. See
-    [short conversation windows](../../../android/design/features/composer.md#short-windows-and-keyboard).
+    [short conversation windows](../features/composer.md#short-windows-and-keyboard).
   - Phones, tablets, split-screen, and continuous foldable windows follow these
     same size rules.
 - **iOS:**
@@ -50,7 +50,7 @@ Inbox/Sidebar has no traditional top bar background or divider: its header
 holds the workspace switcher at the start and one floating capsule at the end
 combining the list menu and the return-to-chat control, while account/Settings,
 `New Message`, and search sit in a thumb-reach bottom bar
-([Inbox](../../../android/design/features/inbox.md#home-toolbar)). Conversation
+([Inbox](../features/inbox.md#home-toolbar)). Conversation
 headers float over the transcript with no bar background or divider, and
 grouped Settings/sheet bars sit directly on `GroupedBackground` with no
 divider. Content scrolls behind floating top and bottom bars while standing
@@ -64,9 +64,9 @@ clear of them at rest.
     height and horizontal padding without a `TopAppBar` container.
   - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
     Full Code; centered `labelLarge` browsing scope on media/preview toolbars
-    ([continuous browsing](../../../android/design/features/artifacts.md#continuous-browsing));
+    ([continuous browsing](../features/artifacts.md#continuous-browsing));
     `titleMedium` (`17sp` SemiBold) on
-    [conversation titles](../../../android/design/features/conversation.md#transcript-and-app-bar).
+    [conversation titles](../features/conversation.md#transcript-and-app-bar).
   - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum
     touch target with a centered `40dp` visual state layer and `4dp` gaps
     between adjacent toolbar actions. Floating controls in the Inbox header and
@@ -76,7 +76,7 @@ clear of them at rest.
     with no divider under the bar; the title stays between them because the
     model picker opens from it. Share mode keeps a plain bar with Close and a
     divider
-    ([Conversation](../../../android/design/features/conversation.md#transcript-and-app-bar)).
+    ([Conversation](../features/conversation.md#transcript-and-app-bar)).
   - **Behind floating bars:** The Inbox header, chat header, and composer have
     no ground of their own. The list runs on for `32dp` behind them and
     dissolves into the page's ground on a smooth curve: full where the bar's
@@ -243,7 +243,7 @@ and restores focus while active write locks hold the panel open.
   | Origin                         | What Back restores                                                                                                                                                                |
   | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
   | Chat list                      | Workspace, filter, expanded Projects, scroll position, and originating row focus                                                                                                  |
-  | Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../../../android/design/features/workspace-search.md#navigation-and-return)) |
+  | Workspace search hub           | Query, category, secondary filter, scroll position, and row focus (following [workspace search return rules](../features/workspace-search.md#navigation-and-return)) |
   | Find in conversation           | Query, match list position, and focus after visiting a hit; exiting Find restores conversation, draft, and reading anchor                                                         |
   | Tool details and editors       | Returns to the omnibox hub (preserving query, category, filter, and scroll) or to the contextual origin (chat, resources, or automation rule)                                     |
   | Settings                       | Child page returns to its parent Settings page; exiting Settings restores the prior chat, draft, or list                                                                          |

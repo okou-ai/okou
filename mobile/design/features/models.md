@@ -92,13 +92,11 @@ provider mark (`OpenAI`, `Anthropic`, `Google`).
   quiet capsule (`nested-fill`, `6` × `1` padding), and a trailing overflow
   menu.
   - **Unified reconnect status copy:** When an account's authorization expires,
-    replace its usage meters with a single divided row carrying the status label
-    in `Error` / destructive red and an independent `Reconnect` action. The
-    target cross-platform status label is **`Reconnect required`** (matching
-    Web, Android, and iOS Model list & Connectors; iOS Subscriptions currently
-    displays `Sign-in expired` as a short-term copy alignment gap to converge
-    onto `Reconnect required`). On Android, a reconnect-needed account keeps its
-    selection row disabled beside the independent `Reconnect` action.
+    replace its usage meters with a single divided row carrying
+    **`Reconnect required`** in `Error` / destructive red and an independent
+    `Reconnect` action (matching Web, Android, and iOS Model list,
+    Subscriptions, and Connectors). On Android, a reconnect-needed account keeps
+    its selection row disabled beside the independent `Reconnect` action.
 - **Disconnection confirmation:** Confirm `Disconnect` through the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs),
   explaining that future runs will no longer use this account while in-progress

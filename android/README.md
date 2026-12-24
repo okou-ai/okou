@@ -157,7 +157,7 @@ dots, the Unread filter and counts on collapsed Projects. A confirmed empty
 snapshot is valid. Without a snapshot, the Unread filter waits for a result
 before showing an empty state. A successful indicators read replaces the snapshot.
 Running indicators and run controls still require live responses. See the
-[Inbox read rules](design/features/inbox.md#reads-and-local-state).
+[Inbox read rules](../mobile/design/features/inbox.md#reads-and-local-state).
 
 Signed archive URLs are confined to a snapshot fetch, and credentials belong to
 the authentication owner. Personal Instructions saves use the separate intent
@@ -301,11 +301,11 @@ reply stays visible.
 The CommonMark reader renders replies as selectable native text and code with
 horizontally scrolling tables. It renders safe inline HTML such as `<br>` and
 `<strong>…</strong>` as line breaks and bold text. Unknown, unsafe or malformed
-tags stay literal. See [Markdown formatting](design/features/conversation-content.md#markdown-formatting).
+tags stay literal. See [Markdown formatting](../mobile/design/features/conversation-content.md#markdown-formatting).
 
 Thumbnails can load while reading. Links and viewers open on user action.
 Tap an attachment to open it and page through that message's attachments.
-Tap a rendered [Mermaid diagram](design/features/conversation-content.md#code-and-diagrams)
+Tap a rendered [Mermaid diagram](../mobile/design/features/conversation-content.md#code-and-diagrams)
 to pan and zoom in a single-image viewer. The viewer shows the preview while
 it renders a larger image and keeps the preview if rendering fails. Back
 returns to the conversation from either viewer.
@@ -1254,7 +1254,7 @@ downloads and immediate required updates. The store listing remains available
 when an in-app flow is unavailable. Debug and the website APK use
 `:feature:updates` for discovery, verification, installation and both package
 installation permissions. Both show the installed version, progress and recovery
-actions in the [native update panel](design/features/app-updates.md).
+actions in the [native update panel](../mobile/design/platform/android/app-updates.md).
 The bundle check does not verify availability on a Play track. Confirm rollout
 availability separately before raising the shared Android minimum version.
 
@@ -1616,7 +1616,7 @@ an attached run, Computers, artifacts, workspace files and directories, skills
 and templates. Before saving the complete draft to the server, Android checks
 that every attachment has an upload reference and that the local journal has
 persisted the current draft.
-See [Draft persistence](design/features/composer.md#draft-persistence).
+See [Draft persistence](../mobile/design/features/composer.md#draft-persistence).
 
 Android preserves unsynced local edits during reads. Sending frees the editor
 without recording a deletion. Only acceptance queues a reset of the submitted

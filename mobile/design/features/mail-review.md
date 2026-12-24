@@ -1,0 +1,390 @@
+# Mail review
+
+Single email drafts and enabled mail batches open from conversation links into
+an action-confirmation review surface—the
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+on Android and the shared approval sheet on iOS—rather than a full-screen
+content viewer.
+
+## Conversation card and link routing
+
+Both Android and iOS promote a trusted single-draft or enabled batch link in its
+own top-level paragraph to a full-width
+[conversation resource card](conversation-cards.md#conversation-resource-cards):
+
+- **Single draft card:** Uses the shared summary card layout with a `16`-unit
+  `mail` glyph in `OnSurfaceVariant` (no tile or provider mark) and a trailing
+  `16`-unit `OnSurfaceVariant` chevron, showing subject, recipients, and status
+  in `bodyMedium` `OnSurfaceVariant` while the review panel/sheet carries status
+  color.
+- **Batch card:** Uses a `40`-unit neutral tile (`FieldFill` / `state-hover`
+  ground, `27%` corner radius) holding the shared provider logo or a `mail`
+  glyph for mixed or unavailable providers. Pairs the batch title with
+  `Review N drafts` (`Review 1 draft`) while all members are drafts, then shows
+  delivery progress, wrapping the summary below the title when they no longer
+  fit side by side.
+- **Recipient & queue summary:** Summarizes `To` recipients (or `Cc`/`Bcc` when
+  `To` is empty). Shows `Queued` when all batch members are queued, or a
+  localized queued count (`N queued`) when only some are queued.
+- **Refresh:** Refreshes mounted mail cards, open reviews, and batch capability
+  on foreground return and matching realtime updates while preserving known
+  content.
+
+### Platform differences (Conversation card and link routing)
+
+- **Android:**
+  - Keeps mail links inside prose, lists, quotes, and tables inline while
+    opening the same native review on tap.
+  - **Batch capability:** While batch review availability is loading, shows the
+    `250ms` static skeleton on standalone cards and waits before routing tapped
+    inline links. Falls back to an ordinary external link when batch review is
+    disabled or the batch is confirmed unavailable (without re-checking while
+    confirmed). A failed capability check shows a load failure and retries on
+    tap, review reopen, or foreground return. Find searches visible transcript
+    text (including inline links) and omits standalone action URLs.
+  - Shows batch delivery progress as `X of Y sent` (plus `N queued` and
+    `N bounced` when confirmed enabled). Unavailable or deleted single cards
+    stay visible without an open action or trailing chevron.
+- **iOS:**
+  - Promotes standalone top-level single-draft and batch links into native cards
+    (`Loading email draft…` / `Loading emails…` while fetching;
+    `View details to try again` or `Tap to try again` on load failure;
+    `Email draft unavailable` / `Email batch unavailable` when absent). Inline
+    prose mail links stay ordinary external links rather than opening native
+    review.
+  - Shows batch delivery progress as `N sent · M not sent` (joined with
+    `K queued` and `B bounced` when non-zero, prefixed with `N emails` if
+    total members exceed those states).
+
+### Gmail read timeouts
+
+As an explicit manual-retry exception to
+[Automatic retries](../shared/state-and-feedback.md#automatic-retries), when
+Gmail times out while reading a single draft (`GMAIL_DRAFT_READ_TIMEOUT`):
+
+- Show `Couldn’t load draft` (`OnSurface`) and `Gmail took too long to respond.`
+  (`OnSurfaceVariant`) with a compact filled primary `Try again` button (amber
+  with an ink label) on both the single-draft conversation card and the
+  single-draft review panel/sheet. On Android, place `Try again` below the
+  clickable card header inside the same card surface so opening the review panel
+  and retrying stay separate targets and wrap cleanly in narrow or large-text
+  layouts (on iOS, `Try again` sits beside the clickable card header inside the
+  same card row).
+- Share in-flight retry state across the card and review: tapping `Try again`
+  shows `Loading email draft…`, disables repeated taps while the retry is in
+  flight (retaining keyboard focus on Android), and renders the recovered draft
+  once the read succeeds. Tapping a timed-out card opens the review in the same
+  timeout state rather than silently auto-retrying.
+- Keep non-timeout read failures (rate limiting, unavailable or deleted drafts,
+  workspace or session failures, and generic read failures) on their existing
+  presentation with no manual retry button. An unconfirmed write lock continues
+  to take precedence over read-timeout presentation.
+
+## Review panel
+
+On Android, group one draft in inset sections on the grouped ground: a status
+row when the draft is more than a draft (`Sent` with a check, `Bounced` in
+`Error`, `Queued` muted), then key-value rows for `From` (with the provider),
+`To`, `Cc`, `Bcc`, `Subject`, and `Status`, omitting empty ones, then the body
+under a `Message` heading, then the attachments, and last `Open in Gmail` /
+`Open in Outlook` as an external link row. A batch lists its drafts as rows of
+one section below the `Select all ready` section.
+
+### iOS
+
+For a single Gmail draft with reviewed sending enabled, open the large
+(`.large`) sheet titled `Draft` (or `Email` once sent). Show the subject as a
+heading, group the sender (`From:`) and nonempty recipient lines (`To:`, `Cc:`,
+`Bcc:`) above the selectable plain-text message, and follow the message with the
+available attachment filenames and `Open in Gmail`. Omit the attachment area for
+an empty list. Show `Attachment list unavailable.` when the list is unknown and
+`File details unavailable` for an unnamed file with no type. At accessibility
+text sizes, stack the `Move to Trash` and `Send` actions to keep both labels
+readable. The first `Send` replaces them inline with `Send this email?`, `Send`,
+and `Cancel`. Keep the message scrollable. `Cancel` returns to the same draft.
+Closing the sheet or changing the reviewed draft drops the confirmation.
+
+For ordinary (non-reviewed or Outlook) single drafts, iOS opens a medium-to-large
+sheet titled `Email` with grouped `To`, `Cc` (when nonempty), `Subject`,
+`Status`, a non-clickable `Attachments` count row (`1 file` / `N files`) when
+present, a selectable `Message` section, and `Open in Gmail` / `Open in Outlook`.
+Tapping `Send` or `Discard` confirms via a system confirmation dialog
+(`Send this email?` / `Discard this draft?`). If reconnection is required, a
+static section footer states
+`"Reconnect your mail account on the web to send this draft."`.
+
+## Reviewed Gmail sends
+
+When reviewed Gmail sending is enabled for the workspace, both Android and iOS
+confirm each selected draft sequentially when the selection includes Gmail. Keep
+the normal Send footer while submitting. When Google returns an approval prompt
+(such as `Allow Okou to send this email via Gmail?`), replace the actions in
+that same pinned footer with the returned message, title, and description—plus
+the sender, recipients, and subject for a batch—keeping the text scrollable.
+Expose the returned labels (`Don't allow`, `Allow once`, and any persistent
+`Always allow…` scopes offered by Google inside `More actions`). Keep buttons in
+place and disabled while answering. When Google requires read approval before
+showing a draft, expose `Review access` in the footer (or inside an expanded
+batch row on iOS).
+
+A decline leaves the draft editable. A new prompt requires a fresh decision.
+Closing the review stops further dispatch. On return within ten minutes, restore
+only the remaining selection in the same workspace session and require fresh
+confirmation. Uncertain sends stay locked until a status check resolves them.
+
+### Platform differences (Reviewed Gmail sends)
+
+- **Android:** Renders the denial action (`Don't allow`) as a tonal destructive
+  button (red label), the one-time approval (`Allow once`) as a filled primary
+  button, and persistent scopes inside a text-labeled `More actions` menu
+  button.
+- **iOS:** Renders the denial action (`Don't allow`) as a neutral outline
+  capsule button, the one-time approval (`Allow once`) as a filled primary
+  capsule button, and persistent scopes inside an outline `chevron-down` icon
+  menu button (accessible label `More actions`), capping the scrollable prompt
+  text at `160pt` height and stacking actions vertically when width is tight.
+
+## Bounce status and delivery failures
+
+Both Android and iOS highlight confirmed delivery failures on sent emails using
+destructive `Error` styling and show `Bounced` / `N bounced` indicators on
+affected single emails and batches.
+
+### Platform differences (Bounce status and delivery failures)
+
+- **Android:**
+  - **Single email:** Show `Bounced` on the card and in detail. Keep sent email
+    details read-only with provider link when available.
+  - **Batches:** A single-email bounced batch shows its email count + `Bounced`
+    on the card (and `Bounced` on its row in the panel). Multi-email batches
+    show the affected email count (e.g., `2 bounced`, counting each email once
+    and still including it in sent totals, omitting zero) after sent/queued
+    progress on both card and panel. Opening a bounced batch row shows `Bounced`
+    while details load and refreshes once if initial details lag behind the
+    batch summary.
+  - **Recipient breakdown:** List failed addresses and localized reasons below
+    neutral recipient fields (`bodyMedium` `Error`, `4dp` gaps). Show up to 3
+    failures in full; for 4+, show the first 2 plus an expandable
+    remaining-count `TextButton` (`Show less` to collapse). When every non-empty
+    `To`/`Cc`/`Bcc` recipient bounced, show `All N recipients bounced`, a shared
+    reason only if identical, and `Show addresses`.
+  - **Gate safety:** Only display bounce badges, counts, or failed addresses
+    once bounce reporting is confirmed enabled (retaining confirmation across
+    brief pauses while mail stays on screen, and re-confirming on fresh visits;
+    keeping sent email review usable if the check fails).
+- **iOS:**
+  - Displays bounce status directly whenever bounce metadata is returned on the
+    draft or batch summary (no separate client bounce-reporting gate check).
+  - Highlights bounced batch rows in destructive red and renders a compact
+    destructive status row inside single-draft and expanded batch details:
+    `Bounced for <recipients>` for one bounced recipient, or
+    `Bounced for N recipients: <recipients>` for multiple recipients. Per-reason
+    explanations and `Show addresses` expansion are currently Android-only.
+
+## Batch list, filtering, and bulk actions
+
+On both Android and iOS, opening a batch review streams verified email summaries
+progressively across the batch—populating row subjects, recipients, statuses,
+bounce indicators, and selection eligibility without eagerly loading full draft
+bodies or attachments for unopened rows—and preserves selection eligibility only
+for idle ready drafts (`Draft` status, verified summary loaded, healthy account,
+no unconfirmed write, `>= 1` recipient), automatically deselecting any draft
+that stops being ready.
+
+### Platform differences (Batch list, filtering, and bulk actions)
+
+- **Android:**
+  - **Filtering & pagination:** Lists unique drafts in stored order with
+    sent/queued/bounced progress and wrapping `FilterChip` filters (`All N`,
+    `Drafts N`, `Sent N`) carrying full-batch counts (bounced sent emails appear
+    under `All` and `Sent`). Paginates filtered lists at up to 20 rows per page
+    (`Page X of Y` with `Previous` and `Next`) so selection survives page and
+    filter changes. Isolates per-row summary failures (`Couldn’t load this
+    draft.` in `OnSurfaceVariant`, checkbox disabled, row still clickable to
+    open detail) and confirmed unavailable or deleted rows (kept in place under
+    `All` without checkbox, activation, or chevron) without blocking other
+    streamed rows. Preserves already-delivered rows if the stream fails or ends
+    early, and cancels active streams on panel dismissal or lifecycle pause.
+    Empty states: `No drafts left` when `Drafts` has no remaining unsent items,
+    `No matching emails` otherwise. Two-line batch and attachment rows use
+    `>= 72dp` height, `12dp` corners, `ListItem` padding, `12dp` gaps,
+    `bodyLarge` title, `bodyMedium` `OnSurfaceVariant` subtitle, and `24dp` end
+    chevron.
+  - **Selection & child detail:** Shows an independent leading Material 3
+    checkbox on idle ready drafts while keeping the row clickable to push into
+    child detail. Omits checkboxes on `Sent`, `Deleted`, and `Unavailable` rows;
+    disables on loading, failed-summary, queued, sending, reconnect-required,
+    recipientless, or unconfirmed rows and during active bulk actions. Shows a
+    `Select all ready` tri-state checkbox row when `Drafts` is non-empty outside
+    the `Sent` filter.
+  - **Pinned batch footer:** Visible whenever drafts remain, a bulk action is
+    running, a bulk outcome notice is shown, or a capability check failed.
+    Places a tonal destructive `Discard` (or `Move to Trash` for reviewed Gmail
+    drafts, red label) before filled `Send` / `Send N` (enabled when `>= 1`
+    ready draft is selected and idle).
+  - **Bulk Send:** Confirms in the
+    [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)
+    previewing up to 3 emails + remaining count
+    (`Each email will be sent separately.` for multiple drafts). Re-verifies
+    batch-send availability before submitting (closing without sending if
+    disabled, showing a temporary notice if the check fails). Announces partial
+    outcomes politely (`sent`, `queued`, `already deleted`, `failed`,
+    `couldn’t be confirmed`, `not sent`, `skipped`, rate-limit guidance),
+    keeping failed/rate-limited/not-started drafts selected for retry while
+    deselecting resolved or unconfirmed ones without triggering reload storms.
+  - **Bulk Discard:** Confirms destructively (`Discard N drafts?` / `Move to
+    Trash` noting sent emails are unaffected), deletes selected drafts
+    sequentially with live progress (`Discarding X of Y…`, preserving Outlook
+    post-delete verification), and stops early on provider rate limits or
+    auth/session failures. Per-row outcomes: `Failed` (`Error`),
+    `Outcome unknown`, `Rate limited`, `No recipients` (`OnSurfaceVariant`).
+- **iOS:**
+  - **Segmented controls & inline expansion:** Presents a `.large` approval
+    sheet with a segmented control (`All`, `Draft`, `Sent` without counts), a
+    `Select all ready` toggle, and an `Expand all` / `Collapse all` button.
+    Loads rows via infinite scroll in increments of 20 rather than numbered
+    pages. Each row uses a selection toggle plus an inline
+    `DisclosureGroup("Email details")` that lazily loads full draft content on
+    expansion and renders per-row `Discard` (or `Move to Trash`) and `Send`
+    actions inside the expanded section.
+  - **Pinned Send-only footer:** Offers a single filled primary Send button
+    (`Send all (N)` when all ready drafts are selected, or `Send selected (N)`)
+    above a footnote outcome summary (`N sent · M queued · K failed · P check
+    status · Q not sent · R skipped`). Bulk Send confirms in a system
+    confirmation dialog (`Send this email?` / `Send N emails?`) with
+    `"Each recipient gets their own email."` and up to 3 recipients (`+N`). Bulk
+    Discard is currently Android-only (iOS discards individual drafts inside
+    expanded rows).
+  - **Shipped copy differences:** Row summary failures display
+    `"Could not load email draft."` with retry (vs. Android's
+    `"Couldn’t load this draft."`), unavailable rows show
+    `"Email draft unavailable. It was sent or deleted elsewhere."`, and
+    unconfirmed status recovery reads `"Check draft status"` (vs. Android's
+    `"Check status"`).
+
+## Single draft review, attachments, and writes
+
+### Platform differences (Single draft review, attachments, and writes)
+
+- **Android:**
+  - Opening a batch member uses the
+    [compact horizontal panel transition](../shared/motion.md#adaptive-panel-transitions)
+    and lazily loads full draft details (body, inline images, attachments,
+    provider links, and single-draft write actions) while keeping the known
+    summary status visible; Back returns to the batch at the same scroll
+    position and row focus (scrim tap, sheet drag, or Escape dismisses directly
+    to the conversation).
+  - **Content & quoting:** Display provider, From, recipients, subject, body,
+    and attachments (`bodySmall` `OnSurfaceVariant` labels above wrapping
+    `bodyMedium` values; `Sent email` heading for sent messages). Render
+    selectable HTML body natively (visible links, numbered/bulleted lists,
+    quotes, table cell separators and row breaks; omitting non-body markup and
+    keeping remote images inert). On non-deleted drafts and sent emails, place
+    `Quote` (without `Fork`) in Android's native text-selection menu immediately
+    after `Copy`—ahead of `Select all` and third-party text-processing
+    actions—closing review into the focused composer note with mail quote
+    metadata. Open HTTP(S) links via
+    [External links](../shared/layout-and-navigation.md#external-links)
+    (routing first-party Okou web URLs to the authenticated WebView when
+    supported), `mailto:` in email, `tel:` in dialer (keeping
+    embedded-credential or other-scheme links plain text). Give failed launches
+    [error priority](../shared/state-and-feedback.md#floating-feedback-and-undo)
+    in the panel Snackbar.
+  - **Inline CID images & attachments:** Load authenticated inline draft images
+    up to `280dp` tall (`250ms` static skeleton `Loading image…`, styled
+    `Image unavailable` on neutral `FieldFill` at `8dp` corners on failure),
+    caching Outlook inline parts while unchanged and reloading Gmail inline
+    images/previews whenever Gmail replaces the draft message. Open previewable
+    attachments (images, PDFs, video, audio, and UTF-8
+    text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
+    local viewer above the modal ([Image details](media-viewers.md#image-viewer)
+    for images, `Open with`, `Share file` / `Share image`, and `Save file` /
+    `Save image` once ready); keep unpreviewable or oversized files in the
+    adaptive panel (`Save` and `Open with`, reserving `Preview unavailable` for
+    unreadable files). Offer `Open in Gmail` / `Open in Outlook` via
+    [External links](../shared/layout-and-navigation.md#external-links) when
+    available. Cancel pending downloads when leaving.
+  - **Reconnect:** When the provider account requires reconnection, open the
+    connector reconnect panel exclusively (keeping verification alive if
+    navigating away) and refresh the draft on verified success.
+  - **Send, Discard / Move to Trash, and status checks:** Pinned footer places a
+    tonal destructive `Discard` (for ordinary drafts) or `Move to Trash` (for
+    reviewed Gmail drafts) in red label before filled `Send` (`8dp` gaps), or
+    `Review access` when Google read approval is required before displaying the
+    draft. Re-read the draft before writing and show any changed content
+    (including replaced Gmail drafts) for review before proceeding. Discarding
+    requires confirmation (`Discard this draft?` for ordinary drafts; Google
+    approval for reviewed Gmail drafts); Outlook deletes verify by reading back
+    the original draft before showing `Discarded`. Show `Sending…`,
+    `Discarding…`, or `Deleting…` from preflight through resolution, locking
+    both writes while in progress, queued, or unconfirmed.
+    - `Queued` drafts display `Queued to send shortly. Status updates
+      automatically once sent.` with `Check status` (restoring writes if the
+      draft returns to `Draft`).
+    - Uncertain send/delete outcomes keep the panel open with `Check status` and
+      announce e.g. `Couldn’t confirm whether this draft was deleted. Check
+      status before taking further action.`.
+    - Use `OnSurfaceVariant` for pending, unconfirmed, read-failure, rate-limit,
+      and temporary send rejection notices (preserving the draft and waiting for
+      explicit action or fresh invalidation before re-reading); use `Error` for
+      confirmed write failures needing attention and for `Bounced` / `Failed`
+      deliveries in the panel. A `Sent` detail notice uses `success` green and a
+      `Reconnect` status stays `OnSurfaceVariant`.
+- **iOS:**
+  - Displays plain selectable text bodies without HTML formatting, inline CID
+    images, or text-selection `Quote`.
+  - Shows non-clickable attachment summaries (`1 file` / `N files` on plain
+    drafts; filenames, `Attachment list unavailable.`, `File details
+    unavailable`, or `Open Gmail to check or download attachments.` on Gmail
+    drafts) and `Open in Gmail` / `Open in Outlook` external link rows.
+  - Reconnect displays static guidance
+    `"Reconnect your mail account on the web to send this draft."` rather than
+    an in-app connector reconnect panel.
+  - Queued drafts show a muted `Queued to send` status row (without the extended
+    `Queued to send shortly…` detail banner), and uncertain write recovery uses
+    `Check draft status`. Single-draft actions use `Discard` or `Move to Trash`
+    paired with `Send`, or `Review access` when read approval is required.
+
+## Verification
+
+- Verify Gmail read-timeout manual retry (`Couldn’t load draft`,
+  `Gmail took too long to respond.`, primary amber `Try again`, shared in-flight
+  `Loading email draft…` state, duplicate-tap prevention, and no retry button on
+  non-timeout errors) on both Android and iOS.
+- Verify sequential reviewed Gmail Google approvals (`Allow once`,
+  `Don't allow`, `More actions`, `Review access`, `Move to Trash`, 10-minute
+  remaining-selection restoration, and decline leaving the draft editable) and
+  progressive batch header streaming on both platforms.
+- On Android:
+  - Verify standalone and inline batch routing across enabled, disabled, failed,
+    and unavailable states, plus queued/bounced card and panel summaries.
+  - Verify progressive batch summary streaming without eager full-draft loads
+    for unopened rows, lazy detail load on row open with Back return, isolated
+    row failures/unavailability, and clean stream cancellation on pause or
+    dismissal.
+  - Verify bounce recipient expansion (`All N recipients bounced` vs. partial
+    lists), batch filtering/pagination/selection persistence, bulk Send partial
+    outcomes, and sequential bulk Discard (including Outlook post-delete
+    checks).
+  - Verify amber only on `Send`, `Try again`, and the one-time Google approval:
+    tonal red `Discard` / `Move to Trash` / denial, muted card details and
+    `Reconnect`, green `Sent` in the panel, the `16dp` card glyph and chevron,
+    and the neutral logo tile, in light and dark themes.
+  - Verify draft content rendering, selection `Quote`, CID image reload on Gmail
+    draft replacement, full-screen vs. panel attachment preview, `Check status`
+    reconciliation, and `320dp` / `200%` wrapping in light and dark themes.
+- On iOS:
+  - Check short and long reviewed Gmail drafts (`.large` `"Draft"` / `"Email"`
+    sheet, inline `"Send this email?"` confirmation, large text stacking, known
+    empty, named, and missing attachment details) and plain non-reviewed single
+    drafts (`confirmationDialog`, non-clickable attachment counts, static web
+    reconnect note). Verify canceling leaves the draft unsent and sending
+    requires a fresh confirmation.
+  - Verify batch segmented control (`All` / `Draft` / `Sent`),
+    `Select all ready`, `Expand all` / `Collapse all`, infinite scroll (+20),
+    inline `DisclosureGroup("Email details")` lazy loading and per-row
+    `Discard`/`Send`, pinned Send-only footer (`Send all (N)` /
+    `Send selected (N)`), neutral outline denial + `chevron-down` `More actions`
+    Google approval footer, compact destructive bounce row (`Bounced for …`),
+    and shipped copy (`Check draft status`, `Could not load email draft.`,
+    `Each recipient gets their own email.`, `N sent · M not sent`).

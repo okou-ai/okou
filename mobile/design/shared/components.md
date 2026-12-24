@@ -85,7 +85,7 @@ is recorded here or in
   active state (`working` > `muted` > `unread` > `draft` > `pinned`, using
   `20`-unit `QuietMark` icons and an `8`-unit `Running` unread dot; screen
   readers announce all active states in that order). See
-  [Inbox](../../../android/design/features/inbox.md#chat-and-project-rows).
+  [Inbox](../features/inbox.md#chat-and-project-rows).
 - **Inset grouped rows:** Settings and grouped sheets use inset grouped cards
   on `GroupedBackground`: rows share a `28`-unit leading slot so titles align
   to one edge across every row and sheet (`16`-unit horizontal inset; a sheet
@@ -167,7 +167,7 @@ is recorded here or in
       horizontal padding, `8dp` gap from the `20dp` leading `search` icon to
       text. Home has no search bar: Workspace Search opens from the Inbox
       bottom bar and grows in place over the Inbox header
-      ([Workspace search](../../../android/design/features/workspace-search.md#home-to-search-transition)).
+      ([Workspace search](../features/workspace-search.md#home-to-search-transition)).
     - _Find messages integrated pill:_ minimum height is the larger of `56dp`
       and scaled `bodyLarge` line height + `16dp`, `16dp` outer horizontal
       margin, `4dp` leading padding around the `48 × 48dp` Back `IconButton`
