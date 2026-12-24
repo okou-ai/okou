@@ -6200,7 +6200,7 @@
         "computerDescription": "適用於工作區內的所有電腦，包括共用電腦。縮短上限後，現有授權的剩餘時間也會受限。",
         "computerLimit": "電腦最長授權時間",
         "computerUpgradeDescription": "統一設定工作區內所有電腦的授權時間上限，包括共用電腦。",
-        "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 10 分鐘，成員需要重新驗證身分。",
+        "description": "授權、開啟終端機或遠端桌面時，若距上次驗證已滿 60 分鐘，成員需要重新驗證身分。",
         "limitFailed": "無法儲存電腦授權時間上限。",
         "noLimit": "不限制",
         "sectionTitle": "安全性",

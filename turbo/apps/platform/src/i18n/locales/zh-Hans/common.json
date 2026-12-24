@@ -6200,7 +6200,7 @@
         "computerDescription": "适用于工作区内的所有电脑，包括共享电脑。缩短上限后，现有授权的剩余时间也会受限。",
         "computerLimit": "电脑最长授权时间",
         "computerUpgradeDescription": "统一设置工作区内所有电脑的授权时长上限，包括共享电脑。",
-        "description": "授权、打开终端或远程桌面时，若距上次验证已满 10 分钟，成员需要重新验证身份。",
+        "description": "授权、打开终端或远程桌面时，若距上次验证已满 60 分钟，成员需要重新验证身份。",
         "limitFailed": "无法保存电脑授权时间上限。",
         "noLimit": "不限制",
         "sectionTitle": "安全",
