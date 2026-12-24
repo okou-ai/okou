@@ -110,6 +110,7 @@ internal class ChatSwipeTransition(
     val leavesFilter: Boolean,
     initialOffset: Float,
     val size: IntSize,
+    val wasLastProjectChild: Boolean,
 ) {
     private val fromStart = action == ChatRowAction.MarkRead || action == ChatRowAction.MarkUnread
 

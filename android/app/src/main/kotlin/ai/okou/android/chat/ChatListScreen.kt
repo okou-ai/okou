@@ -393,7 +393,29 @@ internal fun ChatListScreen(
         val exit = canExit && current != null && swipe.hasLeftFilter(current)
         val waitingForProjection =
             canExit && current != null && !exit && state.pendingRowActions[id] == swipe.action
-        val retain = current != null
+        val project = projectGroup.takeIf { exit }
+        val hasPendingChild = projectId in pendingByProject
+        val projectEmptied =
+            project != null && hasConfirmedChatList && !hasPendingChild && project.threads.isEmpty()
+        // Resolve overlapping exits together. If sync takes over the last child's slot,
+        // drop the departing swipe so the incoming child takes the slot without an extra row.
+        val lastChild =
+            if (project == null) null
+            else
+                swipes.values.firstOrNull {
+                    it.wasLastProjectChild &&
+                        it.thread.projectId == projectId &&
+                        it.currentRow()?.let { row -> it.hasLeftFilter(row) } == true
+                }
+        val superseded =
+            when {
+                project == null -> false
+                projectEmptied -> lastChild == null
+                lastChild != null ->
+                    hasPendingChild || project.threads.any { swipes[it.id]?.leavesFilter != true }
+                else -> false
+            }
+        val retain = current != null && !superseded
         if (!retain) retained = retained - id
         if (!retain || !exit) exiting = exiting - id
         if (retain && swipe.leavesFilter && !waitingForProjection && !exit) {
@@ -1113,6 +1135,12 @@ internal fun ChatListScreen(
                                                     leavesFilter,
                                                     offset,
                                                     size,
+                                                    wasLastProjectChild =
+                                                        leavesFilter &&
+                                                            project != null &&
+                                                            hasConfirmedChatList &&
+                                                            pending.isEmpty() &&
+                                                            actionGroup?.threads?.size == 1,
                                                 )
                                         }
                                     },

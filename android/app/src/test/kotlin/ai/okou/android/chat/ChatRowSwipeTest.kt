@@ -432,6 +432,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
                             leavesFilter = true,
                             initialOffset = 75f,
                             size = IntSize(300, 56),
+                            wasLastProjectChild = false,
                         )
                 }
                 advance(32)

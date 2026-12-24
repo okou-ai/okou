@@ -1838,7 +1838,7 @@ internal abstract class ChatListInteractionFixture : ContentComposeFixture() {
             chatNode(MENU_CHAT_A).assertDoesNotExist()
             state.update { copy(threads = threads.filterNot { it.id == MENU_CHAT_C }) }
         }
-        val end = if (clip == MENU_CHAT_A) listTop() else first.top
+        val end = if (clip != null) listTop() else first.top
         assertEquals(end + divider, positions.last())
     }
 
