@@ -338,7 +338,7 @@ struct ConnectorAuthorizationSheet: View {
           .accessibilityHidden(true)
         credential(
           field.label, key: field.id, secret: field.inputType == "password",
-          prompt: field.required ? Text("Required") : Text("Optional"))
+          prompt: field.required ? Text("Required", tableName: "ConnectorSetup") : Text("Optional"))
       }
       .disabled(flow.busy || flow.waiting)
     }
@@ -358,8 +358,10 @@ struct ConnectorAuthorizationSheet: View {
       if method.manualFields.isEmpty {
         ConnectorHelpText(source: description)
       } else {
-        DisclosureGroup("Setup instructions") {
+        DisclosureGroup {
           ConnectorHelpText(source: description)
+        } label: {
+          Text("Setup instructions", tableName: "ConnectorSetup")
         }
         .id(method.id)
       }

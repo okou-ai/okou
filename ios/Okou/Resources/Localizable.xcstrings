@@ -19296,47 +19296,6 @@
         }
       }
     },
-    "Required": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Erforderlich" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Required" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Obligatorio" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Obligatoire" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "ज़रूरी" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Wajib" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Obbligatorio" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "必須" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "필수" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Obrigatório" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "必填" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "必填" }
-        }
-      }
-    },
     "Resend code": {
       "localizations": {
         "de": {
@@ -21652,47 +21611,6 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "此次執行的結算用量目前無法取得。" }
-        }
-      }
-    },
-    "Setup instructions": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": { "state": "translated", "value": "Anleitung zur Einrichtung" }
-        },
-        "en": {
-          "stringUnit": { "state": "translated", "value": "Setup instructions" }
-        },
-        "es": {
-          "stringUnit": { "state": "translated", "value": "Instrucciones de configuración" }
-        },
-        "fr": {
-          "stringUnit": { "state": "translated", "value": "Instructions de configuration" }
-        },
-        "hi": {
-          "stringUnit": { "state": "translated", "value": "सेटअप के निर्देश" }
-        },
-        "id": {
-          "stringUnit": { "state": "translated", "value": "Petunjuk penyiapan" }
-        },
-        "it": {
-          "stringUnit": { "state": "translated", "value": "Istruzioni di configurazione" }
-        },
-        "ja": {
-          "stringUnit": { "state": "translated", "value": "設定手順" }
-        },
-        "ko": {
-          "stringUnit": { "state": "translated", "value": "설정 방법" }
-        },
-        "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Instruções de configuração" }
-        },
-        "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "配置说明" }
-        },
-        "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "設定說明" }
         }
       }
     },
