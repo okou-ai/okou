@@ -168,14 +168,17 @@ internal class SendMotionTest {
 
         var sawMidFlight = false
         compose.runWithManualClock {
-            motion.takeOff(plainText = true, opensConversation = false)
-            assertTrue(motion.claim("msg-1"))
-            showBubble = true
+            compose.runOnIdle {
+                motion.takeOff(plainText = true, opensConversation = false)
+                assertTrue(motion.claim("msg-1"))
+                showBubble = true
+            }
             compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
             val active = checkNotNull(motion.flight)
             assertNotNull(active.bubble)
             assertTrue("expected bubble width to be recorded", active.bubbleWidthPx > 0)
-            motion.begin(0f) { 0f }
+            compose.runOnIdle { motion.begin(0f) { 0f } }
             repeat(24) {
                 compose.mainClock.advanceTimeByFrame()
                 if (!sawMidFlight && motion.flight != null && motion.fraction in 0.2f..0.8f) {
@@ -196,10 +199,10 @@ internal class SendMotionTest {
         assertEquals(1f, motion.fraction, 0.001f)
 
         // Unclaimed (queued) send fades out in place with end == null and completes cleanly.
-        showBubble = false
+        compose.runOnIdle { showBubble = false }
         compose.waitForIdle()
         compose.runWithManualClock {
-            motion.takeOff(plainText = true, opensConversation = false)
+            compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
             repeat(30) { compose.mainClock.advanceTimeByFrame() }
         }
         assertNull(motion.flight)
@@ -248,11 +251,10 @@ internal class SendMotionTest {
         val positions = mutableListOf<Pair<Int, Int>>()
         var glideDone = false
         compose.runWithManualClock {
-            val job =
-                scope.launch {
-                    state.glideTo(0) { if (it == 0) endSpacerPx else null }
-                    glideDone = true
-                }
+            val job = scope.launch {
+                state.glideTo(0) { if (it == 0) endSpacerPx else null }
+                glideDone = true
+            }
             compose.mainClock.advanceTimeByFrame()
             assertFalse(
                 "off-viewport row 0 must not be synchronously composed before glide starts",
@@ -413,8 +415,9 @@ internal class SendMotionTest {
         compose.runWithManualClock {
             motion.takeOff(plainText = false, opensConversation = false)
             assertTrue(motion.claim("send-1"))
-            val job =
-                scope.launch { state.moveWithSend(motion) { if (it == 0) endSpacerPx else null } }
+            val job = scope.launch {
+                state.moveWithSend(motion) { if (it == 0) endSpacerPx else null }
+            }
             compose.mainClock.advanceTimeByFrame()
             assertFalse(
                 "row 0 must not be pre-composed synchronously on send",
