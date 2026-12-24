@@ -22,7 +22,7 @@ a component is in the same place in all three.
 | ----------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | Foundations | Color, type, layout and motion tokens, icons, materials, brand | `Foundations/`                                                                                                               | Color, Typography, Iconography, Materials & surfaces |
 | Components  | Reusable views, grouped by what they do                        | `Components/Actions`, `SelectionAndInput`, `ListsAndRows`, `NavigationAndSearch`, `StatusAndFeedback`, `Content`, `Identity` | One page per group                                   |
-| Patterns    | The product's assemblies of components on its screens          | The owning feature in `Features/`                                                                                            | Chat, Sidebar, Sign-in & account, Connectors         |
+| Patterns    | The product's assemblies of components on its screens          | The owning feature in `Features/`                                                                                            | Chat, Message cards & sheets, Sidebar, Sign-in & account, Connectors |
 | Catalog     | The Debug-only reference itself                                | `Catalog/`                                                                                                                   | The index                                            |
 
 - A component goes in the group for what it does, not for the screen that first used it.
@@ -89,7 +89,7 @@ These rules follow actual shared Web components and their consumers, including
 [`chat-message-surface.tsx`](../../turbo/apps/platform/src/views/okou-page/chat-message-surface.tsx),
 and [`sidebar-threads.tsx`](../../turbo/apps/platform/src/views/okou-page/sidebar-threads.tsx).
 
-| Use                                         | Web role                                                     | Mobile role / rule                                                                                          |
+| Use                                         | Web role                                                     | iOS role / rule                                                                                             |
 | ------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | Page canvas                                 | `background`                                                 | `OkouColor.background`                                                                                      |
 | Cards and large composer surfaces           | `card`, `card-foreground`, `border`                          | Same semantic roles; use `OkouSurfaceStyle` for general cards                                               |
@@ -116,15 +116,15 @@ and [`sidebar-threads.tsx`](../../turbo/apps/platform/src/views/okou-page/sideba
 
 Colors are generated in sRGB with independent light/dark values. Raw `white` and
 `black` Web tokens invert with the theme: media overlays instead use the fixed
-`OkouMediaColor` pair. Do not treat palette ramps as semantic roles. Web's optional
-user-selected color palettes and custom navigation presets are not currently
-synced to native preferences; the native mapping follows the default product
+`OkouMediaColor` pair. Do not treat palette ramps as semantic roles. Web's optional user-selected color palettes and custom navigation presets are not currently
+synced to iOS preferences; the iOS mapping follows the default product
 palette and the device color scheme.
 
 ### Typography, layout and motion
 
-All geometry is measured in points. Values are Mobile design choices; they are
-not copied from CSS and are not all mandated by Apple.
+All geometry is measured in points. Values follow the shared mobile scale
+(Android mirrors these roles in `dp`/`sp`); they are not copied from CSS and are
+not all mandated by Apple.
 
 | Foundation   | Rule                                                                                                                                                                                                                                                                                                                              |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -610,11 +610,9 @@ Textual Markdown uses `OkouMarkdownStyle` for links, code surfaces, headings, qu
 
 #### Agent artwork
 
-`OkouAgentAvatar` is shared by chat rows, the new-chat greeting, and assistant
-messages. The default agent is drawn by `OkouAvatar`. Other agents show an
-uploaded bitmap image or a neutral tile with their name's initial. Keep the
-existing typography, semantic colors, native sizing, and accessible name in the
-shared component.
+`OkouAvatar` draws Okou in chat rows, the new-chat greeting, and assistant
+messages, keeping shared typography, semantic colors, native sizing, and
+accessible names in one component.
 
 `OkouAvatar` is Web's `OkouAvatar` drawn natively, and follows its rules:
 
@@ -672,10 +670,10 @@ within the available height so the editor stays in place as matches change.
 `hasImage` is true; the SDK also supplies generated image URLs, which must not
 be mistaken for custom uploads. Without a custom image, use the exact eight
 Web textures selected by FNV-1a of the workspace ID over UTF-16.
-Default artwork stays the same across themes and clients, except that Web also
-draws the workspace initial from `core/src/workspace-logo.ts` (`letter`,
-`workspaceInitial`) on the texture; native clients show the texture alone until
-they port it (owner: tongx-blip; native release timing). Workspace marks are
+Default artwork stays the same across themes and clients, except that Web and
+Android also draw the workspace initial from `core/src/workspace-logo.ts`
+(`letter`, `workspaceInitial`) on the texture; iOS currently shows the texture
+alone until it ports it (owner: tongx-blip; iOS release timing). Workspace marks are
 rounded squares, with a radius of one quarter of their size; people remain a
 separate avatar family. Use the shared logo in workspace chrome, selection,
 and settings. The compact native workspace mark is 32 pt.
@@ -781,7 +779,7 @@ Every shared view, in the same groups. Feature folders keep only views bound to 
 | Component                              | Use / states                                                                                                                                                              |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `OkouAvatar`                           | Okou, the default agent: Web's 21-mood rig in a continuous-corner square over the brand texture; plays its mood at 30 fps, `.still` and Reduce Motion hold its hero frame |
-| `OkouAgentAvatar`, `OkouWorkspaceLogo` | Shared avatar and workspace artwork with native sizing                                                                                                                    |
+| `OkouWorkspaceLogo`                    | Shared workspace artwork (uploaded logo or deterministic brand texture) with native sizing                                                                                |
 | `OkouProfileAvatar`                    | The signed-in person's photo in a circle with a hairline; without one the web's initial on `muted` (sidebar Settings, Settings profile row)                               |
 | `OkouWorkspaceMenuLogos`               | Workspace logos for a system menu: each tile drawn once at 28 pt (`OkouAvatarSize.menu`) with the logo's own corners; a neutral tile until an upload loads                |
 | `OkouWorkspaceGlassLogo`               | A workspace's logo as a 44 pt glass circle (the sidebar's switcher): the logo round at 28 pt (`OkouAvatarSize.glassControl`), concentric with the circle                  |
@@ -1206,14 +1204,15 @@ in admission CI.
 
 1. Look for an existing role, asset, or component before introducing another.
 2. For shared color changes, update the Web authority and regenerate native
-   colors. For native dimensions or composition, update the Mobile foundation or
-   owning component, then its consumers and catalog.
+   colors. For native dimensions or composition, update the iOS foundation or
+   owning component (keeping shared product contracts and copy aligned with
+   Android and Web), then its consumers and catalog.
 3. Put a new component in the `Components/` group for what it does, show its states on
    that group's catalog page, and add its row to the component index here. A new group
    needs its folder, its catalog page and its section here together.
 4. Register new Lucide names in `DesignSystem/Foundations/icons.json`; regenerate rather
-   than drawing substitute paths. Keep its version aligned with both Web
-   dependencies. The script verifies the official archive's SHA-512 integrity
+   than drawing substitute paths. Keep its version aligned with Web and Android.
+   The script verifies the official archive's SHA-512 integrity
    and preserves the ISC/MIT license. The manifest owns the native 2-unit stroke;
    it deliberately differs from Web’s 1.5-unit optical weight.
 5. Document any necessary platform exception here with its owner and reason.
